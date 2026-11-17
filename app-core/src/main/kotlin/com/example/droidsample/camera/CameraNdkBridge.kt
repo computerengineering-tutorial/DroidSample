@@ -785,16 +785,51 @@ class CameraNdkBridge {
         statsJob = null
         mockIsStreaming = false
 
-        if (isNativeLoaded && nativeEngineHandle != 0L) {
-            nativeCloseCamera(nativeEngineHandle)
-            nativeDestroyEngine(nativeEngineHandle)
-            nativeEngineHandle = 0L
-        }
+        val handle = nativeEngineHandle
+        nativeEngineHandle = 0L
 
         activeCameraId = ""
         activeInfo = null
         _state.value = NdkCameraState.Idle
         _stats.value = NdkCaptureStats()
+
+        if (isNativeLoaded && handle != 0L) {
+            try {
+                nativeCloseCamera(handle)
+                nativeDestroyEngine(handle)
+            } catch (t: Throwable) {
+                logW("Error while closing native camera engine", t)
+            }
+        }
+    }
+
+    /**
+     * Asynchronously closes native camera device on Dispatchers.IO to prevent
+     * freezing the Android Main UI Thread during tab transitions.
+     */
+    fun closeAsync() {
+        statsJob?.cancel()
+        statsJob = null
+        mockIsStreaming = false
+
+        val handle = nativeEngineHandle
+        nativeEngineHandle = 0L
+
+        activeCameraId = ""
+        activeInfo = null
+        _state.value = NdkCameraState.Idle
+        _stats.value = NdkCaptureStats()
+
+        if (isNativeLoaded && handle != 0L) {
+            scope.launch(Dispatchers.IO) {
+                try {
+                    nativeCloseCamera(handle)
+                    nativeDestroyEngine(handle)
+                } catch (t: Throwable) {
+                    logW("Error during async native camera teardown", t)
+                }
+            }
+        }
     }
 
     private fun startStatsPolling() {
@@ -844,38 +879,45 @@ class CameraNdkBridge {
                         }
                     }
                 } else {
-                    val rawStats = nativeGetCaptureStats(nativeEngineHandle)
-                    if (rawStats != null && rawStats.size >= 6) {
-                        val histogram = nativeGetLuminanceHistogram(nativeEngineHandle) ?: FloatArray(64)
-                        val rawFaces = nativeGetFaceRectangles(nativeEngineHandle)
-                        val faces = mutableListOf<NdkFaceRect>()
-                        if (rawFaces != null) {
-                            for (i in 0 until rawFaces.size - 4 step 5) {
-                                faces.add(
-                                    NdkFaceRect(
-                                        left = rawFaces[i],
-                                        top = rawFaces[i + 1],
-                                        right = rawFaces[i + 2],
-                                        bottom = rawFaces[i + 3],
-                                        score = rawFaces[i + 4]
-                                    )
-                                )
-                            }
-                        }
+                    val handle = nativeEngineHandle
+                    if (handle != 0L) {
+                        try {
+                            val rawStats = nativeGetCaptureStats(handle)
+                            if (rawStats != null && rawStats.size >= 6) {
+                                val histogram = nativeGetLuminanceHistogram(handle) ?: FloatArray(64)
+                                val rawFaces = nativeGetFaceRectangles(handle)
+                                val faces = mutableListOf<NdkFaceRect>()
+                                if (rawFaces != null) {
+                                    for (i in 0 until rawFaces.size - 4 step 5) {
+                                        faces.add(
+                                            NdkFaceRect(
+                                                left = rawFaces[i],
+                                                top = rawFaces[i + 1],
+                                                right = rawFaces[i + 2],
+                                                bottom = rawFaces[i + 3],
+                                                score = rawFaces[i + 4]
+                                            )
+                                        )
+                                    }
+                                }
 
-                        val newStats = NdkCaptureStats(
-                            frameCount = rawStats[0].toLong(),
-                            fps = rawStats[1].toFloat(),
-                            lastTimestampNs = rawStats[2].toLong(),
-                            droppedFrames = rawStats[3].toLong(),
-                            lastExposureDurationNs = rawStats[4].toLong(),
-                            lastIso = rawStats[5].toInt(),
-                            luminanceHistogram = histogram,
-                            faceRectangles = faces
-                        )
-                        _stats.value = newStats
-                        if (_state.value is NdkCameraState.Streaming) {
-                            _state.value = NdkCameraState.Streaming(activeCameraId, _settings.value, newStats)
+                                val newStats = NdkCaptureStats(
+                                    frameCount = rawStats[0].toLong(),
+                                    fps = rawStats[1].toFloat(),
+                                    lastTimestampNs = rawStats[2].toLong(),
+                                    droppedFrames = rawStats[3].toLong(),
+                                    lastExposureDurationNs = rawStats[4].toLong(),
+                                    lastIso = rawStats[5].toInt(),
+                                    luminanceHistogram = histogram,
+                                    faceRectangles = faces
+                                )
+                                _stats.value = newStats
+                                if (_state.value is NdkCameraState.Streaming) {
+                                    _state.value = NdkCameraState.Streaming(activeCameraId, _settings.value, newStats)
+                                }
+                            }
+                        } catch (t: Throwable) {
+                            logW("Failed polling native camera stats: ${t.message}")
                         }
                     }
                 }

@@ -590,12 +590,16 @@ bool CameraEngine::StartStreaming() {
 }
 
 bool CameraEngine::StopStreaming() {
-    std::lock_guard<std::mutex> lock(mMutex);
-    if (mCaptureSession) {
-        ACameraCaptureSession_stopRepeating(mCaptureSession);
-        ACameraCaptureSession_abortCaptures(mCaptureSession);
+    ACameraCaptureSession* session = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        mIsStreaming = false;
+        session = mCaptureSession;
     }
-    mIsStreaming = false;
+    if (session) {
+        ACameraCaptureSession_stopRepeating(session);
+        ACameraCaptureSession_abortCaptures(session);
+    }
     LOGI("Streaming stopped");
     return true;
 }
@@ -826,77 +830,133 @@ std::vector<NativeFaceRect> CameraEngine::GetFaceRectangles() {
 }
 
 void CameraEngine::CloseCamera() {
-    std::lock_guard<std::mutex> lock(mMutex);
-    mIsStreaming = false;
+    ACameraCaptureSession* sessionToClose = nullptr;
+    ACaptureRequest* previewReq = nullptr;
+    ACaptureRequest* stillReq = nullptr;
+    ACaptureSessionOutputContainer* outContainer = nullptr;
+    ACaptureSessionOutput* previewOutput = nullptr;
+    ACaptureSessionOutput* imgReaderOutput = nullptr;
+    ACaptureSessionOutput* yuvOutput = nullptr;
+    ACameraOutputTarget* previewTgt = nullptr;
+    ACameraOutputTarget* imgReaderTgt = nullptr;
+    ACameraOutputTarget* yuvTgt = nullptr;
+    ANativeWindow* prevWindow = nullptr;
+    AImageReader* imgReader = nullptr;
+    AImageReader* yuvReader = nullptr;
+    ACameraDevice* deviceToClose = nullptr;
 
-    if (mCaptureSession) {
-        ACameraCaptureSession_stopRepeating(mCaptureSession);
-        ACameraCaptureSession_abortCaptures(mCaptureSession);
-        ACameraCaptureSession_close(mCaptureSession);
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        if (!mCameraDevice && !mCaptureSession) {
+            return;
+        }
+        mIsStreaming = false;
+
+        // Clear listeners first so no new callbacks try to access this engine
+        if (mYuvImageReader) {
+            AImageReader_setImageListener(mYuvImageReader, nullptr);
+        }
+        if (mImageReader) {
+            AImageReader_setImageListener(mImageReader, nullptr);
+        }
+
+        if (mCaptureSession) {
+            ACameraCaptureSession_stopRepeating(mCaptureSession);
+            ACameraCaptureSession_abortCaptures(mCaptureSession);
+        }
+
+        sessionToClose = mCaptureSession;
         mCaptureSession = nullptr;
-    }
 
-    if (mPreviewRequest) {
-        ACaptureRequest_free(mPreviewRequest);
+        previewReq = mPreviewRequest;
         mPreviewRequest = nullptr;
-    }
-    if (mStillRequest) {
-        ACaptureRequest_free(mStillRequest);
+
+        stillReq = mStillRequest;
         mStillRequest = nullptr;
-    }
 
-    if (mOutputContainer) {
-        ACaptureSessionOutputContainer_free(mOutputContainer);
+        outContainer = mOutputContainer;
         mOutputContainer = nullptr;
-    }
-    if (mPreviewSessionOutput) {
-        ACaptureSessionOutput_free(mPreviewSessionOutput);
+
+        previewOutput = mPreviewSessionOutput;
         mPreviewSessionOutput = nullptr;
-    }
-    if (mImageReaderSessionOutput) {
-        ACaptureSessionOutput_free(mImageReaderSessionOutput);
+
+        imgReaderOutput = mImageReaderSessionOutput;
         mImageReaderSessionOutput = nullptr;
-    }
-    if (mYuvSessionOutput) {
-        ACaptureSessionOutput_free(mYuvSessionOutput);
+
+        yuvOutput = mYuvSessionOutput;
         mYuvSessionOutput = nullptr;
-    }
 
-    if (mPreviewTarget) {
-        ACameraOutputTarget_free(mPreviewTarget);
+        previewTgt = mPreviewTarget;
         mPreviewTarget = nullptr;
-    }
-    if (mImageReaderTarget) {
-        ACameraOutputTarget_free(mImageReaderTarget);
-        mImageReaderTarget = nullptr;
-    }
-    if (mYuvReaderTarget) {
-        ACameraOutputTarget_free(mYuvReaderTarget);
-        mYuvReaderTarget = nullptr;
-    }
 
-    if (mPreviewWindow) {
-        ANativeWindow_release(mPreviewWindow);
+        imgReaderTgt = mImageReaderTarget;
+        mImageReaderTarget = nullptr;
+
+        yuvTgt = mYuvReaderTarget;
+        mYuvReaderTarget = nullptr;
+
+        prevWindow = mPreviewWindow;
         mPreviewWindow = nullptr;
-    }
-    if (mImageReader) {
-        AImageReader_delete(mImageReader);
+
+        imgReader = mImageReader;
         mImageReader = nullptr;
         mImageReaderWindow = nullptr;
-    }
-    if (mYuvImageReader) {
-        AImageReader_delete(mYuvImageReader);
+
+        yuvReader = mYuvImageReader;
         mYuvImageReader = nullptr;
         mYuvImageReaderWindow = nullptr;
-    }
 
-    if (mCameraDevice) {
-        ACameraDevice_close(mCameraDevice);
+        deviceToClose = mCameraDevice;
         mCameraDevice = nullptr;
+
+        mActiveCameraId.clear();
+    }
+    // Mutex is now released! Callbacks in other threads can complete cleanly.
+
+    if (sessionToClose) {
+        ACameraCaptureSession_close(sessionToClose);
+    }
+    if (previewReq) {
+        ACaptureRequest_free(previewReq);
+    }
+    if (stillReq) {
+        ACaptureRequest_free(stillReq);
+    }
+    if (outContainer) {
+        ACaptureSessionOutputContainer_free(outContainer);
+    }
+    if (previewOutput) {
+        ACaptureSessionOutput_free(previewOutput);
+    }
+    if (imgReaderOutput) {
+        ACaptureSessionOutput_free(imgReaderOutput);
+    }
+    if (yuvOutput) {
+        ACaptureSessionOutput_free(yuvOutput);
+    }
+    if (previewTgt) {
+        ACameraOutputTarget_free(previewTgt);
+    }
+    if (imgReaderTgt) {
+        ACameraOutputTarget_free(imgReaderTgt);
+    }
+    if (yuvTgt) {
+        ACameraOutputTarget_free(yuvTgt);
+    }
+    if (prevWindow) {
+        ANativeWindow_release(prevWindow);
+    }
+    if (imgReader) {
+        AImageReader_delete(imgReader);
+    }
+    if (yuvReader) {
+        AImageReader_delete(yuvReader);
+    }
+    if (deviceToClose) {
+        ACameraDevice_close(deviceToClose);
     }
 
-    mActiveCameraId.clear();
-    LOGI("CameraEngine closed");
+    LOGI("CameraEngine closed safely without mutex deadlock");
 }
 
 void CameraEngine::ResetStats() {

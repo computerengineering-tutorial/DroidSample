@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -794,8 +795,8 @@ class CameraCtsComplianceTester {
                     title = "Camera2 Stream Use Cases",
                     category = "Video & Streams",
                     isPassed = hasUseCases,
-                    details = if (hasUseCases) {
-                        "${streamUseCases?.size} stream use cases advertised (PREVIEW, VIDEO_RECORD, STILL_CAPTURE, VIDEO_CALL)."
+                    details = if (hasUseCases && streamUseCases != null) {
+                        "${streamUseCases.size} stream use cases advertised (PREVIEW, VIDEO_RECORD, STILL_CAPTURE, VIDEO_CALL)."
                     } else {
                         "Stream use cases not supported; pipeline defaults to legacy surface configuration heuristics."
                     }
@@ -1557,7 +1558,7 @@ fun InteractiveCameraPipelineVisualizer(
                     },
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Icon(imageVector = Icons.Default.NavigateBefore, contentDescription = "Previous")
+                    Icon(imageVector = Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = "Previous")
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Previous")
                 }
@@ -1580,7 +1581,7 @@ fun InteractiveCameraPipelineVisualizer(
                 ) {
                     Text("Next Stage")
                     Spacer(modifier = Modifier.width(4.dp))
-                    Icon(imageVector = Icons.Default.NavigateNext, contentDescription = "Next")
+                    Icon(imageVector = Icons.AutoMirrored.Filled.NavigateNext, contentDescription = "Next")
                 }
             }
         }

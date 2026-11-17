@@ -259,10 +259,10 @@ fun UnifiedCameraViewportOverlay(
         // 7. Recording HUD Banner (Top Center)
         if (recordingState is VideoRecordingState.Recording || recordingState is VideoRecordingState.Paused) {
             val isRecording = recordingState is VideoRecordingState.Recording
-            val durationMs = if (isRecording) {
-                (recordingState as VideoRecordingState.Recording).durationMs
-            } else {
-                (recordingState as VideoRecordingState.Paused).durationMs
+            val durationMs = when (recordingState) {
+                is VideoRecordingState.Recording -> recordingState.durationMs
+                is VideoRecordingState.Paused -> recordingState.durationMs
+                else -> 0L
             }
             val seconds = (durationMs / 1000) % 60
             val minutes = (durationMs / (1000 * 60))

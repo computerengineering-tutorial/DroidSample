@@ -714,6 +714,7 @@ class Camera2MediaCodecPipeline(
     private var videoTrackIndex = -1
     private var audioTrackIndex = -1
     private var isMuxerStarted = false
+    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
     private val muxerLock = Object()
 
     private var hasAudio = enableAudio

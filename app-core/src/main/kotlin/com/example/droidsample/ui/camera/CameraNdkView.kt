@@ -105,7 +105,7 @@ fun CameraNdkView(
     DisposableEffect(Unit) {
         onDispose {
             bridge.stopStreaming()
-            bridge.close()
+            bridge.closeAsync()
         }
     }
 
