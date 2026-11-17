@@ -4,8 +4,12 @@ package com.example.droidsample.camera
 
 import android.content.Context
 import android.graphics.ImageFormat
+import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.hardware.Camera
+import android.media.CamcorderProfile
+import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -16,6 +20,7 @@ import android.view.WindowManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 import java.io.IOException
 
 /**
@@ -82,6 +87,15 @@ class Camera1Manager(private val context: Context? = null) {
     private var pendingHolder: SurfaceHolder? = null
     private var pendingTexture: SurfaceTexture? = null
     private var pendingPreviewSize: CameraSize? = null
+
+    // Video Recording fields
+    private var mediaRecorder: MediaRecorder? = null
+    private var recordingFile: File? = null
+    private var isRecordingVideo: Boolean = false
+    private val _recordingState = MutableStateFlow<VideoRecordingState>(VideoRecordingState.Idle)
+    val recordingState: StateFlow<VideoRecordingState> = _recordingState.asStateFlow()
+    private var recordingStartTime = 0L
+    private var recordingTimerRunnable: Runnable? = null
 
     private val _state = MutableStateFlow<Camera1State>(Camera1State.Uninitialized)
     val state: StateFlow<Camera1State> = _state.asStateFlow()
@@ -561,6 +575,333 @@ class Camera1Manager(private val context: Context? = null) {
     }
 
     /**
+     * Starts video recording using standard MediaRecorder with Camera1.
+     */
+    fun startVideoRecording(
+        outputFile: File,
+        recordAudio: Boolean = true,
+        onStarted: () -> Unit = {},
+        onFinalized: (Uri) -> Unit = {},
+        onError: (Throwable) -> Unit = {}
+    ) {
+        cameraHandler?.post {
+            val cam = camera ?: run {
+                onError(IllegalStateException("Camera1 is not opened"))
+                return@post
+            }
+            try {
+                cam.unlock()
+                val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    context?.let { MediaRecorder(it) } ?: @Suppress("DEPRECATION") MediaRecorder()
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaRecorder()
+                }
+                mediaRecorder = recorder
+                recorder.setCamera(cam)
+
+                if (recordAudio) {
+                    try {
+                        recorder.setAudioSource(MediaRecorder.AudioSource.CAMCORDER)
+                    } catch (e: Exception) {
+                        Log.w(tag, "Audio source CAMCORDER failed, falling back to MIC", e)
+                        try { recorder.setAudioSource(MediaRecorder.AudioSource.MIC) } catch (_: Exception) {}
+                    }
+                }
+                recorder.setVideoSource(MediaRecorder.VideoSource.CAMERA)
+
+                var profileConfigured = false
+                if (CamcorderProfile.hasProfile(currentCameraId, CamcorderProfile.QUALITY_1080P)) {
+                    recorder.setProfile(CamcorderProfile.get(currentCameraId, CamcorderProfile.QUALITY_1080P))
+                    profileConfigured = true
+                } else if (CamcorderProfile.hasProfile(currentCameraId, CamcorderProfile.QUALITY_720P)) {
+                    recorder.setProfile(CamcorderProfile.get(currentCameraId, CamcorderProfile.QUALITY_720P))
+                    profileConfigured = true
+                } else if (CamcorderProfile.hasProfile(currentCameraId, CamcorderProfile.QUALITY_HIGH)) {
+                    recorder.setProfile(CamcorderProfile.get(currentCameraId, CamcorderProfile.QUALITY_HIGH))
+                    profileConfigured = true
+                }
+
+                if (!profileConfigured) {
+                    recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+                    recorder.setVideoEncodingBitRate(10_000_000)
+                    recorder.setVideoFrameRate(30)
+                    val params = cam.parameters
+                    val vidSize = params.supportedVideoSizes?.firstOrNull { it.width in 1280..1920 }
+                        ?: params.supportedPreviewSizes?.firstOrNull { it.width in 1280..1920 }
+                    if (vidSize != null) {
+                        recorder.setVideoSize(vidSize.width, vidSize.height)
+                    }
+                    if (recordAudio) {
+                        recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    }
+                }
+
+                recorder.setOutputFile(outputFile.absolutePath)
+                recorder.setOrientationHint(calculatePictureOrientation(currentCameraId))
+                pendingHolder?.surface?.let { recorder.setPreviewDisplay(it) }
+
+                recorder.prepare()
+                recorder.start()
+
+                recordingFile = outputFile
+                isRecordingVideo = true
+                recordingStartTime = System.currentTimeMillis()
+                _recordingState.value = VideoRecordingState.Recording(0L, 0L)
+                startRecordingTimer()
+                onStarted()
+            } catch (e: Exception) {
+                Log.e(tag, "Camera1 startVideoRecording failed", e)
+                try { cam.lock() } catch (_: Exception) {}
+                _recordingState.value = VideoRecordingState.Error(e.message ?: "Failed to record video", e)
+                onError(e)
+            }
+        }
+    }
+
+    /**
+     * Stops video recording and releases MediaRecorder.
+     */
+    fun stopVideoRecording(onFinalized: ((Uri) -> Unit)? = null) {
+        cameraHandler?.post {
+            if (!isRecordingVideo) return@post
+            stopRecordingTimer()
+            val file = recordingFile
+            try {
+                mediaRecorder?.stop()
+                mediaRecorder?.reset()
+                mediaRecorder?.release()
+                mediaRecorder = null
+                isRecordingVideo = false
+                camera?.lock()
+
+                if (file != null && file.exists()) {
+                    val uri = Uri.fromFile(file)
+                    _recordingState.value = VideoRecordingState.Finalized(uri)
+                    onFinalized?.invoke(uri)
+                } else {
+                    _recordingState.value = VideoRecordingState.Idle
+                }
+            } catch (e: Exception) {
+                Log.e(tag, "Camera1 stopVideoRecording failed", e)
+                _recordingState.value = VideoRecordingState.Error(e.message ?: "Error stopping recording", e)
+            } finally {
+                recordingFile = null
+                pendingHolder?.let { startPreviewWithHolder(it) }
+            }
+        }
+    }
+
+    /**
+     * Pauses ongoing video recording.
+     */
+    fun pauseVideoRecording() {
+        cameraHandler?.post {
+            if (!isRecordingVideo) return@post
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    mediaRecorder?.pause()
+                    val duration = System.currentTimeMillis() - recordingStartTime
+                    _recordingState.value = VideoRecordingState.Paused(duration)
+                } catch (e: Exception) {
+                    Log.e(tag, "Failed to pause recording", e)
+                }
+            }
+        }
+    }
+
+    /**
+     * Resumes paused video recording.
+     */
+    fun resumeVideoRecording() {
+        cameraHandler?.post {
+            if (!isRecordingVideo) return@post
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    mediaRecorder?.resume()
+                    val duration = System.currentTimeMillis() - recordingStartTime
+                    val bytes = recordingFile?.length() ?: 0L
+                    _recordingState.value = VideoRecordingState.Recording(duration, bytes)
+                } catch (e: Exception) {
+                    Log.e(tag, "Failed to resume recording", e)
+                }
+            }
+        }
+    }
+
+    private fun startRecordingTimer() {
+        stopRecordingTimer()
+        recordingTimerRunnable = object : Runnable {
+            override fun run() {
+                if (isRecordingVideo) {
+                    val duration = System.currentTimeMillis() - recordingStartTime
+                    val bytes = recordingFile?.length() ?: 0L
+                    _recordingState.value = VideoRecordingState.Recording(duration, bytes)
+                    cameraHandler?.postDelayed(this, 500)
+                }
+            }
+        }.also {
+            cameraHandler?.postDelayed(it, 500)
+        }
+    }
+
+    private fun stopRecordingTimer() {
+        recordingTimerRunnable?.let { cameraHandler?.removeCallbacks(it) }
+        recordingTimerRunnable = null
+    }
+
+    /**
+     * Captures photo to a target file.
+     */
+    fun capturePhotoToFile(
+        outputFile: File,
+        onSuccess: (File) -> Unit = {},
+        onError: (Throwable) -> Unit = {}
+    ) {
+        takePicture(
+            onPictureTaken = { bytes ->
+                try {
+                    outputFile.outputStream().use { it.write(bytes) }
+                    onSuccess(outputFile)
+                    pendingHolder?.let { holder ->
+                        startPreviewWithHolder(holder)
+                    }
+                } catch (e: Exception) {
+                    onError(e)
+                }
+            },
+            onError = { onError(it) }
+        )
+    }
+
+    /**
+     * Tap to focus with normalized view coordinates (0..1).
+     */
+    fun tapToFocus(normalizedX: Float, normalizedY: Float, onFocused: (Boolean) -> Unit = {}) {
+        cameraHandler?.post {
+            val cam = camera ?: return@post onFocused(false)
+            try {
+                val params = cam.parameters
+                if (params.maxNumFocusAreas > 0) {
+                    val centerX = ((normalizedX * 2000f) - 1000f).toInt().coerceIn(-1000, 1000)
+                    val centerY = ((normalizedY * 2000f) - 1000f).toInt().coerceIn(-1000, 1000)
+                    val halfSize = 100
+
+                    val focusRect = Rect(
+                        (centerX - halfSize).coerceIn(-1000, 1000),
+                        (centerY - halfSize).coerceIn(-1000, 1000),
+                        (centerX + halfSize).coerceIn(-1000, 1000),
+                        (centerY + halfSize).coerceIn(-1000, 1000)
+                    )
+
+                    params.focusAreas = listOf(Camera.Area(focusRect, 1000))
+                    if (params.maxNumMeteringAreas > 0) {
+                        params.meteringAreas = listOf(Camera.Area(focusRect, 1000))
+                    }
+                    if (params.supportedFocusModes?.contains(Camera.Parameters.FOCUS_MODE_AUTO) == true) {
+                        params.focusMode = Camera.Parameters.FOCUS_MODE_AUTO
+                    }
+                    cam.parameters = params
+                    cam.autoFocus { success, _ ->
+                        onFocused(success)
+                    }
+                } else {
+                    triggerAutoFocus(onFocused)
+                }
+            } catch (e: Exception) {
+                Log.e(tag, "Camera1 tapToFocus failed", e)
+                triggerAutoFocus(onFocused)
+            }
+        }
+    }
+
+    /**
+     * Sets digital zoom by ratio (e.g. 1.0 to maxZoom ratio).
+     */
+    fun setZoomRatio(ratio: Float) {
+        val info = _parametersInfo.value
+        if (info.isZoomSupported && info.maxZoom > 0) {
+            val normalized = ((ratio - 1.0f) / 7.0f * info.maxZoom).toInt().coerceIn(0, info.maxZoom)
+            setZoom(normalized)
+        }
+    }
+
+    /**
+     * Cycles through supported flash modes.
+     */
+    fun cycleFlashMode(): String {
+        val modes = _parametersInfo.value.supportedFlashModes
+        if (modes.isEmpty()) return Camera.Parameters.FLASH_MODE_OFF
+        val current = camera?.parameters?.flashMode ?: modes.first()
+        val nextIndex = (modes.indexOf(current) + 1) % modes.size
+        val nextMode = modes[nextIndex]
+        setFlashMode(nextMode)
+        return nextMode
+    }
+
+    /**
+     * Toggles between available front and back cameras.
+     */
+    fun toggleCameraFacing() {
+        val cameras = getAvailableCameras()
+        if (cameras.isNotEmpty()) {
+            val nextId = (currentCameraId + 1) % cameras.size
+            openCamera(nextId)
+        }
+    }
+
+    /**
+     * Applies a legacy color effect (e.g. MONO, SEPIA, NEGATIVE, AQUA).
+     */
+    fun setColorEffect(effect: String) {
+        cameraHandler?.post {
+            val cam = camera ?: return@post
+            Camera1LegacyFeaturesHelper.applyLegacyColorEffect(cam, effect)
+        }
+    }
+
+    /**
+     * Enables hardware face detection on this Camera1 device.
+     */
+    fun enableFaceDetection(onFaces: (List<Camera.Face>) -> Unit) {
+        cameraHandler?.post {
+            val cam = camera ?: return@post
+            Camera1LegacyFeaturesHelper.enableLegacyFaceDetection(cam, onFaces)
+        }
+    }
+
+    /**
+     * Stops hardware face detection.
+     */
+    fun stopFaceDetection() {
+        cameraHandler?.post {
+            val cam = camera ?: return@post
+            Camera1LegacyFeaturesHelper.stopLegacyFaceDetection(cam)
+        }
+    }
+
+    /**
+     * Configures real-time preview frame listener for 64-bin luminance histogram computation.
+     */
+    fun setupLiveHistogram(onHistogram: (FloatArray) -> Unit) {
+        cameraHandler?.post {
+            val cam = camera ?: return@post
+            val params = cam.parameters ?: return@post
+            val previewSize = params.previewSize ?: return@post
+            setupPreviewCallbackWithBuffer(previewSize.width, previewSize.height) { data, width, height ->
+                val hist = Camera1LegacyFeaturesHelper.computeNv21Histogram(data, width, height)
+                onHistogram(hist)
+            }
+        }
+    }
+
+    /**
+     * Returns the underlying legacy Camera instance if open.
+     */
+    fun getCameraInstance(): Camera? = camera
+
+    /**
      * Closes and frees camera hardware.
      */
     fun release() {
@@ -571,6 +912,20 @@ class Camera1Manager(private val context: Context? = null) {
     }
 
     private fun releaseInternal() {
+        stopRecordingTimer()
+        if (isRecordingVideo) {
+            try {
+                mediaRecorder?.stop()
+            } catch (_: Exception) {}
+            isRecordingVideo = false
+        }
+        try {
+            mediaRecorder?.reset()
+            mediaRecorder?.release()
+        } catch (_: Exception) {}
+        mediaRecorder = null
+        recordingFile = null
+
         try {
             if (isPreviewing) {
                 camera?.stopPreview()

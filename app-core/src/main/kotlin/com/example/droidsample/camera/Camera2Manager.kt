@@ -6,8 +6,11 @@ import android.graphics.ImageFormat
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
+import android.hardware.camera2.params.MeteringRectangle
 import android.hardware.camera2.params.StreamConfigurationMap
 import android.media.ImageReader
+import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -19,6 +22,7 @@ import android.view.WindowManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 import java.nio.ByteBuffer
 
 /**
@@ -41,7 +45,8 @@ data class Camera2CharacteristicsInfo(
     val minZoomRatio: Float,
     val supportedJpegSizes: List<Size>,
     val supportedYuvSizes: List<Size>,
-    val supportedPreviewSizes: List<Size>
+    val supportedPreviewSizes: List<Size>,
+    val supportedSceneModes: List<Int> = emptyList()
 )
 
 /**
@@ -56,7 +61,13 @@ data class Camera2ControlSettings(
     val exposureTimeNs: Long? = null, // Manual exposure time (requires AE_MODE_OFF)
     val focusDistanceDiopters: Float? = null, // Manual focus (requires AF_MODE_OFF)
     val exposureCompensation: Int = 0, // EV compensation index
-    val zoomRatio: Float = 1.0f
+    val zoomRatio: Float = 1.0f,
+    val sceneMode: Int = CaptureRequest.CONTROL_SCENE_MODE_DISABLED,
+    val colorEffect: Int = CaptureRequest.CONTROL_EFFECT_MODE_OFF,
+    val isEisStabilizationEnabled: Boolean = false,
+    val isOisStabilizationEnabled: Boolean = false,
+    val isFaceDetectionEnabled: Boolean = true,
+    val isRawCaptureEnabled: Boolean = false
 )
 
 /**
@@ -94,6 +105,20 @@ class Camera2Manager(private val context: Context) {
     private var activeCameraId: String = ""
     private var activeCharacteristics: CameraCharacteristics? = null
 
+    // Video Recording fields
+    private var mediaRecorder: MediaRecorder? = null
+    private var recordingFile: File? = null
+    private var isRecordingVideo = false
+    private val _recordingState = MutableStateFlow<VideoRecordingState>(VideoRecordingState.Idle)
+    val recordingState: StateFlow<VideoRecordingState> = _recordingState.asStateFlow()
+    private var recordingStartTime = 0L
+    private var recordingTimerRunnable: Runnable? = null
+
+    // Photo capture to file callbacks
+    private var pendingPhotoFile: File? = null
+    private var photoSuccessCallback: ((File) -> Unit)? = null
+    private var photoErrorCallback: ((Throwable) -> Unit)? = null
+
     private val _state = MutableStateFlow<Camera2State>(Camera2State.Idle)
     val state: StateFlow<Camera2State> = _state.asStateFlow()
 
@@ -102,6 +127,22 @@ class Camera2Manager(private val context: Context) {
 
     private val _cameraList = MutableStateFlow<List<String>>(emptyList())
     val cameraList: StateFlow<List<String>> = _cameraList.asStateFlow()
+
+    private val _detectedFaces = MutableStateFlow<List<Camera2DetectedFace>>(emptyList())
+    val detectedFaces: StateFlow<List<Camera2DetectedFace>> = _detectedFaces.asStateFlow()
+
+    private val repeatingCaptureCallback = object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureCompleted(
+            session: CameraCaptureSession,
+            request: CaptureRequest,
+            result: TotalCaptureResult
+        ) {
+            val faces = Camera2FaceDetectionHelper.parseFaces(result)
+            if (faces.isNotEmpty() || _detectedFaces.value.isNotEmpty()) {
+                _detectedFaces.value = faces
+            }
+        }
+    }
 
     private val availabilityCallback = object : CameraManager.AvailabilityCallback() {
         override fun onCameraAvailable(cameraId: String) {
@@ -203,7 +244,8 @@ class Camera2Manager(private val context: Context) {
                 minZoomRatio = minZoom,
                 supportedJpegSizes = jpegSizes,
                 supportedYuvSizes = yuvSizes,
-                supportedPreviewSizes = previewSizes
+                supportedPreviewSizes = previewSizes,
+                supportedSceneModes = chars.get(CameraCharacteristics.CONTROL_AVAILABLE_SCENE_MODES)?.toList() ?: emptyList()
             )
         } catch (e: Exception) {
             Log.e(tag, "Error reading characteristics for camera $cameraId", e)
@@ -329,6 +371,20 @@ class Camera2Manager(private val context: Context) {
             val bytes = ByteArray(buffer.remaining())
             buffer.get(bytes)
             image.close()
+
+            val file = pendingPhotoFile
+            if (file != null) {
+                try {
+                    file.outputStream().use { it.write(bytes) }
+                    photoSuccessCallback?.invoke(file)
+                } catch (e: Exception) {
+                    photoErrorCallback?.invoke(e)
+                } finally {
+                    pendingPhotoFile = null
+                    photoSuccessCallback = null
+                    photoErrorCallback = null
+                }
+            }
             _state.value = Camera2State.PhotoCaptured(bytes)
         }, handler)
         imageReaderJpeg = reader
@@ -346,7 +402,7 @@ class Camera2Manager(private val context: Context) {
                         previewRequestBuilder = builder
                         applyControlSettings(builder, _settings.value)
 
-                        session.setRepeatingRequest(builder.build(), null, handler)
+                        session.setRepeatingRequest(builder.build(), repeatingCaptureCallback, handler)
                         _state.value = Camera2State.Previewing(activeCameraId, _settings.value)
                     } catch (e: Exception) {
                         Log.e(tag, "Failed to start repeating preview request", e)
@@ -378,7 +434,7 @@ class Camera2Manager(private val context: Context) {
 
             applyControlSettings(builder, newSettings)
             try {
-                session.setRepeatingRequest(builder.build(), null, handler)
+                session.setRepeatingRequest(builder.build(), repeatingCaptureCallback, handler)
                 _state.value = Camera2State.Previewing(activeCameraId, newSettings)
             } catch (e: Exception) {
                 Log.e(tag, "Failed to apply updated controls", e)
@@ -389,7 +445,13 @@ class Camera2Manager(private val context: Context) {
     private fun applyControlSettings(builder: CaptureRequest.Builder, settings: Camera2ControlSettings) {
         val chars = activeCharacteristics
 
-        builder.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
+        // Scene mode
+        if (settings.sceneMode != CaptureRequest.CONTROL_SCENE_MODE_DISABLED) {
+            builder.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_USE_SCENE_MODE)
+            builder.set(CaptureRequest.CONTROL_SCENE_MODE, settings.sceneMode)
+        } else {
+            builder.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
+        }
 
         // 1. AE Mode & Manual Exposure
         builder.set(CaptureRequest.CONTROL_AE_MODE, settings.aeMode)
@@ -433,6 +495,385 @@ class Camera2Manager(private val context: Context) {
                 val cropRect = Rect(left, top, left + cropWidth, top + cropHeight)
                 builder.set(CaptureRequest.SCALER_CROP_REGION, cropRect)
             }
+        }
+
+        // 6. Color Effects (ISP)
+        if (chars != null && Camera2IspModesHelper.isColorEffectSupported(chars, settings.colorEffect)) {
+            Camera2IspModesHelper.setColorEffect(builder, settings.colorEffect)
+        }
+
+        // 7. Video & Optical Image Stabilization
+        if (chars != null) {
+            if (Camera2IspModesHelper.isVideoStabilizationSupported(chars)) {
+                Camera2IspModesHelper.setVideoStabilization(builder, settings.isEisStabilizationEnabled)
+            }
+            if (Camera2IspModesHelper.isOisSupported(chars)) {
+                Camera2IspModesHelper.setOpticalStabilization(builder, settings.isOisStabilizationEnabled)
+            }
+        }
+
+        // 8. Face Detection
+        if (settings.isFaceDetectionEnabled && chars != null && Camera2FaceDetectionHelper.isFaceDetectionSupported(chars)) {
+            Camera2FaceDetectionHelper.enableFaceDetection(builder, chars)
+        }
+    }
+
+    /**
+     * Starts video recording using standard MediaRecorder connected to Camera2.
+     */
+    fun startVideoRecording(
+        outputFile: File,
+        recordAudio: Boolean = true,
+        onStarted: () -> Unit = {},
+        onFinalized: (Uri) -> Unit = {},
+        onError: (Throwable) -> Unit = {}
+    ) {
+        val handler = backgroundHandler ?: run {
+            onError(IllegalStateException("Background handler not available"))
+            return
+        }
+        handler.post {
+            val device = cameraDevice ?: run {
+                onError(IllegalStateException("Camera device is not open"))
+                return@post
+            }
+            val surface = previewSurface ?: run {
+                onError(IllegalStateException("Preview surface not initialized"))
+                return@post
+            }
+
+            try {
+                captureSession?.abortCaptures()
+                captureSession?.close()
+                captureSession = null
+
+                val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    MediaRecorder(context)
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaRecorder()
+                }
+
+                if (recordAudio) {
+                    try {
+                        recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+                    } catch (e: Exception) {
+                        Log.w(tag, "Audio source MIC not accessible, continuing silent", e)
+                    }
+                }
+                recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+                recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                recorder.setOutputFile(outputFile.absolutePath)
+                recorder.setVideoEncodingBitRate(10_000_000)
+                recorder.setVideoFrameRate(30)
+
+                val videoSize = getOptimalVideoSize(activeCameraId) ?: Size(1920, 1080)
+                recorder.setVideoSize(videoSize.width, videoSize.height)
+                recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+                if (recordAudio) {
+                    try {
+                        recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                        recorder.setAudioEncodingBitRate(128_000)
+                        recorder.setAudioSamplingRate(44100)
+                    } catch (e: Exception) {
+                        Log.w(tag, "Audio encoder setup failed", e)
+                    }
+                }
+                recorder.setOrientationHint(getJpegOrientation())
+                recorder.prepare()
+
+                val recordSurface = recorder.surface
+                val targets = listOf(surface, recordSurface)
+
+                @Suppress("DEPRECATION")
+                device.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(session: CameraCaptureSession) {
+                        captureSession = session
+                        try {
+                            val recordBuilder = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                                addTarget(surface)
+                                addTarget(recordSurface)
+                            }
+                            previewRequestBuilder = recordBuilder
+                            applyControlSettings(recordBuilder, _settings.value)
+                            session.setRepeatingRequest(recordBuilder.build(), null, handler)
+
+                            recorder.start()
+                            mediaRecorder = recorder
+                            recordingFile = outputFile
+                            isRecordingVideo = true
+                            recordingStartTime = System.currentTimeMillis()
+
+                            _recordingState.value = VideoRecordingState.Recording(0L, 0L)
+                            startRecordingTimer()
+                            onStarted()
+                        } catch (e: Exception) {
+                            Log.e(tag, "Failed to start repeating record request or recorder", e)
+                            _recordingState.value = VideoRecordingState.Error(e.message ?: "Failed to record", e)
+                            onError(e)
+                        }
+                    }
+
+                    override fun onConfigureFailed(session: CameraCaptureSession) {
+                        _recordingState.value = VideoRecordingState.Error("Video session configuration failed")
+                        onError(IllegalStateException("Video session configuration failed"))
+                    }
+                }, handler)
+            } catch (e: Exception) {
+                Log.e(tag, "startVideoRecording initialization failed", e)
+                _recordingState.value = VideoRecordingState.Error(e.message ?: "Record preparation failed", e)
+                onError(e)
+            }
+        }
+    }
+
+    /**
+     * Stops video recording and restarts normal camera preview.
+     */
+    fun stopVideoRecording(onFinalized: ((Uri) -> Unit)? = null) {
+        val handler = backgroundHandler ?: return
+        handler.post {
+            if (!isRecordingVideo) return@post
+            stopRecordingTimer()
+            val file = recordingFile
+            try {
+                mediaRecorder?.stop()
+                mediaRecorder?.reset()
+                mediaRecorder?.release()
+                mediaRecorder = null
+                isRecordingVideo = false
+
+                if (file != null && file.exists()) {
+                    val uri = Uri.fromFile(file)
+                    _recordingState.value = VideoRecordingState.Finalized(uri)
+                    onFinalized?.invoke(uri)
+                } else {
+                    _recordingState.value = VideoRecordingState.Idle
+                }
+            } catch (e: Exception) {
+                Log.e(tag, "Error during mediaRecorder stop", e)
+                _recordingState.value = VideoRecordingState.Error(e.message ?: "Error stopping video", e)
+            } finally {
+                recordingFile = null
+                val dev = cameraDevice
+                val surf = previewSurface
+                if (dev != null && surf != null && surf.isValid) {
+                    startPreviewInternal(dev, surf, pendingCaptureWidth, pendingCaptureHeight)
+                }
+            }
+        }
+    }
+
+    /**
+     * Pauses ongoing video recording.
+     */
+    fun pauseVideoRecording() {
+        val handler = backgroundHandler ?: return
+        handler.post {
+            if (!isRecordingVideo) return@post
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    mediaRecorder?.pause()
+                    val duration = System.currentTimeMillis() - recordingStartTime
+                    _recordingState.value = VideoRecordingState.Paused(duration)
+                } catch (e: Exception) {
+                    Log.e(tag, "Failed to pause video recording", e)
+                }
+            }
+        }
+    }
+
+    /**
+     * Resumes paused video recording.
+     */
+    fun resumeVideoRecording() {
+        val handler = backgroundHandler ?: return
+        handler.post {
+            if (!isRecordingVideo) return@post
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    mediaRecorder?.resume()
+                    val duration = System.currentTimeMillis() - recordingStartTime
+                    val bytes = recordingFile?.length() ?: 0L
+                    _recordingState.value = VideoRecordingState.Recording(duration, bytes)
+                } catch (e: Exception) {
+                    Log.e(tag, "Failed to resume video recording", e)
+                }
+            }
+        }
+    }
+
+    private fun startRecordingTimer() {
+        stopRecordingTimer()
+        recordingTimerRunnable = object : Runnable {
+            override fun run() {
+                if (isRecordingVideo) {
+                    val duration = System.currentTimeMillis() - recordingStartTime
+                    val bytes = recordingFile?.length() ?: 0L
+                    _recordingState.value = VideoRecordingState.Recording(duration, bytes)
+                    backgroundHandler?.postDelayed(this, 500)
+                }
+            }
+        }.also {
+            backgroundHandler?.postDelayed(it, 500)
+        }
+    }
+
+    private fun stopRecordingTimer() {
+        recordingTimerRunnable?.let { backgroundHandler?.removeCallbacks(it) }
+        recordingTimerRunnable = null
+    }
+
+    /**
+     * Captures a single still photo directly saving to target File.
+     */
+    fun capturePhotoToFile(
+        outputFile: File,
+        onSuccess: (File) -> Unit = {},
+        onError: (Throwable) -> Unit = {}
+    ) {
+        pendingPhotoFile = outputFile
+        photoSuccessCallback = onSuccess
+        photoErrorCallback = onError
+        takePicture()
+    }
+
+    /**
+     * Triggers Auto-Focus and Auto-Exposure at a specific normalized (0..1) view coordinate.
+     */
+    fun tapToFocus(normalizedX: Float, normalizedY: Float) {
+        val handler = backgroundHandler ?: return
+        handler.post {
+            val session = captureSession ?: return@post
+            val chars = activeCharacteristics ?: return@post
+            val activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return@post
+
+            val clampedX = normalizedX.coerceIn(0f, 1f)
+            val clampedY = normalizedY.coerceIn(0f, 1f)
+
+            val centerX = (clampedX * activeArray.width()).toInt() + activeArray.left
+            val centerY = (clampedY * activeArray.height()).toInt() + activeArray.top
+            val halfSize = (activeArray.width() * 0.05f).toInt().coerceAtLeast(50)
+
+            val focusRect = Rect(
+                (centerX - halfSize).coerceIn(activeArray.left, activeArray.right),
+                (centerY - halfSize).coerceIn(activeArray.top, activeArray.bottom),
+                (centerX + halfSize).coerceIn(activeArray.left, activeArray.right),
+                (centerY + halfSize).coerceIn(activeArray.top, activeArray.bottom)
+            )
+
+            val meteringRectangle = MeteringRectangle(
+                focusRect,
+                MeteringRectangle.METERING_WEIGHT_MAX
+            )
+
+            val builder = previewRequestBuilder ?: return@post
+            builder.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(meteringRectangle))
+            builder.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(meteringRectangle))
+            builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
+            builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START)
+
+            try {
+                session.capture(builder.build(), null, handler)
+                builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_IDLE)
+                session.setRepeatingRequest(builder.build(), null, handler)
+            } catch (e: Exception) {
+                Log.e(tag, "tapToFocus failed", e)
+            }
+        }
+    }
+
+    /**
+     * Updates digital or optical zoom ratio.
+     */
+    fun setZoomRatio(zoom: Float) {
+        val chars = activeCharacteristics
+        val minZoom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            chars?.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.lower ?: 1.0f
+        } else 1.0f
+        val maxZoom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            chars?.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.upper ?: 8.0f
+        } else {
+            chars?.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 8.0f
+        }
+        val clamped = zoom.coerceIn(minZoom, maxZoom)
+        updateControls { it.copy(zoomRatio = clamped) }
+    }
+
+    /**
+     * Cycles flash mode through OFF -> SINGLE -> TORCH -> OFF.
+     */
+    fun cycleFlashMode() {
+        val nextFlash = when (_settings.value.flashMode) {
+            CaptureRequest.FLASH_MODE_OFF -> CaptureRequest.FLASH_MODE_SINGLE
+            CaptureRequest.FLASH_MODE_SINGLE -> CaptureRequest.FLASH_MODE_TORCH
+            CaptureRequest.FLASH_MODE_TORCH -> CaptureRequest.FLASH_MODE_OFF
+            else -> CaptureRequest.FLASH_MODE_OFF
+        }
+        updateControls { it.copy(flashMode = nextFlash) }
+    }
+
+    fun setFlashMode(flashMode: Int) {
+        updateControls { it.copy(flashMode = flashMode) }
+    }
+
+    fun setAwbMode(awbMode: Int) {
+        updateControls { it.copy(awbMode = awbMode) }
+    }
+
+    fun setSceneMode(sceneMode: Int) {
+        updateControls { it.copy(sceneMode = sceneMode) }
+    }
+
+    fun setColorEffect(effect: Int) {
+        updateControls { it.copy(colorEffect = effect) }
+    }
+
+    fun setStabilization(eis: Boolean, ois: Boolean = false) {
+        updateControls { it.copy(isEisStabilizationEnabled = eis, isOisStabilizationEnabled = ois) }
+    }
+
+    fun setFaceDetectionEnabled(enabled: Boolean) {
+        updateControls { it.copy(isFaceDetectionEnabled = enabled) }
+    }
+
+    fun setRawCaptureEnabled(enabled: Boolean) {
+        updateControls { it.copy(isRawCaptureEnabled = enabled) }
+    }
+
+    fun getCameraManager(): CameraManager = cameraManager
+
+    fun getActiveCharacteristics(): CameraCharacteristics? = activeCharacteristics
+
+    fun getOptimalVideoSize(cameraId: String): Size? {
+        val chars = try {
+            cameraManager.getCameraCharacteristics(cameraId)
+        } catch (e: Exception) {
+            return null
+        }
+        val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val sizes = map?.getOutputSizes(MediaRecorder::class.java) ?: return null
+        return sizes.firstOrNull { it.width == 1920 && it.height == 1080 }
+            ?: sizes.firstOrNull { it.width == 1280 && it.height == 720 }
+            ?: sizes.firstOrNull()
+    }
+
+    fun toggleCameraFacing() {
+        val currentFacing = activeCharacteristics?.get(CameraCharacteristics.LENS_FACING)
+            ?: CameraCharacteristics.LENS_FACING_BACK
+        val targetFacing = if (currentFacing == CameraCharacteristics.LENS_FACING_BACK) {
+            CameraCharacteristics.LENS_FACING_FRONT
+        } else {
+            CameraCharacteristics.LENS_FACING_BACK
+        }
+        for (id in _cameraList.value) {
+            try {
+                val chars = cameraManager.getCameraCharacteristics(id)
+                if (chars.get(CameraCharacteristics.LENS_FACING) == targetFacing) {
+                    openCamera(id)
+                    return
+                }
+            } catch (_: Exception) {}
         }
     }
 
@@ -491,6 +932,20 @@ class Camera2Manager(private val context: Context) {
     }
 
     private fun closeCameraInternal() {
+        stopRecordingTimer()
+        if (isRecordingVideo) {
+            try {
+                mediaRecorder?.stop()
+            } catch (_: Exception) {}
+            isRecordingVideo = false
+        }
+        try {
+            mediaRecorder?.reset()
+            mediaRecorder?.release()
+        } catch (_: Exception) {}
+        mediaRecorder = null
+        recordingFile = null
+
         try {
             captureSession?.abortCaptures()
             captureSession?.close()

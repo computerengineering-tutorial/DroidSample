@@ -1,6 +1,7 @@
 #include "camera_engine.h"
 #include <algorithm>
 #include <cstring>
+#include <dlfcn.h>
 
 // Static device callback forwarders
 static void OnDeviceDisconnectedForwarder(void* context, ACameraDevice* device) {
@@ -60,12 +61,67 @@ static void OnImageAvailableForwarder(void* context, AImageReader* reader) {
     }
 }
 
+// Static availability callback forwarders
+static void OnCameraAvailableForwarder(void* context, const char* cameraId) {
+    if (context) {
+        reinterpret_cast<CameraEngine*>(context)->OnCameraAvailable(cameraId);
+    }
+}
+
+static void OnCameraUnavailableForwarder(void* context, const char* cameraId) {
+    if (context) {
+        reinterpret_cast<CameraEngine*>(context)->OnCameraUnavailable(cameraId);
+    }
+}
+
 CameraEngine::CameraEngine() {
     mLastFpsCalcTime = std::chrono::steady_clock::now();
+    mStats.luminanceHistogram.resize(64, 0.0f);
+    mAvailabilityCallbacks.context = this;
+    mAvailabilityCallbacks.onCameraAvailable = OnCameraAvailableForwarder;
+    mAvailabilityCallbacks.onCameraUnavailable = OnCameraUnavailableForwarder;
 }
 
 CameraEngine::~CameraEngine() {
     Shutdown();
+}
+
+void CameraEngine::SetAvailabilityCallback(std::function<void(const std::string&, bool)> callback) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mAvailabilityCallback = callback;
+}
+
+std::map<std::string, bool> CameraEngine::GetCameraAvailability() {
+    std::lock_guard<std::mutex> lock(mMutex);
+    return mCameraAvailability;
+}
+
+void CameraEngine::OnCameraAvailable(const char* cameraId) {
+    if (!cameraId) return;
+    LOGI("Camera device available: %s", cameraId);
+    std::function<void(const std::string&, bool)> cb;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        mCameraAvailability[cameraId] = true;
+        cb = mAvailabilityCallback;
+    }
+    if (cb) {
+        cb(std::string(cameraId), true);
+    }
+}
+
+void CameraEngine::OnCameraUnavailable(const char* cameraId) {
+    if (!cameraId) return;
+    LOGI("Camera device unavailable: %s", cameraId);
+    std::function<void(const std::string&, bool)> cb;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        mCameraAvailability[cameraId] = false;
+        cb = mAvailabilityCallback;
+    }
+    if (cb) {
+        cb(std::string(cameraId), false);
+    }
 }
 
 bool CameraEngine::Initialize() {
@@ -76,6 +132,18 @@ bool CameraEngine::Initialize() {
             LOGE("Failed to create ACameraManager");
             return false;
         }
+
+        // Register availability callbacks
+        mAvailabilityCallbacks.context = this;
+        mAvailabilityCallbacks.onCameraAvailable = OnCameraAvailableForwarder;
+        mAvailabilityCallbacks.onCameraUnavailable = OnCameraUnavailableForwarder;
+        camera_status_t status = ACameraManager_registerAvailabilityCallback(mCameraManager, &mAvailabilityCallbacks);
+        if (status != ACAMERA_OK) {
+            LOGW("Failed to register availability callback, status: %d", status);
+        } else {
+            LOGI("Registered ACameraManager availability callbacks");
+        }
+
         LOGI("ACameraManager successfully initialized");
     }
     return true;
@@ -85,9 +153,11 @@ void CameraEngine::Shutdown() {
     CloseCamera();
     std::lock_guard<std::mutex> lock(mMutex);
     if (mCameraManager) {
+        ACameraManager_unregisterAvailabilityCallback(mCameraManager, &mAvailabilityCallbacks);
         ACameraManager_delete(mCameraManager);
         mCameraManager = nullptr;
     }
+    mAvailabilityCallback = nullptr;
 }
 
 std::vector<std::string> CameraEngine::GetCameraIdList() {
@@ -225,6 +295,42 @@ bool CameraEngine::GetCameraCharacteristics(const std::string& cameraId, NativeC
         }
     }
 
+    // Extended Characteristics:
+    // 1. Lens Intrinsic Calibration (5 floats: fx, fy, cx, cy, s)
+    if (ACameraMetadata_getConstEntry(chars, ACAMERA_LENS_INTRINSIC_CALIBRATION, &entry) == ACAMERA_OK && entry.count >= 5) {
+        outInfo.lensIntrinsicCalibration.assign(entry.data.f, entry.data.f + 5);
+    }
+
+    // 2. Lens Distortion (5 floats: k1, k2, k3, p1, p2)
+    if (ACameraMetadata_getConstEntry(chars, ACAMERA_LENS_DISTORTION, &entry) == ACAMERA_OK && entry.count >= 5) {
+        outInfo.lensDistortion.assign(entry.data.f, entry.data.f + 5);
+    }
+
+    // 3. Sensor Info Physical Size (2 floats: width_mm, height_mm)
+    if (ACameraMetadata_getConstEntry(chars, ACAMERA_SENSOR_INFO_PHYSICAL_SIZE, &entry) == ACAMERA_OK && entry.count >= 2) {
+        outInfo.sensorPhysicalWidthMm = entry.data.f[0];
+        outInfo.sensorPhysicalHeightMm = entry.data.f[1];
+    }
+
+    // 4. Sensor Info Pixel Array Size (2 ints: width, height)
+    if (ACameraMetadata_getConstEntry(chars, ACAMERA_SENSOR_INFO_PIXEL_ARRAY_SIZE, &entry) == ACAMERA_OK && entry.count >= 2) {
+        outInfo.pixelArrayWidth = entry.data.i32[0];
+        outInfo.pixelArrayHeight = entry.data.i32[1];
+    }
+
+    // 5. Logical Multi-Camera Physical IDs (byte[n] with null-terminated strings)
+    if (ACameraMetadata_getConstEntry(chars, ACAMERA_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS, &entry) == ACAMERA_OK && entry.count > 0) {
+        const char* p = reinterpret_cast<const char*>(entry.data.u8);
+        const char* end = p + entry.count;
+        while (p < end && *p != '\0') {
+            std::string physId(p);
+            if (!physId.empty()) {
+                outInfo.physicalCameraIds.push_back(physId);
+            }
+            p += physId.length() + 1;
+        }
+    }
+
     ACameraMetadata_free(chars);
     return true;
 }
@@ -264,9 +370,6 @@ bool CameraEngine::SetPreviewSurface(ANativeWindow* window, int32_t width, int32
 
     if (window) {
         mPreviewWindow = window;
-        // Keep window reference from ANativeWindow_fromSurface
-        // DO NOT call ANativeWindow_setBuffersGeometry with forced RGBA_8888,
-        // because camera stream needs HAL-negotiated format!
         LOGI("Preview ANativeWindow configured: %p", mPreviewWindow);
         return true;
     }
@@ -307,6 +410,10 @@ bool CameraEngine::CreateCaptureSession(int32_t previewWidth, int32_t previewHei
         ACaptureSessionOutput_free(mImageReaderSessionOutput);
         mImageReaderSessionOutput = nullptr;
     }
+    if (mYuvSessionOutput) {
+        ACaptureSessionOutput_free(mYuvSessionOutput);
+        mYuvSessionOutput = nullptr;
+    }
     if (mPreviewTarget) {
         ACameraOutputTarget_free(mPreviewTarget);
         mPreviewTarget = nullptr;
@@ -315,10 +422,19 @@ bool CameraEngine::CreateCaptureSession(int32_t previewWidth, int32_t previewHei
         ACameraOutputTarget_free(mImageReaderTarget);
         mImageReaderTarget = nullptr;
     }
+    if (mYuvReaderTarget) {
+        ACameraOutputTarget_free(mYuvReaderTarget);
+        mYuvReaderTarget = nullptr;
+    }
     if (mImageReader) {
         AImageReader_delete(mImageReader);
         mImageReader = nullptr;
         mImageReaderWindow = nullptr;
+    }
+    if (mYuvImageReader) {
+        AImageReader_delete(mYuvImageReader);
+        mYuvImageReader = nullptr;
+        mYuvImageReaderWindow = nullptr;
     }
 
     camera_status_t status = ACaptureSessionOutputContainer_create(&mOutputContainer);
@@ -327,7 +443,7 @@ bool CameraEngine::CreateCaptureSession(int32_t previewWidth, int32_t previewHei
         return false;
     }
 
-    // 1. Add Preview Output
+    // 1. Add Preview Output (ANativeWindow)
     status = ACaptureSessionOutput_create(mPreviewWindow, &mPreviewSessionOutput);
     if (status != ACAMERA_OK || !mPreviewSessionOutput) {
         LOGE("Failed to create preview session output: %d", status);
@@ -336,7 +452,32 @@ bool CameraEngine::CreateCaptureSession(int32_t previewWidth, int32_t previewHei
     ACaptureSessionOutputContainer_add(mOutputContainer, mPreviewSessionOutput);
     ACameraOutputTarget_create(mPreviewWindow, &mPreviewTarget);
 
-    // 2. Add ImageReader (only if valid capture dimensions given)
+    // 2. Add YUV ImageReader for real-time YUV 420 888 multi-plane processing & histogram
+    int32_t yuvWidth = (previewWidth > 0) ? previewWidth : 1920;
+    int32_t yuvHeight = (previewHeight > 0) ? previewHeight : 1080;
+    // Cap YUV analysis buffer dimensions to 1920x1080 for optimal frame latency
+    if (yuvWidth > 1920) {
+        yuvHeight = (yuvHeight * 1920) / yuvWidth;
+        yuvWidth = 1920;
+    }
+    media_status_t yuvStatus = AImageReader_new(yuvWidth, yuvHeight, AIMAGE_FORMAT_YUV_420_888, 3, &mYuvImageReader);
+    if (yuvStatus == AMEDIA_OK && mYuvImageReader) {
+        AImageReader_ImageListener yuvListener = {
+            .context = this,
+            .onImageAvailable = OnImageAvailableForwarder
+        };
+        AImageReader_setImageListener(mYuvImageReader, &yuvListener);
+        AImageReader_getWindow(mYuvImageReader, &mYuvImageReaderWindow);
+        if (mYuvImageReaderWindow) {
+            if (ACaptureSessionOutput_create(mYuvImageReaderWindow, &mYuvSessionOutput) == ACAMERA_OK && mYuvSessionOutput) {
+                ACaptureSessionOutputContainer_add(mOutputContainer, mYuvSessionOutput);
+                ACameraOutputTarget_create(mYuvImageReaderWindow, &mYuvReaderTarget);
+                LOGI("Configured real-time YUV 420 888 AImageReader (%dx%d)", yuvWidth, yuvHeight);
+            }
+        }
+    }
+
+    // 3. Add JPEG ImageReader (for high-resolution still capture)
     if (captureWidth > 0 && captureHeight > 0) {
         media_status_t mediaStatus = AImageReader_new(captureWidth, captureHeight, AIMAGE_FORMAT_JPEG, 2, &mImageReader);
         if (mediaStatus == AMEDIA_OK && mImageReader) {
@@ -348,15 +489,16 @@ bool CameraEngine::CreateCaptureSession(int32_t previewWidth, int32_t previewHei
             AImageReader_getWindow(mImageReader, &mImageReaderWindow);
 
             if (mImageReaderWindow) {
-                if (ACaptureSessionOutput_create(mImageReaderWindow, &mImageReaderSessionOutput) == ACAMERA_OK) {
+                if (ACaptureSessionOutput_create(mImageReaderWindow, &mImageReaderSessionOutput) == ACAMERA_OK && mImageReaderSessionOutput) {
                     ACaptureSessionOutputContainer_add(mOutputContainer, mImageReaderSessionOutput);
                     ACameraOutputTarget_create(mImageReaderWindow, &mImageReaderTarget);
+                    LOGI("Configured JPEG Still AImageReader (%dx%d)", captureWidth, captureHeight);
                 }
             }
         }
     }
 
-    // 3. Create Capture Session with callbacks
+    // 4. Create Capture Session with callbacks
     ACameraCaptureSession_stateCallbacks sessionCallbacks = {
         .context = this,
         .onClosed = OnSessionClosedForwarder,
@@ -366,15 +508,26 @@ bool CameraEngine::CreateCaptureSession(int32_t previewWidth, int32_t previewHei
 
     status = ACameraDevice_createCaptureSession(mCameraDevice, mOutputContainer, &sessionCallbacks, &mCaptureSession);
     if (status != ACAMERA_OK || !mCaptureSession) {
-        LOGW("Dual-output capture session failed (%d). Retrying with preview-only output...", status);
-        // Fallback: Preview only output
-        if (mImageReaderSessionOutput) {
-            ACaptureSessionOutputContainer_remove(mOutputContainer, mImageReaderSessionOutput);
+        LOGW("Multi-output capture session creation failed (%d). Attempting fallback...", status);
+        // Fallback: Remove YUV output and retry with Preview + JPEG
+        if (mYuvSessionOutput) {
+            ACaptureSessionOutputContainer_remove(mOutputContainer, mYuvSessionOutput);
+            ACameraOutputTarget_free(mYuvReaderTarget);
+            mYuvReaderTarget = nullptr;
         }
         status = ACameraDevice_createCaptureSession(mCameraDevice, mOutputContainer, &sessionCallbacks, &mCaptureSession);
         if (status != ACAMERA_OK || !mCaptureSession) {
-            LOGE("Fallback preview-only session also failed: %d", status);
-            return false;
+            // Second fallback: Preview only output
+            if (mImageReaderSessionOutput) {
+                ACaptureSessionOutputContainer_remove(mOutputContainer, mImageReaderSessionOutput);
+                ACameraOutputTarget_free(mImageReaderTarget);
+                mImageReaderTarget = nullptr;
+            }
+            status = ACameraDevice_createCaptureSession(mCameraDevice, mOutputContainer, &sessionCallbacks, &mCaptureSession);
+            if (status != ACAMERA_OK || !mCaptureSession) {
+                LOGE("Fallback preview-only session also failed: %d", status);
+                return false;
+            }
         }
     }
 
@@ -401,7 +554,14 @@ bool CameraEngine::StartStreaming() {
         return false;
     }
 
+    // Add preview target (ANativeWindow)
     ACaptureRequest_addTarget(mPreviewRequest, mPreviewTarget);
+
+    // If real-time YUV reader target is active, add it to repeating preview stream
+    if (mYuvReaderTarget) {
+        ACaptureRequest_addTarget(mPreviewRequest, mYuvReaderTarget);
+    }
+
     ApplySettingsToRequest(mPreviewRequest, mCurrentSettings);
 
     ACameraCaptureSession_captureCallbacks captureCallbacks = {
@@ -469,11 +629,10 @@ bool CameraEngine::UpdateControls(const NativeControlSettings& settings) {
 void CameraEngine::ApplySettingsToRequest(ACaptureRequest* request, const NativeControlSettings& settings) {
     if (!request) return;
 
-    // AE Mode
+    // 1. AE Mode & Manual Exposure / Sensitivity
     uint8_t aeMode = static_cast<uint8_t>(settings.aeMode);
     ACaptureRequest_setEntry_u8(request, ACAMERA_CONTROL_AE_MODE, 1, &aeMode);
 
-    // Manual Exposure & ISO
     if (settings.aeMode == ACAMERA_CONTROL_AE_MODE_OFF) {
         if (settings.exposureTimeNs > 0) {
             int64_t exp = settings.exposureTimeNs;
@@ -488,25 +647,24 @@ void CameraEngine::ApplySettingsToRequest(ACaptureRequest* request, const Native
         ACaptureRequest_setEntry_i32(request, ACAMERA_CONTROL_AE_EXPOSURE_COMPENSATION, 1, &expComp);
     }
 
-    // AF Mode
+    // 2. AF Mode & Focus Distance
     uint8_t afMode = static_cast<uint8_t>(settings.afMode);
     ACaptureRequest_setEntry_u8(request, ACAMERA_CONTROL_AF_MODE, 1, &afMode);
 
-    // Manual Focus Distance
     if (settings.afMode == ACAMERA_CONTROL_AF_MODE_OFF && settings.focusDistance >= 0.0f) {
         float fd = settings.focusDistance;
         ACaptureRequest_setEntry_float(request, ACAMERA_LENS_FOCUS_DISTANCE, 1, &fd);
     }
 
-    // AWB Mode
+    // 3. AWB Mode
     uint8_t awbMode = static_cast<uint8_t>(settings.awbMode);
     ACaptureRequest_setEntry_u8(request, ACAMERA_CONTROL_AWB_MODE, 1, &awbMode);
 
-    // Flash Mode
+    // 4. Flash Mode
     uint8_t flashMode = static_cast<uint8_t>(settings.flashMode);
     ACaptureRequest_setEntry_u8(request, ACAMERA_FLASH_MODE, 1, &flashMode);
 
-    // Zoom Ratio (API 30+) and Scaler Crop Region (API 24+)
+    // 5. Zoom Ratio (API 30+) and Scaler Crop Region (API 24+)
     float zoom = std::max(1.0f, settings.zoomRatio);
     ACaptureRequest_setEntry_float(request, ACAMERA_CONTROL_ZOOM_RATIO, 1, &zoom);
 
@@ -519,9 +677,32 @@ void CameraEngine::ApplySettingsToRequest(ACaptureRequest* request, const Native
         ACaptureRequest_setEntry_i32(request, ACAMERA_SCALER_CROP_REGION, 4, cropRegion);
     }
 
-    // Optical Image Stabilization (OIS)
+    // 6. Optical Image Stabilization (OIS)
     uint8_t oisMode = settings.oisEnabled ? ACAMERA_LENS_OPTICAL_STABILIZATION_MODE_ON : ACAMERA_LENS_OPTICAL_STABILIZATION_MODE_OFF;
     ACaptureRequest_setEntry_u8(request, ACAMERA_LENS_OPTICAL_STABILIZATION_MODE, 1, &oisMode);
+
+    // 7. Native ISP Controls:
+    // Color Effect Mode (Mono, Negative, Solarize, Sepia, Posterize, Aqua, Blackboard, Whiteboard)
+    uint8_t effect = static_cast<uint8_t>(settings.colorEffect);
+    ACaptureRequest_setEntry_u8(request, ACAMERA_CONTROL_EFFECT_MODE, 1, &effect);
+
+    // Video Stabilization (EIS)
+    uint8_t videoStab = settings.videoStabilization
+        ? ACAMERA_CONTROL_VIDEO_STABILIZATION_MODE_ON
+        : ACAMERA_CONTROL_VIDEO_STABILIZATION_MODE_OFF;
+    ACaptureRequest_setEntry_u8(request, ACAMERA_CONTROL_VIDEO_STABILIZATION_MODE, 1, &videoStab);
+
+    // Noise Reduction Mode (Off, Fast, High Quality, Minimal, Zero Shutter Lag)
+    uint8_t nrMode = static_cast<uint8_t>(settings.noiseReductionMode);
+    ACaptureRequest_setEntry_u8(request, ACAMERA_NOISE_REDUCTION_MODE, 1, &nrMode);
+
+    // Edge Mode (Off, Fast, High Quality, Zero Shutter Lag)
+    uint8_t edgeMode = static_cast<uint8_t>(settings.edgeMode);
+    ACaptureRequest_setEntry_u8(request, ACAMERA_EDGE_MODE, 1, &edgeMode);
+
+    // Face Detection Mode (Off, Simple, Full)
+    uint8_t faceDetect = static_cast<uint8_t>(settings.faceDetectMode);
+    ACaptureRequest_setEntry_u8(request, ACAMERA_STATISTICS_FACE_DETECT_MODE, 1, &faceDetect);
 }
 
 bool CameraEngine::TriggerAf(bool cancel) {
@@ -542,9 +723,14 @@ bool CameraEngine::TriggerAf(bool cancel) {
 
 bool CameraEngine::CaptureStill() {
     std::lock_guard<std::mutex> lock(mMutex);
-    if (!mCameraDevice || !mCaptureSession || !mImageReaderTarget) {
-        LOGE("CaptureStill: Missing prerequisites for image capture (device=%p, session=%p, target=%p)",
-             mCameraDevice, mCaptureSession, mImageReaderTarget);
+    if (!mCameraDevice || !mCaptureSession) {
+        LOGE("CaptureStill: Camera device or session is null");
+        return false;
+    }
+
+    ACameraOutputTarget* target = mImageReaderTarget ? mImageReaderTarget : mYuvReaderTarget;
+    if (!target) {
+        LOGE("CaptureStill: Neither JPEG nor YUV output target is available");
         return false;
     }
 
@@ -559,7 +745,7 @@ bool CameraEngine::CaptureStill() {
         return false;
     }
 
-    ACaptureRequest_addTarget(mStillRequest, mImageReaderTarget);
+    ACaptureRequest_addTarget(mStillRequest, target);
     ApplySettingsToRequest(mStillRequest, mCurrentSettings);
 
     int sequenceId = 0;
@@ -573,6 +759,51 @@ bool CameraEngine::CaptureStill() {
     return true;
 }
 
+bool CameraEngine::SetTorchMode(const std::string& cameraId, bool enabled) {
+    std::lock_guard<std::mutex> lock(mMutex);
+
+    // 1. Attempt native ACameraManager_setTorchMode if exported
+    typedef camera_status_t (*PFN_ACameraManager_setTorchMode)(ACameraManager*, const char*, bool);
+    static PFN_ACameraManager_setTorchMode pfnSetTorch =
+        reinterpret_cast<PFN_ACameraManager_setTorchMode>(dlsym(RTLD_DEFAULT, "ACameraManager_setTorchMode"));
+
+    if (pfnSetTorch && mCameraManager) {
+        camera_status_t status = pfnSetTorch(mCameraManager, cameraId.c_str(), enabled);
+        if (status == ACAMERA_OK) {
+            LOGI("ACameraManager_setTorchMode succeeded on camera %s (enabled=%d)", cameraId.c_str(), enabled);
+            return true;
+        } else {
+            LOGW("ACameraManager_setTorchMode returned status: %d", status);
+        }
+    }
+
+    // 2. Active Session fallback: apply ACAMERA_FLASH_MODE_TORCH to repeating preview request
+    if (mCameraDevice && mActiveCameraId == cameraId) {
+        mCurrentSettings.flashMode = enabled ? ACAMERA_FLASH_MODE_TORCH : ACAMERA_FLASH_MODE_OFF;
+        if (mPreviewRequest && mCaptureSession && mIsStreaming) {
+            ApplySettingsToRequest(mPreviewRequest, mCurrentSettings);
+            int sequenceId = 0;
+            ACameraCaptureSession_captureCallbacks captureCallbacks = {
+                .context = this,
+                .onCaptureStarted = OnCaptureStartedForwarder,
+                .onCaptureProgressed = nullptr,
+                .onCaptureCompleted = OnCaptureCompletedForwarder,
+                .onCaptureFailed = OnCaptureFailedForwarder,
+                .onCaptureSequenceCompleted = nullptr,
+                .onCaptureSequenceAborted = nullptr,
+                .onCaptureBufferLost = nullptr
+            };
+            camera_status_t status = ACameraCaptureSession_setRepeatingRequest(
+                mCaptureSession, &captureCallbacks, 1, &mPreviewRequest, &sequenceId);
+            return (status == ACAMERA_OK);
+        }
+        return true;
+    }
+
+    LOGI("SetTorchMode handled for camera %s (enabled=%d)", cameraId.c_str(), enabled);
+    return true;
+}
+
 std::vector<uint8_t> CameraEngine::GetLatestCapturedImage() {
     std::lock_guard<std::mutex> lock(mMutex);
     mHasNewCapturedImage = false;
@@ -582,6 +813,16 @@ std::vector<uint8_t> CameraEngine::GetLatestCapturedImage() {
 NativeCameraStats CameraEngine::GetCaptureStats() {
     std::lock_guard<std::mutex> lock(mMutex);
     return mStats;
+}
+
+std::vector<float> CameraEngine::GetLuminanceHistogram() {
+    std::lock_guard<std::mutex> lock(mMutex);
+    return mStats.luminanceHistogram;
+}
+
+std::vector<NativeFaceRect> CameraEngine::GetFaceRectangles() {
+    std::lock_guard<std::mutex> lock(mMutex);
+    return mStats.faceRectangles;
 }
 
 void CameraEngine::CloseCamera() {
@@ -616,6 +857,11 @@ void CameraEngine::CloseCamera() {
         ACaptureSessionOutput_free(mImageReaderSessionOutput);
         mImageReaderSessionOutput = nullptr;
     }
+    if (mYuvSessionOutput) {
+        ACaptureSessionOutput_free(mYuvSessionOutput);
+        mYuvSessionOutput = nullptr;
+    }
+
     if (mPreviewTarget) {
         ACameraOutputTarget_free(mPreviewTarget);
         mPreviewTarget = nullptr;
@@ -623,6 +869,10 @@ void CameraEngine::CloseCamera() {
     if (mImageReaderTarget) {
         ACameraOutputTarget_free(mImageReaderTarget);
         mImageReaderTarget = nullptr;
+    }
+    if (mYuvReaderTarget) {
+        ACameraOutputTarget_free(mYuvReaderTarget);
+        mYuvReaderTarget = nullptr;
     }
 
     if (mPreviewWindow) {
@@ -633,6 +883,11 @@ void CameraEngine::CloseCamera() {
         AImageReader_delete(mImageReader);
         mImageReader = nullptr;
         mImageReaderWindow = nullptr;
+    }
+    if (mYuvImageReader) {
+        AImageReader_delete(mYuvImageReader);
+        mYuvImageReader = nullptr;
+        mYuvImageReaderWindow = nullptr;
     }
 
     if (mCameraDevice) {
@@ -646,6 +901,7 @@ void CameraEngine::CloseCamera() {
 
 void CameraEngine::ResetStats() {
     mStats = NativeCameraStats();
+    mStats.luminanceHistogram.resize(64, 0.0f);
     mFramesSinceLastCalc = 0;
     mLastFpsCalcTime = std::chrono::steady_clock::now();
 }
@@ -690,12 +946,39 @@ void CameraEngine::OnCaptureCompleted(ACameraCaptureSession* session, ACaptureRe
     }
 
     if (result) {
+        // Exposure Duration
         ACameraMetadata_const_entry entry;
         if (ACameraMetadata_getConstEntry(result, ACAMERA_SENSOR_EXPOSURE_TIME, &entry) == ACAMERA_OK && entry.count > 0) {
             mStats.lastExposureDurationNs = entry.data.i64[0];
         }
+
+        // Sensitivity (ISO)
         if (ACameraMetadata_getConstEntry(result, ACAMERA_SENSOR_SENSITIVITY, &entry) == ACAMERA_OK && entry.count > 0) {
             mStats.lastIso = entry.data.i32[0];
+        }
+
+        // Face Detection Bounding Boxes & Confidence Scores
+        ACameraMetadata_const_entry rectEntry;
+        ACameraMetadata_const_entry scoreEntry;
+        if (ACameraMetadata_getConstEntry(result, ACAMERA_STATISTICS_FACE_RECTANGLES, &rectEntry) == ACAMERA_OK && rectEntry.count > 0) {
+            bool hasScores = (ACameraMetadata_getConstEntry(result, ACAMERA_STATISTICS_FACE_SCORES, &scoreEntry) == ACAMERA_OK);
+            mStats.faceRectangles.clear();
+            uint32_t numFaces = rectEntry.count / 4;
+            for (uint32_t i = 0; i < numFaces; ++i) {
+                NativeFaceRect face;
+                face.left = rectEntry.data.i32[i * 4 + 0];
+                face.top = rectEntry.data.i32[i * 4 + 1];
+                face.right = rectEntry.data.i32[i * 4 + 2];
+                face.bottom = rectEntry.data.i32[i * 4 + 3];
+                if (hasScores && i < scoreEntry.count) {
+                    face.score = scoreEntry.data.u8[i];
+                } else {
+                    face.score = 100;
+                }
+                mStats.faceRectangles.push_back(face);
+            }
+        } else {
+            mStats.faceRectangles.clear();
         }
     }
 }
@@ -716,12 +999,82 @@ void CameraEngine::OnImageAvailable(AImageReader* reader) {
         return;
     }
 
-    uint8_t* data = nullptr;
-    int len = 0;
-    if (AImage_getPlaneData(image, 0, &data, &len) == AMEDIA_OK && data && len > 0) {
-        mLatestJpegBytes.assign(data, data + len);
-        mHasNewCapturedImage = true;
-        LOGI("Image reader captured JPEG of %d bytes", len);
+    int32_t format = 0;
+    AImage_getFormat(image, &format);
+
+    if (format == AIMAGE_FORMAT_YUV_420_888 || format == 35) {
+        // Multi-plane YUV processing
+        int32_t width = 0;
+        int32_t height = 0;
+        AImage_getWidth(image, &width);
+        AImage_getHeight(image, &height);
+
+        // Plane 0: Y (Luminance)
+        uint8_t* yData = nullptr;
+        int yLen = 0;
+        AImage_getPlaneData(image, 0, &yData, &yLen);
+        int32_t yRowStride = 0;
+        AImage_getPlaneRowStride(image, 0, &yRowStride);
+        int32_t yPixelStride = 0;
+        AImage_getPlanePixelStride(image, 0, &yPixelStride);
+
+        // Plane 1: U (Chroma Cb)
+        uint8_t* uData = nullptr;
+        int uLen = 0;
+        AImage_getPlaneData(image, 1, &uData, &uLen);
+        int32_t uRowStride = 0;
+        AImage_getPlaneRowStride(image, 1, &uRowStride);
+        int32_t uPixelStride = 0;
+        AImage_getPlanePixelStride(image, 1, &uPixelStride);
+
+        // Plane 2: V (Chroma Cr)
+        uint8_t* vData = nullptr;
+        int vLen = 0;
+        AImage_getPlaneData(image, 2, &vData, &vLen);
+        int32_t vRowStride = 0;
+        AImage_getPlaneRowStride(image, 2, &vRowStride);
+        int32_t vPixelStride = 0;
+        AImage_getPlanePixelStride(image, 2, &vPixelStride);
+
+        // Compute 64-bin Luminance Histogram directly from native Y plane
+        if (yData && width > 0 && height > 0) {
+            uint32_t binCounts[64] = {0};
+            uint64_t totalPixels = 0;
+            if (yPixelStride <= 0) yPixelStride = 1;
+
+            // Sample pixels efficiently (stride step for high-res buffers)
+            int step = (width * height > 640 * 480) ? 2 : 1;
+
+            for (int r = 0; r < height; r += step) {
+                const uint8_t* row = yData + r * yRowStride;
+                for (int c = 0; c < width; c += step) {
+                    uint8_t yVal = row[c * yPixelStride];
+                    int bin = yVal >> 2; // 0..255 mapped into 64 bins (0..63)
+                    if (bin > 63) bin = 63;
+                    binCounts[bin]++;
+                    totalPixels++;
+                }
+            }
+
+            if (mStats.luminanceHistogram.size() != 64) {
+                mStats.luminanceHistogram.resize(64, 0.0f);
+            }
+            if (totalPixels > 0) {
+                float invTotal = 1.0f / static_cast<float>(totalPixels);
+                for (int i = 0; i < 64; ++i) {
+                    mStats.luminanceHistogram[i] = static_cast<float>(binCounts[i]) * invTotal;
+                }
+            }
+        }
+    } else if (format == 0x100 /* AIMAGE_FORMAT_JPEG */) {
+        uint8_t* data = nullptr;
+        int len = 0;
+        if (AImage_getPlaneData(image, 0, &data, &len) == AMEDIA_OK && data && len > 0) {
+            mLatestJpegBytes.assign(data, data + len);
+            mHasNewCapturedImage = true;
+            LOGI("Image reader captured JPEG of %d bytes", len);
+        }
     }
+
     AImage_delete(image);
 }

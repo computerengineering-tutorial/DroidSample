@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 
 data class CameraDetailedMetadata(
     val cameraId: String,
@@ -117,6 +118,8 @@ fun CameraMetadataInspector(
     val context = LocalContext.current
     var cameraList by remember { mutableStateOf<List<CameraDetailedMetadata>>(emptyList()) }
     var selectedCameraId by remember { mutableStateOf<String?>(null) }
+    var showCtsDialog by remember { mutableStateOf(false) }
+    var showPipelineVisualizer by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -146,6 +149,32 @@ fun CameraMetadataInspector(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Action Buttons for CTS and Visualizer
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = { showCtsDialog = true },
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("CTS Compliance")
+            }
+
+            OutlinedButton(
+                onClick = { showPipelineVisualizer = true },
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.AccountTree, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Pipeline Flow")
+            }
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -224,6 +253,23 @@ fun CameraMetadataInspector(
                         }
                     }
                 }
+            }
+        }
+
+        if (showCtsDialog) {
+            val sampleScorecard = CameraDiagnosticsMockData.sampleCtsScorecard()
+            CtsScorecardDialog(
+                scorecard = sampleScorecard,
+                onDismiss = { showCtsDialog = false }
+            )
+        }
+
+        if (showPipelineVisualizer) {
+            Dialog(onDismissRequest = { showPipelineVisualizer = false }) {
+                InteractiveCameraPipelineVisualizer(
+                    onClose = { showPipelineVisualizer = false },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }

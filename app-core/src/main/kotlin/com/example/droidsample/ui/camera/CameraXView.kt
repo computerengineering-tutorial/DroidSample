@@ -6,14 +6,13 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -21,9 +20,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -31,14 +29,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.droidsample.camera.*
 import java.io.File
-
-enum class CameraXMode {
-    PHOTO,
-    VIDEO,
-    ANALYSIS,
-    EXTENSIONS,
-    CONCURRENT
-}
 
 @SuppressLint("DefaultLocale")
 @Composable
@@ -52,7 +42,7 @@ fun CameraXView(
     val extensionsManager = remember { CameraXExtensionsManager(context) }
     val concurrentManager = remember { CameraXConcurrentManager(context) }
 
-    var selectedMode by remember { mutableStateOf(CameraXMode.PHOTO) }
+    var currentMode by remember { mutableStateOf(UnifiedCameraMode.PHOTO) }
     var selectedExtension by remember { mutableIntStateOf(ExtensionMode.NONE) }
     val availableExtensions by extensionsManager.availableExtensions.collectAsState()
 
@@ -65,7 +55,45 @@ fun CameraXView(
     val concurrentState by concurrentManager.state.collectAsState()
 
     var primaryPreviewView by remember { mutableStateOf<PreviewView?>(null) }
-    var secondaryPreviewView by remember { mutableStateOf<PreviewView?>(null) }
+    var showProDrawer by remember { mutableStateOf(false) }
+    var tapFocusOffset by remember { mutableStateOf<Offset?>(null) }
+    var lastCapturedUri by remember { mutableStateOf<Uri?>(null) }
+    var lastCapturedFile by remember { mutableStateOf<File?>(null) }
+    var exposureComp by remember { mutableIntStateOf(0) }
+    var recordAudio by remember { mutableStateOf(true) }
+
+    // Video quality selector
+    var selectedVideoQuality by remember { mutableStateOf<androidx.camera.video.Quality>(androidx.camera.video.Quality.HIGHEST) }
+    var selectedVideoQualityName by remember { mutableStateOf("HIGHEST") }
+
+    // Vision Analysis detection state
+    var visionDetectionText by remember { mutableStateOf<String?>(null) }
+    var visionFaces by remember { mutableStateOf<List<UiFaceBox>>(emptyList()) }
+
+    var showExifDialog by remember { mutableStateOf(false) }
+    var inspectedExif by remember { mutableStateOf<ExifMetadata?>(null) }
+
+    val visionAnalyzer = remember {
+        CameraXVisionAnalyzer { result ->
+            when (result) {
+                is DetectionResult.BarcodeFound -> {
+                    visionDetectionText = "Barcode (${result.format}): ${result.value}"
+                }
+                is DetectionResult.TextFound -> {
+                    visionDetectionText = "OCR: ${result.fullText.take(50)}"
+                }
+                is DetectionResult.FaceFound -> {
+                    visionFaces = listOf(
+                        UiFaceBox(
+                            id = 1,
+                            rect = result.bounds,
+                            score = 90
+                        )
+                    )
+                }
+            }
+        }
+    }
 
     // Initialize managers
     LaunchedEffect(Unit) {
@@ -87,30 +115,42 @@ fun CameraXView(
     }
 
     // React to mode changes
-    LaunchedEffect(selectedMode, selectedExtension) {
-        when (selectedMode) {
-            CameraXMode.PHOTO -> {
+    LaunchedEffect(currentMode, selectedExtension, selectedVideoQuality) {
+        when (currentMode) {
+            UnifiedCameraMode.PHOTO -> {
                 concurrentManager.stopConcurrentStream()
                 extensionsManager.unbindAll()
                 primaryPreviewView?.surfaceProvider?.let {
                     cameraXManager.bindUseCases(lifecycleOwner, it, enableAnalysis = false, enableVideo = false)
                 }
             }
-            CameraXMode.VIDEO -> {
+            UnifiedCameraMode.VIDEO -> {
                 concurrentManager.stopConcurrentStream()
                 extensionsManager.unbindAll()
                 primaryPreviewView?.surfaceProvider?.let {
-                    cameraXManager.bindUseCases(lifecycleOwner, it, enableAnalysis = false, enableVideo = true)
+                    cameraXManager.bindUseCases(
+                        lifecycleOwner,
+                        it,
+                        enableAnalysis = false,
+                        enableVideo = true,
+                        videoQuality = selectedVideoQuality
+                    )
                 }
             }
-            CameraXMode.ANALYSIS -> {
+            UnifiedCameraMode.PRO -> {
                 concurrentManager.stopConcurrentStream()
                 extensionsManager.unbindAll()
                 primaryPreviewView?.surfaceProvider?.let {
-                    cameraXManager.bindUseCases(lifecycleOwner, it, enableAnalysis = true, enableVideo = false)
+                    cameraXManager.bindUseCases(
+                        lifecycleOwner,
+                        it,
+                        enableAnalysis = true,
+                        enableVideo = false,
+                        customAnalyzer = visionAnalyzer
+                    )
                 }
             }
-            CameraXMode.EXTENSIONS -> {
+            UnifiedCameraMode.EXTENSIONS -> {
                 concurrentManager.stopConcurrentStream()
                 cameraXManager.unbindAll()
                 primaryPreviewView?.surfaceProvider?.let { provider ->
@@ -122,38 +162,263 @@ fun CameraXView(
                     )
                 }
             }
-            CameraXMode.CONCURRENT -> {
-                cameraXManager.unbindAll()
-                extensionsManager.unbindAll()
-            }
         }
     }
 
-    Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
-        if (selectedMode == CameraXMode.CONCURRENT) {
-            ConcurrentCameraView(
-                concurrentManager = concurrentManager,
-                lifecycleOwner = lifecycleOwner,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            // Single Primary Camera View
-            AndroidView(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, _, zoom, _ ->
-                            cameraXManager.setZoomRatio(zoomRatio * zoom)
+    LaunchedEffect(recordingState) {
+        if (recordingState is VideoRecordingState.Finalized) {
+            val uri = (recordingState as VideoRecordingState.Finalized).outputUri
+            val path = uri.path
+            val file = if (path != null) File(path) else null
+            if (file != null && file.exists()) {
+                val pubUri = CameraMediaStoreHelper.saveVideoToPublicMovies(context, file, file.name)
+                lastCapturedUri = pubUri ?: uri
+            } else {
+                lastCapturedUri = uri
+            }
+            Toast.makeText(context, "Saved video: $lastCapturedUri", Toast.LENGTH_SHORT).show()
+        } else if (recordingState is VideoRecordingState.Error) {
+            Toast.makeText(context, (recordingState as VideoRecordingState.Error).message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    UnifiedCameraScaffold(
+        engineTitle = "CameraX Suite",
+        currentMode = currentMode,
+        onModeChange = { newMode ->
+            if (recordingState is VideoRecordingState.Recording) {
+                cameraXManager.stopVideoRecording()
+            }
+            currentMode = newMode
+            if (newMode == UnifiedCameraMode.PRO) {
+                showProDrawer = true
+            }
+        },
+        availableModes = listOf(
+            UnifiedCameraMode.PHOTO,
+            UnifiedCameraMode.VIDEO,
+            UnifiedCameraMode.PRO,
+            UnifiedCameraMode.EXTENSIONS
+        ),
+        flashMode = when (flashMode) {
+            ImageCapture.FLASH_MODE_ON -> "ON"
+            ImageCapture.FLASH_MODE_OFF -> "OFF"
+            else -> "AUTO"
+        },
+        onCycleFlash = {
+            cameraXManager.cycleFlashMode()
+        },
+        onFlipCamera = {
+            primaryPreviewView?.surfaceProvider?.let { provider ->
+                cameraXManager.toggleCameraFacing(lifecycleOwner, provider)
+            }
+        },
+        recordingState = recordingState,
+        onPauseResumeRecording = {
+            if (recordingState is VideoRecordingState.Recording) {
+                cameraXManager.pauseVideoRecording()
+            } else if (recordingState is VideoRecordingState.Paused) {
+                cameraXManager.resumeVideoRecording()
+            }
+        },
+        zoomRatio = zoomRatio,
+        onZoomChange = { newZoom ->
+            cameraXManager.setZoomRatio(newZoom)
+        },
+        tapFocusOffset = tapFocusOffset,
+        onTapToFocus = { offset ->
+            tapFocusOffset = offset
+            primaryPreviewView?.meteringPointFactory?.let { factory ->
+                val point = factory.createPoint(offset.x, offset.y)
+                cameraXManager.tapToFocus(point)
+            }
+        },
+        detectedFaces = visionFaces,
+        lastCapturedUri = lastCapturedUri,
+        onThumbnailClick = {
+            lastCapturedUri?.let { uri ->
+                Toast.makeText(context, "Last captured: $uri", Toast.LENGTH_SHORT).show()
+            }
+        },
+        onShutterClick = {
+            when (currentMode) {
+                UnifiedCameraMode.VIDEO -> {
+                    if (recordingState is VideoRecordingState.Recording || recordingState is VideoRecordingState.Paused) {
+                        cameraXManager.stopVideoRecording()
+                    } else {
+                        val file = CameraIntentsHelper.createVideoFile(context)
+                        cameraXManager.startVideoRecording(file, recordAudio = recordAudio) { uri ->
+                            val pubUri = CameraMediaStoreHelper.saveVideoToPublicMovies(context, file, file.name)
+                            lastCapturedUri = pubUri ?: uri
                         }
                     }
-                    .pointerInput(Unit) {
-                        detectTapGestures { offset ->
-                            primaryPreviewView?.meteringPointFactory?.let { factory ->
-                                val point = factory.createPoint(offset.x, offset.y)
-                                cameraXManager.tapToFocus(point)
-                            }
+                }
+                UnifiedCameraMode.EXTENSIONS -> {
+                    val file = CameraIntentsHelper.createImageFile(context)
+                    extensionsManager.takePhoto(
+                        file,
+                        onSuccess = {
+                            lastCapturedFile = file
+                            val pubUri = CameraMediaStoreHelper.saveImageToPublicDcim(context, file.readBytes(), file.name)
+                            lastCapturedUri = pubUri ?: Uri.fromFile(file)
+                            Toast.makeText(context, "Captured with OEM Extension: ${file.name}", Toast.LENGTH_SHORT).show()
+                        },
+                        onError = { Toast.makeText(context, "Error: ${it.message}", Toast.LENGTH_SHORT).show() }
+                    )
+                }
+                else -> {
+                    val file = CameraIntentsHelper.createImageFile(context)
+                    cameraXManager.capturePhotoToFile(
+                        file,
+                        onSuccess = {
+                            lastCapturedFile = file
+                            val pubUri = CameraMediaStoreHelper.saveImageToPublicDcim(context, file.readBytes(), file.name)
+                            lastCapturedUri = pubUri ?: Uri.fromFile(file)
+                            Toast.makeText(context, "Captured: ${file.name}", Toast.LENGTH_SHORT).show()
+                        },
+                        onError = { Toast.makeText(context, "Error: ${it.message}", Toast.LENGTH_SHORT).show() }
+                    )
+                }
+            }
+        },
+        showProDrawer = showProDrawer,
+        onToggleProDrawer = { showProDrawer = !showProDrawer },
+        proDrawerContent = {
+            UnifiedCameraProDrawer(
+                iso = null,
+                isoRange = null,
+                onIsoChange = {},
+                exposureTimeNs = null,
+                exposureTimeRangeNs = null,
+                onExposureTimeChange = {},
+                exposureComp = exposureComp,
+                exposureCompRange = -4..4,
+                onExposureCompChange = {
+                    exposureComp = it
+                    cameraXManager.setExposureCompensation(it)
+                },
+                zoomRatio = zoomRatio,
+                maxZoomRatio = 10.0f,
+                onZoomRatioChange = {
+                    cameraXManager.setZoomRatio(it)
+                },
+                focusDistance = null,
+                onFocusDistanceChange = {},
+                selectedWbMode = "AUTO",
+                supportedWbModes = listOf("AUTO"),
+                onWbModeChange = {},
+                selectedSceneMode = null,
+                supportedSceneModes = emptyList(),
+                onSceneModeChange = {},
+                recordAudio = recordAudio,
+                onRecordAudioChange = { recordAudio = it },
+                onInspectExif = {
+                    lastCapturedFile?.let { f ->
+                        inspectedExif = CameraExifHelper.readExif(f)
+                        showExifDialog = true
+                    } ?: run {
+                        Toast.makeText(context, "Capture a photo first to view EXIF", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onClose = { showProDrawer = false }
+            )
+        },
+        extraOverlayContent = {
+            // Video Quality Selector Chips in VIDEO mode
+            if (currentMode == UnifiedCameraMode.VIDEO) {
+                Surface(
+                    modifier = Modifier
+                        .padding(top = 64.dp)
+                        .wrapContentWidth(),
+                    color = Color.Black.copy(alpha = 0.75f),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(modifier = Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(
+                            androidx.camera.video.Quality.HIGHEST to "AUTO",
+                            androidx.camera.video.Quality.UHD to "4K",
+                            androidx.camera.video.Quality.FHD to "1080P",
+                            androidx.camera.video.Quality.HD to "720P",
+                            androidx.camera.video.Quality.SD to "480P"
+                        ).forEach { (quality, label) ->
+                            FilterChip(
+                                selected = selectedVideoQualityName == label,
+                                onClick = {
+                                    selectedVideoQuality = quality
+                                    selectedVideoQualityName = label
+                                },
+                                label = { Text(label) }
+                            )
                         }
-                    },
+                    }
+                }
+            }
+
+            // Live Image Analysis HUD in PRO mode
+            if (currentMode == UnifiedCameraMode.PRO) {
+                Surface(
+                    modifier = Modifier
+                        .padding(top = 64.dp, start = 16.dp),
+                    color = Color.Black.copy(alpha = 0.75f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("CameraX Vision AI", style = MaterialTheme.typography.labelMedium, color = Color.Yellow)
+                        Text("FPS: ${String.format("%.1f", analysisStats.fps)}", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                        Text("Luminance: ${String.format("%.1f", analysisStats.averageLuminance)}", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                        visionDetectionText?.let {
+                            Text(it, color = Color.Green, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+
+            // OEM Extensions Filter Bar
+            if (currentMode == UnifiedCameraMode.EXTENSIONS) {
+                Surface(
+                    modifier = Modifier
+                        .padding(top = 64.dp)
+                        .wrapContentWidth(),
+                    color = Color.Black.copy(alpha = 0.75f),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(modifier = Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(
+                            selected = selectedExtension == ExtensionMode.NONE,
+                            onClick = { selectedExtension = ExtensionMode.NONE },
+                            label = { Text("None") }
+                        )
+                        FilterChip(
+                            selected = selectedExtension == ExtensionMode.HDR,
+                            onClick = { selectedExtension = ExtensionMode.HDR },
+                            enabled = availableExtensions.isHdrAvailable,
+                            label = { Text("HDR") }
+                        )
+                        FilterChip(
+                            selected = selectedExtension == ExtensionMode.NIGHT,
+                            onClick = { selectedExtension = ExtensionMode.NIGHT },
+                            enabled = availableExtensions.isNightAvailable,
+                            label = { Text("Night") }
+                        )
+                        FilterChip(
+                            selected = selectedExtension == ExtensionMode.BOKEH,
+                            onClick = { selectedExtension = ExtensionMode.BOKEH },
+                            enabled = availableExtensions.isBokeAvailable,
+                            label = { Text("Bokeh") }
+                        )
+                        FilterChip(
+                            selected = selectedExtension == ExtensionMode.FACE_RETOUCH,
+                            onClick = { selectedExtension = ExtensionMode.FACE_RETOUCH },
+                            enabled = availableExtensions.isFaceRetouchAvailable,
+                            label = { Text("Retouch") }
+                        )
+                    }
+                }
+            }
+        },
+        previewContent = {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     PreviewView(ctx).apply {
                         layoutParams = FrameLayout.LayoutParams(
@@ -163,384 +428,27 @@ fun CameraXView(
                         implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                     }.also {
                         primaryPreviewView = it
-                        when (selectedMode) {
-                            CameraXMode.PHOTO -> cameraXManager.bindUseCases(lifecycleOwner, it.surfaceProvider, enableAnalysis = false, enableVideo = false)
-                            CameraXMode.VIDEO -> cameraXManager.bindUseCases(lifecycleOwner, it.surfaceProvider, enableAnalysis = false, enableVideo = true)
-                            CameraXMode.ANALYSIS -> cameraXManager.bindUseCases(lifecycleOwner, it.surfaceProvider, enableAnalysis = true, enableVideo = false)
-                            CameraXMode.EXTENSIONS -> extensionsManager.bindExtensionUseCase(
+                        when (currentMode) {
+                            UnifiedCameraMode.PHOTO -> cameraXManager.bindUseCases(lifecycleOwner, it.surfaceProvider, enableAnalysis = false, enableVideo = false)
+                            UnifiedCameraMode.VIDEO -> cameraXManager.bindUseCases(lifecycleOwner, it.surfaceProvider, enableAnalysis = false, enableVideo = true)
+                            UnifiedCameraMode.PRO -> cameraXManager.bindUseCases(lifecycleOwner, it.surfaceProvider, enableAnalysis = true, enableVideo = false)
+                            UnifiedCameraMode.EXTENSIONS -> extensionsManager.bindExtensionUseCase(
                                 lifecycleOwner,
                                 it.surfaceProvider,
                                 if (lensFacing == CameraSelector.LENS_FACING_FRONT) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA,
                                 selectedExtension
                             )
-                            else -> {}
                         }
                     }
                 }
             )
         }
+    )
 
-        // Live Image Analysis Overlay HUD
-        if (selectedMode == CameraXMode.ANALYSIS) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(top = 72.dp, start = 16.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Column(modifier = Modifier.padding(8.dp)) {
-                    Text("Image Analysis Stats", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text("FPS: ${String.format("%.1f", analysisStats.fps)}", style = MaterialTheme.typography.bodySmall)
-                    Text("Luminance: ${String.format("%.1f", analysisStats.averageLuminance)}", style = MaterialTheme.typography.bodySmall)
-                    Text("Resolution: ${analysisStats.frameWidth}x${analysisStats.frameHeight}", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-
-        // OEM Extensions Selector Overlay
-        if (selectedMode == CameraXMode.EXTENSIONS) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 72.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Row(modifier = Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilterChip(
-                        selected = selectedExtension == ExtensionMode.NONE,
-                        onClick = { selectedExtension = ExtensionMode.NONE },
-                        label = { Text("None") }
-                    )
-                    FilterChip(
-                        selected = selectedExtension == ExtensionMode.HDR,
-                        onClick = { selectedExtension = ExtensionMode.HDR },
-                        enabled = availableExtensions.isHdrAvailable,
-                        label = { Text("HDR") }
-                    )
-                    FilterChip(
-                        selected = selectedExtension == ExtensionMode.NIGHT,
-                        onClick = { selectedExtension = ExtensionMode.NIGHT },
-                        enabled = availableExtensions.isNightAvailable,
-                        label = { Text("Night") }
-                    )
-                    FilterChip(
-                        selected = selectedExtension == ExtensionMode.BOKEH,
-                        onClick = { selectedExtension = ExtensionMode.BOKEH },
-                        enabled = availableExtensions.isBokeAvailable,
-                        label = { Text("Bokeh") }
-                    )
-                    FilterChip(
-                        selected = selectedExtension == ExtensionMode.FACE_RETOUCH,
-                        onClick = { selectedExtension = ExtensionMode.FACE_RETOUCH },
-                        enabled = availableExtensions.isFaceRetouchAvailable,
-                        label = { Text("Retouch") }
-                    )
-                }
-            }
-        }
-
-        // Top Control Bar (Facing, Flash, Torch, Zoom display)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-                .align(Alignment.TopCenter),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Flash toggle
-                IconButton(onClick = { cameraXManager.cycleFlashMode() }) {
-                    Icon(
-                        when (flashMode) {
-                            androidx.camera.core.ImageCapture.FLASH_MODE_ON -> Icons.Default.FlashOn
-                            androidx.camera.core.ImageCapture.FLASH_MODE_OFF -> Icons.Default.FlashOff
-                            else -> Icons.Default.FlashAuto
-                        },
-                        contentDescription = "Flash Mode"
-                    )
-                }
-
-                // Torch toggle
-                IconButton(onClick = { cameraXManager.toggleTorch() }) {
-                    Icon(
-                        if (torchEnabled) Icons.Default.Highlight else Icons.Default.FlashlightOff,
-                        contentDescription = "Torch",
-                        tint = if (torchEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                    )
-                }
-
-                Text(
-                    text = String.format("%.1fx", zoomRatio),
-                    style = MaterialTheme.typography.labelMedium
-                )
-
-                // Lens switch
-                IconButton(onClick = {
-                    primaryPreviewView?.surfaceProvider?.let { provider ->
-                        cameraXManager.toggleCameraFacing(lifecycleOwner, provider)
-                    }
-                }) {
-                    Icon(Icons.Default.FlipCameraAndroid, contentDescription = "Switch Camera")
-                }
-            }
-        }
-
-        // Bottom Dashboard (Mode Selector & Shutter Button)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .padding(16.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // Mode Selector Tabs
-                PrimaryScrollableTabRow(
-                    selectedTabIndex = selectedMode.ordinal,
-                    edgePadding = 8.dp,
-                    containerColor = Color.Transparent
-                ) {
-                    CameraXMode.values().forEach { mode ->
-                        Tab(
-                            selected = selectedMode == mode,
-                            onClick = { selectedMode = mode },
-                            text = { Text(mode.name) }
-                        )
-                    }
-                }
-
-                // Recording Status Display
-                if (selectedMode == CameraXMode.VIDEO && recordingState is VideoRecordingState.Recording) {
-                    val durationSecs = (recordingState as VideoRecordingState.Recording).durationMs / 1000
-                    Text(
-                        text = "Recording: ${durationSecs / 60}:${String.format("%02d", durationSecs % 60)}",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-
-                // Shutter / Action Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    when (selectedMode) {
-                        CameraXMode.VIDEO -> {
-                            val isRecording = recordingState is VideoRecordingState.Recording
-                            Button(
-                                onClick = {
-                                    if (isRecording) {
-                                        cameraXManager.stopVideoRecording()
-                                    } else {
-                                        val file = CameraIntentsHelper.createVideoFile(context)
-                                        cameraXManager.startVideoRecording(file) { uri ->
-                                            Toast.makeText(context, "Saved video: $uri", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                },
-                                shape = CircleShape,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                                ),
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Icon(
-                                    if (isRecording) Icons.Default.Stop else Icons.Default.Videocam,
-                                    contentDescription = "Record Video",
-                                    tint = Color.White
-                                )
-                            }
-                        }
-                        CameraXMode.EXTENSIONS -> {
-                            Button(
-                                onClick = {
-                                    val file = CameraIntentsHelper.createImageFile(context)
-                                    extensionsManager.takePhoto(
-                                        file,
-                                        onSuccess = { Toast.makeText(context, "Captured with Extension: ${file.name}", Toast.LENGTH_SHORT).show() },
-                                        onError = { Toast.makeText(context, "Error: ${it.message}", Toast.LENGTH_SHORT).show() }
-                                    )
-                                },
-                                shape = CircleShape,
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Icon(Icons.Default.CameraAlt, contentDescription = "Capture Extension Photo")
-                            }
-                        }
-                        else -> {
-                            Button(
-                                onClick = {
-                                    val file = CameraIntentsHelper.createImageFile(context)
-                                    cameraXManager.capturePhotoToFile(
-                                        file,
-                                        onSuccess = { Toast.makeText(context, "Captured: ${file.name}", Toast.LENGTH_SHORT).show() },
-                                        onError = { Toast.makeText(context, "Error: ${it.message}", Toast.LENGTH_SHORT).show() }
-                                    )
-                                },
-                                shape = CircleShape,
-                                modifier = Modifier.size(64.dp)
-                            ) {
-                                Icon(Icons.Default.CameraAlt, contentDescription = "Take Photo")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ConcurrentCameraView(
-    concurrentManager: CameraXConcurrentManager,
-    lifecycleOwner: LifecycleOwner,
-    modifier: Modifier = Modifier
-) {
-    val concurrentState by concurrentManager.state.collectAsState()
-    var backProvider by remember { mutableStateOf<Preview.SurfaceProvider?>(null) }
-    var frontProvider by remember { mutableStateOf<Preview.SurfaceProvider?>(null) }
-
-    LaunchedEffect(backProvider, frontProvider) {
-        val back = backProvider
-        val front = frontProvider
-        if (back != null && front != null) {
-            concurrentManager.startConcurrentStream(
-                lifecycleOwner = lifecycleOwner,
-                backSurfaceProvider = back,
-                frontSurfaceProvider = front
-            )
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            concurrentManager.stopConcurrentStream()
-        }
-    }
-
-    Box(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        PreviewView(ctx).apply {
-                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                            scaleType = PreviewView.ScaleType.FILL_CENTER
-                            post { backProvider = this.surfaceProvider }
-                        }
-                    }
-                )
-                Surface(
-                    modifier = Modifier.padding(8.dp).align(Alignment.TopStart),
-                    color = Color.Black.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(4.dp)
-                ) {
-                    Text("Back Camera", color = Color.White, modifier = Modifier.padding(4.dp), style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        PreviewView(ctx).apply {
-                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                            scaleType = PreviewView.ScaleType.FILL_CENTER
-                            post { frontProvider = this.surfaceProvider }
-                        }
-                    }
-                )
-                Surface(
-                    modifier = Modifier.padding(8.dp).align(Alignment.TopStart),
-                    color = Color.Black.copy(alpha = 0.6f),
-                    shape = RoundedCornerShape(4.dp)
-                ) {
-                    Text("Front Camera", color = Color.White, modifier = Modifier.padding(4.dp), style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
-
-        when (val s = concurrentState) {
-            is ConcurrentCameraState.Unsupported -> {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth(0.9f)
-                        .align(Alignment.Center),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f),
-                    shape = RoundedCornerShape(16.dp),
-                    tonalElevation = 8.dp
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Text(
-                            text = "Dual Camera Unsupported",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            text = s.reason,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-            is ConcurrentCameraState.Error -> {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth(0.9f)
-                        .align(Alignment.Center),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f),
-                    shape = RoundedCornerShape(16.dp),
-                    tonalElevation = 8.dp
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.ErrorOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Text(
-                            text = "Dual Camera Error",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            text = s.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-            else -> {}
-        }
+    if (showExifDialog && inspectedExif != null) {
+        ExifInspectorDialog(
+            metadata = inspectedExif!!,
+            onDismiss = { showExifDialog = false }
+        )
     }
 }

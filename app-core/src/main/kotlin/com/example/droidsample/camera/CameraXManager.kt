@@ -113,7 +113,9 @@ class CameraXManager(private val context: Context) {
         lifecycleOwner: LifecycleOwner,
         surfaceProvider: Preview.SurfaceProvider,
         enableAnalysis: Boolean = true,
-        enableVideo: Boolean = false
+        enableVideo: Boolean = false,
+        videoQuality: Quality = Quality.HIGHEST,
+        customAnalyzer: ImageAnalysis.Analyzer? = null
     ) {
         val provider = cameraProvider ?: return
 
@@ -148,7 +150,11 @@ class CameraXManager(private val context: Context) {
                 .build()
                 .also { analysis ->
                     analysis.setAnalyzer(cameraExecutor) { imageProxy ->
-                        processImageAnalysis(imageProxy)
+                        if (customAnalyzer != null) {
+                            customAnalyzer.analyze(imageProxy)
+                        } else {
+                            processImageAnalysis(imageProxy)
+                        }
                     }
                 }
             useCasesToBind.add(imageAnalysisUseCase!!)
@@ -156,16 +162,9 @@ class CameraXManager(private val context: Context) {
 
         // 5. VideoCapture Use Case
         if (enableVideo) {
-            val recorder = Recorder.Builder()
-                .setQualitySelector(
-                    QualitySelector.from(
-                        Quality.HIGHEST,
-                        FallbackStrategy.higherQualityOrLowerThan(Quality.SD)
-                    )
-                )
-                .build()
-            videoCaptureUseCase = VideoCapture.withOutput(recorder)
-            useCasesToBind.add(videoCaptureUseCase!!)
+            val videoCapture = CameraXVideoQualityHelper.buildVideoCapture(videoQuality)
+            videoCaptureUseCase = videoCapture
+            useCasesToBind.add(videoCapture)
         }
 
         try {
@@ -261,6 +260,14 @@ class CameraXManager(private val context: Context) {
         val target = !_torchEnabled.value
         camera?.cameraControl?.enableTorch(target)
     }
+
+    fun setTorch(enabled: Boolean) {
+        camera?.cameraControl?.enableTorch(enabled)
+    }
+
+    fun getCameraControl(): CameraControl? = camera?.cameraControl
+
+    fun getCameraInfo(): CameraInfo? = camera?.cameraInfo
 
     /**
      * Adjusts linear zoom (0.0f to 1.0f).

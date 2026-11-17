@@ -16,6 +16,8 @@
 
 #include <string>
 #include <vector>
+#include <map>
+#include <functional>
 #include <mutex>
 #include <memory>
 #include <chrono>
@@ -24,6 +26,14 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+struct NativeFaceRect {
+    int32_t left = 0;
+    int32_t top = 0;
+    int32_t right = 0;
+    int32_t bottom = 0;
+    int32_t score = 0;
+};
 
 struct NativeCameraMetadataInfo {
     std::string cameraId;
@@ -45,6 +55,15 @@ struct NativeCameraMetadataInfo {
     std::vector<int32_t> supportedAfModes;
     std::vector<int32_t> supportedAeModes;
     std::vector<int32_t> supportedAwbModes;
+
+    // Extended characteristics
+    std::vector<float> lensIntrinsicCalibration; // [fx, fy, cx, cy, s] (5 floats)
+    std::vector<float> lensDistortion;           // [k1, k2, k3, p1, p2] (5 floats)
+    float sensorPhysicalWidthMm = 0.0f;
+    float sensorPhysicalHeightMm = 0.0f;
+    int32_t pixelArrayWidth = 0;
+    int32_t pixelArrayHeight = 0;
+    std::vector<std::string> physicalCameraIds;
 };
 
 struct NativeCameraStats {
@@ -54,6 +73,8 @@ struct NativeCameraStats {
     int64_t droppedFrames = 0;
     int64_t lastExposureDurationNs = 0;
     int32_t lastIso = 0;
+    std::vector<float> luminanceHistogram;      // 64 bins normalized
+    std::vector<NativeFaceRect> faceRectangles; // Bounding boxes of detected faces
 };
 
 struct NativeControlSettings {
@@ -67,6 +88,13 @@ struct NativeControlSettings {
     int32_t exposureCompensation = 0;
     float zoomRatio = 1.0f;
     bool oisEnabled = false;
+
+    // Extended ISP Controls
+    int32_t colorEffect = ACAMERA_CONTROL_EFFECT_MODE_OFF;
+    bool videoStabilization = false;
+    int32_t noiseReductionMode = ACAMERA_NOISE_REDUCTION_MODE_FAST;
+    int32_t edgeMode = ACAMERA_EDGE_MODE_FAST;
+    int32_t faceDetectMode = ACAMERA_STATISTICS_FACE_DETECT_MODE_OFF;
 };
 
 class CameraEngine {
@@ -88,9 +116,18 @@ public:
     bool UpdateControls(const NativeControlSettings& settings);
     bool TriggerAf(bool cancel);
     bool CaptureStill();
+    bool SetTorchMode(const std::string& cameraId, bool enabled);
     std::vector<uint8_t> GetLatestCapturedImage();
     NativeCameraStats GetCaptureStats();
+    std::vector<float> GetLuminanceHistogram();
+    std::vector<NativeFaceRect> GetFaceRectangles();
     void CloseCamera();
+
+    // Availability callbacks & state
+    void OnCameraAvailable(const char* cameraId);
+    void OnCameraUnavailable(const char* cameraId);
+    void SetAvailabilityCallback(std::function<void(const std::string&, bool)> callback);
+    std::map<std::string, bool> GetCameraAvailability();
 
     // Callbacks from NDK
     void OnDeviceDisconnected(ACameraDevice* device);
@@ -115,14 +152,22 @@ private:
 
     ACameraOutputTarget* mPreviewTarget = nullptr;
     ACameraOutputTarget* mImageReaderTarget = nullptr;
+    ACameraOutputTarget* mYuvReaderTarget = nullptr;
 
     ANativeWindow* mPreviewWindow = nullptr;
-    AImageReader* mImageReader = nullptr;
+    AImageReader* mImageReader = nullptr;         // JPEG Still Capture
     ANativeWindow* mImageReaderWindow = nullptr;
+    AImageReader* mYuvImageReader = nullptr;      // YUV 420 888 Multi-Plane Processing
+    ANativeWindow* mYuvImageReaderWindow = nullptr;
 
     ACaptureSessionOutputContainer* mOutputContainer = nullptr;
     ACaptureSessionOutput* mPreviewSessionOutput = nullptr;
     ACaptureSessionOutput* mImageReaderSessionOutput = nullptr;
+    ACaptureSessionOutput* mYuvSessionOutput = nullptr;
+
+    ACameraManager_AvailabilityCallbacks mAvailabilityCallbacks;
+    std::map<std::string, bool> mCameraAvailability;
+    std::function<void(const std::string&, bool)> mAvailabilityCallback;
 
     int32_t mActiveArrayWidth = 4000;
     int32_t mActiveArrayHeight = 3000;
