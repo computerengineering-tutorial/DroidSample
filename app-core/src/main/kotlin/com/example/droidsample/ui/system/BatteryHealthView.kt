@@ -1,5 +1,8 @@
 package com.example.droidsample.ui.system
 
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -29,14 +32,19 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -246,6 +254,136 @@ fun BatteryHealthView(modifier: Modifier = Modifier) {
                 ) {
                     Text("Device Idle Mode (Doze Active)")
                     ModeStatusBadge(active = batterySnapshot.isDeviceIdleMode)
+                }
+            }
+        }
+
+        // Sticky Intent & Raw Decoder Card
+        BatteryIntentDecoderCard(batterySnapshot = batterySnapshot)
+    }
+}
+
+/**
+ * Interactive decoder card that parses the live sticky [Intent.ACTION_BATTERY_CHANGED]
+ * broadcast using [PowerBatteryManager.parseBatteryIntent] and exposes the pure
+ * conversion helpers ([PowerBatteryManager.calculatePercentage],
+ * [PowerBatteryManager.convertTemperature], [PowerBatteryManager.parseHealth],
+ * and [PowerBatteryManager.parsePlugged]).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BatteryIntentDecoderCard(batterySnapshot: BatterySnapshot) {
+    val context = LocalContext.current
+    var decodedSnapshot by remember { mutableStateOf<BatterySnapshot?>(null) }
+    var selectedHealthCode by remember { mutableIntStateOf(BatteryManager.BATTERY_HEALTH_GOOD) }
+    var selectedPluggedCode by remember { mutableIntStateOf(BatteryManager.BATTERY_PLUGGED_USB) }
+
+    val computedPercentage = remember(batterySnapshot.level, batterySnapshot.scale) {
+        PowerBatteryManager.calculatePercentage(batterySnapshot.level, batterySnapshot.scale)
+    }
+    val rawTempTenths = remember(batterySnapshot.temperatureCelsius) {
+        (batterySnapshot.temperatureCelsius * 10).toInt()
+    }
+    val convertedTemp = remember(rawTempTenths) {
+        PowerBatteryManager.convertTemperature(rawTempTenths)
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Sticky Intent & Raw Decoder",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedButton(
+                    onClick = {
+                        val stickyIntent = context.registerReceiver(
+                            null,
+                            IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+                        )
+                        decodedSnapshot = PowerBatteryManager.parseBatteryIntent(context, stickyIntent)
+                    }
+                ) {
+                    Text("Parse Sticky Intent")
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "calculatePercentage(${batterySnapshot.level}, ${batterySnapshot.scale}) = $computedPercentage%",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "convertTemperature($rawTempTenths) = $convertedTemp °C",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            decodedSnapshot?.let { parsed ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Parsed Snapshot: ${parsed.percentage}% • ${parsed.pluggedSource} • ${parsed.health} • ${parsed.voltageMv} mV",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "Health Code Decoder: ${PowerBatteryManager.parseHealth(selectedHealthCode)}",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    "Good" to BatteryManager.BATTERY_HEALTH_GOOD,
+                    "Overheat" to BatteryManager.BATTERY_HEALTH_OVERHEAT,
+                    "Dead" to BatteryManager.BATTERY_HEALTH_DEAD,
+                    "Over Voltage" to BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE,
+                    "Cold" to BatteryManager.BATTERY_HEALTH_COLD
+                ).forEach { (label, code) ->
+                    FilterChip(
+                        selected = selectedHealthCode == code,
+                        onClick = { selectedHealthCode = code },
+                        label = { Text(label) }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Plugged Code Decoder: ${PowerBatteryManager.parsePlugged(selectedPluggedCode)}",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    "Unplugged" to 0,
+                    "AC" to BatteryManager.BATTERY_PLUGGED_AC,
+                    "USB" to BatteryManager.BATTERY_PLUGGED_USB,
+                    "Wireless" to BatteryManager.BATTERY_PLUGGED_WIRELESS
+                ).forEach { (label, code) ->
+                    FilterChip(
+                        selected = selectedPluggedCode == code,
+                        onClick = { selectedPluggedCode = code },
+                        label = { Text(label) }
+                    )
                 }
             }
         }

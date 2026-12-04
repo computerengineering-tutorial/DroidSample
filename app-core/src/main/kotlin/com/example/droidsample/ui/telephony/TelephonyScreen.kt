@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SignalCellularAlt
@@ -42,8 +43,10 @@ import com.example.droidsample.telephony.CellularNetworkManager
 import com.example.droidsample.telephony.CellularSignalInfo
 import com.example.droidsample.telephony.PhoneNumberHelper
 import com.example.droidsample.telephony.RestrictedTelephonyAuditor
+import com.example.droidsample.telephony.SimSubscriptionData
 import com.example.droidsample.telephony.SubscriptionInfoManager
 import com.example.droidsample.telephony.SubscriptionsState
+import com.example.droidsample.telephony.TelephonyCapabilitiesInspector
 import com.example.droidsample.telephony.TelephonySecurityReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -54,9 +57,10 @@ import kotlinx.coroutines.withContext
  */
 enum class TelephonyTab(val title: String) {
     SIM_CARDS("SIM Cards"),
-    CELLULAR_SIGNAL("Cellular & Towers"),
-    PHONE_NUMBER("Phone Number"),
-    SECURITY_AUDIT("Security Audit")
+    CELLULAR_SIGNAL("Signal"),
+    PHONE_NUMBER("Numbers"),
+    CAPABILITIES("Modem"),
+    SECURITY_AUDIT("Security")
 }
 
 /**
@@ -76,9 +80,14 @@ fun TelephonyScreen(
     val networkManager = remember { CellularNetworkManager(context) }
     val cellScanner = remember { CellInfoScanner(context) }
     val auditor = remember { RestrictedTelephonyAuditor(context) }
+    val capabilitiesInspector = remember { TelephonyCapabilitiesInspector(context) }
 
     // State bindings
     var subscriptionsState by remember { mutableStateOf(subscriptionManager.getSubscriptionsState()) }
+    var opportunisticSubscriptions by remember { mutableStateOf<List<SimSubscriptionData>>(emptyList()) }
+    var accessibleSubscriptions by remember { mutableStateOf(subscriptionManager.getAccessibleSubscriptions()) }
+    var hasPhoneStatePermission by remember { mutableStateOf(subscriptionManager.hasReadPhoneStatePermission()) }
+    var hasPhoneNumbersPermission by remember { mutableStateOf(subscriptionManager.hasReadPhoneNumbersPermission()) }
     var signalInfo by remember { mutableStateOf(networkManager.getCurrentSignalInfo()) }
     var cellScanResult by remember { mutableStateOf(CellScanResult()) }
     var isScanningTowers by remember { mutableStateOf(false) }
@@ -93,13 +102,67 @@ fun TelephonyScreen(
         PhoneNumberHelper.getLine1Number(context, defaultSubId)
     }
 
+    // Capabilities Inspector state
+    var capabilitiesSnapshot by remember {
+        mutableStateOf(capabilitiesInspector.inspectCapabilities(defaultSubId))
+    }
+    var hasTelephonyHardware by remember { mutableStateOf(capabilitiesInspector.hasTelephonyHardware()) }
+    var hasInspectorPhoneStatePerm by remember { mutableStateOf(capabilitiesInspector.hasReadPhoneStatePermission()) }
+    var carrierRestrictionStatus by remember { mutableStateOf("Checking...") }
+    var subscriptionScopedOperator by remember { mutableStateOf<String?>(null) }
+    var slotModemStates by remember { mutableStateOf<Map<Int, Boolean>>(emptyMap()) }
+
+    fun refreshCapabilities(subId: Int?) {
+        val snap = capabilitiesInspector.inspectCapabilities(subId)
+        capabilitiesSnapshot = snap
+        hasTelephonyHardware = capabilitiesInspector.hasTelephonyHardware()
+        hasInspectorPhoneStatePerm = capabilitiesInspector.hasReadPhoneStatePermission()
+        val scopedTm = subId?.let { capabilitiesInspector.forSubscription(it) }
+        subscriptionScopedOperator = scopedTm?.simOperatorName?.takeIf { it.isNotBlank() }
+            ?: scopedTm?.networkOperatorName?.takeIf { it.isNotBlank() }
+        slotModemStates = (0 until snap.activeModemCount.coerceAtLeast(1)).associateWith { slot ->
+            capabilitiesInspector.isModemEnabledForSlot(slot)
+        }
+        capabilitiesInspector.queryCarrierRestrictionStatus { status ->
+            carrierRestrictionStatus = status
+        }
+    }
+
+    fun refreshSubscriptions() {
+        subscriptionsState = subscriptionManager.getSubscriptionsState()
+        accessibleSubscriptions = subscriptionManager.getAccessibleSubscriptions()
+        hasPhoneStatePermission = subscriptionManager.hasReadPhoneStatePermission()
+        hasPhoneNumbersPermission = subscriptionManager.hasReadPhoneNumbersPermission()
+    }
+
+    val subscriptionDetailsById = remember(subscriptionsState, opportunisticSubscriptions, accessibleSubscriptions) {
+        val allSubs = subscriptionsState.activeSubscriptions + opportunisticSubscriptions + accessibleSubscriptions
+        allSubs.distinctBy { it.subscriptionId }.associate { sim ->
+            val subId = sim.subscriptionId
+            val resolvedSlot = subscriptionManager.getSlotIndexForSubscription(subId)
+            val slotSubIds = if (resolvedSlot >= 0) {
+                subscriptionManager.getSubscriptionIdsForSlot(resolvedSlot)
+            } else {
+                emptyList()
+            }
+            subId to SimSubscriptionDetails(
+                isActive = subscriptionManager.isSubscriptionActive(subId),
+                isValidAndUsable = subscriptionManager.isSubscriptionIdValidAndUsable(subId),
+                resolvedSlotIndex = resolvedSlot,
+                slotSubscriptionIds = slotSubIds,
+                plans = subscriptionManager.getSubscriptionPlansForId(subId)
+            )
+        }
+    }
+
     // Permission launcher for Telephony & Location permissions
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
-        subscriptionsState = subscriptionManager.getSubscriptionsState()
+        refreshSubscriptions()
         signalInfo = networkManager.getCurrentSignalInfo()
         securityReport = auditor.auditRestrictedIdentifiers()
+        refreshCapabilities(subscriptionsState.activeSubscriptions.firstOrNull()?.subscriptionId)
 
         // Scan towers after permission granted
         coroutineScope.launch {
@@ -114,6 +177,14 @@ fun TelephonyScreen(
         launch {
             subscriptionManager.subscriptionsFlow().collect { state ->
                 subscriptionsState = state
+                accessibleSubscriptions = subscriptionManager.getAccessibleSubscriptions()
+                hasPhoneStatePermission = subscriptionManager.hasReadPhoneStatePermission()
+                hasPhoneNumbersPermission = subscriptionManager.hasReadPhoneNumbersPermission()
+            }
+        }
+        launch {
+            subscriptionManager.opportunisticSubscriptionsFlow().collect { list ->
+                opportunisticSubscriptions = list
             }
         }
         launch {
@@ -121,12 +192,19 @@ fun TelephonyScreen(
                 signalInfo = info
             }
         }
+        launch {
+            refreshCapabilities(defaultSubId)
+        }
         // Initial scan of cell towers in background
         launch {
             isScanningTowers = true
             cellScanResult = withContext(Dispatchers.IO) { cellScanner.scanCellTowers() }
             isScanningTowers = false
         }
+    }
+
+    LaunchedEffect(defaultSubId) {
+        refreshCapabilities(defaultSubId)
     }
 
     fun requestAllTelephonyPermissions() {
@@ -192,6 +270,7 @@ fun TelephonyScreen(
                                 TelephonyTab.SIM_CARDS -> Icon(Icons.Default.SimCard, contentDescription = null)
                                 TelephonyTab.CELLULAR_SIGNAL -> Icon(Icons.Default.SignalCellularAlt, contentDescription = null)
                                 TelephonyTab.PHONE_NUMBER -> Icon(Icons.Default.Phone, contentDescription = null)
+                                TelephonyTab.CAPABILITIES -> Icon(Icons.Default.Info, contentDescription = null)
                                 TelephonyTab.SECURITY_AUDIT -> Icon(Icons.Default.Security, contentDescription = null)
                             }
                         }
@@ -205,10 +284,13 @@ fun TelephonyScreen(
                     TelephonyTab.SIM_CARDS -> {
                         SimCardsView(
                             subscriptionsState = subscriptionsState,
-                            onRefresh = {
-                                subscriptionsState = subscriptionManager.getSubscriptionsState()
-                            },
-                            onRequestPermission = ::requestAllTelephonyPermissions
+                            onRefresh = { refreshSubscriptions() },
+                            onRequestPermission = ::requestAllTelephonyPermissions,
+                            opportunisticSubscriptions = opportunisticSubscriptions,
+                            accessibleSubscriptions = accessibleSubscriptions,
+                            hasPhoneStatePermission = hasPhoneStatePermission,
+                            hasPhoneNumbersPermission = hasPhoneNumbersPermission,
+                            subscriptionDetailsById = subscriptionDetailsById
                         )
                     }
                     TelephonyTab.CELLULAR_SIGNAL -> {
@@ -230,6 +312,17 @@ fun TelephonyScreen(
                         PhoneNumberView(
                             deviceLine1Number = deviceLine1,
                             detectedCountryIso = detectedCountryIso
+                        )
+                    }
+                    TelephonyTab.CAPABILITIES -> {
+                        TelephonyCapabilitiesView(
+                            snapshot = capabilitiesSnapshot,
+                            hasTelephonyHardware = hasTelephonyHardware,
+                            hasReadPhoneStatePermission = hasInspectorPhoneStatePerm,
+                            slotModemStates = slotModemStates,
+                            carrierRestrictionStatus = carrierRestrictionStatus,
+                            subscriptionScopedOperator = subscriptionScopedOperator,
+                            onRefresh = { refreshCapabilities(defaultSubId) }
                         )
                     }
                     TelephonyTab.SECURITY_AUDIT -> {

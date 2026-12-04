@@ -116,13 +116,13 @@ private fun RealTimeSpeedCards(rate: RealTimeTrafficRate) {
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = rate.rxSpeedFormatted,
+                    text = TrafficStatsHelper.formatBytesPerSecond(rate.rxBytesPerSec),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 Text(
-                    text = "System RX Rate",
+                    text = "${TrafficStatsHelper.formatBitsPerSecond(rate.rxBytesPerSec * 8)} • System RX",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
                 )
@@ -162,13 +162,13 @@ private fun RealTimeSpeedCards(rate: RealTimeTrafficRate) {
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = rate.txSpeedFormatted,
+                    text = TrafficStatsHelper.formatBytesPerSecond(rate.txBytesPerSec),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 Text(
-                    text = "System TX Rate",
+                    text = "${TrafficStatsHelper.formatBitsPerSecond(rate.txBytesPerSec * 8)} • System TX",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
                 )

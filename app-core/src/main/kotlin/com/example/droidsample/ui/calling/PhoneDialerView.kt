@@ -1,9 +1,10 @@
 package com.example.droidsample.ui.calling
 
 import android.Manifest
-import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.telecom.Call
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,6 +13,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,7 +50,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,23 +58,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.droidsample.calling.AppInCallService
 import com.example.droidsample.calling.CallState
 import com.example.droidsample.calling.CallStateInfo
 import com.example.droidsample.calling.CallStateMonitor
 import com.example.droidsample.calling.CallTriggerHelper
+import com.example.droidsample.calling.CurrentInCallInfo
+import com.example.droidsample.calling.InCallActivity
 import com.example.droidsample.calling.InCallManager
+import com.example.droidsample.calling.InCallScreen
+import com.example.droidsample.calling.InCallSessionState
 import com.example.droidsample.calling.TelecomManagerHelper
 import kotlinx.coroutines.flow.flowOf
 
 /**
  * Interactive phone dialer with DTMF tone playback, live call-state monitoring, and dial/direct-call actions.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PhoneDialerView(
     modifier: Modifier = Modifier
@@ -152,6 +161,10 @@ fun PhoneDialerView(
             Toast.makeText(context, "CALL_PHONE permission is required for direct calling", Toast.LENGTH_LONG).show()
         }
     }
+
+    val hasCallLogPerm = remember(callStateInfo) { callStateMonitor.hasCallLogPermission() }
+    val inCallInfo: CurrentInCallInfo? by InCallManager.currentCall.collectAsState()
+    var showEmbeddedInCallPreview by remember { mutableStateOf(false) }
 
     val scrollState = rememberScrollState()
 
@@ -272,6 +285,11 @@ fun PhoneDialerView(
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium
                     )
+                    Text(
+                        text = "Call Log Permission: ${if (hasCallLogPerm) "Granted" else "Missing"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
@@ -313,6 +331,15 @@ fun PhoneDialerView(
                     )
                 }
             }
+        }
+
+        if (inputNumber.isNotBlank()) {
+            Text(
+                text = "URI: ${CallTriggerHelper.createTelUri(inputNumber)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
 
         Spacer(modifier = Modifier.height(20.dp))
@@ -404,7 +431,145 @@ fun PhoneDialerView(
             }
         }
 
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedButton(
+            onClick = {
+                if (inputNumber.isNotBlank()) {
+                    val accountHandle = TelecomManagerHelper.getDefaultOutgoingPhoneAccount(context)
+                    CallTriggerHelper.placeTelecomCall(context, inputNumber, accountHandle).onFailure {
+                        Toast.makeText(context, "Telecom placeCall failed: ${it.message}", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    Toast.makeText(context, "Please enter a phone number first", Toast.LENGTH_SHORT).show()
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(Icons.Default.PhoneInTalk, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Place Call via TelecomManager")
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        InCallSessionCard(
+            callInfo = inCallInfo,
+            onPreviewDialog = {
+                if (inCallInfo == null) {
+                    val num = inputNumber.ifBlank { "+1 (555) 019-2834" }
+                    InCallManager.startSimulatedCall(context, num, "Embedded In-Call Preview", true)
+                }
+                showEmbeddedInCallPreview = true
+            },
+            onLaunchActivity = {
+                val intent = Intent(context, InCallActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                runCatching { context.startActivity(intent) }
+                    .onFailure { Toast.makeText(context, "Unable to open InCallActivity: ${it.message}", Toast.LENGTH_SHORT).show() }
+            }
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        TelecomDiagnosticsCard(numberToCheck = inputNumber)
+
         Spacer(modifier = Modifier.height(24.dp))
+    }
+
+    if (showEmbeddedInCallPreview) {
+        Dialog(
+            onDismissRequest = { showEmbeddedInCallPreview = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            InCallScreen(onFinish = { showEmbeddedInCallPreview = false })
+        }
+    }
+}
+
+/**
+ * Displays live [InCallManager] session state ([CurrentInCallInfo], [InCallSessionState])
+ * and interactive call controls for [AppInCallService] / [InCallActivity] testing.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun InCallSessionCard(
+    callInfo: CurrentInCallInfo?,
+    onPreviewDialog: () -> Unit,
+    onLaunchActivity: () -> Unit
+) {
+    val activeService: AppInCallService? = null
+    val activeTelecomCall: Call? = null
+
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "In-Call Session Controller (${AppInCallService::class.java.simpleName})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+
+            val stateLabel = callInfo?.state?.name ?: InCallSessionState.IDLE.name
+            Text(
+                text = if (callInfo != null) {
+                    "${callInfo.displayName} (${callInfo.number}) • $stateLabel • Muted=${callInfo.isMuted}"
+                } else {
+                    "State: $stateLabel (no active system or simulated call)"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                AssistChip(onClick = { InCallManager.answerCall() }, label = { Text("Answer") })
+                AssistChip(onClick = { InCallManager.rejectCall() }, label = { Text("Reject") })
+                AssistChip(onClick = { InCallManager.toggleHold() }, label = { Text("Hold/Resume") })
+                AssistChip(
+                    onClick = { InCallManager.setMute(!(callInfo?.isMuted ?: false)) },
+                    label = { Text(if (callInfo?.isMuted == true) "Unmute" else "Mute") }
+                )
+                AssistChip(onClick = { InCallManager.playDtmf('1') }, label = { Text("DTMF 1") })
+                AssistChip(onClick = { InCallManager.disconnectCall() }, label = { Text("Disconnect") })
+                AssistChip(
+                    onClick = {
+                        if (activeService != null) {
+                            InCallManager.registerService(activeService)
+                            InCallManager.unregisterService()
+                        }
+                        if (activeTelecomCall != null) {
+                            InCallManager.onCallAdded(activeTelecomCall)
+                            InCallManager.onCallRemoved(activeTelecomCall)
+                        }
+                        InCallManager.clearCall()
+                    },
+                    label = { Text("Clear") }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(onClick = onPreviewDialog, modifier = Modifier.weight(1f)) {
+                    Text("Inline InCallScreen", style = MaterialTheme.typography.labelSmall)
+                }
+                OutlinedButton(onClick = onLaunchActivity, modifier = Modifier.weight(1f)) {
+                    Text("Open InCallActivity", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
     }
 }
 

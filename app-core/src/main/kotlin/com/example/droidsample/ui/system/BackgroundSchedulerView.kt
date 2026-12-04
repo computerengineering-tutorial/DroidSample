@@ -1,5 +1,6 @@
 package com.example.droidsample.ui.system
 
+import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -51,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.work.NetworkType
 import com.example.droidsample.system.AlarmManagerHelper
+import com.example.droidsample.system.AlarmReceiver
+import com.example.droidsample.system.SampleBackgroundWorker
 import com.example.droidsample.system.WorkSchedulerConstraints
 import com.example.droidsample.system.WorkSchedulerHelper
 
@@ -84,6 +88,10 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
     val oneTimeWorkInfos by WorkSchedulerHelper.getWorkInfosByTagFlow(
         context,
         WorkSchedulerHelper.TAG_ONE_TIME_SYNC
+    ).collectAsStateWithLifecycle(initialValue = emptyList())
+    val periodicWorkInfos by WorkSchedulerHelper.getWorkInfosByTagFlow(
+        context,
+        WorkSchedulerHelper.TAG_PERIODIC_SYNC
     ).collectAsStateWithLifecycle(initialValue = emptyList())
 
     Column(
@@ -225,6 +233,36 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            WorkSchedulerHelper.cancelWorkByTag(
+                                context,
+                                WorkSchedulerHelper.TAG_ONE_TIME_SYNC
+                            )
+                            Toast.makeText(context, "One-time work canceled by tag", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel One-Time")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            WorkSchedulerHelper.cancelPeriodicWork(context)
+                            Toast.makeText(context, "Periodic work canceled", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel Periodic")
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 OutlinedButton(
                     onClick = {
                         WorkSchedulerHelper.cancelAll(context)
@@ -243,20 +281,31 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
         ElevatedCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Active One-Time Workers (${oneTimeWorkInfos.size})",
+                    text = "Active Workers (${SampleBackgroundWorker::class.java.simpleName})",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
+                Text(
+                    text = "One-Time: ${oneTimeWorkInfos.size} • Periodic: ${periodicWorkInfos.size}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(modifier = Modifier.height(8.dp))
 
-                if (oneTimeWorkInfos.isEmpty()) {
+                val combinedWorkInfos = remember(oneTimeWorkInfos, periodicWorkInfos) {
+                    (oneTimeWorkInfos + periodicWorkInfos).distinctBy { it.id }
+                }
+
+                if (combinedWorkInfos.isEmpty()) {
                     Text(
-                        text = "No one-time workers currently tracked.",
+                        text = "No workers currently tracked.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
-                    oneTimeWorkInfos.take(5).forEach { info ->
+                    combinedWorkInfos.take(5).forEach { info ->
+                        val progress = info.progress.getInt(SampleBackgroundWorker.KEY_PROGRESS, 0)
+                        val outputResult = info.outputData.getString(SampleBackgroundWorker.KEY_OUTPUT_RESULT)
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -264,36 +313,55 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             shape = MaterialTheme.shapes.small
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(8.dp)
                             ) {
-                                Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "ID: ${info.id.toString().take(8)}...",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Run attempt: ${info.runAttemptCount}",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     Text(
-                                        text = "ID: ${info.id.toString().take(8)}...",
+                                        text = info.state.name,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        color = when (info.state.name) {
+                                            "SUCCEEDED" -> MaterialTheme.colorScheme.primary
+                                            "RUNNING" -> MaterialTheme.colorScheme.tertiary
+                                            "FAILED" -> MaterialTheme.colorScheme.error
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
                                     )
+                                }
+                                if (progress > 0 && info.state.name == "RUNNING") {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    LinearProgressIndicator(
+                                        progress = { progress / 100f },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                if (!outputResult.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Run attempt: ${info.runAttemptCount}",
+                                        text = outputResult,
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Text(
-                                    text = info.state.name,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = when (info.state.name) {
-                                        "SUCCEEDED" -> MaterialTheme.colorScheme.primary
-                                        "RUNNING" -> MaterialTheme.colorScheme.tertiary
-                                        "FAILED" -> MaterialTheme.colorScheme.error
-                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
                             }
                         }
                     }
@@ -405,6 +473,29 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
                     Icon(Icons.Default.AlarmOff, contentDescription = null)
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Cancel Alarms")
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        val receiverIntent = Intent(context, AlarmReceiver::class.java).apply {
+                            action = AlarmManagerHelper.ACTION_ALARM_TRIGGERED
+                            putExtra(AlarmManagerHelper.EXTRA_ALARM_ID, 999)
+                            putExtra(AlarmManagerHelper.EXTRA_ALARM_LABEL, "Manual AlarmReceiver Test")
+                        }
+                        context.sendBroadcast(receiverIntent)
+                        Toast.makeText(
+                            context,
+                            "Dispatched test broadcast to ${AlarmReceiver::class.java.simpleName}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Trigger ${AlarmReceiver::class.java.simpleName} Now")
                 }
             }
         }

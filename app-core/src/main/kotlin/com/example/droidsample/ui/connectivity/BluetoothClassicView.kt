@@ -1,9 +1,14 @@
 package com.example.droidsample.ui.connectivity
 
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothProfile
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,10 +58,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.droidsample.connectivity.BluetoothAdapterCapabilities
 import com.example.droidsample.connectivity.BluetoothAdapterStatus
 import com.example.droidsample.connectivity.BluetoothClassicManager
+import com.example.droidsample.connectivity.BluetoothDeviceKind
+import com.example.droidsample.connectivity.BluetoothScanMode
 import com.example.droidsample.connectivity.ClassicDeviceInfo
 import com.example.droidsample.connectivity.DeviceBondStatus
+import java.util.UUID
 
 /** Displays the Classic Bluetooth management view with adapter status, discovery controls, and paired/discovered device lists. */
 @Composable
@@ -68,8 +78,13 @@ fun BluetoothClassicView(
     val pairedDevices by classicManager.pairedDevices.collectAsState()
     val discoveredDevices by classicManager.discoveredDevices.collectAsState()
     val lastError by classicManager.lastError.collectAsState()
+    val scanMode by classicManager.scanMode.collectAsState()
+    val localName by classicManager.localName.collectAsState()
+    val capabilities by classicManager.adapterCapabilities.collectAsState()
 
     var selectedDeviceForDetails by remember { mutableStateOf<ClassicDeviceInfo?>(null) }
+    var showCapabilities by remember { mutableStateOf(false) }
+    var localNameInput by remember(localName) { mutableStateOf(localName.orEmpty()) }
 
     Column(
         modifier = modifier
@@ -108,15 +123,25 @@ fun BluetoothClassicView(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Status: ${adapterStatus.name}",
+                                text = "Status: ${adapterStatus.name} · Scan: ${formatScanModeLabel(scanMode)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
 
-                    IconButton(onClick = { classicManager.refreshPairedDevices() }) {
-                        Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(onClick = { showCapabilities = !showCapabilities }) {
+                            Text(if (showCapabilities) "Hide Info" else "Adapter Info", fontSize = 11.sp)
+                        }
+                        IconButton(
+                            onClick = {
+                                classicManager.refreshPairedDevices()
+                                classicManager.refreshAdapterCapabilities()
+                            }
+                        ) {
+                            Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh")
+                        }
                     }
                 }
 
@@ -154,6 +179,20 @@ fun BluetoothClassicView(
         if (isDiscovering) {
             Spacer(modifier = Modifier.height(8.dp))
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
+        AnimatedVisibility(visible = showCapabilities) {
+            AdapterCapabilitiesCard(
+                capabilities = capabilities,
+                localNameInput = localNameInput,
+                onLocalNameInputChange = { localNameInput = it },
+                onSetLocalName = { classicManager.setLocalName(localNameInput) },
+                onRefreshCapabilities = { classicManager.refreshAdapterCapabilities() },
+                headsetState = classicManager.getProfileConnectionState(BluetoothProfile.HEADSET),
+                a2dpState = classicManager.getProfileConnectionState(BluetoothProfile.A2DP),
+                gattState = classicManager.getProfileConnectionState(BluetoothProfile.GATT),
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
 
         lastError?.let { err ->
@@ -234,7 +273,12 @@ fun BluetoothClassicView(
                         device = device,
                         onDetailsClick = { selectedDeviceForDetails = device },
                         onPairClick = {
-                            classicManager.pairDeviceByAddress(device.address)
+                            val raw = device.rawDevice
+                            if (raw != null) {
+                                classicManager.pairDevice(raw)
+                            } else {
+                                classicManager.pairDeviceByAddress(device.address)
+                            }
                         }
                     )
                 }
@@ -246,6 +290,7 @@ fun BluetoothClassicView(
     selectedDeviceForDetails?.let { device ->
         ClassicDeviceDetailsDialog(
             device = device,
+            classicManager = classicManager,
             onDismiss = { selectedDeviceForDetails = null }
         )
     }
@@ -292,6 +337,17 @@ fun ClassicDeviceCard(
                     ) {
                         Text(
                             text = device.majorClass,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = formatDeviceKindLabel(device.deviceKind),
                             fontSize = 10.sp,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
@@ -345,23 +401,131 @@ fun ClassicDeviceCard(
     }
 }
 
-/** Shows a modal dialog with technical details for the selected Classic Bluetooth [device]. */
+/** Shows a modal dialog with technical details and socket/alias/SDP actions for the selected Classic Bluetooth [device]. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ClassicDeviceDetailsDialog(
     device: ClassicDeviceInfo,
+    classicManager: BluetoothClassicManager,
     onDismiss: () -> Unit
 ) {
+    var aliasInput by remember(device.address) { mutableStateOf(device.alias.orEmpty()) }
+    var psmInput by remember { mutableStateOf("4097") }
+    var actionFeedback by remember { mutableStateOf<String?>(null) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Device Technical Specs") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailRow("Name", device.name)
+                device.alias?.let { DetailRow("Alias", it) }
                 DetailRow("MAC Address", device.address)
                 DetailRow("Bond State", device.bondState.name)
-                DetailRow("Device Kind", device.deviceKind.name)
+                DetailRow("Device Kind", formatDeviceKindLabel(device.deviceKind))
                 DetailRow("Major Class", device.majorClass)
                 device.rssi?.let { DetailRow("Signal RSSI", "$it dBm") }
+                if (device.uuids.isNotEmpty()) {
+                    DetailRow("SDP UUIDs", "${device.uuids.size} cached")
+                }
+
+                val rawDevice = device.rawDevice
+                if (rawDevice != null) {
+                    OutlinedTextField(
+                        value = aliasInput,
+                        onValueChange = { aliasInput = it },
+                        label = { Text("Device Alias") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val ok = classicManager.setDeviceAlias(rawDevice, aliasInput.ifBlank { null })
+                                actionFeedback = if (ok) "Alias updated" else "Alias update failed"
+                            }
+                        ) {
+                            Text("Set Alias", fontSize = 11.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val ok = classicManager.fetchDeviceUuids(rawDevice)
+                                actionFeedback = if (ok) "SDP UUID query started" else "SDP query failed"
+                            }
+                        ) {
+                            Text("Fetch UUIDs", fontSize = 11.sp)
+                        }
+
+                        if (device.bondState == DeviceBondStatus.NONE) {
+                            FilledTonalButton(
+                                onClick = {
+                                    val ok = classicManager.pairDevice(rawDevice)
+                                    actionFeedback = if (ok) "Pairing started" else "Pairing failed"
+                                }
+                            ) {
+                                Text("Pair", fontSize = 11.sp)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val sppUuid = device.uuids.firstOrNull()?.let {
+                                    runCatching { UUID.fromString(it) }.getOrNull()
+                                } ?: UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+                                val socket = classicManager.openRfcommSocket(rawDevice, sppUuid, secure = true)
+                                actionFeedback = if (socket != null) {
+                                    runCatching { socket.close() }
+                                    "RFCOMM socket created"
+                                } else {
+                                    "RFCOMM socket failed"
+                                }
+                            }
+                        ) {
+                            Text("RFCOMM Socket", fontSize = 11.sp)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = psmInput,
+                            onValueChange = { psmInput = it },
+                            label = { Text("L2CAP PSM") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val psm = psmInput.toIntOrNull() ?: 4097
+                                val socket = classicManager.openL2capChannel(rawDevice, psm, secure = true)
+                                actionFeedback = if (socket != null) {
+                                    runCatching { socket.close() }
+                                    "L2CAP channel created (PSM $psm)"
+                                } else {
+                                    "L2CAP channel failed"
+                                }
+                            }
+                        ) {
+                            Text("Open L2CAP", fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                actionFeedback?.let { feedback ->
+                    Text(
+                        text = feedback,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         },
         confirmButton = {
@@ -370,6 +534,96 @@ fun ClassicDeviceDetailsDialog(
             }
         }
     )
+}
+
+/** Displays local Bluetooth adapter capabilities, local name editing, scan mode, and profile connection states. */
+@Composable
+fun AdapterCapabilitiesCard(
+    capabilities: BluetoothAdapterCapabilities,
+    localNameInput: String,
+    onLocalNameInputChange: (String) -> Unit,
+    onSetLocalName: () -> Unit,
+    onRefreshCapabilities: () -> Unit,
+    headsetState: Int,
+    a2dpState: Int,
+    gattState: Int,
+    modifier: Modifier = Modifier
+) {
+    ElevatedCard(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Adapter Capabilities & Profiles",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(onClick = onRefreshCapabilities) {
+                    Text("Refresh")
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = localNameInput,
+                    onValueChange = onLocalNameInputChange,
+                    label = { Text("Local Adapter Name") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                FilledTonalButton(
+                    onClick = onSetLocalName,
+                    enabled = localNameInput.isNotBlank()
+                ) {
+                    Text("Rename")
+                }
+            }
+
+            DetailRow("Scan Mode", formatScanModeLabel(capabilities.scanMode))
+            DetailRow("LE 2M PHY", if (capabilities.isLe2MPhySupported) "Supported" else "No")
+            DetailRow("LE Coded PHY", if (capabilities.isLeCodedPhySupported) "Supported" else "No")
+            DetailRow("Extended Adv", if (capabilities.isLeExtendedAdvertisingSupported) "Supported" else "No")
+            DetailRow("LE Audio", if (capabilities.isLeAudioSupported) "Supported" else "No")
+            DetailRow("Max Adv Bytes", "${capabilities.leMaximumAdvertisingDataLength} B")
+            DetailRow("Max Audio Devices", "${capabilities.maxConnectedAudioDevices}")
+            DetailRow(
+                "Profiles (HFP/A2DP/GATT)",
+                "${formatProfileState(headsetState)}/${formatProfileState(a2dpState)}/${formatProfileState(gattState)}"
+            )
+        }
+    }
+}
+
+/** Maps a [BluetoothScanMode] value to a concise display label. */
+private fun formatScanModeLabel(mode: BluetoothScanMode): String = when (mode) {
+    BluetoothScanMode.NONE -> "None"
+    BluetoothScanMode.CONNECTABLE -> "Connectable"
+    BluetoothScanMode.CONNECTABLE_DISCOVERABLE -> "Discoverable"
+}
+
+/** Maps a [BluetoothDeviceKind] value to a concise radio transport label. */
+private fun formatDeviceKindLabel(kind: BluetoothDeviceKind): String = when (kind) {
+    BluetoothDeviceKind.CLASSIC -> "Classic"
+    BluetoothDeviceKind.LE -> "BLE"
+    BluetoothDeviceKind.DUAL -> "Dual"
+    BluetoothDeviceKind.UNKNOWN -> "Unknown"
+}
+
+/** Formats a [BluetoothAdapter] profile connection state constant to a short label. */
+private fun formatProfileState(state: Int): String = when (state) {
+    BluetoothAdapter.STATE_CONNECTED -> "ON"
+    BluetoothAdapter.STATE_CONNECTING -> "..."
+    else -> "OFF"
 }
 
 /** Displays a single label-value row inside [ClassicDeviceDetailsDialog]. */

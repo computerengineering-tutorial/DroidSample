@@ -35,9 +35,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +51,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.network.IpAddressInfo
 import com.example.droidsample.network.NetworkAdapterInfo
+import com.example.droidsample.network.NetworkInterfaceInspector
 
 /**
  * Screen displaying hardware and virtual network interface controllers (NICs).
@@ -102,6 +109,10 @@ fun NetworkInterfacesView(
             items(adapters, key = { it.name }) { adapter ->
                 AdapterCard(adapter = adapter)
             }
+        }
+
+        item {
+            SubnetDiagnosticsCard(adapters = adapters)
         }
     }
 }
@@ -223,26 +234,128 @@ private fun AdapterCard(adapter: NetworkAdapterInfo) {
                 Spacer(modifier = Modifier.height(4.dp))
 
                 adapter.ipAddresses.forEach { ip ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = if (ip.isIpv4) "IPv4" else "IPv6",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "${ip.address}/${ip.prefixLength}",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                    IpAddressRow(ip = ip)
                 }
             }
+        }
+    }
+}
+
+/**
+ * Displays a single [IpAddressInfo] entry with IP version, CIDR notation, and subnet mask.
+ */
+@Composable
+private fun IpAddressRow(ip: IpAddressInfo) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = if (ip.isIpv4) "IPv4" else "IPv6",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = buildString {
+                append("${ip.address}/${ip.prefixLength}")
+                if (ip.isIpv4 && ip.subnetMask.isNotBlank()) {
+                    append(" (${ip.subnetMask})")
+                }
+            },
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+/**
+ * Interactive IP & subnet diagnostics card exercising [NetworkInterfaceInspector] validation,
+ * subnet mask conversion, subnet range calculation, and MAC formatting utilities.
+ */
+@Composable
+private fun SubnetDiagnosticsCard(adapters: List<NetworkAdapterInfo>) {
+    val firstIpv4 = remember(adapters) {
+        adapters.flatMap { it.ipAddresses }.firstOrNull { it.isIpv4 && !it.isLoopback }
+    }
+    var ipInput by remember(firstIpv4) {
+        mutableStateOf(firstIpv4?.address ?: "192.168.1.42")
+    }
+    var prefixInput by remember(firstIpv4) {
+        mutableStateOf((firstIpv4?.prefixLength?.toInt() ?: 24).toString())
+    }
+
+    val isV4 = NetworkInterfaceInspector.isIpv4(ipInput)
+    val isV6 = NetworkInterfaceInspector.isIpv6(ipInput)
+    val prefix = (prefixInput.toIntOrNull() ?: 24).coerceIn(0, 32)
+    val subnetMask = NetworkInterfaceInspector.prefixLengthToSubnetMask(prefix)
+    val subnetRange = if (isV4) NetworkInterfaceInspector.calculateSubnetRange(ipInput, prefix) else null
+    val sampleMac = remember {
+        NetworkInterfaceInspector.formatMacAddress(byteArrayOf(0x02, 0x1A, 0x2B, 0x3C, 0x4D, 0x5E))
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "IP & Subnet Calculator",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = ipInput,
+                    onValueChange = { ipInput = it },
+                    label = { Text("IPv4 / IPv6 Address") },
+                    modifier = Modifier.weight(2f),
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = prefixInput,
+                    onValueChange = { prefixInput = it },
+                    label = { Text("CIDR") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val addressType = when {
+                isV4 -> "Valid IPv4"
+                isV6 -> "Valid IPv6"
+                else -> "Invalid IP"
+            }
+            Text(
+                text = "Type: $addressType • Mask: $subnetMask",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace
+            )
+            if (subnetRange != null) {
+                Text(
+                    text = "Network: ${subnetRange.first} • Broadcast: ${subnetRange.second}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Text(
+                text = "Formatted Sample MAC: $sampleMac",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.telephony.SmsManager
+import android.telephony.SmsMessage
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import androidx.core.content.ContextCompat
@@ -38,6 +39,21 @@ data class SmsEncodingInfo(
     val remainingInCurrentSegment: Int,
     val encodingName: String,
     val segmentLimit: Int
+)
+
+/**
+ * Native framework SMS length and encoding diagnostics derived from [SmsMessage.calculateLength].
+ */
+data class NativeSmsLengthInfo(
+    val segmentCount: Int,
+    val codeUnitCount: Int,
+    val codeUnitsRemaining: Int,
+    val encodingType: Int,
+    val encodingLabel: String,
+    val maxUserDataBytes: Int,
+    val maxUserDataBytesWithHeader: Int,
+    val maxUserDataSeptets: Int,
+    val maxUserDataSeptetsWithHeader: Int
 )
 
 /**
@@ -174,6 +190,43 @@ class SmsSenderHelper(private val context: Context) {
                     segmentLimit = limit
                 )
             }
+        }
+
+        /**
+         * Computes native SMS segment and encoding metrics via [SmsMessage.calculateLength].
+         *
+         * @param text Message body to measure.
+         * @param use7BitOnly When true, forces 7-bit GSM encoding estimation by replacing non-GSM chars.
+         */
+        fun calculateNativeSmsLength(
+            text: String,
+            use7BitOnly: Boolean = false
+        ): NativeSmsLengthInfo {
+            val metrics = SmsMessage.calculateLength(text as CharSequence, use7BitOnly)
+            val msgCount = metrics.getOrElse(0) { 1 }
+            val codeUnitCount = metrics.getOrElse(1) { 0 }
+            val codeUnitsRemaining = metrics.getOrElse(2) { SmsMessage.MAX_USER_DATA_SEPTETS }
+            val encodingType = metrics.getOrElse(3) { SmsMessage.ENCODING_UNKNOWN }
+
+            val encodingLabel = when (encodingType) {
+                SmsMessage.ENCODING_7BIT -> "ENCODING_7BIT"
+                SmsMessage.ENCODING_8BIT -> "ENCODING_8BIT"
+                SmsMessage.ENCODING_16BIT -> "ENCODING_16BIT"
+                SmsMessage.ENCODING_KSC5601 -> "ENCODING_KSC5601"
+                else -> "ENCODING_UNKNOWN"
+            }
+
+            return NativeSmsLengthInfo(
+                segmentCount = msgCount,
+                codeUnitCount = codeUnitCount,
+                codeUnitsRemaining = codeUnitsRemaining,
+                encodingType = encodingType,
+                encodingLabel = encodingLabel,
+                maxUserDataBytes = SmsMessage.MAX_USER_DATA_BYTES,
+                maxUserDataBytesWithHeader = SmsMessage.MAX_USER_DATA_BYTES_WITH_HEADER,
+                maxUserDataSeptets = SmsMessage.MAX_USER_DATA_SEPTETS,
+                maxUserDataSeptetsWithHeader = SmsMessage.MAX_USER_DATA_SEPTETS_WITH_HEADER
+            )
         }
     }
 
@@ -438,6 +491,161 @@ class SmsSenderHelper(private val context: Context) {
                 errorMessage = e.localizedMessage ?: "Unknown error"
             )
             _dispatchHistory.value = listOf(failureRecord) + _dispatchHistory.value
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Sends a binary data SMS to a specific destination port via [SmsManager.sendDataMessage].
+     *
+     * @param destinationAddress Recipient phone number or short code.
+     * @param destinationPort Target UDP/WDP port on the recipient device.
+     * @param data Binary payload bytes (must be non-empty).
+     * @param subscriptionId Optional SIM subscription ID; defaults to the system default SMS subscription.
+     */
+    fun sendDataSms(
+        destinationAddress: String,
+        destinationPort: Short,
+        data: ByteArray,
+        subscriptionId: Int? = null
+    ): Result<SmsDispatchRecord> {
+        if (destinationAddress.isBlank()) {
+            return Result.failure(IllegalArgumentException("Destination address cannot be empty"))
+        }
+        if (data.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Data payload cannot be empty"))
+        }
+
+        return try {
+            val smsManager = getSmsManager(subscriptionId)
+            val effectiveSubId = subscriptionId ?: smsManager.subscriptionId
+            val dispatchRecord = SmsDispatchRecord(
+                address = destinationAddress,
+                message = "[Data SMS: ${data.size} bytes on port ${destinationPort.toInt() and 0xFFFF}]",
+                subscriptionId = effectiveSubId,
+                isMultipart = false,
+                segments = 1,
+                sentStatus = "In flight",
+                deliveryStatus = "Awaiting delivery report"
+            )
+            _dispatchHistory.value = listOf(dispatchRecord) + _dispatchHistory.value
+
+            val pendingIntentFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+
+            val sentPI = PendingIntent.getBroadcast(
+                context,
+                dispatchRecord.id.hashCode(),
+                Intent(ACTION_SMS_SENT).apply {
+                    setPackage(context.packageName)
+                    putExtra(EXTRA_DISPATCH_ID, dispatchRecord.id)
+                    putExtra(EXTRA_PART_INDEX, 0)
+                    putExtra(EXTRA_TOTAL_PARTS, 1)
+                },
+                pendingIntentFlags
+            )
+
+            val deliveryPI = PendingIntent.getBroadcast(
+                context,
+                dispatchRecord.id.hashCode() + 1,
+                Intent(ACTION_SMS_DELIVERED).apply {
+                    setPackage(context.packageName)
+                    putExtra(EXTRA_DISPATCH_ID, dispatchRecord.id)
+                },
+                pendingIntentFlags
+            )
+
+            smsManager.sendDataMessage(
+                destinationAddress,
+                null,
+                destinationPort,
+                data,
+                sentPI,
+                deliveryPI
+            )
+
+            Result.success(dispatchRecord)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Sends a single text SMS without persisting it to the system SMS provider
+     * via [SmsManager.sendTextMessageWithoutPersisting] (API 28+, requires carrier/system privilege).
+     *
+     * @param destinationAddress Recipient phone number.
+     * @param messageText Text body to send.
+     * @param subscriptionId Optional SIM subscription ID.
+     */
+    fun sendTextMessageTransient(
+        destinationAddress: String,
+        messageText: String,
+        subscriptionId: Int? = null
+    ): Result<SmsDispatchRecord> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return Result.failure(
+                UnsupportedOperationException("sendTextMessageWithoutPersisting requires API 28+")
+            )
+        }
+        if (destinationAddress.isBlank()) {
+            return Result.failure(IllegalArgumentException("Destination address cannot be empty"))
+        }
+        if (messageText.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Message content cannot be empty"))
+        }
+
+        return try {
+            val smsManager = getSmsManager(subscriptionId)
+            val effectiveSubId = subscriptionId ?: smsManager.subscriptionId
+            val dispatchRecord = SmsDispatchRecord(
+                address = destinationAddress,
+                message = messageText,
+                subscriptionId = effectiveSubId,
+                isMultipart = false,
+                segments = 1,
+                sentStatus = "In flight (transient)",
+                deliveryStatus = "Awaiting delivery report"
+            )
+            _dispatchHistory.value = listOf(dispatchRecord) + _dispatchHistory.value
+
+            val pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val sentPI = PendingIntent.getBroadcast(
+                context,
+                dispatchRecord.id.hashCode(),
+                Intent(ACTION_SMS_SENT).apply {
+                    setPackage(context.packageName)
+                    putExtra(EXTRA_DISPATCH_ID, dispatchRecord.id)
+                    putExtra(EXTRA_PART_INDEX, 0)
+                    putExtra(EXTRA_TOTAL_PARTS, 1)
+                },
+                pendingIntentFlags
+            )
+            val deliveryPI = PendingIntent.getBroadcast(
+                context,
+                dispatchRecord.id.hashCode() + 1,
+                Intent(ACTION_SMS_DELIVERED).apply {
+                    setPackage(context.packageName)
+                    putExtra(EXTRA_DISPATCH_ID, dispatchRecord.id)
+                },
+                pendingIntentFlags
+            )
+
+            smsManager.sendTextMessageWithoutPersisting(
+                destinationAddress,
+                null,
+                messageText,
+                sentPI,
+                deliveryPI
+            )
+
+            Result.success(dispatchRecord)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        } catch (e: Exception) {
             Result.failure(e)
         }
     }

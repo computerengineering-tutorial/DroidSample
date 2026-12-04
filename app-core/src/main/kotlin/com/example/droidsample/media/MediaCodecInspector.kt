@@ -4,6 +4,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
+import android.media.MediaFormat
 import android.os.Build
 
 /**
@@ -61,6 +62,8 @@ class MediaCodecInspector(
         val isHardwareAccelerated: Boolean,
         val isSoftwareOnly: Boolean,
         val isVendor: Boolean,
+        val isAlias: Boolean = false,
+        val securityModel: String = "unknown",
         val supportedTypes: List<CodecTypeDetail>
     )
 
@@ -106,6 +109,22 @@ class MediaCodecInspector(
                 info.name
             }
 
+            val isAlias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                info.isAlias
+            } else {
+                false
+            }
+
+            val securityModel = if (Build.VERSION.SDK_INT >= 36) {
+                when (info.securityModel) {
+                    MediaCodecInfo.SECURITY_MODEL_MEMORY_SAFE -> "memory_safe"
+                    MediaCodecInfo.SECURITY_MODEL_SANDBOXED -> "sandboxed"
+                    else -> "other(${info.securityModel})"
+                }
+            } else {
+                "unsupported"
+            }
+
             val types = mutableListOf<CodecTypeDetail>()
             for (mime in info.supportedTypes) {
                 try {
@@ -124,6 +143,8 @@ class MediaCodecInspector(
                     isHardwareAccelerated = isHw,
                     isSoftwareOnly = isSw,
                     isVendor = isVendor,
+                    isAlias = isAlias,
+                    securityModel = securityModel,
                     supportedTypes = types
                 )
             )
@@ -159,6 +180,37 @@ class MediaCodecInspector(
             videoCodecsCount = video,
             audioCodecsCount = audio
         )
+    }
+
+    /**
+     * Finds the best matching decoder or encoder name for the given [MediaFormat] using
+     * [MediaCodecList.REGULAR_CODECS]. Returns `null` if no compatible codec is available.
+     */
+    fun findCodecForFormat(format: MediaFormat, isEncoder: Boolean): String? {
+        return try {
+            val regularList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            if (isEncoder) {
+                regularList.findEncoderForFormat(format)
+            } else {
+                regularList.findDecoderForFormat(format)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Enumerates codec names via the legacy indexed [MediaCodecList] API for diagnostics
+     * on older or compatibility-constrained devices.
+     */
+    @Suppress("DEPRECATION")
+    fun getIndexedCodecNames(): List<String> {
+        val count = MediaCodecList.getCodecCount()
+        val names = ArrayList<String>(count)
+        for (i in 0 until count) {
+            names.add(MediaCodecList.getCodecInfoAt(i).name)
+        }
+        return names
     }
 
     private fun inspectCapabilities(mime: String, caps: CodecCapabilities): CodecTypeDetail {

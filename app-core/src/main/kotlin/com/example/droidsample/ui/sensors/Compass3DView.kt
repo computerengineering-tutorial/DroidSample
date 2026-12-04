@@ -9,6 +9,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
@@ -53,18 +56,32 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.droidsample.sensors.MagneticFieldSample
+import com.example.droidsample.sensors.MagneticInclinationSample
+import com.example.droidsample.sensors.OrientationMath
 import com.example.droidsample.sensors.OrientationSample
 import com.example.droidsample.sensors.PositionSensorManager
 import com.example.droidsample.sensors.ProximitySample
 import com.example.droidsample.sensors.SamplingDelay
+import com.example.droidsample.sensors.ScreenRotationRemap
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Displays a 3D compass, orientation angles (azimuth, pitch, roll), magnetic field strength,
- * and proximity sensor status using live data from [PositionSensorManager].
+ * Orientation source mode selectable in [Compass3DView].
  */
+private enum class OrientationSource(val label: String) {
+    FUSED("Accel + Mag"),
+    REMAPPED("Remapped"),
+    ROTATION_VECTOR("Rotation Vec"),
+    GAME_ROTATION_VECTOR("Game Rot Vec")
+}
+
+/**
+ * Displays a 3D compass, orientation angles (azimuth, pitch, roll), coordinate remapping,
+ * magnetic field strength & inclination, and proximity sensor status using [PositionSensorManager].
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Compass3DView(
     samplingDelay: SamplingDelay,
@@ -73,15 +90,32 @@ fun Compass3DView(
     val context = LocalContext.current
     val positionManager = remember(context) { PositionSensorManager(context) }
 
+    var orientationSource by remember { mutableStateOf(OrientationSource.FUSED) }
+    var selectedRemap by remember { mutableStateOf(ScreenRotationRemap.ROTATION_0) }
+
     var orientation by remember { mutableStateOf(OrientationSample()) }
     var magneticField by remember { mutableStateOf(MagneticFieldSample()) }
+    var inclination by remember { mutableStateOf(MagneticInclinationSample()) }
     var proximity by remember { mutableStateOf(ProximitySample()) }
 
+    val hasMagnetometer = remember(positionManager) { positionManager.hasMagnetometer() }
     val hasFusion = remember(positionManager) { positionManager.hasOrientationFusion() }
     val hasProximity = remember(positionManager) { positionManager.hasProximitySensor() }
 
-    LaunchedEffect(samplingDelay) {
-        positionManager.observeOrientation(samplingDelay).collectLatest { sample ->
+    LaunchedEffect(samplingDelay, orientationSource, selectedRemap) {
+        val flow = when (orientationSource) {
+            OrientationSource.FUSED -> positionManager.observeOrientation(samplingDelay)
+            OrientationSource.REMAPPED -> positionManager.observeRemappedOrientation(selectedRemap, samplingDelay)
+            OrientationSource.ROTATION_VECTOR -> positionManager.observeRotationVectorOrientation(
+                useGameRotationVector = false,
+                samplingDelay = samplingDelay
+            )
+            OrientationSource.GAME_ROTATION_VECTOR -> positionManager.observeRotationVectorOrientation(
+                useGameRotationVector = true,
+                samplingDelay = samplingDelay
+            )
+        }
+        flow.collectLatest { sample ->
             orientation = sample
         }
     }
@@ -93,8 +127,34 @@ fun Compass3DView(
     }
 
     LaunchedEffect(samplingDelay) {
+        positionManager.observeMagneticInclination(samplingDelay).collectLatest { sample ->
+            inclination = sample
+        }
+    }
+
+    LaunchedEffect(samplingDelay) {
         positionManager.observeProximity(samplingDelay).collectLatest { sample ->
             proximity = sample
+        }
+    }
+
+    val mathCheckLabel = remember(magneticField) {
+        val r = FloatArray(9)
+        val i = FloatArray(9)
+        val angles = FloatArray(3)
+        val ok = OrientationMath.computeRotationMatrix(
+            gravity = floatArrayOf(0f, 0f, SensorManager.GRAVITY_EARTH),
+            geomagnetic = floatArrayOf(magneticField.x, magneticField.y, magneticField.z),
+            outR = r,
+            outI = i
+        )
+        if (ok) {
+            OrientationMath.computeOrientation(r, angles)
+            val az = OrientationMath.radiansToDegrees360(angles[0])
+            val pitch = OrientationMath.radiansToDegrees(angles[1])
+            "Flat-ref Az=${az.toInt()}° Pitch=${pitch.toInt()}°"
+        } else {
+            "Flat-ref: awaiting field"
         }
     }
 
@@ -133,6 +193,35 @@ fun Compass3DView(
             }
 
             AccuracyBadge(accuracy = orientation.accuracy)
+        }
+
+        // Orientation Source & Screen Remap Controls
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OrientationSource.entries.forEach { source ->
+                FilterChip(
+                    selected = orientationSource == source,
+                    onClick = { orientationSource = source },
+                    label = { Text(source.label) }
+                )
+            }
+        }
+
+        if (orientationSource == OrientationSource.REMAPPED) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ScreenRotationRemap.entries.forEach { remap ->
+                    FilterChip(
+                        selected = selectedRemap == remap,
+                        onClick = { selectedRemap = remap },
+                        label = { Text(remap.name.replace("ROTATION_", "") + "°") }
+                    )
+                }
+            }
         }
 
         // Circular Rotating Compass Dial
@@ -328,6 +417,40 @@ fun Compass3DView(
                         color = Color(0xFF1E88E5)
                     )
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Inclination: ${String.format("%+.1f", inclination.inclinationDegrees)}° (${String.format("%.2f", inclination.inclinationRadians)} rad)",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = when {
+                            !hasMagnetometer -> "No Mag"
+                            inclination.isWithinEarthNominalRange -> "Earth Nominal"
+                            else -> "Distorted Field"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (hasMagnetometer && inclination.isWithinEarthNominalRange) Color(0xFF2E7D32) else Color(0xFFE53935)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = mathCheckLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.outline
+                )
             }
         }
 

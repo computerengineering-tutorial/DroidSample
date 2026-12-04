@@ -1,6 +1,9 @@
 package com.example.droidsample.ui.sensors
 
 import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -32,9 +37,11 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,9 +63,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.droidsample.sensors.CelestialGravity
 import com.example.droidsample.sensors.FilterMode
+import com.example.droidsample.sensors.HighPassFilter
+import com.example.droidsample.sensors.LimitedAxesMotionSample
+import com.example.droidsample.sensors.LowPassFilter
 import com.example.droidsample.sensors.MotionSample
 import com.example.droidsample.sensors.MotionSensorManager
+import com.example.droidsample.sensors.RotationVectorSample
 import com.example.droidsample.sensors.SamplingDelay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.max
@@ -75,8 +87,8 @@ data class MotionSensorOption(
 )
 
 /**
- * Displays a real-time 3-axis oscilloscope waveform and numeric readouts for selectable motion
- * sensors with optional signal filtering and pause controls.
+ * Displays a real-time 3-axis oscilloscope waveform, numeric readouts, celestial gravity
+ * comparison, rotation vector quaternion, and API 33+ limited-axes motion diagnostics.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,7 +99,7 @@ fun MotionOscilloscopeView(
     val context = LocalContext.current
     val motionManager = remember(context) { MotionSensorManager(context) }
 
-    val sensorOptions = remember {
+    val sensorOptions = remember(motionManager) {
         listOf(
             MotionSensorOption(Sensor.TYPE_ACCELEROMETER, "Accelerometer (m/s²)", 20f),
             MotionSensorOption(Sensor.TYPE_GYROSCOPE, "Gyroscope (rad/s)", 10f),
@@ -100,11 +112,32 @@ fun MotionOscilloscopeView(
     var isSensorMenuExpanded by remember { mutableStateOf(false) }
     var filterMode by remember { mutableStateOf(FilterMode.NONE) }
     var isPaused by remember { mutableStateOf(false) }
+    var useGameRotationVector by remember { mutableStateOf(false) }
+    var flushStatus by remember { mutableStateOf<String?>(null) }
+
+    val lowPassFilter = remember { LowPassFilter(0.15f) }
+    val highPassFilter = remember { HighPassFilter(0.8f) }
+    val diagnosticListener = remember {
+        object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {}
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+    }
 
     val xHistory = remember { mutableStateListOf<Float>() }
     val yHistory = remember { mutableStateListOf<Float>() }
     val zHistory = remember { mutableStateListOf<Float>() }
     var currentSample by remember { mutableStateOf(MotionSample()) }
+    var rotationSample by remember { mutableStateOf(RotationVectorSample()) }
+    var limitedAxesSample by remember { mutableStateOf<LimitedAxesMotionSample?>(null) }
+
+    val hasSelectedSensor = remember(selectedSensor.type, motionManager) {
+        motionManager.hasSensor(selectedSensor.type)
+    }
+    val hasLimitedAxesAccel = remember(motionManager) {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            motionManager.hasSensor(Sensor.TYPE_ACCELEROMETER_LIMITED_AXES)
+    }
 
     LaunchedEffect(selectedSensor.type, samplingDelay, filterMode, isPaused) {
         if (isPaused) return@LaunchedEffect
@@ -131,9 +164,31 @@ fun MotionOscilloscopeView(
         }
     }
 
+    LaunchedEffect(useGameRotationVector, samplingDelay, isPaused) {
+        if (isPaused) return@LaunchedEffect
+        motionManager.observeRotationVector(
+            useGameRotationVector = useGameRotationVector,
+            samplingDelay = samplingDelay
+        ).collectLatest { rotationSample = it }
+    }
+
+    LaunchedEffect(hasLimitedAxesAccel, samplingDelay, isPaused) {
+        if (!isPaused && hasLimitedAxesAccel && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            motionManager.observeLimitedAxesMotion(
+                sensorType = Sensor.TYPE_ACCELEROMETER_LIMITED_AXES,
+                samplingDelay = samplingDelay
+            ).collectLatest { limitedAxesSample = it }
+        }
+    }
+
+    val closestGravity: CelestialGravity = remember(currentSample.magnitude) {
+        MotionSensorManager.closestCelestialGravity(currentSample.magnitude)
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
         // Top Controls: Sensor Dropdown & Pause/Resume
@@ -239,7 +294,7 @@ fun MotionOscilloscopeView(
         OutlinedCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .height(220.dp),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.outlinedCardColors(
                 containerColor = Color(0xFF121417)
@@ -321,6 +376,129 @@ fun MotionOscilloscopeView(
                     LegendItem("X Axis", Color(0xFFEF5350))
                     LegendItem("Y Axis", Color(0xFF66BB6A))
                     LegendItem("Z Axis", Color(0xFF42A5F5))
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Sensor Availability, Celestial Gravity & Filter/FIFO Controls
+        OutlinedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (hasSelectedSensor) "Hardware: Online" else "Hardware: Absent",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (hasSelectedSensor) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        text = "Closest Gravity: ${closestGravity.displayName} (${String.format("%.2f", closestGravity.gravityMs2)} m/s²)",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            lowPassFilter.reset()
+                            highPassFilter.reset()
+                            xHistory.clear()
+                            yHistory.clear()
+                            zHistory.clear()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Reset Filters")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val flushed = motionManager.flushListener(diagnosticListener)
+                            flushStatus = if (flushed) "FIFO Flushed" else "No active FIFO"
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Flush FIFO")
+                    }
+                }
+                flushStatus?.let { status ->
+                    Text(
+                        text = status,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Rotation Vector Quaternion Card
+        OutlinedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (useGameRotationVector) "Game Rotation Vector" else "Rotation Vector (Quaternion)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Game", style = MaterialTheme.typography.labelSmall)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Switch(
+                            checked = useGameRotationVector,
+                            onCheckedChange = { useGameRotationVector = it }
+                        )
+                    }
+                }
+                Text(
+                    text = "q=(${String.format("%+.3f", rotationSample.x)}, ${String.format("%+.3f", rotationSample.y)}, ${String.format("%+.3f", rotationSample.z)}, w=${String.format("%+.3f", rotationSample.scalar)})  ±${String.format("%.2f", rotationSample.estimatedAccuracyRad)} rad",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+
+        // Limited-Axes Motion Card (API 33+)
+        limitedAxesSample?.let { limited ->
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "Limited-Axes Accelerometer (API 33+)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "X=${String.format("%+.2f", limited.x)} (${if (limited.xSupported) "OK" else "N/A"})  Y=${String.format("%+.2f", limited.y)} (${if (limited.ySupported) "OK" else "N/A"})  Z=${String.format("%+.2f", limited.z)} (${if (limited.zSupported) "OK" else "N/A"})",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace
+                    )
                 }
             }
         }

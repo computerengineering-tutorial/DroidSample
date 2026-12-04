@@ -1,7 +1,8 @@
 package com.example.droidsample.ui.calling
 
 import android.Manifest
-import android.content.Context
+import android.database.MatrixCursor
+import android.provider.CallLog
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -267,6 +268,30 @@ fun CallLogView(
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold
             )
+            TextButton(
+                onClick = {
+                    val sampleCursor = MatrixCursor(CallLogRepository.PROJECTION).apply {
+                        addRow(
+                            arrayOf<Any?>(
+                                999L,
+                                "+1 (555) 010-9988",
+                                "Sample Telecom Contact",
+                                System.currentTimeMillis(),
+                                95L,
+                                CallLog.Calls.INCOMING_TYPE
+                            )
+                        )
+                    }
+                    sampleCursor.use { c ->
+                        if (c.moveToFirst()) {
+                            val parsed = CallLogRepository.parseCursorRow(c)
+                            rawLogs = listOf(parsed) + rawLogs.filterNot { it.id == parsed.id }
+                        }
+                    }
+                }
+            ) {
+                Text("Add Sample Row", style = MaterialTheme.typography.labelSmall)
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))

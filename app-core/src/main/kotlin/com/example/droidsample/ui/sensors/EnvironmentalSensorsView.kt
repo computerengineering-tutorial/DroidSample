@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -49,8 +50,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.droidsample.sensors.EnvironmentalData
 import com.example.droidsample.sensors.EnvironmentalSensorManager
+import com.example.droidsample.sensors.LightCondition
 import com.example.droidsample.sensors.SamplingDelay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /**
  * Displays real-time ambient light, barometric pressure, temperature, and humidity readings
@@ -69,10 +72,34 @@ fun EnvironmentalSensorsView(
     val hasPressure = remember(envManager) { envManager.hasPressureSensor() }
     val hasTemperature = remember(envManager) { envManager.hasTemperatureSensor() }
     val hasHumidity = remember(envManager) { envManager.hasHumiditySensor() }
+    var useIndividualStreams by remember { mutableStateOf(false) }
 
-    LaunchedEffect(samplingDelay) {
-        envManager.observeAllEnvironmental(samplingDelay).collectLatest { data ->
-            envData = data
+    LaunchedEffect(samplingDelay, useIndividualStreams) {
+        if (!useIndividualStreams) {
+            envManager.observeAllEnvironmental(samplingDelay).collectLatest { data ->
+                envData = data
+            }
+        } else {
+            launch {
+                envManager.observeLight(samplingDelay).collectLatest { lux ->
+                    envData = envData.copy(lightLux = lux)
+                }
+            }
+            launch {
+                envManager.observePressureAndAltitude(samplingDelay).collectLatest { (pressure, altitude) ->
+                    envData = envData.copy(pressureHpa = pressure, estimatedAltitudeMeters = altitude)
+                }
+            }
+            launch {
+                envManager.observeAmbientTemperature(samplingDelay).collectLatest { temp ->
+                    envData = envData.copy(ambientTemperatureCelsius = temp)
+                }
+            }
+            launch {
+                envManager.observeRelativeHumidity(samplingDelay).collectLatest { humidity ->
+                    envData = envData.copy(relativeHumidityPercent = humidity)
+                }
+            }
         }
     }
 
@@ -94,11 +121,33 @@ fun EnvironmentalSensorsView(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Stream:", style = MaterialTheme.typography.labelMedium)
+            FilterChip(
+                selected = !useIndividualStreams,
+                onClick = { useIndividualStreams = false },
+                label = { Text("Combined") }
+            )
+            FilterChip(
+                selected = useIndividualStreams,
+                onClick = { useIndividualStreams = true },
+                label = { Text("Individual") }
+            )
+        }
+
+        val lightCondition: LightCondition? = envData.lightLux?.let {
+            EnvironmentalSensorManager.classifyLightCondition(it)
+        }
+
         // Light Sensor Card
         EnvironmentalGaugeCard(
             title = "Ambient Illuminance",
             valueText = envData.lightLux?.let { "${String.format("%.1f", it)} Lux" } ?: "No reading",
-            statusLabel = envData.lightLux?.let { classifyLux(it) } ?: (if (hasLight) "Waiting..." else "Sensor Absent"),
+            statusLabel = lightCondition?.let { "${it.displayName} (≤ ${it.maxLuxThreshold.toInt()} lx)" }
+                ?: (if (hasLight) "Waiting..." else "Sensor Absent"),
             icon = Icons.Default.WbSunny,
             accentColor = Color(0xFFFFA000),
             isAvailable = hasLight,

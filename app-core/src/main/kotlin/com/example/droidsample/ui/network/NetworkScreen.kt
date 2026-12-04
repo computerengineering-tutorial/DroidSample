@@ -74,13 +74,33 @@ fun NetworkScreen(
     val networkState by networkMonitor.networkState.collectAsStateWithLifecycle(
         initialValue = networkMonitor.getCurrentNetworkState()
     )
+    val isDefaultNetworkActive by networkMonitor.observeDefaultNetworkActive()
+        .collectAsStateWithLifecycle(initialValue = false)
+    val defaultNetworkState by networkMonitor.observeDefaultNetwork()
+        .collectAsStateWithLifecycle(initialValue = networkMonitor.getCurrentNetworkState())
+    var policyInfo by remember { mutableStateOf(networkMonitor.getConnectivityPolicyInfo()) }
 
     var wifiDetails by remember { mutableStateOf(wifiInfoManager.getWifiDetails()) }
+    var wifiAdapterState by remember { mutableStateOf(wifiInfoManager.getWifiAdapterState()) }
+    var wifiHardwareCapabilities by remember { mutableStateOf(wifiInfoManager.getHardwareCapabilities()) }
+    var wifiMaxSignalLevel by remember { mutableIntStateOf(wifiInfoManager.getMaxSignalLevel()) }
+    var wifiDhcpSummary by remember { mutableStateOf(wifiInfoManager.getDhcpSummary()) }
+    var nearbyWifiNetworks by remember { mutableStateOf(wifiInfoManager.getNearbyNetworks()) }
+
     var trafficSnapshot by remember { mutableStateOf(TrafficStatsHelper.getSnapshot()) }
     var realTimeRate by remember { mutableStateOf(RealTimeTrafficRate()) }
     var adapters by remember { mutableStateOf(NetworkInterfaceInspector.getNetworkInterfaces()) }
 
     var selectedTabIndex by remember { mutableIntStateOf(NetworkTab.OVERVIEW.ordinal) }
+
+    val refreshWifi = {
+        wifiDetails = wifiInfoManager.getWifiDetails()
+        wifiAdapterState = wifiInfoManager.getWifiAdapterState()
+        wifiHardwareCapabilities = wifiInfoManager.getHardwareCapabilities()
+        wifiMaxSignalLevel = wifiInfoManager.getMaxSignalLevel()
+        wifiDhcpSummary = wifiInfoManager.getDhcpSummary()
+        nearbyWifiNetworks = wifiInfoManager.getNearbyNetworks()
+    }
 
     // Live traffic and snapshot polling
     LaunchedEffect(Unit) {
@@ -90,9 +110,10 @@ fun NetworkScreen(
         }
     }
 
-    // Wi-Fi details auto-refresh when Wi-Fi is active
-    LaunchedEffect(networkState) {
-        wifiDetails = wifiInfoManager.getWifiDetails()
+    // Wi-Fi, policy, and interface auto-refresh when network state changes
+    LaunchedEffect(networkState, defaultNetworkState) {
+        policyInfo = networkMonitor.getConnectivityPolicyInfo()
+        refreshWifi()
         adapters = NetworkInterfaceInspector.getNetworkInterfaces()
     }
 
@@ -139,12 +160,23 @@ fun NetworkScreen(
             Box(modifier = Modifier.fillMaxSize()) {
                 when (NetworkTab.entries[selectedTabIndex]) {
                     NetworkTab.OVERVIEW -> {
-                        NetworkDashboardView(state = networkState)
+                        NetworkDashboardView(
+                            state = networkState,
+                            policyInfo = policyInfo,
+                            isDefaultNetworkActive = isDefaultNetworkActive,
+                            defaultNetworkState = defaultNetworkState
+                        )
                     }
                     NetworkTab.WIFI -> {
                         WifiDetailsView(
                             wifiDetails = wifiDetails,
-                            onRefresh = { wifiDetails = wifiInfoManager.getWifiDetails() }
+                            onRefresh = refreshWifi,
+                            adapterState = wifiAdapterState,
+                            hardwareCapabilities = wifiHardwareCapabilities,
+                            maxSignalLevel = wifiMaxSignalLevel,
+                            dhcpSummary = wifiDhcpSummary,
+                            nearbyNetworks = nearbyWifiNetworks,
+                            compareSignalLevels = { a, b -> wifiInfoManager.compareSignalLevels(a, b) }
                         )
                     }
                     NetworkTab.TRAFFIC -> {

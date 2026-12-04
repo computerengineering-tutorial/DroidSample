@@ -36,7 +36,8 @@ fun Camera2View(
     val manager = remember { Camera2Manager(context) }
     val cameraList by manager.cameraList.collectAsState()
     val state by manager.state.collectAsState()
-    val settings by manager.settings.collectAsState()
+    val rawSettings by manager.settings.collectAsState()
+    val settings: Camera2ControlSettings = rawSettings
     val recordingState by manager.recordingState.collectAsState()
     val detectedFaces by manager.detectedFaces.collectAsState()
 
@@ -56,6 +57,13 @@ fun Camera2View(
 
     val activeChars = manager.getActiveCharacteristics()
     val maxTorch = activeChars?.let { Camera2TorchStrengthManager.getMaxTorchLevel(it) } ?: 1
+    val torchStrengthSupported = activeChars?.let { Camera2TorchStrengthManager.isTorchStrengthSupported(it) } ?: false
+    val defaultTorchLevel = activeChars?.let { Camera2TorchStrengthManager.getDefaultTorchLevel(it) } ?: 1
+    val currentTorchLevel = remember(activeCameraId, torchStrength) {
+        Camera2TorchStrengthManager.getTorchStrength(manager.getCameraManager(), activeCameraId)
+    }
+    var faceDetectionEnabled by remember { mutableStateOf(true) }
+    val optimalVideoSize = remember(activeCameraId) { manager.getOptimalVideoSize(activeCameraId) }
 
     val uiFaceBoxes = remember(detectedFaces) {
         detectedFaces.map { f ->
@@ -325,22 +333,62 @@ fun Camera2View(
             )
         },
         extraOverlayContent = {
-            if (state is Camera2State.Error) {
+            Column(
+                modifier = Modifier.padding(top = 64.dp, start = 12.dp, end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Surface(
-                    modifier = Modifier
-                        .padding(24.dp)
-                        .wrapContentSize(),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(12.dp)
+                    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                        Text("Camera Error", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-                        Text((state as Camera2State.Error).message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                        Text(
+                            text = "Cam $activeCameraId | Torch: $currentTorchLevel/$maxTorch (def=$defaultTorchLevel, ctrl=$torchStrengthSupported) | Vid=${optimalVideoSize?.let { "${it.width}x${it.height}" } ?: "N/A"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = androidx.compose.ui.graphics.Color.White
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilterChip(
+                                selected = faceDetectionEnabled,
+                                onClick = {
+                                    faceDetectionEnabled = !faceDetectionEnabled
+                                    manager.setFaceDetectionEnabled(faceDetectionEnabled)
+                                },
+                                label = { Text("Faces") }
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    manager.refreshCameraList()
+                                    manager.setFlashMode(CaptureRequest.FLASH_MODE_OFF)
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) { Text("Refresh") }
+                            OutlinedButton(
+                                onClick = { manager.takePicture() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) { Text("Quick Snap") }
+                        }
+                    }
+                }
+
+                if (state is Camera2State.Error) {
+                    Surface(
+                        modifier = Modifier.wrapContentSize(),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            Text("Camera Error", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                            Text((state as Camera2State.Error).message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                        }
                     }
                 }
             }

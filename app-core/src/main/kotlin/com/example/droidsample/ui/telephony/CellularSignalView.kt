@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.droidsample.telephony.CellScanResult
 import com.example.droidsample.telephony.CellTowerData
+import com.example.droidsample.telephony.CellType
 import com.example.droidsample.telephony.CellularDataState
 import com.example.droidsample.telephony.CellularServiceState
 import com.example.droidsample.telephony.CellularSignalInfo
@@ -421,6 +422,8 @@ private fun CellTowerCard(tower: CellTowerData) {
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    CellTypeBadge(tower.cellType)
                 }
 
                 Surface(
@@ -481,6 +484,33 @@ private fun CellTowerCard(tower: CellTowerData) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Color-coded pill badge indicating the cellular [CellType] radio technology of a cell tower.
+ */
+@Composable
+private fun CellTypeBadge(cellType: CellType) {
+    val bgColor = when (cellType) {
+        CellType.NR -> Color(0xFF6200EE)
+        CellType.LTE -> Color(0xFF0288D1)
+        CellType.WCDMA, CellType.TDSCDMA -> Color(0xFFE65100)
+        CellType.GSM, CellType.CDMA -> Color(0xFF757575)
+        CellType.UNKNOWN -> MaterialTheme.colorScheme.outline
+    }
+
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = bgColor.copy(alpha = 0.15f)
+    ) {
+        Text(
+            text = cellType.name,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = bgColor
+        )
     }
 }
 

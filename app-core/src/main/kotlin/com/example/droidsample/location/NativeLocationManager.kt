@@ -1,10 +1,15 @@
 package com.example.droidsample.location
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.location.GnssCapabilities
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.provider.ProviderProperties
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -35,7 +40,12 @@ data class LocationData(
     val timeMillis: Long = 0L,
     val elapsedRealtimeNanos: Long = 0L,
     val provider: String = "",
-    val isMock: Boolean = false
+    val isMock: Boolean = false,
+    val isComplete: Boolean = false,
+    val elapsedRealtimeAgeMillis: Long? = null,
+    val elapsedRealtimeUncertaintyNanos: Double? = null,
+    val mslAltitudeMeters: Double? = null,
+    val mslAltitudeAccuracyMeters: Float? = null
 ) {
     val speedKmh: Float?
         get() = speedMetersPerSecond?.times(3.6f)
@@ -43,6 +53,22 @@ data class LocationData(
     val speedMph: Float?
         get() = speedMetersPerSecond?.times(2.23694f)
 }
+
+/**
+ * Capabilities and cost/power characteristics of a location provider.
+ */
+data class ProviderPropertiesInfo(
+    val provider: String,
+    val accuracy: Int,
+    val powerUsage: Int,
+    val requiresNetwork: Boolean,
+    val requiresSatellite: Boolean,
+    val requiresCell: Boolean,
+    val hasMonetaryCost: Boolean,
+    val supportsAltitude: Boolean,
+    val supportsSpeed: Boolean,
+    val supportsBearing: Boolean
+)
 
 /**
  * Status information for all supported location providers.
@@ -74,6 +100,14 @@ class NativeLocationManager(private val context: Context) {
     private val _activeProvider = MutableStateFlow(LocationManager.GPS_PROVIDER)
     val activeProvider: StateFlow<String> = _activeProvider.asStateFlow()
 
+    private val _lastFlushRequestCode = MutableStateFlow<Int?>(null)
+    val lastFlushRequestCode: StateFlow<Int?> = _lastFlushRequestCode.asStateFlow()
+
+    private val _isGlobalLocationEnabled = MutableStateFlow(false)
+    val isGlobalLocationEnabled: StateFlow<Boolean> = _isGlobalLocationEnabled.asStateFlow()
+
+    private var providerChangeReceiver: BroadcastReceiver? = null
+
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             val data = mapLocationToData(location)
@@ -93,23 +127,110 @@ class NativeLocationManager(private val context: Context) {
         override fun onProviderDisabled(provider: String) {
             refreshProviderStatuses()
         }
+
+        override fun onFlushComplete(requestCode: Int) {
+            _lastFlushRequestCode.value = requestCode
+        }
     }
 
     init {
+        _isGlobalLocationEnabled.value = isLocationEnabled()
         refreshProviderStatuses()
     }
 
     /**
-     * Inspects available providers: GPS_PROVIDER, NETWORK_PROVIDER, PASSIVE_PROVIDER.
+     * Inspects available providers: GPS_PROVIDER, NETWORK_PROVIDER, PASSIVE_PROVIDER,
+     * and FUSED_PROVIDER on Android 12+ (API 31+).
      */
     fun getAvailableProviders(): List<String> {
         val providers = locationManager?.allProviders ?: emptyList()
-        val standard = listOf(
-            LocationManager.GPS_PROVIDER,
-            LocationManager.NETWORK_PROVIDER,
-            LocationManager.PASSIVE_PROVIDER
-        )
+        val standard = buildList {
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            add(LocationManager.PASSIVE_PROVIDER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+        }
         return (standard + providers).distinct()
+    }
+
+    /**
+     * Checks if location is enabled globally on the device.
+     * Uses [LocationManager.isLocationEnabled] on Android 9+ (API 28+).
+     */
+    fun isLocationEnabled(): Boolean {
+        val lm = locationManager ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                lm.isLocationEnabled
+            } else {
+                isProviderEnabled(LocationManager.GPS_PROVIDER) ||
+                    isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Checks if the specified location provider exists on this device.
+     * Uses [LocationManager.hasProvider] on Android 12+ (API 31+).
+     */
+    fun hasProvider(provider: String): Boolean {
+        val lm = locationManager ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                lm.hasProvider(provider)
+            } else {
+                lm.allProviders.contains(provider)
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Retrieves hardware and capability properties for the given provider.
+     * Uses [LocationManager.getProviderProperties] on Android 12+ (API 31+) with
+     * fallback to [LocationManager.getProvider] on older API levels.
+     */
+    @Suppress("DEPRECATION")
+    fun getProviderProperties(provider: String): ProviderPropertiesInfo? {
+        val lm = locationManager ?: return null
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val props: ProviderProperties = lm.getProviderProperties(provider) ?: return null
+                ProviderPropertiesInfo(
+                    provider = provider,
+                    accuracy = props.accuracy,
+                    powerUsage = props.powerUsage,
+                    requiresNetwork = props.hasNetworkRequirement(),
+                    requiresSatellite = props.hasSatelliteRequirement(),
+                    requiresCell = props.hasCellRequirement(),
+                    hasMonetaryCost = props.hasMonetaryCost(),
+                    supportsAltitude = props.hasAltitudeSupport(),
+                    supportsSpeed = props.hasSpeedSupport(),
+                    supportsBearing = props.hasBearingSupport()
+                )
+            } else {
+                val legacy = lm.getProvider(provider) ?: return null
+                ProviderPropertiesInfo(
+                    provider = provider,
+                    accuracy = legacy.accuracy,
+                    powerUsage = legacy.powerRequirement,
+                    requiresNetwork = legacy.requiresNetwork(),
+                    requiresSatellite = legacy.requiresSatellite(),
+                    requiresCell = legacy.requiresCell(),
+                    hasMonetaryCost = legacy.hasMonetaryCost(),
+                    supportsAltitude = legacy.supportsAltitude(),
+                    supportsSpeed = legacy.supportsSpeed(),
+                    supportsBearing = legacy.supportsBearing()
+                )
+            }
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /**
@@ -277,6 +398,113 @@ class NativeLocationManager(private val context: Context) {
     }
 
     /**
+     * Requests a flush of any batched locations for the given provider on Android 12+ (API 31+).
+     * Completion is reported via [LocationListener.onFlushComplete] and [lastFlushRequestCode].
+     */
+    fun requestFlush(provider: String = _activeProvider.value, requestCode: Int = 1): Boolean {
+        val lm = locationManager ?: return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        return try {
+            lm.requestFlush(provider, locationListener, requestCode)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Sends a provider-specific extra command (e.g. `"delete_aiding_data"` or `"force_xtra_injection"`
+     * for [LocationManager.GPS_PROVIDER]).
+     */
+    fun sendExtraCommand(
+        provider: String = LocationManager.GPS_PROVIDER,
+        command: String,
+        extras: Bundle? = null
+    ): Boolean {
+        val lm = locationManager ?: return false
+        return try {
+            lm.sendExtraCommand(provider, command, extras)
+        } catch (e: SecurityException) {
+            false
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Registers a [BroadcastReceiver] for [LocationManager.MODE_CHANGED_ACTION],
+     * [LocationManager.PROVIDERS_CHANGED_ACTION], and [LocationManager.ACTION_GNSS_CAPABILITIES_CHANGED] (API 30+).
+     */
+    fun registerProviderChangeReceiver(
+        onGnssCapabilitiesChanged: ((GnssCapabilities?) -> Unit)? = null
+    ) {
+        if (providerChangeReceiver != null) return
+        val filter = IntentFilter().apply {
+            addAction(LocationManager.MODE_CHANGED_ACTION)
+            addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                addAction(LocationManager.ACTION_GNSS_CAPABILITIES_CHANGED)
+            }
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    LocationManager.MODE_CHANGED_ACTION -> {
+                        val enabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                            intent.hasExtra(LocationManager.EXTRA_LOCATION_ENABLED)
+                        ) {
+                            intent.getBooleanExtra(LocationManager.EXTRA_LOCATION_ENABLED, false)
+                        } else {
+                            isLocationEnabled()
+                        }
+                        _isGlobalLocationEnabled.value = enabled
+                        refreshProviderStatuses()
+                    }
+                    LocationManager.PROVIDERS_CHANGED_ACTION -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            intent.getStringExtra(LocationManager.EXTRA_PROVIDER_NAME)
+                            intent.getBooleanExtra(LocationManager.EXTRA_PROVIDER_ENABLED, false)
+                        }
+                        refreshProviderStatuses()
+                    }
+                    else -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                            intent?.action == LocationManager.ACTION_GNSS_CAPABILITIES_CHANGED
+                        ) {
+                            @Suppress("DEPRECATION")
+                            val caps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                intent.getParcelableExtra(
+                                    LocationManager.EXTRA_GNSS_CAPABILITIES,
+                                    GnssCapabilities::class.java
+                                )
+                            } else {
+                                intent.getParcelableExtra(LocationManager.EXTRA_GNSS_CAPABILITIES)
+                            }
+                            onGnssCapabilitiesChanged?.invoke(caps)
+                        }
+                    }
+                }
+            }
+        }
+        providerChangeReceiver = receiver
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    /**
+     * Unregisters the provider/mode change [BroadcastReceiver] if registered.
+     */
+    fun unregisterProviderChangeReceiver() {
+        val receiver = providerChangeReceiver ?: return
+        try {
+            context.unregisterReceiver(receiver)
+        } catch (e: Exception) {
+            // Ignored
+        } finally {
+            providerChangeReceiver = null
+        }
+    }
+
+    /**
      * Extracts and maps all telemetry fields from an Android [Location] instance.
      */
     fun mapLocationToData(location: Location): LocationData {
@@ -299,6 +527,28 @@ class NativeLocationManager(private val context: Context) {
             location.bearingAccuracyDegrees
         } else null
 
+        val elapsedAgeMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            location.elapsedRealtimeAgeMillis
+        } else null
+
+        val elapsedUncertaintyNs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            location.hasElapsedRealtimeUncertaintyNanos()
+        ) {
+            location.elapsedRealtimeUncertaintyNanos
+        } else null
+
+        val mslAlt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            location.hasMslAltitude()
+        ) {
+            location.mslAltitudeMeters
+        } else null
+
+        val mslAltAcc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            location.hasMslAltitudeAccuracy()
+        ) {
+            location.mslAltitudeAccuracyMeters
+        } else null
+
         return LocationData(
             latitude = location.latitude,
             longitude = location.longitude,
@@ -312,7 +562,12 @@ class NativeLocationManager(private val context: Context) {
             timeMillis = location.time,
             elapsedRealtimeNanos = location.elapsedRealtimeNanos,
             provider = location.provider ?: "",
-            isMock = isMock
+            isMock = isMock,
+            isComplete = location.isComplete,
+            elapsedRealtimeAgeMillis = elapsedAgeMs,
+            elapsedRealtimeUncertaintyNanos = elapsedUncertaintyNs,
+            mslAltitudeMeters = mslAlt,
+            mslAltitudeAccuracyMeters = mslAltAcc
         )
     }
 }

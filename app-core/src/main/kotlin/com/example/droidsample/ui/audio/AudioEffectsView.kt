@@ -20,6 +20,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -66,7 +67,10 @@ fun AudioEffectsView(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
                     text = "Audio Session Attachment",
                     style = MaterialTheme.typography.titleMedium,
@@ -76,7 +80,18 @@ fun AudioEffectsView(
                     text = "Active Session: ${if (activeAudioSessionId > 0) "#$activeAudioSessionId (PCM Recorder)" else "0 (Global Mix)"}",
                     style = MaterialTheme.typography.bodySmall
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "EQ Control: ${state.hasEqualizerControl} | Dynamics Processing: ${if (state.isDynamicsProcessingAvailable) (if (state.isDynamicsProcessingEnabled) "Enabled" else "Ready") else "Unsupported"}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (state.lastErrorMessage != null) {
+                    Text(
+                        text = "Last Effect Error: ${state.lastErrorMessage}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
                 Button(
                     onClick = { effectsManager.attachToSession(activeAudioSessionId) },
                     modifier = Modifier.fillMaxWidth()
@@ -293,6 +308,65 @@ fun AudioEffectsView(
             }
         }
 
+        // Attached Effect Runtime Info
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Attached Runtime Info (${state.attachedEffectsInfo.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    OutlinedButton(onClick = { effectsManager.refreshAttachedEffectMetadata() }) {
+                        Text("Refresh")
+                    }
+                }
+
+                if (state.attachedEffectsInfo.isEmpty()) {
+                    Text(
+                        text = "No effects currently attached. Tap Attach Effects above.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                state.attachedEffectsInfo.forEach { info ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "${info.descriptor.name} (ID: ${info.effectId})",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Category: ${AudioEffectsManager.classifyEffectType(info.descriptor.type)}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                text = "Enabled: ${info.enabled} | Has Control: ${info.hasControl} | Mode: ${AudioEffectsManager.classifyConnectMode(info.descriptor.connectMode)}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                text = "Implementor: ${info.descriptor.implementor}",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // System DSP Effects Catalog
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -302,11 +376,20 @@ fun AudioEffectsView(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "Discovered System Effects (${state.availableSystemEffects.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Discovered System Effects (${state.availableSystemEffects.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    OutlinedButton(onClick = { effectsManager.scanSystemEffects() }) {
+                        Text("Rescan")
+                    }
+                }
 
                 state.availableSystemEffects.forEach { effect ->
                     Card(
@@ -315,9 +398,16 @@ fun AudioEffectsView(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(effect.name, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "Category: ${AudioEffectsManager.classifyEffectType(effect.type)}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                             Text("Implementor: ${effect.implementor}", style = MaterialTheme.typography.bodySmall)
                             Text("UUID: ${effect.uuid}", style = MaterialTheme.typography.bodySmall)
-                            Text("Connect Mode: ${effect.connectMode}", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = "Connect Mode: ${AudioEffectsManager.classifyConnectMode(effect.connectMode)}",
+                                style = MaterialTheme.typography.labelSmall
+                            )
                         }
                     }
                 }

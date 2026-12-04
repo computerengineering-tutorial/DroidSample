@@ -5,9 +5,11 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
@@ -46,6 +48,39 @@ data class RotationVectorSample(
     val estimatedAccuracyRad: Float = 0f,
     val timestamp: Long = 0L
 )
+
+/**
+ * Motion sample for API 33+ limited-axes accelerometers and gyroscopes,
+ * including per-axis availability flags.
+ */
+data class LimitedAxesMotionSample(
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val z: Float = 0f,
+    val xSupported: Boolean = false,
+    val ySupported: Boolean = false,
+    val zSupported: Boolean = false,
+    val accuracy: Int = SensorManager.SENSOR_STATUS_ACCURACY_HIGH,
+    val timestamp: Long = 0L,
+    val sensorType: Int = 0
+)
+
+/**
+ * Reference celestial surface gravity constants exposed by [SensorManager].
+ */
+enum class CelestialGravity(val displayName: String, val gravityMs2: Float) {
+    MOON("Moon", SensorManager.GRAVITY_MOON),
+    MERCURY("Mercury", SensorManager.GRAVITY_MERCURY),
+    MARS("Mars", SensorManager.GRAVITY_MARS),
+    VENUS("Venus", SensorManager.GRAVITY_VENUS),
+    URANUS("Uranus", SensorManager.GRAVITY_URANUS),
+    EARTH("Earth", SensorManager.GRAVITY_EARTH),
+    SATURN("Saturn", SensorManager.GRAVITY_SATURN),
+    NEPTUNE("Neptune", SensorManager.GRAVITY_NEPTUNE),
+    JUPITER("Jupiter", SensorManager.GRAVITY_JUPITER),
+    PLUTO("Pluto", SensorManager.GRAVITY_PLUTO),
+    SUN("Sun", SensorManager.GRAVITY_SUN)
+}
 
 /**
  * Manages motion-based sensors: Accelerometer, Gyroscope, Gravity, Linear Acceleration,
@@ -174,6 +209,88 @@ class MotionSensorManager(private val context: Context) {
 
         awaitClose {
             sensorManager.unregisterListener(listener)
+        }
+    }
+
+    /**
+     * Flushes the hardware FIFO for all sensors registered to [listener] via [SensorManager.flush].
+     */
+    fun flushListener(listener: SensorEventListener): Boolean {
+        return sensorManager.flush(listener)
+    }
+
+    /**
+     * Observes API 33+ limited-axes motion sensors such as
+     * [Sensor.TYPE_ACCELEROMETER_LIMITED_AXES] or [Sensor.TYPE_GYROSCOPE_LIMITED_AXES],
+     * exposing both axis values and per-axis support flags.
+     */
+    fun observeLimitedAxesMotion(
+        sensorType: Int,
+        samplingDelay: SamplingDelay = SamplingDelay.UI
+    ): Flow<LimitedAxesMotionSample> = callbackFlow {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            close()
+            return@callbackFlow
+        }
+
+        val sensor = sensorManager.getDefaultSensor(sensorType)
+        if (sensor == null) {
+            close()
+            return@callbackFlow
+        }
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                if (event == null || event.values.size < 6) return
+                trySend(
+                    LimitedAxesMotionSample(
+                        x = event.values[0],
+                        y = event.values[1],
+                        z = event.values[2],
+                        xSupported = event.values[3] != 0f,
+                        ySupported = event.values[4] != 0f,
+                        zSupported = event.values[5] != 0f,
+                        accuracy = event.accuracy,
+                        timestamp = event.timestamp,
+                        sensorType = sensorType
+                    )
+                )
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+
+        sensorManager.registerListener(listener, sensor, samplingDelay.delayUs)
+        awaitClose { sensorManager.unregisterListener(listener) }
+    }
+
+    companion object {
+        /**
+         * Converts a rotation vector into a unit quaternion `[w, x, y, z]` using
+         * [SensorManager.getQuaternionFromVector] and returns a [RotationVectorSample].
+         */
+        fun convertRotationVectorToQuaternion(
+            rotationVector: FloatArray,
+            timestamp: Long = 0L
+        ): RotationVectorSample {
+            val q = FloatArray(4)
+            SensorManager.getQuaternionFromVector(q, rotationVector)
+            return RotationVectorSample(
+                x = q[1],
+                y = q[2],
+                z = q[3],
+                scalar = q[0],
+                timestamp = timestamp
+            )
+        }
+
+        /**
+         * Finds the closest [CelestialGravity] reference for a measured acceleration magnitude (m/s²).
+         */
+        fun closestCelestialGravity(measuredMagnitudeMs2: Float): CelestialGravity {
+            return CelestialGravity.entries.minByOrNull {
+                abs(it.gravityMs2 - measuredMagnitudeMs2)
+            } ?: CelestialGravity.EARTH
         }
     }
 }

@@ -7,7 +7,9 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
+import android.media.metrics.LogSessionId
 import android.net.Uri
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -30,7 +32,17 @@ class MediaPipelineProcessor(private val context: Context) {
         val sampleRate: Int = 0,
         val bitrate: Long = 0,
         val durationUs: Long = 0,
-        val language: String? = null
+        val language: String? = null,
+        val colorRange: String? = null,
+        val colorStandard: String? = null,
+        val colorTransfer: String? = null,
+        val rotationDegrees: Int = 0,
+        val codecsString: String? = null,
+        val hasHdrStaticInfo: Boolean = false,
+        val hasHdr10PlusInfo: Boolean = false,
+        val formatKeyCount: Int = 0,
+        val enabledFeatures: List<String> = emptyList(),
+        val audioPresentationCount: Int = 0
     )
 
     data class MediaFileInfo(
@@ -46,7 +58,26 @@ class MediaPipelineProcessor(private val context: Context) {
         val hasVideo: Boolean,
         val hasAudio: Boolean,
         val fileSizeBytes: Long,
+        val cachedDurationUs: Long = -1L,
+        val hasCacheReachedEndOfStream: Boolean = false,
+        val hasDrmInitData: Boolean = false,
+        val psshEntryCount: Int = 0,
+        val logSessionId: String? = null,
+        val extractorMetricsCount: Int = 0,
         val tracks: List<TrackDetailInfo>
+    )
+
+    /**
+     * Snapshot of a single demuxed sample inspected after seeking in [MediaExtractor].
+     */
+    data class SampleTimelineReport(
+        val trackIndex: Int,
+        val sampleTimeUs: Long,
+        val sampleSizeBytes: Long,
+        val isSyncFrame: Boolean,
+        val isEncrypted: Boolean,
+        val isPartialFrame: Boolean,
+        val hasCryptoInfo: Boolean
     )
 
     /**
@@ -87,12 +118,56 @@ class MediaPipelineProcessor(private val context: Context) {
 
                 val trackWidth = if (format.containsKey(MediaFormat.KEY_WIDTH)) format.getInteger(MediaFormat.KEY_WIDTH) else 0
                 val trackHeight = if (format.containsKey(MediaFormat.KEY_HEIGHT)) format.getInteger(MediaFormat.KEY_HEIGHT) else 0
-                val frameRate = if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) format.getInteger(MediaFormat.KEY_FRAME_RATE) else 0
+                val frameRate = when {
+                    format.containsKey(MediaFormat.KEY_FRAME_RATE) -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            format.getNumber(MediaFormat.KEY_FRAME_RATE, 0).toInt()
+                        } else {
+                            format.getInteger(MediaFormat.KEY_FRAME_RATE)
+                        }
+                    }
+                    else -> 0
+                }
                 val channelCount = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 0
                 val sampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 0
                 val trackBitrate = if (format.containsKey(MediaFormat.KEY_BIT_RATE)) format.getInteger(MediaFormat.KEY_BIT_RATE).toLong() else 0L
                 val trackDuration = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
                 val language = if (format.containsKey(MediaFormat.KEY_LANGUAGE)) format.getString(MediaFormat.KEY_LANGUAGE) else null
+
+                val colorRange = if (format.containsKey(MediaFormat.KEY_COLOR_RANGE)) {
+                    resolveColorRangeName(format.getInteger(MediaFormat.KEY_COLOR_RANGE))
+                } else null
+                val colorStandard = if (format.containsKey(MediaFormat.KEY_COLOR_STANDARD)) {
+                    resolveColorStandardName(format.getInteger(MediaFormat.KEY_COLOR_STANDARD))
+                } else null
+                val colorTransfer = if (format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) {
+                    resolveColorTransferName(format.getInteger(MediaFormat.KEY_COLOR_TRANSFER))
+                } else null
+                val trackRotation = if (format.containsKey(MediaFormat.KEY_ROTATION)) {
+                    format.getInteger(MediaFormat.KEY_ROTATION)
+                } else 0
+                val codecsString = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && format.containsKey(MediaFormat.KEY_CODECS_STRING)) {
+                    format.getString(MediaFormat.KEY_CODECS_STRING)
+                } else null
+                val hasHdrStatic = format.containsKey(MediaFormat.KEY_HDR_STATIC_INFO) &&
+                    format.getByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO) != null
+                val hasHdr10Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    format.containsKey(MediaFormat.KEY_HDR10_PLUS_INFO) &&
+                    format.getByteBuffer(MediaFormat.KEY_HDR10_PLUS_INFO) != null
+
+                val formatKeyCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    format.keys.size
+                } else 0
+
+                val enabledFeatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    format.features.filter { feature ->
+                        format.containsFeature(feature) && format.getFeatureEnabled(feature)
+                    }
+                } else emptyList()
+
+                val audioPresentations = if (isAudioTrack && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    runCatching { extractor.getAudioPresentations(i).size }.getOrDefault(0)
+                } else 0
 
                 tracks.add(
                     TrackDetailInfo(
@@ -107,10 +182,34 @@ class MediaPipelineProcessor(private val context: Context) {
                         sampleRate = sampleRate,
                         bitrate = trackBitrate,
                         durationUs = trackDuration,
-                        language = language
+                        language = language,
+                        colorRange = colorRange,
+                        colorStandard = colorStandard,
+                        colorTransfer = colorTransfer,
+                        rotationDegrees = trackRotation,
+                        codecsString = codecsString,
+                        hasHdrStaticInfo = hasHdrStatic,
+                        hasHdr10PlusInfo = hasHdr10Plus,
+                        formatKeyCount = formatKeyCount,
+                        enabledFeatures = enabledFeatures,
+                        audioPresentationCount = audioPresentations
                     )
                 )
             }
+
+            val cachedDurationUs = extractor.cachedDuration
+            val cacheEos = extractor.hasCacheReachedEndOfStream()
+            val hasDrmInit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                extractor.drmInitData != null
+            } else false
+            val psshCount = runCatching { extractor.psshInfo?.size ?: 0 }.getOrDefault(0)
+            val logSessionId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val id = extractor.logSessionId
+                if (id != LogSessionId.LOG_SESSION_ID_NONE) id.stringId else null
+            } else null
+            val metricsCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { extractor.metrics.size() }.getOrDefault(0)
+            } else 0
 
             val fileSize = runCatching {
                 context.contentResolver.openFileDescriptor(uri, "r")?.statSize ?: 0L
@@ -130,6 +229,12 @@ class MediaPipelineProcessor(private val context: Context) {
                     hasVideo = hasVideo,
                     hasAudio = hasAudio,
                     fileSizeBytes = fileSize,
+                    cachedDurationUs = cachedDurationUs,
+                    hasCacheReachedEndOfStream = cacheEos,
+                    hasDrmInitData = hasDrmInit,
+                    psshEntryCount = psshCount,
+                    logSessionId = logSessionId,
+                    extractorMetricsCount = metricsCount,
                     tracks = tracks
                 )
             )
@@ -169,10 +274,13 @@ class MediaPipelineProcessor(private val context: Context) {
 
     /**
      * Demuxes and remuxes a video to strip its audio track or create a video-only MP4 container.
+     * Optionally applies [orientationHint] (0, 90, 180, 270) and GPS [location] (latitude, longitude).
      */
     suspend fun extractVideoTrackOnly(
         inputUri: Uri,
-        outputFile: File
+        outputFile: File,
+        orientationHint: Int = 0,
+        location: Pair<Float, Float>? = null
     ): Result<File> = withContext(Dispatchers.IO) {
         val extractor = MediaExtractor()
         var muxer: MediaMuxer? = null
@@ -200,7 +308,14 @@ class MediaPipelineProcessor(private val context: Context) {
             }
 
             extractor.selectTrack(videoTrackIndex)
-            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).apply {
+                if (orientationHint in setOf(0, 90, 180, 270)) {
+                    setOrientationHint(orientationHint)
+                }
+                if (location != null) {
+                    setLocation(location.first, location.second)
+                }
+            }
             val muxerVideoTrack = muxer.addTrack(videoFormat)
             muxer.start()
 
@@ -304,6 +419,100 @@ class MediaPipelineProcessor(private val context: Context) {
             try {
                 muxer?.release()
             } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Seeks to [seekTimeUs] in the primary video (or first) track using [seekMode]
+     * (e.g. [MediaExtractor.SEEK_TO_CLOSEST_SYNC], [MediaExtractor.SEEK_TO_NEXT_SYNC],
+     * or [MediaExtractor.SEEK_TO_PREVIOUS_SYNC]) and inspects sample flags and crypto metadata.
+     */
+    suspend fun inspectSampleTimeline(
+        inputUri: Uri,
+        seekTimeUs: Long,
+        seekMode: Int = MediaExtractor.SEEK_TO_CLOSEST_SYNC
+    ): Result<SampleTimelineReport> = withContext(Dispatchers.IO) {
+        val extractor = MediaExtractor()
+        try {
+            context.contentResolver.openFileDescriptor(inputUri, "r")?.use { pfd ->
+                extractor.setDataSource(pfd.fileDescriptor)
+            } ?: return@withContext Result.failure(IllegalArgumentException("Unable to read $inputUri"))
+
+            if (extractor.trackCount == 0) {
+                return@withContext Result.failure(IllegalStateException("No tracks found in input media"))
+            }
+
+            var targetTrack = 0
+            for (i in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)
+                if (mime?.startsWith("video/") == true) {
+                    targetTrack = i
+                    break
+                }
+            }
+
+            extractor.selectTrack(targetTrack)
+            val validMode = when (seekMode) {
+                MediaExtractor.SEEK_TO_NEXT_SYNC,
+                MediaExtractor.SEEK_TO_PREVIOUS_SYNC,
+                MediaExtractor.SEEK_TO_CLOSEST_SYNC -> seekMode
+                else -> MediaExtractor.SEEK_TO_CLOSEST_SYNC
+            }
+            extractor.seekTo(seekTimeUs, validMode)
+
+            val trackIndex = extractor.sampleTrackIndex
+            val sampleTime = extractor.sampleTime
+            val sampleFlags = extractor.sampleFlags
+            val sampleSize = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                extractor.sampleSize
+            } else {
+                -1L
+            }
+
+            val cryptoInfo = MediaCodec.CryptoInfo()
+            val hasCryptoInfo = extractor.getSampleCryptoInfo(cryptoInfo)
+
+            extractor.unselectTrack(targetTrack)
+
+            Result.success(
+                SampleTimelineReport(
+                    trackIndex = trackIndex,
+                    sampleTimeUs = sampleTime,
+                    sampleSizeBytes = sampleSize,
+                    isSyncFrame = (sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0,
+                    isEncrypted = (sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED) != 0,
+                    isPartialFrame = (sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0,
+                    hasCryptoInfo = hasCryptoInfo
+                )
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            extractor.release()
+        }
+    }
+
+    companion object {
+        fun resolveColorRangeName(colorRange: Int): String = when (colorRange) {
+            MediaFormat.COLOR_RANGE_FULL -> "Full"
+            MediaFormat.COLOR_RANGE_LIMITED -> "Limited"
+            else -> "Unknown ($colorRange)"
+        }
+
+        fun resolveColorStandardName(colorStandard: Int): String = when (colorStandard) {
+            MediaFormat.COLOR_STANDARD_BT2020 -> "BT.2020"
+            MediaFormat.COLOR_STANDARD_BT709 -> "BT.709"
+            MediaFormat.COLOR_STANDARD_BT601_NTSC -> "BT.601 NTSC"
+            MediaFormat.COLOR_STANDARD_BT601_PAL -> "BT.601 PAL"
+            else -> "Unknown ($colorStandard)"
+        }
+
+        fun resolveColorTransferName(colorTransfer: Int): String = when (colorTransfer) {
+            MediaFormat.COLOR_TRANSFER_HLG -> "HLG"
+            MediaFormat.COLOR_TRANSFER_ST2084 -> "ST2084 (PQ)"
+            MediaFormat.COLOR_TRANSFER_SDR_VIDEO -> "SDR Video"
+            MediaFormat.COLOR_TRANSFER_LINEAR -> "Linear"
+            else -> "Unknown ($colorTransfer)"
         }
     }
 }

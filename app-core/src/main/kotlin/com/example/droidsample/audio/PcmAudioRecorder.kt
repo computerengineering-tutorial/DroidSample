@@ -5,6 +5,9 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
+import android.media.AudioRouting
+import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import android.media.MicrophoneDirection
 import android.os.Build
@@ -49,20 +52,40 @@ class PcmAudioRecorder(
         val audioSource: Int = MediaRecorder.AudioSource.MIC,
         val sampleRate: Int = 44100,
         val channelConfig: Int = AudioFormat.CHANNEL_IN_MONO,
+        val channelIndexMask: Int = 0,
         val audioEncoding: Int = AudioFormat.ENCODING_PCM_16BIT,
         val bufferMultiplier: Int = 2
     ) {
         val channelCount: Int
-            get() = if (channelConfig == AudioFormat.CHANNEL_IN_STEREO) 2 else 1
+            get() = when {
+                channelIndexMask != 0 -> Integer.bitCount(channelIndexMask)
+                channelConfig == AudioFormat.CHANNEL_IN_STEREO -> 2
+                else -> 1
+            }
 
         val bytesPerSample: Int
-            get() = when (audioEncoding) {
-                AudioFormat.ENCODING_PCM_8BIT -> 1
-                AudioFormat.ENCODING_PCM_FLOAT -> 4
-                AudioFormat.ENCODING_PCM_16BIT -> 2
+            get() = when {
+                audioEncoding == AudioFormat.ENCODING_PCM_8BIT -> 1
+                audioEncoding == AudioFormat.ENCODING_PCM_FLOAT -> 4
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    audioEncoding == AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    audioEncoding == AudioFormat.ENCODING_PCM_32BIT -> 4
+                audioEncoding == AudioFormat.ENCODING_PCM_16BIT -> 2
                 else -> 2
             }
     }
+
+    data class FormatDetails(
+        val sampleRate: Int,
+        val encoding: Int,
+        val channelMask: Int,
+        val channelIndexMask: Int,
+        val channelCount: Int,
+        val frameSizeInBytes: Int,
+        val bufferSizeInFrames: Int,
+        val channelConfiguration: Int
+    )
 
     data class RecordingStats(
         val state: State = State.IDLE,
@@ -84,6 +107,7 @@ class PcmAudioRecorder(
     val audioMetricsFlow: SharedFlow<AudioAnalyzer.AudioMetrics> = _audioMetricsFlow.asSharedFlow()
 
     private var audioRecord: AudioRecord? = null
+    private var routingChangedListener: AudioRouting.OnRoutingChangedListener? = null
     private var recordJob: Job? = null
     private var activeConfig: Config = Config()
     private var outputStream: FileOutputStream? = null
@@ -133,15 +157,17 @@ class PcmAudioRecorder(
 
         try {
             audioRecord = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val formatBuilder = AudioFormat.Builder()
+                    .setEncoding(config.audioEncoding)
+                    .setSampleRate(config.sampleRate)
+                if (config.channelIndexMask != 0) {
+                    formatBuilder.setChannelIndexMask(config.channelIndexMask)
+                } else {
+                    formatBuilder.setChannelMask(config.channelConfig)
+                }
                 AudioRecord.Builder()
                     .setAudioSource(config.audioSource)
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(config.audioEncoding)
-                            .setSampleRate(config.sampleRate)
-                            .setChannelMask(config.channelConfig)
-                            .build()
-                    )
+                    .setAudioFormat(formatBuilder.build())
                     .setBufferSizeInBytes(bufferSize)
                     .build()
             } else {
@@ -359,6 +385,94 @@ class PcmAudioRecorder(
     }
 
     /**
+     * Returns the preferred audio input device if set (API 28+).
+     */
+    @RequiresApi(Build.VERSION_CODES.P)
+    fun getPreferredDevice(): AudioDeviceInfo? {
+        return audioRecord?.preferredDevice
+    }
+
+    /**
+     * Returns detailed [AudioFormat] and buffer geometry for the active [AudioRecord].
+     */
+    fun getFormatDetails(): FormatDetails? {
+        val record = audioRecord ?: return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
+        val format = record.format
+        val frameSize = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            format.frameSizeInBytes
+        } else {
+            record.channelCount * activeConfig.bytesPerSample
+        }
+        return FormatDetails(
+            sampleRate = format.sampleRate,
+            encoding = format.encoding,
+            channelMask = format.channelMask,
+            channelIndexMask = format.channelIndexMask,
+            channelCount = format.channelCount,
+            frameSizeInBytes = frameSize,
+            bufferSizeInFrames = record.bufferSizeInFrames,
+            channelConfiguration = record.channelConfiguration
+        )
+    }
+
+    /**
+     * Returns the current [AudioRecord] recording state
+     * ([AudioRecord.RECORDSTATE_RECORDING] or [AudioRecord.RECORDSTATE_STOPPED]).
+     */
+    fun getRecordingState(): Int {
+        return audioRecord?.recordingState ?: AudioRecord.RECORDSTATE_STOPPED
+    }
+
+    /**
+     * Queries the active [AudioRecordingConfiguration] for this [AudioRecord] (API 29+).
+     */
+    fun getActiveRecordingConfiguration(): AudioRecordingConfiguration? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return try {
+            audioRecord?.activeRecordingConfiguration
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Returns whether this [AudioRecord] is marked privacy-sensitive (API 30+).
+     */
+    fun isPrivacySensitive(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        return try {
+            audioRecord?.isPrivacySensitive ?: false
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Reads the latest [AudioTimestamp] using [AudioTimestamp.TIMEBASE_MONOTONIC] (API 24+).
+     * Returns null if unavailable or if `getTimestamp` fails.
+     */
+    fun getCurrentTimestamp(): AudioTimestamp? {
+        val record = audioRecord ?: return null
+        val timestamp = AudioTimestamp()
+        val status = record.getTimestamp(timestamp, AudioTimestamp.TIMEBASE_MONOTONIC)
+        return if (status == AudioRecord.SUCCESS) timestamp else null
+    }
+
+    /**
+     * Registers a routing change callback on the active [AudioRecord] (API 24+).
+     */
+    fun setRoutingChangedCallback(onChanged: (AudioDeviceInfo?) -> Unit) {
+        val record = audioRecord ?: return
+        routingChangedListener?.let { record.removeOnRoutingChangedListener(it) }
+        val listener = AudioRouting.OnRoutingChangedListener { routing ->
+            onChanged(routing?.routedDevice)
+        }
+        record.addOnRoutingChangedListener(listener, null)
+        routingChangedListener = listener
+    }
+
+    /**
      * Preferred microphone directionality (API 29+).
      */
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -376,6 +490,14 @@ class PcmAudioRecorder(
     }
 
     private fun releaseRecorder() {
+        routingChangedListener?.let { listener ->
+            try {
+                audioRecord?.removeOnRoutingChangedListener(listener)
+            } catch (e: Exception) {
+                // Ignore
+            }
+        }
+        routingChangedListener = null
         try {
             audioRecord?.release()
         } catch (e: Exception) {

@@ -1,10 +1,13 @@
 package com.example.droidsample.ui.calling
 
+import android.os.Build
+import android.telecom.CallScreeningService
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,11 +27,10 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PhoneDisabled
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -41,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -53,7 +56,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.calling.AppCallScreeningService
 import com.example.droidsample.calling.CallScreeningRepository
+import com.example.droidsample.calling.CallScreeningRules
 import com.example.droidsample.calling.ScreenedCallLogEntry
 import com.example.droidsample.calling.ScreeningDecision
 import java.text.SimpleDateFormat
@@ -63,18 +68,20 @@ import java.util.Locale
 /**
  * Configuration and testing screen for `CallScreeningService` rules, blacklist management, and screened call history.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CallScreeningConfigView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val rules by CallScreeningRepository.rules.collectAsState()
+    val rules: CallScreeningRules by CallScreeningRepository.rules.collectAsState()
     val history by CallScreeningRepository.history.collectAsState()
 
     var newBlacklistNumber by remember { mutableStateOf("") }
     var testNumber by remember { mutableStateOf("") }
     var testName by remember { mutableStateOf("") }
     var simulatedDecision by remember { mutableStateOf<ScreeningDecision?>(null) }
+    var builtResponseSummary by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -123,6 +130,11 @@ fun CallScreeningConfigView(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Text(
+                            text = "Action: ${AppCallScreeningService.SCREENING_SERVICE_ACTION}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
@@ -130,12 +142,23 @@ fun CallScreeningConfigView(
 
         // Screening Rules Toggles
         item {
-            Text(
-                text = "Screening Policies",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Screening Policies",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                TextButton(
+                    onClick = { CallScreeningRepository.updateRules { CallScreeningRules() } }
+                ) {
+                    Text("Reset Defaults")
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
 
             OutlinedCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -186,7 +209,34 @@ fun CallScreeningConfigView(
                             CallScreeningRepository.updateRules { it.copy(skipNotificationInSpam = checked) }
                         }
                     )
+                    HorizontalDivider()
+                    RuleToggleRow(
+                        title = "Block Failed STIR/SHAKEN Verification",
+                        subtitle = "Reject calls that fail carrier caller-ID verification",
+                        checked = rules.blockFailedVerification,
+                        onCheckedChange = { checked ->
+                            CallScreeningRepository.updateRules { it.copy(blockFailedVerification = checked) }
+                        }
+                    )
+                    HorizontalDivider()
+                    RuleToggleRow(
+                        title = "Show Call Composer Attachments",
+                        subtitle = "Allow picture, location, subject, and priority attachments",
+                        checked = rules.showCallComposerAttachments,
+                        onCheckedChange = { checked ->
+                            CallScreeningRepository.updateRules { it.copy(showCallComposerAttachments = checked) }
+                        }
+                    )
                 }
+            }
+
+            if (rules.blockedPatterns.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Blocked Patterns: ${rules.blockedPatterns.joinToString(", ")}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline
+                )
             }
         }
 
@@ -297,11 +347,19 @@ fun CallScreeningConfigView(
                     ) {
                         Button(
                             onClick = {
-                                simulatedDecision = CallScreeningRepository.evaluateCall(
+                                val decision = CallScreeningRepository.evaluateCall(
                                     handleSchemeSpecificPart = testNumber,
                                     displayName = testName.ifBlank { null },
                                     rules = rules
                                 )
+                                simulatedDecision = decision
+                                val attachments = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !decision.disallow && rules.showCallComposerAttachments) {
+                                    CallScreeningService.CallResponse.CALL_COMPOSER_ATTACHMENT_PICTURE
+                                } else {
+                                    null
+                                }
+                                val response = AppCallScreeningService.buildCallResponse(decision, attachments)
+                                builtResponseSummary = "CallResponse built (disallow=${response.disallowCall}, reject=${response.rejectCall})"
                             },
                             modifier = Modifier.weight(1f)
                         ) {
@@ -329,6 +387,14 @@ fun CallScreeningConfigView(
                     simulatedDecision?.let { decision ->
                         Spacer(modifier = Modifier.height(12.dp))
                         DecisionResultBanner(decision)
+                        builtResponseSummary?.let { summary ->
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = summary,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }

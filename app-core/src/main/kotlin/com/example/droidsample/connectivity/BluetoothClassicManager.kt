@@ -5,6 +5,9 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothSocket
+import android.bluetooth.BluetoothStatusCodes
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.IOException
+import java.util.UUID
 
 /** Represents the operational state of the local Bluetooth adapter. */
 enum class BluetoothAdapterStatus {
@@ -56,13 +61,49 @@ enum class BluetoothDeviceKind {
     }
 }
 
+/** Represents the scan/discoverability mode of the local Bluetooth adapter. */
+enum class BluetoothScanMode {
+    NONE,
+    CONNECTABLE,
+    CONNECTABLE_DISCOVERABLE;
+
+    companion object {
+        fun fromInt(mode: Int): BluetoothScanMode = when (mode) {
+            BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE -> CONNECTABLE_DISCOVERABLE
+            BluetoothAdapter.SCAN_MODE_CONNECTABLE -> CONNECTABLE
+            else -> NONE
+        }
+    }
+}
+
+/** Snapshot of hardware and protocol capabilities supported by the local [BluetoothAdapter]. */
+data class BluetoothAdapterCapabilities(
+    val isAvailable: Boolean = false,
+    val isEnabled: Boolean = false,
+    val scanMode: BluetoothScanMode = BluetoothScanMode.NONE,
+    val discoverableTimeoutSeconds: Long? = null,
+    val isMultipleAdvertisementSupported: Boolean = false,
+    val isOffloadedFilteringSupported: Boolean = false,
+    val isOffloadedScanBatchingSupported: Boolean = false,
+    val isLe2MPhySupported: Boolean = false,
+    val isLeCodedPhySupported: Boolean = false,
+    val isLeExtendedAdvertisingSupported: Boolean = false,
+    val isLePeriodicAdvertisingSupported: Boolean = false,
+    val leMaximumAdvertisingDataLength: Int = 0,
+    val maxConnectedAudioDevices: Int = 1,
+    val isLeAudioSupported: Boolean = false
+)
+
 /** Metadata for a paired or discovered Classic Bluetooth device. */
 data class ClassicDeviceInfo(
     val name: String,
+    val alias: String? = null,
     val address: String,
+    val addressType: Int? = null,
     val bondState: DeviceBondStatus,
     val deviceKind: BluetoothDeviceKind,
     val majorClass: String,
+    val uuids: List<String> = emptyList(),
     val rssi: Short? = null,
     val rawDevice: BluetoothDevice? = null
 )
@@ -89,6 +130,18 @@ class BluetoothClassicManager(private val context: Context) {
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+    private val _scanMode = MutableStateFlow(resolveScanMode())
+    val scanMode: StateFlow<BluetoothScanMode> = _scanMode.asStateFlow()
+
+    private val _localName = MutableStateFlow(resolveLocalName())
+    val localName: StateFlow<String?> = _localName.asStateFlow()
+
+    private val _profileConnectionState = MutableStateFlow(BluetoothAdapter.STATE_DISCONNECTED)
+    val profileConnectionState: StateFlow<Int> = _profileConnectionState.asStateFlow()
+
+    private val _adapterCapabilities = MutableStateFlow(readAdapterCapabilities())
+    val adapterCapabilities: StateFlow<BluetoothAdapterCapabilities> = _adapterCapabilities.asStateFlow()
+
     private var isReceiverRegistered = false
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
@@ -103,11 +156,34 @@ class BluetoothClassicManager(private val context: Context) {
                         BluetoothAdapter.STATE_TURNING_ON -> BluetoothAdapterStatus.TURNING_ON
                         BluetoothAdapter.STATE_ON -> {
                             refreshPairedDevices()
+                            refreshAdapterCapabilities()
                             BluetoothAdapterStatus.ON
                         }
                         BluetoothAdapter.STATE_TURNING_OFF -> BluetoothAdapterStatus.TURNING_OFF
                         else -> BluetoothAdapterStatus.UNAVAILABLE
                     }
+                    _adapterCapabilities.value = readAdapterCapabilities()
+                }
+
+                BluetoothAdapter.ACTION_SCAN_MODE_CHANGED -> {
+                    val mode = intent.getIntExtra(
+                        BluetoothAdapter.EXTRA_SCAN_MODE,
+                        BluetoothAdapter.SCAN_MODE_NONE
+                    )
+                    _scanMode.value = BluetoothScanMode.fromInt(mode)
+                    _adapterCapabilities.value = readAdapterCapabilities()
+                }
+
+                BluetoothAdapter.ACTION_LOCAL_NAME_CHANGED -> {
+                    _localName.value = intent.getStringExtra(BluetoothAdapter.EXTRA_LOCAL_NAME)
+                }
+
+                BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED -> {
+                    val state = intent.getIntExtra(
+                        BluetoothAdapter.EXTRA_CONNECTION_STATE,
+                        BluetoothAdapter.STATE_DISCONNECTED
+                    )
+                    _profileConnectionState.value = state
                 }
 
                 BluetoothAdapter.ACTION_DISCOVERY_STARTED -> {
@@ -119,12 +195,7 @@ class BluetoothClassicManager(private val context: Context) {
                 }
 
                 BluetoothDevice.ACTION_FOUND -> {
-                    val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-                    }
+                    val device: BluetoothDevice? = getBluetoothDeviceExtra(intent)
 
                     val rssi = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE).let {
                         if (it == Short.MIN_VALUE) null else it
@@ -134,14 +205,46 @@ class BluetoothClassicManager(private val context: Context) {
                 }
 
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
-                    val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-                    }
+                    val device: BluetoothDevice? = getBluetoothDeviceExtra(intent)
                     val bondState = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)
-                    device?.let { handleBondStateChanged(it, bondState) }
+                    val previousBondState = intent.getIntExtra(
+                        BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE,
+                        BluetoothDevice.BOND_NONE
+                    )
+                    if (bondState != previousBondState) {
+                        device?.let { handleBondStateChanged(it, bondState) }
+                    }
+                }
+
+                BluetoothDevice.ACTION_NAME_CHANGED -> {
+                    val device: BluetoothDevice? = getBluetoothDeviceExtra(intent)
+                    val updatedName = intent.getStringExtra(BluetoothDevice.EXTRA_NAME)
+                    if (device != null && !updatedName.isNullOrBlank()) {
+                        updateDiscoveredDeviceInfo(device)
+                    }
+                }
+
+                BluetoothDevice.ACTION_UUID -> {
+                    val device: BluetoothDevice? = getBluetoothDeviceExtra(intent)
+                    if (device != null) {
+                        updateDiscoveredDeviceInfo(device)
+                    }
+                }
+
+                BluetoothDevice.ACTION_ACL_CONNECTED,
+                BluetoothDevice.ACTION_ACL_DISCONNECTED,
+                BluetoothDevice.ACTION_ACL_DISCONNECT_REQUESTED -> {
+                    val device: BluetoothDevice? = getBluetoothDeviceExtra(intent)
+                    device?.let { updateDiscoveredDeviceInfo(it) }
+                }
+
+                else -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                        intent.action == BluetoothDevice.ACTION_ALIAS_CHANGED
+                    ) {
+                        val device: BluetoothDevice? = getBluetoothDeviceExtra(intent)
+                        device?.let { updateDiscoveredDeviceInfo(it) }
+                    }
                 }
             }
         }
@@ -156,10 +259,21 @@ class BluetoothClassicManager(private val context: Context) {
         if (isReceiverRegistered) return
         val filter = IntentFilter().apply {
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_SCAN_MODE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_LOCAL_NAME_CHANGED)
+            addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_STARTED)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
             addAction(BluetoothDevice.ACTION_FOUND)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_NAME_CHANGED)
+            addAction(BluetoothDevice.ACTION_UUID)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECT_REQUESTED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                addAction(BluetoothDevice.ACTION_ALIAS_CHANGED)
+            }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.registerReceiver(bluetoothReceiver, filter, Context.RECEIVER_EXPORTED)
@@ -182,6 +296,226 @@ class BluetoothClassicManager(private val context: Context) {
     private fun resolveAdapterStatus(): BluetoothAdapterStatus {
         val adapter = bluetoothAdapter ?: return BluetoothAdapterStatus.UNAVAILABLE
         return if (adapter.isEnabled) BluetoothAdapterStatus.ON else BluetoothAdapterStatus.OFF
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun resolveScanMode(): BluetoothScanMode {
+        val adapter = bluetoothAdapter ?: return BluetoothScanMode.NONE
+        return try {
+            BluetoothScanMode.fromInt(adapter.scanMode)
+        } catch (_: SecurityException) {
+            BluetoothScanMode.NONE
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun resolveLocalName(): String? {
+        val adapter = bluetoothAdapter ?: return null
+        return try {
+            adapter.name
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    /**
+     * Queries hardware, LE PHY, advertising, and audio capabilities from the local [BluetoothAdapter]
+     * and updates [adapterCapabilities].
+     */
+    @SuppressLint("MissingPermission")
+    fun refreshAdapterCapabilities(): BluetoothAdapterCapabilities {
+        val capabilities = readAdapterCapabilities()
+        _adapterCapabilities.value = capabilities
+        return capabilities
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun readAdapterCapabilities(): BluetoothAdapterCapabilities {
+        val adapter = bluetoothAdapter ?: return BluetoothAdapterCapabilities(isAvailable = false)
+        val discoverableTimeout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                adapter.discoverableTimeout?.seconds
+            } catch (_: SecurityException) {
+                null
+            }
+        } else {
+            null
+        }
+        val leAudioSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                adapter.isLeAudioSupported == BluetoothStatusCodes.FEATURE_SUPPORTED
+            } catch (_: SecurityException) {
+                false
+            }
+        } else {
+            false
+        }
+
+        return BluetoothAdapterCapabilities(
+            isAvailable = true,
+            isEnabled = adapter.isEnabled,
+            scanMode = resolveScanMode(),
+            discoverableTimeoutSeconds = discoverableTimeout,
+            isMultipleAdvertisementSupported = adapter.isMultipleAdvertisementSupported,
+            isOffloadedFilteringSupported = adapter.isOffloadedFilteringSupported,
+            isOffloadedScanBatchingSupported = adapter.isOffloadedScanBatchingSupported,
+            isLe2MPhySupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && adapter.isLe2MPhySupported,
+            isLeCodedPhySupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && adapter.isLeCodedPhySupported,
+            isLeExtendedAdvertisingSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && adapter.isLeExtendedAdvertisingSupported,
+            isLePeriodicAdvertisingSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && adapter.isLePeriodicAdvertisingSupported,
+            leMaximumAdvertisingDataLength = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                adapter.leMaximumAdvertisingDataLength
+            } else {
+                0
+            },
+            maxConnectedAudioDevices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    adapter.maxConnectedAudioDevices
+                } catch (_: SecurityException) {
+                    1
+                }
+            } else {
+                1
+            },
+            isLeAudioSupported = leAudioSupported
+        )
+    }
+
+    /**
+     * Updates the friendly Bluetooth name of the local adapter.
+     *
+     * @return `true` if the rename request was accepted by the adapter.
+     */
+    @SuppressLint("MissingPermission")
+    fun setLocalName(name: String): Boolean {
+        val adapter = bluetoothAdapter ?: return false
+        return try {
+            val updated = adapter.setName(name)
+            if (updated) {
+                _localName.value = name
+            }
+            updated
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Returns the current connection state for a specific [BluetoothProfile] (e.g. A2DP, HEADSET, GATT).
+     */
+    @SuppressLint("MissingPermission")
+    fun getProfileConnectionState(profile: Int): Int {
+        val adapter = bluetoothAdapter ?: return BluetoothAdapter.STATE_DISCONNECTED
+        return try {
+            adapter.getProfileConnectionState(profile)
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
+            BluetoothAdapter.STATE_DISCONNECTED
+        }
+    }
+
+    /**
+     * Sets a user-visible alias for [device] on Android 11 (API 30) and above.
+     *
+     * @return `true` if the alias update succeeded.
+     */
+    @SuppressLint("MissingPermission")
+    fun setDeviceAlias(device: BluetoothDevice, alias: String?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            _lastError.value = "Device alias requires Android 11 (API 30)+"
+            return false
+        }
+        return try {
+            val status = device.setAlias(alias)
+            val isSuccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                status == BluetoothStatusCodes.SUCCESS
+            } else {
+                status == 0
+            }
+            if (isSuccess) {
+                updateDiscoveredDeviceInfo(device)
+                refreshPairedDevices()
+                true
+            } else {
+                _lastError.value = "setAlias failed with status $status"
+                false
+            }
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Initiates an SDP query to refresh the supported service UUIDs on [device].
+     * Results are delivered asynchronously via [BluetoothDevice.ACTION_UUID].
+     */
+    @SuppressLint("MissingPermission")
+    fun fetchDeviceUuids(device: BluetoothDevice): Boolean {
+        return try {
+            device.fetchUuidsWithSdp()
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Creates a Classic RFCOMM [BluetoothSocket] to [device] for [serviceUuid].
+     *
+     * @param secure Whether to require authentication and encryption.
+     */
+    @SuppressLint("MissingPermission")
+    fun openRfcommSocket(
+        device: BluetoothDevice,
+        serviceUuid: UUID,
+        secure: Boolean = true
+    ): BluetoothSocket? {
+        return try {
+            if (secure) {
+                device.createRfcommSocketToServiceRecord(serviceUuid)
+            } else {
+                device.createInsecureRfcommSocketToServiceRecord(serviceUuid)
+            }
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
+            null
+        } catch (e: IOException) {
+            _lastError.value = "Failed to create RFCOMM socket: ${e.message}"
+            null
+        }
+    }
+
+    /**
+     * Creates an L2CAP Connection-Oriented Channel [BluetoothSocket] to [device] on [psm]
+     * (Android 10 / API 29+).
+     *
+     * @param secure Whether to require encryption.
+     */
+    @SuppressLint("MissingPermission")
+    fun openL2capChannel(
+        device: BluetoothDevice,
+        psm: Int,
+        secure: Boolean = true
+    ): BluetoothSocket? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            _lastError.value = "L2CAP channels require Android 10 (API 29)+"
+            return null
+        }
+        return try {
+            if (secure) {
+                device.createL2capChannel(psm)
+            } else {
+                device.createInsecureL2capChannel(psm)
+            }
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
+            null
+        } catch (e: IOException) {
+            _lastError.value = "Failed to create L2CAP channel: ${e.message}"
+            null
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -276,13 +610,50 @@ class BluetoothClassicManager(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
+    private fun updateDiscoveredDeviceInfo(device: BluetoothDevice) {
+        val updated = device.toClassicDeviceInfo()
+        _discoveredDevices.update { current ->
+            current.map {
+                if (it.address == updated.address) updated.copy(rssi = it.rssi) else it
+            }
+        }
+    }
+
+    private fun getBluetoothDeviceExtra(intent: Intent): BluetoothDevice? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     private fun BluetoothDevice.toClassicDeviceInfo(rssi: Short? = null): ClassicDeviceInfo {
         val deviceName = try {
             this.name ?: "Unknown Device"
         } catch (_: SecurityException) {
             "Restricted Name"
         }
+        val deviceAlias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                this.alias
+            } catch (_: SecurityException) {
+                null
+            }
+        } else {
+            null
+        }
         val macAddress = this.address ?: "00:00:00:00:00:00"
+        val addrType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            try {
+                this.addressType
+            } catch (_: SecurityException) {
+                null
+            }
+        } else {
+            null
+        }
         val bond = DeviceBondStatus.fromInt(this.bondState)
         val kind = BluetoothDeviceKind.fromInt(this.type)
         val majorClass = try {
@@ -290,13 +661,21 @@ class BluetoothClassicManager(private val context: Context) {
         } catch (_: SecurityException) {
             "Unknown Class"
         }
+        val deviceUuids = try {
+            this.uuids?.map { it.uuid.toString() } ?: emptyList()
+        } catch (_: SecurityException) {
+            emptyList()
+        }
 
         return ClassicDeviceInfo(
             name = deviceName,
+            alias = deviceAlias,
             address = macAddress,
+            addressType = addrType,
             bondState = bond,
             deviceKind = kind,
             majorClass = majorClass,
+            uuids = deviceUuids,
             rssi = rssi,
             rawDevice = this
         )

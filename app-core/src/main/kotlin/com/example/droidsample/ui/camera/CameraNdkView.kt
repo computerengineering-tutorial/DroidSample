@@ -48,8 +48,11 @@ fun CameraNdkView(
     val bridge = remember { CameraNdkBridge() }
 
     val state by bridge.state.collectAsState()
-    val settings by bridge.settings.collectAsState()
-    val stats by bridge.stats.collectAsState()
+    val rawSettings by bridge.settings.collectAsState()
+    val settings: NdkCameraControlSettings = rawSettings
+    val rawStats by bridge.stats.collectAsState()
+    val stats: NdkCaptureStats = rawStats
+    var torchOn by remember { mutableStateOf(false) }
 
     var cameraIds by remember { mutableStateOf(listOf("0")) }
     var activeCameraId by remember { mutableStateOf("0") }
@@ -113,7 +116,7 @@ fun CameraNdkView(
     }
 
     val uiFaceBoxes = remember(stats.faceRectangles) {
-        stats.faceRectangles.mapIndexed { index, r ->
+        stats.faceRectangles.mapIndexed { index, r: NdkFaceRect ->
             UiFaceBox(
                 id = index,
                 rect = android.graphics.Rect(r.left, r.top, r.right, r.bottom),
@@ -143,7 +146,8 @@ fun CameraNdkView(
             }
         } else if (state is NdkCameraState.Error) {
             val err = state as NdkCameraState.Error
-            Toast.makeText(context, "NDK Error: ${err.message}", Toast.LENGTH_SHORT).show()
+            val desc = NdkCameraConstants.getErrorMessage(err.code)
+            Toast.makeText(context, "NDK Error: ${err.message} ($desc)", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -369,6 +373,23 @@ fun CameraNdkView(
                     Text("FPS: ${String.format("%.1f", stats.fps)} | Frames: ${stats.frameCount}", color = Color.White, style = MaterialTheme.typography.bodySmall)
                     Text("ISO: ${stats.lastIso} | Exp: ${stats.lastExposureDurationNs / 1_000_000}ms", color = Color.White, style = MaterialTheme.typography.bodySmall)
                     Text("OIS: ${if (settings.oisEnabled) "Enabled" else "Off"}", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                torchOn = !torchOn
+                                bridge.setTorchMode(activeCameraId, torchOn)
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) { Text(if (torchOn) "Torch Off" else "Torch On", color = Color.White) }
+                        OutlinedButton(
+                            onClick = { bridge.cancelAf() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) { Text("Cancel AF", color = Color.White) }
+                        OutlinedButton(
+                            onClick = { bridge.onNativeCameraAvailability(activeCameraId, true) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) { Text("Ping", color = Color.White) }
+                    }
                 }
             }
         },

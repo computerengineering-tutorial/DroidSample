@@ -17,6 +17,26 @@ import androidx.core.content.ContextCompat
 import com.example.droidsample.R
 
 /**
+ * Diagnostic snapshot of device Telecom capabilities, active call flags, and account state.
+ */
+data class TelecomDiagnostics(
+    val hasTelecomFeature: Boolean,
+    val telecomServiceAvailable: Boolean,
+    val isDefaultDialer: Boolean,
+    val systemDialerPackage: String?,
+    val isPhoneAccountRegistered: Boolean,
+    val hasManageOwnCallsPermission: Boolean,
+    val hasManageOngoingCallsPermission: Boolean,
+    val isInCall: Boolean,
+    val isInManagedCall: Boolean,
+    val isTtySupported: Boolean,
+    val isIncomingCallPermitted: Boolean,
+    val isOutgoingCallPermitted: Boolean,
+    val callCapableAccountCount: Int,
+    val ownSelfManagedAccountCount: Int
+)
+
+/**
  * TelecomManager helper for managing PhoneAccounts, PhoneAccountHandles,
  * self-managed VoIP call requests, and incoming/outgoing Telecom connections.
  */
@@ -191,5 +211,370 @@ object TelecomManagerHelper {
                 putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, context.packageName)
             }
         }
+    }
+
+    /**
+     * Checks whether the device declares Telecom / ConnectionService hardware support.
+     */
+    fun hasTelecomFeature(context: Context): Boolean {
+        val pm = context.packageManager
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.hasSystemFeature(PackageManager.FEATURE_TELECOM) ||
+                pm.hasSystemFeature(PackageManager.FEATURE_CONNECTION_SERVICE)
+        } else {
+            @Suppress("DEPRECATION")
+            pm.hasSystemFeature(PackageManager.FEATURE_CONNECTION_SERVICE)
+        }
+    }
+
+    /**
+     * Checks if READ_PHONE_STATE is granted.
+     */
+    fun hasReadPhoneStatePermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_PHONE_STATE
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * Checks if the app holds MANAGE_ONGOING_CALLS (Android 12 / API 31+).
+     * Returns false on older Android versions.
+     */
+    fun hasManageOngoingCallsPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val telecomManager = getTelecomManager(context) ?: return false
+        return try {
+            telecomManager.hasManageOngoingCallsPermission()
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Returns all call-capable [PhoneAccountHandle]s on the device.
+     * Requires READ_PHONE_STATE or Default Dialer role; returns empty list if unavailable or denied.
+     */
+    fun getCallCapablePhoneAccounts(context: Context): List<PhoneAccountHandle> {
+        val telecomManager = getTelecomManager(context) ?: return emptyList()
+        if (!hasReadPhoneStatePermission(context) && !isDefaultDialer(context)) {
+            return emptyList()
+        }
+        return try {
+            telecomManager.callCapablePhoneAccounts
+        } catch (_: SecurityException) {
+            emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Returns self-managed [PhoneAccountHandle]s registered by this application (Android 13 / API 33+).
+     * Falls back to checking [getPhoneAccountHandle] registration on older API levels.
+     */
+    fun getOwnSelfManagedPhoneAccounts(context: Context): List<PhoneAccountHandle> {
+        val telecomManager = getTelecomManager(context) ?: return emptyList()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                telecomManager.ownSelfManagedPhoneAccounts
+            } catch (_: SecurityException) {
+                emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } else {
+            val handle = getPhoneAccountHandle(context)
+            if (isPhoneAccountRegistered(context)) listOf(handle) else emptyList()
+        }
+    }
+
+    /**
+     * Returns all self-managed [PhoneAccountHandle]s on the device (Android 8.0 / API 26+).
+     * Requires READ_PHONE_STATE or MANAGE_OWN_CALLS depending on platform version.
+     */
+    fun getSelfManagedPhoneAccounts(context: Context): List<PhoneAccountHandle> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return emptyList()
+        val telecomManager = getTelecomManager(context) ?: return emptyList()
+        return try {
+            telecomManager.selfManagedPhoneAccounts
+        } catch (_: SecurityException) {
+            emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Returns the default outgoing [PhoneAccountHandle] for the given URI scheme (e.g., "tel").
+     */
+    fun getDefaultOutgoingPhoneAccount(
+        context: Context,
+        uriScheme: String = PhoneAccount.SCHEME_TEL
+    ): PhoneAccountHandle? {
+        val telecomManager = getTelecomManager(context) ?: return null
+        if (!hasReadPhoneStatePermission(context) && !isDefaultDialer(context)) return null
+        return try {
+            telecomManager.getDefaultOutgoingPhoneAccount(uriScheme)
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Returns the user-selected outgoing [PhoneAccountHandle], or null if the user chose "Ask every time".
+     */
+    fun getUserSelectedOutgoingPhoneAccount(context: Context): PhoneAccountHandle? {
+        val telecomManager = getTelecomManager(context) ?: return null
+        return try {
+            telecomManager.userSelectedOutgoingPhoneAccount
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Returns the package name of the system's built-in dialer app, or null if unavailable.
+     */
+    fun getSystemDialerPackage(context: Context): String? {
+        val telecomManager = getTelecomManager(context) ?: return null
+        return try {
+            telecomManager.systemDialerPackage
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Returns true if there is an ongoing call (managed or self-managed) on the device.
+     */
+    fun isInCall(context: Context): Boolean {
+        val telecomManager = getTelecomManager(context) ?: return false
+        if (!hasReadPhoneStatePermission(context) && !isDefaultDialer(context)) return false
+        return try {
+            telecomManager.isInCall
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Returns true if there is an ongoing managed (non-self-managed) call (Android 8.0 / API 26+).
+     */
+    fun isInManagedCall(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val telecomManager = getTelecomManager(context) ?: return false
+        if (!hasReadPhoneStatePermission(context) && !isDefaultDialer(context)) return false
+        return try {
+            telecomManager.isInManagedCall
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Returns true if the device supports TTY (Teletypewriter) for hearing-impaired users.
+     */
+    fun isTtySupported(context: Context): Boolean {
+        val telecomManager = getTelecomManager(context) ?: return false
+        if (!hasReadPhoneStatePermission(context) && !isDefaultDialer(context)) return false
+        return try {
+            telecomManager.isTtySupported
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Checks whether [number] is the voicemail number for [accountHandle].
+     */
+    fun isVoiceMailNumber(
+        context: Context,
+        accountHandle: PhoneAccountHandle?,
+        number: String
+    ): Boolean {
+        val telecomManager = getTelecomManager(context) ?: return false
+        if (!hasReadPhoneStatePermission(context) && !isDefaultDialer(context)) return false
+        return try {
+            telecomManager.isVoiceMailNumber(accountHandle, number)
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Retrieves the voicemail number configured for [accountHandle], or null if unavailable.
+     */
+    fun getVoiceMailNumber(
+        context: Context,
+        accountHandle: PhoneAccountHandle?
+    ): String? {
+        val telecomManager = getTelecomManager(context) ?: return null
+        if (!hasReadPhoneStatePermission(context) && !isDefaultDialer(context)) return null
+        return try {
+            telecomManager.getVoiceMailNumber(accountHandle)
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Checks if Telecom permits adding an incoming call for [accountHandle] (Android 8.0 / API 26+).
+     */
+    fun isIncomingCallPermitted(
+        context: Context,
+        accountHandle: PhoneAccountHandle = getPhoneAccountHandle(context)
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val telecomManager = getTelecomManager(context) ?: return false
+        return try {
+            telecomManager.isIncomingCallPermitted(accountHandle)
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Checks if Telecom permits placing an outgoing call for [accountHandle] (Android 8.0 / API 26+).
+     */
+    fun isOutgoingCallPermitted(
+        context: Context,
+        accountHandle: PhoneAccountHandle = getPhoneAccountHandle(context)
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val telecomManager = getTelecomManager(context) ?: return false
+        return try {
+            telecomManager.isOutgoingCallPermitted(accountHandle)
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Creates an [Intent] to open the system's Manage Blocked Numbers screen (Android 7.0 / API 24+).
+     * Returns null if TelecomManager is unavailable or the device does not support blocked numbers.
+     */
+    fun createManageBlockedNumbersIntent(context: Context): Intent? {
+        val telecomManager = getTelecomManager(context) ?: return null
+        return try {
+            telecomManager.createManageBlockedNumbersIntent()
+        } catch (_: SecurityException) {
+            null
+        } catch (_: UnsupportedOperationException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Brings the current in-call UI to the foreground, optionally showing the dialpad.
+     */
+    fun showInCallScreen(context: Context, showDialpad: Boolean = false): Result<Unit> = runCatching {
+        val telecomManager = getTelecomManager(context)
+            ?: throw IllegalStateException("TelecomManager is unavailable")
+        if (!hasReadPhoneStatePermission(context) && !isDefaultDialer(context)) {
+            throw SecurityException("READ_PHONE_STATE or Default Dialer role is required.")
+        }
+        telecomManager.showInCallScreen(showDialpad)
+    }
+
+    /**
+     * Silences the ringer if a call is currently ringing.
+     */
+    fun silenceRinger(context: Context): Result<Unit> = runCatching {
+        val telecomManager = getTelecomManager(context)
+            ?: throw IllegalStateException("TelecomManager is unavailable")
+        telecomManager.silenceRinger()
+    }
+
+    /**
+     * Cancels any active missed-call notifications (requires Default Dialer role).
+     */
+    fun cancelMissedCallsNotification(context: Context): Result<Unit> = runCatching {
+        val telecomManager = getTelecomManager(context)
+            ?: throw IllegalStateException("TelecomManager is unavailable")
+        telecomManager.cancelMissedCallsNotification()
+    }
+
+    /**
+     * Requests handover of an ongoing call at [srcAddr] to [destAcct] (Android 9 / API 28+).
+     */
+    fun acceptHandover(
+        context: Context,
+        srcAddr: Uri,
+        videoState: Int,
+        destAcct: PhoneAccountHandle = getPhoneAccountHandle(context)
+    ): Result<Unit> = runCatching {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            throw UnsupportedOperationException("acceptHandover requires Android 9 (API 28) or higher.")
+        }
+        val telecomManager = getTelecomManager(context)
+            ?: throw IllegalStateException("TelecomManager is unavailable")
+        telecomManager.acceptHandover(srcAddr, videoState, destAcct)
+    }
+
+    /**
+     * Returns an [Intent] to open the system Phone Accounts settings screen.
+     */
+    fun createChangePhoneAccountsIntent(): Intent {
+        return Intent(TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS)
+    }
+
+    /**
+     * Returns an [Intent] to open the system Call Settings screen.
+     */
+    fun createShowCallSettingsIntent(): Intent {
+        return Intent(TelecomManager.ACTION_SHOW_CALL_SETTINGS)
+    }
+
+    /**
+     * Returns an [Intent] to open the system Call Accessibility Settings screen.
+     */
+    fun createShowCallAccessibilitySettingsIntent(): Intent {
+        return Intent(TelecomManager.ACTION_SHOW_CALL_ACCESSIBILITY_SETTINGS)
+    }
+
+    /**
+     * Collects a safe diagnostic snapshot of Telecom state, permissions, and account counts.
+     */
+    fun getTelecomDiagnostics(context: Context): TelecomDiagnostics {
+        val telecomManager = getTelecomManager(context)
+        return TelecomDiagnostics(
+            hasTelecomFeature = hasTelecomFeature(context),
+            telecomServiceAvailable = telecomManager != null,
+            isDefaultDialer = isDefaultDialer(context),
+            systemDialerPackage = getSystemDialerPackage(context),
+            isPhoneAccountRegistered = isPhoneAccountRegistered(context),
+            hasManageOwnCallsPermission = hasManageOwnCallsPermission(context),
+            hasManageOngoingCallsPermission = hasManageOngoingCallsPermission(context),
+            isInCall = isInCall(context),
+            isInManagedCall = isInManagedCall(context),
+            isTtySupported = isTtySupported(context),
+            isIncomingCallPermitted = isIncomingCallPermitted(context),
+            isOutgoingCallPermitted = isOutgoingCallPermitted(context),
+            callCapableAccountCount = getCallCapablePhoneAccounts(context).size,
+            ownSelfManagedAccountCount = getOwnSelfManagedPhoneAccounts(context).size
+        )
     }
 }

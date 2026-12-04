@@ -186,6 +186,29 @@ class BleGattServerManager(private val context: Context) {
                 server.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, value)
             }
         }
+
+        @SuppressLint("MissingPermission")
+        override fun onExecuteWrite(device: BluetoothDevice?, requestId: Int, execute: Boolean) {
+            val server = gattServer ?: return
+            log("ExecuteWrite from ${device?.address}: execute=$execute")
+            server.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
+        }
+
+        override fun onMtuChanged(device: BluetoothDevice?, mtu: Int) {
+            log("Server MTU changed for ${device?.address}: $mtu bytes")
+        }
+
+        override fun onNotificationSent(device: BluetoothDevice?, status: Int) {
+            log("Notification sent to ${device?.address}: status=$status")
+        }
+
+        override fun onPhyRead(device: BluetoothDevice?, txPhy: Int, rxPhy: Int, status: Int) {
+            log("Server PHY read for ${device?.address}: tx=$txPhy, rx=$rxPhy, status=$status")
+        }
+
+        override fun onPhyUpdate(device: BluetoothDevice?, txPhy: Int, rxPhy: Int, status: Int) {
+            log("Server PHY update for ${device?.address}: tx=$txPhy, rx=$rxPhy, status=$status")
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -315,6 +338,91 @@ class BleGattServerManager(private val context: Context) {
         }
         log("Notification sent to $successCount / ${connectedDevices.size} devices: $message")
         return successCount
+    }
+
+    /** Cancels an active GATT connection to [device]. */
+    @SuppressLint("MissingPermission")
+    fun cancelConnection(device: BluetoothDevice) {
+        val server = gattServer ?: return
+        try {
+            server.cancelConnection(device)
+            connectedDevices.remove(device)
+            _connectedDeviceCount.value = connectedDevices.size
+            log("Cancelled connection to ${device.address}")
+        } catch (e: SecurityException) {
+            log("cancelConnection failed: ${e.message}")
+        }
+    }
+
+    /** Returns all [BluetoothGattService] instances currently registered on the server. */
+    fun getRegisteredServices(): List<BluetoothGattService> {
+        return gattServer?.services ?: emptyList()
+    }
+
+    /** Removes a registered service identified by [serviceUuid] from the GATT server. */
+    @SuppressLint("MissingPermission")
+    fun removeService(serviceUuid: UUID): Boolean {
+        val server = gattServer ?: return false
+        val service = server.getService(serviceUuid) ?: return false
+        return try {
+            val removed = server.removeService(service)
+            log("Removed service $serviceUuid: $removed")
+            removed
+        } catch (e: SecurityException) {
+            log("removeService failed: ${e.message}")
+            false
+        }
+    }
+
+    /** Removes all registered services from the GATT server. */
+    @SuppressLint("MissingPermission")
+    fun clearServices() {
+        val server = gattServer ?: return
+        try {
+            server.clearServices()
+            log("Cleared all GATT server services.")
+        } catch (e: SecurityException) {
+            log("clearServices failed: ${e.message}")
+        }
+    }
+
+    /** Reads the current TX/RX PHY for [device] on Android 8.0 (API 26)+. */
+    @SuppressLint("MissingPermission")
+    fun readPhy(device: BluetoothDevice): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            log("readPhy requires Android 8.0 (API 26)+")
+            return false
+        }
+        val server = gattServer ?: return false
+        return try {
+            server.readPhy(device)
+            true
+        } catch (e: SecurityException) {
+            log("Server readPhy failed: ${e.message}")
+            false
+        }
+    }
+
+    /** Requests preferred TX/RX PHY masks for [device] on Android 8.0 (API 26)+. */
+    @SuppressLint("MissingPermission")
+    fun setPreferredPhy(
+        device: BluetoothDevice,
+        txPhy: Int = BluetoothDevice.PHY_LE_1M_MASK or BluetoothDevice.PHY_LE_2M_MASK,
+        rxPhy: Int = BluetoothDevice.PHY_LE_1M_MASK or BluetoothDevice.PHY_LE_2M_MASK,
+        phyOptions: Int = BluetoothDevice.PHY_OPTION_NO_PREFERRED
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            log("setPreferredPhy requires Android 8.0 (API 26)+")
+            return false
+        }
+        val server = gattServer ?: return false
+        return try {
+            server.setPreferredPhy(device, txPhy, rxPhy, phyOptions)
+            true
+        } catch (e: SecurityException) {
+            log("Server setPreferredPhy failed: ${e.message}")
+            false
+        }
     }
 
     @SuppressLint("MissingPermission")

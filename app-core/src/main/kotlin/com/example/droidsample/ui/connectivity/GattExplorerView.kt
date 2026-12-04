@@ -1,5 +1,7 @@
 package com.example.droidsample.ui.connectivity
 
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,8 +33,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -55,7 +60,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.droidsample.connectivity.BleConnectionPriority
 import com.example.droidsample.connectivity.BleGattClientManager
+import com.example.droidsample.connectivity.BlePhyInfo
 import com.example.droidsample.connectivity.CharacteristicProperty
 import com.example.droidsample.connectivity.GattCharacteristicInfo
 import com.example.droidsample.connectivity.GattConnectionState
@@ -73,9 +80,17 @@ fun GattExplorerView(
     val deviceAddress by gattManager.connectedDeviceAddress.collectAsState()
     val services by gattManager.services.collectAsState()
     val logs by gattManager.logMessages.collectAsState()
+    val remoteRssi by gattManager.remoteRssi.collectAsState()
+    val currentMtu by gattManager.currentMtu.collectAsState()
+    val currentPhy by gattManager.currentPhy.collectAsState()
 
     var writeTargetChar by remember { mutableStateOf<Pair<UUID, GattCharacteristicInfo>?>(null) }
     var showLogs by remember { mutableStateOf(false) }
+    var showLinkControls by remember { mutableStateOf(false) }
+    var selectedPriority by remember { mutableStateOf(BleConnectionPriority.BALANCED) }
+    var showPriorityMenu by remember { mutableStateOf(false) }
+    var mtuInput by remember { mutableStateOf("247") }
+    var isReliableWriteActive by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -114,8 +129,30 @@ fun GattExplorerView(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "MTU: $currentMtu B | RSSI: ${remoteRssi?.let { "$it dBm" } ?: "—"} | PHY: ${currentPhy?.let { "${it.txLabel}/${it.rxLabel}" } ?: "—"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
+                    if (connectionState == GattConnectionState.READY) {
+                        OutlinedButton(onClick = { showLinkControls = !showLinkControls }) {
+                            Text(if (showLinkControls) "Hide Link" else "Link Tools")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
                     OutlinedButton(onClick = { showLogs = !showLogs }) {
                         Text(if (showLogs) "Hide Logs" else "View Logs")
                     }
@@ -130,6 +167,46 @@ fun GattExplorerView(
                     }
                 }
             }
+        }
+
+        AnimatedVisibility(visible = showLinkControls && connectionState == GattConnectionState.READY) {
+            GattLinkControlsCard(
+                currentMtu = currentMtu,
+                remoteRssi = remoteRssi,
+                currentPhy = currentPhy,
+                mtuInput = mtuInput,
+                onMtuInputChange = { mtuInput = it },
+                onRequestMtu = { mtu -> gattManager.requestMtu(mtu) },
+                onReadRssi = { gattManager.readRemoteRssi() },
+                selectedPriority = selectedPriority,
+                showPriorityMenu = showPriorityMenu,
+                onTogglePriorityMenu = { showPriorityMenu = it },
+                onSelectPriority = { priority ->
+                    selectedPriority = priority
+                    showPriorityMenu = false
+                    gattManager.requestConnectionPriority(priority)
+                },
+                onReadPhy = { gattManager.readPhy() },
+                onSetPreferredPhy = { txMask, rxMask ->
+                    gattManager.setPreferredPhy(txPhyMask = txMask, rxPhyMask = rxMask)
+                },
+                isReliableWriteActive = isReliableWriteActive,
+                onBeginReliableWrite = {
+                    if (gattManager.beginReliableWrite()) {
+                        isReliableWriteActive = true
+                    }
+                },
+                onExecuteReliableWrite = {
+                    gattManager.executeReliableWrite()
+                    isReliableWriteActive = false
+                },
+                onAbortReliableWrite = {
+                    gattManager.abortReliableWrite()
+                    isReliableWriteActive = false
+                },
+                statusSummary = gattManager.formatGattStatus(BluetoothGatt.GATT_SUCCESS),
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
 
         if (connectionState == GattConnectionState.CONNECTING ||
@@ -215,6 +292,9 @@ fun GattExplorerView(
                         },
                         onToggleNotify = { char ->
                             gattManager.setNotification(service.uuid, char.uuid, !char.isNotifying)
+                        },
+                        onReadDescriptor = { char, descriptorUuid ->
+                            gattManager.readDescriptor(service.uuid, char.uuid, descriptorUuid)
                         }
                     )
                 }
@@ -274,7 +354,8 @@ fun GattServiceCard(
     service: GattServiceInfo,
     onRead: (GattCharacteristicInfo) -> Unit,
     onWrite: (GattCharacteristicInfo) -> Unit,
-    onToggleNotify: (GattCharacteristicInfo) -> Unit
+    onToggleNotify: (GattCharacteristicInfo) -> Unit,
+    onReadDescriptor: (GattCharacteristicInfo, UUID) -> Unit
 ) {
     var isExpanded by remember { mutableStateOf(true) }
 
@@ -327,7 +408,8 @@ fun GattServiceCard(
                             characteristic = char,
                             onRead = { onRead(char) },
                             onWrite = { onWrite(char) },
-                            onToggleNotify = { onToggleNotify(char) }
+                            onToggleNotify = { onToggleNotify(char) },
+                            onReadDescriptor = { descUuid -> onReadDescriptor(char, descUuid) }
                         )
                     }
                 }
@@ -343,7 +425,8 @@ fun GattCharacteristicItem(
     characteristic: GattCharacteristicInfo,
     onRead: () -> Unit,
     onWrite: () -> Unit,
-    onToggleNotify: () -> Unit
+    onToggleNotify: () -> Unit,
+    onReadDescriptor: (UUID) -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -387,7 +470,36 @@ fun GattCharacteristicItem(
 
             // Value Display
             if (characteristic.lastValue != null) {
+                // Descriptors
+            if (characteristic.descriptors.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Descriptors (${characteristic.descriptors.size}):",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    characteristic.descriptors.forEach { descUuid ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onReadDescriptor(descUuid) },
+                            label = {
+                                Text(
+                                    text = "Read ${descUuid.toString().take(8)}",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
                 Surface(
                     color = MaterialTheme.colorScheme.inverseOnSurface,
                     shape = RoundedCornerShape(4.dp),
@@ -408,6 +520,35 @@ fun GattCharacteristicItem(
                                 color = MaterialTheme.colorScheme.secondary
                             )
                         }
+                    }
+                }
+            }
+
+            // Descriptors
+            if (characteristic.descriptors.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Descriptors (${characteristic.descriptors.size}):",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    characteristic.descriptors.forEach { descUuid ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onReadDescriptor(descUuid) },
+                            label = {
+                                Text(
+                                    text = "Read ${descUuid.toString().take(8)}",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        )
                     }
                 }
             }
@@ -548,5 +689,158 @@ fun formatUuidToCommonName(uuid: UUID): String {
         hex.startsWith("0000ffe1") -> "Echo Read/Write Char"
         hex.startsWith("0000ffe2") -> "Echo Telemetry Char"
         else -> hex.take(8)
+    }
+}
+
+/** Displays BLE link tuning controls for RSSI, ATT MTU, connection priority, PHY selection, and reliable writes. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun GattLinkControlsCard(
+    currentMtu: Int,
+    remoteRssi: Int?,
+    currentPhy: BlePhyInfo?,
+    mtuInput: String,
+    onMtuInputChange: (String) -> Unit,
+    onRequestMtu: (Int) -> Unit,
+    onReadRssi: () -> Unit,
+    selectedPriority: BleConnectionPriority,
+    showPriorityMenu: Boolean,
+    onTogglePriorityMenu: (Boolean) -> Unit,
+    onSelectPriority: (BleConnectionPriority) -> Unit,
+    onReadPhy: () -> Unit,
+    onSetPreferredPhy: (Int, Int) -> Unit,
+    isReliableWriteActive: Boolean,
+    onBeginReliableWrite: () -> Unit,
+    onExecuteReliableWrite: () -> Unit,
+    onAbortReliableWrite: () -> Unit,
+    statusSummary: String,
+    modifier: Modifier = Modifier
+) {
+    ElevatedCard(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "GATT Link & PHY Controls",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = statusSummary,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            // RSSI & MTU
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(onClick = onReadRssi) {
+                    Text("Read RSSI${remoteRssi?.let { " ($it)" } ?: ""}", fontSize = 12.sp)
+                }
+                OutlinedTextField(
+                    value = mtuInput,
+                    onValueChange = onMtuInputChange,
+                    label = { Text("MTU ($currentMtu)") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true
+                )
+                FilledTonalButton(
+                    onClick = { mtuInput.toIntOrNull()?.let(onRequestMtu) }
+                ) {
+                    Text("Set MTU")
+                }
+            }
+
+            // Connection Priority & PHY Read
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box {
+                    OutlinedButton(onClick = { onTogglePriorityMenu(true) }) {
+                        Text("Priority: ${selectedPriority.name}", fontSize = 11.sp)
+                    }
+                    DropdownMenu(
+                        expanded = showPriorityMenu,
+                        onDismissRequest = { onTogglePriorityMenu(false) }
+                    ) {
+                        BleConnectionPriority.entries.forEach { priority ->
+                            DropdownMenuItem(
+                                text = { Text(priority.name) },
+                                onClick = { onSelectPriority(priority) }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedButton(onClick = onReadPhy) {
+                    Text("Read PHY${currentPhy?.let { " (${it.txLabel})" } ?: ""}", fontSize = 11.sp)
+                }
+
+                FilledTonalButton(
+                    onClick = {
+                        onSetPreferredPhy(
+                            BluetoothDevice.PHY_LE_2M_MASK,
+                            BluetoothDevice.PHY_LE_2M_MASK
+                        )
+                    }
+                ) {
+                    Text("Prefer LE 2M", fontSize = 11.sp)
+                }
+
+                FilledTonalButton(
+                    onClick = {
+                        onSetPreferredPhy(
+                            BluetoothDevice.PHY_LE_CODED_MASK,
+                            BluetoothDevice.PHY_LE_CODED_MASK
+                        )
+                    }
+                ) {
+                    Text("Prefer LE Coded", fontSize = 11.sp)
+                }
+            }
+
+            // Reliable Write Transaction
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Reliable Write:",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                OutlinedButton(
+                    onClick = onBeginReliableWrite,
+                    enabled = !isReliableWriteActive
+                ) {
+                    Text("Begin", fontSize = 11.sp)
+                }
+                FilledTonalButton(
+                    onClick = onExecuteReliableWrite,
+                    enabled = isReliableWriteActive
+                ) {
+                    Text("Execute", fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = onAbortReliableWrite,
+                    enabled = isReliableWriteActive
+                ) {
+                    Text("Abort", fontSize = 11.sp)
+                }
+            }
+        }
     }
 }

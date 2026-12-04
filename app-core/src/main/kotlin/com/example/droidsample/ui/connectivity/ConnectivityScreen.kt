@@ -1,6 +1,11 @@
 package com.example.droidsample.ui.connectivity
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGattService
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -10,6 +15,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +48,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
@@ -69,6 +77,7 @@ import com.example.droidsample.connectivity.BleGattClientManager
 import com.example.droidsample.connectivity.BleGattServerManager
 import com.example.droidsample.connectivity.BleScannerManager
 import com.example.droidsample.connectivity.BluetoothClassicManager
+import com.example.droidsample.connectivity.CompanionAssociation
 import com.example.droidsample.connectivity.CompanionDeviceHelper
 import com.example.droidsample.connectivity.UsbHostManager
 
@@ -202,12 +211,15 @@ fun ConnectivityScreen(
 }
 
 /** Tab content for hosting a BLE GATT server/advertiser, sending notifications, and managing Companion Device Manager associations. */
+@SuppressLint("MissingPermission")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GattServerAndCompanionTab(
     serverManager: BleGattServerManager,
     companionHelper: CompanionDeviceHelper,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val isAdvertising by serverManager.isAdvertising.collectAsState()
     val isServerRunning by serverManager.isServerRunning.collectAsState()
     val connectedClients by serverManager.connectedDeviceCount.collectAsState()
@@ -215,8 +227,30 @@ fun GattServerAndCompanionTab(
 
     val associations by companionHelper.associations.collectAsState()
     val companionStatus by companionHelper.statusMessage.collectAsState()
+    val isCdmSupported = remember(companionHelper) { companionHelper.isSupported() }
+    val isAdvSupported = remember(isServerRunning) { serverManager.isAdvertisingSupported() }
 
     var notifyMessage by remember { mutableStateOf("Sensor Reading #42") }
+    var namePattern by remember { mutableStateOf("") }
+    var registeredServices by remember(isServerRunning) {
+        mutableStateOf<List<BluetoothGattService>>(serverManager.getRegisteredServices())
+    }
+
+    val connectedGattDevices: List<BluetoothDevice> = remember(connectedClients, isServerRunning) {
+        if (!isServerRunning) emptyList()
+        else try {
+            val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            btManager?.getConnectedDevices(BluetoothProfile.GATT) ?: emptyList()
+        } catch (_: SecurityException) {
+            emptyList()
+        }
+    }
+
+    val companionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) {
+        companionHelper.refreshAssociations()
+    }
 
     LazyColumn(
         modifier = modifier
@@ -253,9 +287,10 @@ fun GattServerAndCompanionTab(
                             onClick = {
                                 if (isServerRunning) {
                                     serverManager.stopServer()
+                                    registeredServices = emptyList()
                                 } else {
                                     serverManager.startServer()
-                                    serverManager.startAdvertising()
+                                    registeredServices = serverManager.getRegisteredServices()
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -265,7 +300,20 @@ fun GattServerAndCompanionTab(
                         ) {
                             Icon(imageVector = if (isServerRunning) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isServerRunning) "Stop Hosting" else "Start GATT Server")
+                            Text(if (isServerRunning) "Stop Server" else "Start Server")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (isAdvertising) {
+                                    serverManager.stopAdvertising()
+                                } else {
+                                    serverManager.startAdvertising()
+                                }
+                            },
+                            enabled = isServerRunning && isAdvSupported
+                        ) {
+                            Text(if (isAdvertising) "Stop Adv" else "Start Adv")
                         }
                     }
 
@@ -281,7 +329,7 @@ fun GattServerAndCompanionTab(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Advertising: ${if (isAdvertising) "ACTIVE" else "OFF"}",
+                            text = "Adv: ${if (!isAdvSupported) "UNSUPPORTED" else if (isAdvertising) "ACTIVE" else "OFF"}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -302,14 +350,100 @@ fun GattServerAndCompanionTab(
                             singleLine = true
                         )
                         Spacer(modifier = Modifier.height(6.dp))
-                        FilledTonalButton(
-                            onClick = { serverManager.sendNotification(notifyMessage) },
-                            modifier = Modifier.align(Alignment.End),
-                            contentPadding = ButtonDefaults.ButtonWithIconContentPadding
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(imageVector = Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Send BLE Notification")
+                            OutlinedButton(
+                                onClick = {
+                                    serverManager.clearServices()
+                                    registeredServices = serverManager.getRegisteredServices()
+                                }
+                            ) {
+                                Text("Clear Services", fontSize = 11.sp)
+                            }
+                            FilledTonalButton(
+                                onClick = { serverManager.sendNotification(notifyMessage) },
+                                contentPadding = ButtonDefaults.ButtonWithIconContentPadding
+                            ) {
+                                Icon(imageVector = Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Send Notification")
+                            }
+                        }
+
+                        if (registeredServices.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Registered Services (${registeredServices.size}):",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            registeredServices.forEach { svc ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = svc.uuid.toString().take(13) + "...",
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            serverManager.removeService(svc.uuid)
+                                            registeredServices = serverManager.getRegisteredServices()
+                                        }
+                                    ) {
+                                        Text("Remove", fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (connectedGattDevices.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Connected Clients (${connectedGattDevices.size}):",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            connectedGattDevices.forEach { dev ->
+                                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                    Text(
+                                        text = "${dev.name ?: "Client"} (${dev.address})",
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        OutlinedButton(onClick = { serverManager.readPhy(dev) }) {
+                                            Text("Read PHY", fontSize = 10.sp)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                serverManager.setPreferredPhy(
+                                                    device = dev,
+                                                    txPhy = BluetoothDevice.PHY_LE_2M_MASK,
+                                                    rxPhy = BluetoothDevice.PHY_LE_2M_MASK
+                                                )
+                                            }
+                                        ) {
+                                            Text("Set 2M PHY", fontSize = 10.sp)
+                                        }
+                                        OutlinedButton(onClick = { serverManager.cancelConnection(dev) }) {
+                                            Text("Cancel Conn", fontSize = 10.sp)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -330,7 +464,7 @@ fun GattServerAndCompanionTab(
                     ) {
                         Column {
                             Text(
-                                text = "Companion Device Manager",
+                                text = "Companion Device Manager (${if (isCdmSupported) "Supported" else "Unsupported"})",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -342,6 +476,48 @@ fun GattServerAndCompanionTab(
                         }
                         IconButton(onClick = { companionHelper.refreshAssociations() }) {
                             Icon(imageVector = Icons.Default.Devices, contentDescription = null)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedTextField(
+                        value = namePattern,
+                        onValueChange = { namePattern = it },
+                        label = { Text("Optional Name Pattern Filter") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                companionHelper.requestClassicBluetoothAssociation(
+                                    activityLauncher = companionLauncher,
+                                    namePattern = namePattern.ifBlank { null }
+                                )
+                            },
+                            enabled = isCdmSupported,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Associate Classic", fontSize = 11.sp)
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                companionHelper.requestBleAssociation(
+                                    activityLauncher = companionLauncher,
+                                    namePattern = namePattern.ifBlank { null }
+                                )
+                            },
+                            enabled = isCdmSupported,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Associate BLE", fontSize = 11.sp)
                         }
                     }
 
@@ -364,26 +540,10 @@ fun GattServerAndCompanionTab(
                         )
                     } else {
                         associations.forEach { assoc ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(text = assoc.displayName, fontWeight = FontWeight.Medium)
-                                    Text(
-                                        text = assoc.deviceAddress,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                FilledTonalButton(onClick = { companionHelper.disassociateDevice(assoc) }) {
-                                    Text("Remove")
-                                }
-                            }
+                            CompanionAssociationRow(
+                                association = assoc,
+                                onDisassociate = { companionHelper.disassociateDevice(assoc) }
+                            )
                         }
                     }
                 }
@@ -415,6 +575,35 @@ fun GattServerAndCompanionTab(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Renders a single [CompanionAssociation] row with its address, self-managed flag, and disassociate button. */
+@Composable
+fun CompanionAssociationRow(
+    association: CompanionAssociation,
+    onDisassociate: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = association.displayName, fontWeight = FontWeight.Medium)
+            Text(
+                text = "${association.deviceAddress}${if (association.isSelfManaged) " · Self-managed" else ""}",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        FilledTonalButton(onClick = onDisassociate) {
+            Text("Remove")
         }
     }
 }

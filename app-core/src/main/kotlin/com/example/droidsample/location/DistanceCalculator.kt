@@ -1,5 +1,6 @@
 package com.example.droidsample.location
 
+import android.location.Location
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -116,5 +117,55 @@ object DistanceCalculator {
             normalized < 292.5 -> "W"
             else -> "NW"
         }
+    }
+
+    /**
+     * Formats a decimal coordinate (latitude or longitude) using Android's [Location.convert]
+     * in degrees, degrees-minutes, or degrees-minutes-seconds format.
+     *
+     * @param coordinate Coordinate in degrees (-180.0 to 180.0)
+     * @param outputType One of [Location.FORMAT_DEGREES], [Location.FORMAT_MINUTES], or [Location.FORMAT_SECONDS]
+     * @return Formatted coordinate string, or null if invalid
+     */
+    fun formatCoordinate(
+        coordinate: Double,
+        outputType: Int = Location.FORMAT_SECONDS
+    ): String? {
+        if (coordinate.isNaN() || coordinate.isInfinite() || coordinate < -180.0 || coordinate > 180.0) {
+            return null
+        }
+        val validType = when (outputType) {
+            Location.FORMAT_DEGREES,
+            Location.FORMAT_MINUTES,
+            Location.FORMAT_SECONDS -> outputType
+            else -> Location.FORMAT_DEGREES
+        }
+        return try {
+            Location.convert(coordinate, validType)
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
+    /**
+     * Formats a latitude/longitude pair as a human-readable DMS string (e.g. "37:25:19.07 N, 122:05:06.24 W").
+     */
+    fun formatLatLonDms(latitude: Double, longitude: Double): String? {
+        if (!isValidCoordinate(latitude, longitude)) return null
+        val latStr = formatCoordinate(kotlin.math.abs(latitude), Location.FORMAT_SECONDS) ?: return null
+        val lonStr = formatCoordinate(kotlin.math.abs(longitude), Location.FORMAT_SECONDS) ?: return null
+        val latHem = if (latitude >= 0) "N" else "S"
+        val lonHem = if (longitude >= 0) "E" else "W"
+        return "$latStr $latHem, $lonStr $lonHem"
+    }
+
+    /**
+     * Computes the approximate distance in meters and initial bearing in degrees between two [Location]s
+     * using [Location.distanceTo] and [Location.bearingTo].
+     */
+    fun distanceAndBearing(origin: Location, destination: Location): Pair<Float, Float> {
+        val distanceMeters = origin.distanceTo(destination)
+        val bearingDegrees = (origin.bearingTo(destination) + 360f) % 360f
+        return Pair(distanceMeters, bearingDegrees)
     }
 }

@@ -3,6 +3,7 @@ package com.example.droidsample.ui.location
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.location.Address
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -53,9 +54,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.location.AddressInfo
+import com.example.droidsample.location.DistanceCalculator
 import com.example.droidsample.location.GeocodingHelper
 import com.example.droidsample.location.NativeLocationManager
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * Displays forward and reverse geocoding controls and resulting address cards.
@@ -235,7 +238,7 @@ fun GeocodingView(
                                 onClick = {
                                     val lat = latInput.toDoubleOrNull()
                                     val lon = lonInput.toDoubleOrNull()
-                                    if (lat != null && lon != null) {
+                                    if (lat != null && lon != null && DistanceCalculator.isValidCoordinate(lat, lon)) {
                                         isLoading = true
                                         errorMessage = null
                                         scope.launch {
@@ -247,7 +250,7 @@ fun GeocodingView(
                                             )
                                         }
                                     } else {
-                                        Toast.makeText(context, "Enter valid numbers", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Enter valid coordinates (-90..90, -180..180)", Toast.LENGTH_SHORT).show()
                                     }
                                 },
                                 enabled = latInput.isNotBlank() && lonInput.isNotBlank() && !isLoading,
@@ -287,11 +290,37 @@ fun GeocodingView(
 
         // Results Section Header
         item {
-            Text(
-                text = "Results (${results.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Results (${results.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedButton(
+                    onClick = {
+                        val sample = Address(Locale.getDefault()).apply {
+                            latitude = currentLocation?.latitude ?: 37.4220
+                            longitude = currentLocation?.longitude ?: -122.0841
+                            featureName = "Googleplex"
+                            thoroughfare = "Amphitheatre Pkwy"
+                            subThoroughfare = "1600"
+                            locality = "Mountain View"
+                            adminArea = "CA"
+                            postalCode = "94043"
+                            countryName = "United States"
+                            countryCode = "US"
+                        }
+                        results = listOf(geocodingHelper.mapAddress(sample))
+                        errorMessage = null
+                    }
+                ) {
+                    Text("Map Sample Address", style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
 
         if (results.isEmpty() && !isLoading && errorMessage == null) {

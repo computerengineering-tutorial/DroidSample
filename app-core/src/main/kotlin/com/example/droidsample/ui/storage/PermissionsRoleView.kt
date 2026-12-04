@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
+import com.example.droidsample.storage.BiometricStatus
 import com.example.droidsample.storage.PermissionItem
 import com.example.droidsample.storage.PermissionRoleManager
 import com.example.droidsample.storage.RoleItem
@@ -36,7 +37,7 @@ fun PermissionsRoleView(modifier: Modifier = Modifier) {
     var permissionsList by remember { mutableStateOf(manager.getPermissionsMatrix()) }
     var specialAccessList by remember { mutableStateOf(manager.getSpecialAppAccess()) }
     var rolesList by remember { mutableStateOf(manager.getRoles()) }
-    var biometricStatus by remember { mutableStateOf(manager.checkBiometricStatus()) }
+    var biometricStatus by remember { mutableStateOf<BiometricStatus>(manager.checkBiometricStatus()) }
     var biometricResultMsg by remember { mutableStateOf<String?>(null) }
 
     val reloadAll = {

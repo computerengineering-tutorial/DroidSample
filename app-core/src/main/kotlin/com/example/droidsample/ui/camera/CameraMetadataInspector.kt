@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.droidsample.camera.*
 
 /**
  * Detailed hardware and capability metadata extracted from [CameraCharacteristics] for a camera device.
@@ -126,6 +127,7 @@ fun CameraMetadataInspector(
     var selectedCameraId by remember { mutableStateOf<String?>(null) }
     var showCtsDialog by remember { mutableStateOf(false) }
     var showPipelineVisualizer by remember { mutableStateOf(false) }
+    var showAdvancedLab by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -179,6 +181,15 @@ fun CameraMetadataInspector(
                 Icon(Icons.Default.AccountTree, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Pipeline Flow")
+            }
+
+            OutlinedButton(
+                onClick = { showAdvancedLab = true },
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Lab")
             }
         }
 
@@ -247,6 +258,30 @@ fun CameraMetadataInspector(
                 }
 
                 item {
+                    val report = remember(currentMeta.cameraId) {
+                        Camera2CharacteristicsInspector.inspectCamera(context, currentMeta.cameraId)
+                    }
+                    val cm = remember { context.getSystemService(Context.CAMERA_SERVICE) as CameraManager }
+                    val torchDetails = remember(currentMeta.cameraId) {
+                        Camera2ManagerDiagnostics.queryTorchStrengthDetails(cm, currentMeta.cameraId)
+                    }
+                    val setupReport = remember(currentMeta.cameraId) {
+                        Camera2ManagerDiagnostics.inspectCameraDeviceSetup(cm, currentMeta.cameraId)
+                    }
+                    MetadataCard(title = "Diagnostics & Characteristics Report") {
+                        report?.let { r ->
+                            MetadataRow("Total Keys", "${r.totalCharacteristicsKeys}")
+                            MetadataRow("Capture Req / Res Keys", "${r.availableCaptureRequestKeys.size} / ${r.availableCaptureResultKeys.size}")
+                            MetadataRow("Session Keys", "${r.availableSessionKeys.size}")
+                            MetadataRow("AE / AWB Lock", "${r.isAeLockAvailable} / ${r.isAwbLockAvailable}")
+                            MetadataRow("Zoom Ratio Range", "${r.zoomRatioRange ?: "N/A"}")
+                        }
+                        MetadataRow("Torch Strength Control", "${torchDetails.isStrengthControlSupported} (max=${torchDetails.maxTorchLevel})")
+                        MetadataRow("DeviceSetup (API 35+)", "${setupReport.isSupported} (id=${setupReport.setupId ?: "N/A"})")
+                    }
+                }
+
+                item {
                     MetadataCard(title = "Supported Resolutions") {
                         Text("JPEG Resolutions (Top 5):", style = MaterialTheme.typography.labelMedium)
                         currentMeta.jpegSizes.take(5).forEach { size ->
@@ -277,6 +312,12 @@ fun CameraMetadataInspector(
                     modifier = Modifier.fillMaxSize()
                 )
             }
+        }
+
+        if (showAdvancedLab) {
+            CameraAdvancedControlsDialog(
+                onDismiss = { showAdvancedLab = false }
+            )
         }
     }
 }

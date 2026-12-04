@@ -1,12 +1,15 @@
 package com.example.droidsample.ui.calling
 
-import android.content.Context
+import android.os.Bundle
+import android.telecom.TelecomManager
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,13 +26,11 @@ import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -40,8 +41,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,14 +57,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.droidsample.calling.ActiveVoipCall
+import com.example.droidsample.calling.AppConnectionService
 import com.example.droidsample.calling.CallRecordingAuditReport
 import com.example.droidsample.calling.CallRecordingAuditor
 import com.example.droidsample.calling.TelecomManagerHelper
 import com.example.droidsample.calling.VoipCallManager
+import com.example.droidsample.calling.VoipConnection
+import com.example.droidsample.calling.VoipConnectionDiagnostics
 import com.example.droidsample.calling.VoipState
 import kotlinx.coroutines.delay
 
@@ -132,7 +134,7 @@ fun VoipCallSimulatorView(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Self-Managed PhoneAccount registers our AppConnectionService with Android Telecom.",
+                        text = "Self-Managed PhoneAccount registers ${AppConnectionService::class.java.simpleName} with Android Telecom.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.outline
                     )
@@ -239,9 +241,154 @@ fun VoipCallSimulatorView(
             }
         }
 
+        // VoIP Connection Diagnostics & Controls
+        item {
+            VoipConnectionDiagnosticsCard(activeCall = activeCall)
+        }
+
         // Audio & Call Recording Auditor Section
         item {
             CallRecordingAuditorCard(auditReport)
+        }
+    }
+}
+
+/**
+ * Displays [VoipConnectionDiagnostics] for the active [VoipConnection] and provides controls
+ * for caller display name updates, VoIP audio mode, custom events, and local connection testing.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VoipConnectionDiagnosticsCard(activeCall: ActiveVoipCall?) {
+    val context = LocalContext.current
+    var voipAudioMode by remember { mutableStateOf(true) }
+    var diagnostics by remember(activeCall) {
+        mutableStateOf<VoipConnectionDiagnostics?>(VoipCallManager.getActiveConnectionDiagnostics())
+    }
+    var localSummary by remember { mutableStateOf<String?>(null) }
+
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "VoipConnection Diagnostics",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            if (diagnostics != null) {
+                val diag = diagnostics!!
+                Text(
+                    text = "State: ${diag.stateString} (${diag.state}) • VoIP Audio: ${diag.audioModeIsVoip}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "Capabilities: ${diag.capabilitiesString}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Properties: ${diag.propertiesString}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                diag.callerDisplayName?.let {
+                    Text(
+                        text = "Caller Display: $it",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                Text(
+                    text = "No live Telecom VoipConnection bound. Use 'Inspect Local Connection' to test.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline
+                )
+            }
+
+            localSummary?.let { summary ->
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("VoIP Audio Mode", style = MaterialTheme.typography.bodySmall)
+                Switch(
+                    checked = voipAudioMode,
+                    onCheckedChange = { enabled ->
+                        voipAudioMode = enabled
+                        VoipCallManager.setVoipAudioMode(enabled)
+                        diagnostics = VoipCallManager.getActiveConnectionDiagnostics()
+                    }
+                )
+            }
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                AssistChip(
+                    onClick = {
+                        VoipCallManager.updateCallerDisplayName(
+                            name = "Verified VoIP Agent",
+                            presentation = TelecomManager.PRESENTATION_ALLOWED
+                        )
+                        diagnostics = VoipCallManager.getActiveConnectionDiagnostics()
+                    },
+                    label = { Text("Update Caller Name") }
+                )
+                AssistChip(
+                    onClick = {
+                        VoipCallManager.sendCustomEvent(
+                            event = "EVENT_QUALITY_PING",
+                            extras = Bundle().apply { putInt("rtt_ms", 24) }
+                        )
+                        Toast.makeText(context, "Sent custom connection event", Toast.LENGTH_SHORT).show()
+                    },
+                    label = { Text("Send Custom Event") }
+                )
+                AssistChip(
+                    onClick = {
+                        val muted = !(activeCall?.isMuted ?: false)
+                        VoipCallManager.updateAudio(
+                            isMuted = muted,
+                            isSpeaker = activeCall?.isSpeakerOn ?: false,
+                            routeName = activeCall?.audioRoute ?: "EARPIECE"
+                        )
+                        VoipCallManager.appendDtmf('#')
+                    },
+                    label = { Text("Sync Audio & #") }
+                )
+                AssistChip(
+                    onClick = {
+                        val conn = VoipConnection().apply {
+                            updateCallerDisplayName("Sandbox VoIP Peer", TelecomManager.PRESENTATION_ALLOWED)
+                        }
+                        VoipCallManager.registerConnection(conn, incoming = false, number = "1001", name = "Sandbox VoIP Peer")
+                        VoipCallManager.updateCallState(VoipState.ACTIVE, null)
+                        val snap = conn.toDiagnostics()
+                        diagnostics = VoipCallManager.getActiveConnectionDiagnostics() ?: snap
+                        localSummary = "State=${conn.describeState()} | Caps=${conn.describeCapabilities()} | Props=${conn.describeProperties()}"
+                        VoipCallManager.unregisterConnection()
+                    },
+                    label = { Text("Inspect Local Connection") }
+                )
+            }
         }
     }
 }

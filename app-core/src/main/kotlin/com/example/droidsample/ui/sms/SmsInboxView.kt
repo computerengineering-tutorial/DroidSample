@@ -50,7 +50,9 @@ fun SmsInboxView(
 
     var searchQuery by remember { mutableStateOf("") }
     var useMockData by remember { mutableStateOf(false) }
+    var showAllMessagesMode by remember { mutableStateOf(false) }
     var conversations by remember { mutableStateOf<List<SmsConversation>>(emptyList()) }
+    var allMessages by remember { mutableStateOf<List<SmsMessageItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -63,23 +65,20 @@ fun SmsInboxView(
     var threadToDelete by remember { mutableStateOf<SmsConversation?>(null) }
 
     var hasReadPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_SMS
-            ) == PackageManager.PERMISSION_GRANTED
-        )
+        mutableStateOf(repository.hasReadSmsPermission())
     }
 
     val refreshConversations: () -> Unit = {
         coroutineScope.launch {
             if (useMockData || !hasReadPermission) {
                 conversations = repository.getMockConversations()
+                allMessages = conversations.flatMap { repository.getMockMessagesForThread(it.threadId) }
             } else {
                 loadConversations(repository, false) { list, err ->
                     conversations = list
                     errorMessage = err
                 }
+                allMessages = repository.getAllMessages(limit = 100).getOrDefault(emptyList())
             }
         }
     }
@@ -108,6 +107,7 @@ fun SmsInboxView(
         isLoading = true
         if (useMockData || !hasReadPermission) {
             conversations = repository.getMockConversations()
+            allMessages = conversations.flatMap { repository.getMockMessagesForThread(it.threadId) }
             isLoading = false
         } else {
             loadConversations(repository, false) { list, err ->
@@ -115,6 +115,7 @@ fun SmsInboxView(
                 errorMessage = err
                 isLoading = false
             }
+            allMessages = repository.getAllMessages(limit = 100).getOrDefault(emptyList())
         }
     }
 
@@ -172,8 +173,14 @@ fun SmsInboxView(
                 IconButton(onClick = { refreshConversations() }) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                 }
+                FilterChip(
+                    selected = showAllMessagesMode,
+                    onClick = { showAllMessagesMode = !showAllMessagesMode },
+                    label = { Text(if (showAllMessagesMode) "All Msgs" else "Threads") }
+                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Mock Mode",
+                    text = "Mock",
                     style = MaterialTheme.typography.labelSmall
                 )
                 Switch(
@@ -224,10 +231,48 @@ fun SmsInboxView(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Conversations List
+        // Conversations List or Flat All-Messages List
         if (isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
+            }
+        } else if (showAllMessagesMode) {
+            val filteredMessages = remember(allMessages, searchQuery) {
+                if (searchQuery.isBlank()) allMessages
+                else allMessages.filter {
+                    it.address.contains(searchQuery, ignoreCase = true) ||
+                        it.body.contains(searchQuery, ignoreCase = true)
+                }
+            }
+            if (filteredMessages.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No messages found.")
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(filteredMessages) { msg ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(msg.address, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text("${msg.typeLabel} • ${formatTime(msg.date)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(msg.body, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
             }
         } else if (filteredConversations.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -434,13 +479,15 @@ fun SmsInboxView(
                         IconButton(
                             onClick = {
                                 if (replyText.isNotBlank()) {
+                                    val textToSend = replyText
                                     senderHelper.sendSms(
                                         destinationAddress = thread.address,
-                                        messageText = replyText
+                                        messageText = textToSend
                                     )
                                     replyText = ""
-                                    // Refresh thread after slight delay
+                                    // Refresh thread after slight delay, and log to Sent DB if default SMS app
                                     coroutineScope.launch {
+                                        repository.insertSentMessage(thread.address, textToSend)
                                         kotlinx.coroutines.delay(1000)
                                         refreshThread(thread.threadId)
                                     }

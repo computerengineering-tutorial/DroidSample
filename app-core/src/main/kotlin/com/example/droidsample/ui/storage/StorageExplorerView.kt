@@ -1,5 +1,7 @@
 package com.example.droidsample.ui.storage
 
+import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,15 +38,24 @@ fun StorageExplorerView(modifier: Modifier = Modifier) {
 
     var storageLocations by remember { mutableStateOf(storageHelper.getStorageLocations()) }
     var internalFiles by remember { mutableStateOf(storageHelper.listInternalFiles()) }
+    var internalDirUsage by remember { mutableStateOf(storageHelper.calculateDirectoryUsage(context.filesDir)) }
     var selectedDocMetadata by remember { mutableStateOf<DocumentMetadata?>(null) }
     var docContentPreview by remember { mutableStateOf<String?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
-    // SAF Open Document Launcher
-    val openDocLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
+    val refreshStorage = {
+        internalFiles = storageHelper.listInternalFiles()
+        storageLocations = storageHelper.getStorageLocations()
+        internalDirUsage = storageHelper.calculateDirectoryUsage(context.filesDir)
+    }
+
+    // SAF Open Document Launcher (via SafHelper.createOpenDocumentIntent)
+    val openDocIntentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri: Uri? = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
         if (uri != null) {
+            val persisted = safHelper.takePersistablePermissions(uri)
             val meta = safHelper.getDocumentMetadata(uri)
             selectedDocMetadata = meta
             docContentPreview = try {
@@ -52,22 +63,37 @@ fun StorageExplorerView(modifier: Modifier = Modifier) {
             } catch (_: Exception) {
                 "[Binary or Non-text content]"
             }
-            statusMessage = "Opened document: ${meta.displayName}"
+            statusMessage = "Opened: ${meta.displayName} (Persisted=$persisted)"
         }
     }
 
-    // SAF Create Document Launcher
-    val createDocLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/plain")
-    ) { uri: Uri? ->
+    // SAF Create Document Launcher (via SafHelper.createCreateDocumentIntent)
+    val createDocIntentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri: Uri? = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
         if (uri != null) {
             val content = "Created by DroidSample SAF on ${java.util.Date()}"
             val success = safHelper.writeTextToUri(uri, content)
-            if (success) {
-                statusMessage = "Created & wrote to document successfully!"
+            statusMessage = if (success) {
+                "Created & wrote to document successfully!"
             } else {
-                statusMessage = "Failed writing to document."
+                "Failed writing to document."
             }
+        }
+    }
+
+    // SAF Open Document Tree Launcher (via SafHelper.createOpenDocumentTreeIntent)
+    val openTreeIntentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri: Uri? = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (uri != null) {
+            val persisted = safHelper.takePersistablePermissions(uri)
+            val meta = safHelper.getDocumentMetadata(uri)
+            selectedDocMetadata = meta
+            docContentPreview = "Tree URI: $uri\nPersistable Grant: $persisted"
+            statusMessage = "Selected folder: ${meta.displayName}"
         }
     }
 
@@ -140,8 +166,7 @@ fun StorageExplorerView(modifier: Modifier = Modifier) {
                     Button(
                         onClick = {
                             val freed = storageHelper.clearCache()
-                            storageLocations = storageHelper.getStorageLocations()
-                            internalFiles = storageHelper.listInternalFiles()
+                            refreshStorage()
                             statusMessage = "Freed ${StorageHelper.formatFileSize(freed)} from cache."
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
@@ -175,47 +200,122 @@ fun StorageExplorerView(modifier: Modifier = Modifier) {
                                     "sample_$ts.txt",
                                     "Sample diagnostic log written at $ts"
                                 )
-                                internalFiles = storageHelper.listInternalFiles()
-                                storageLocations = storageHelper.getStorageLocations()
+                                refreshStorage()
                                 statusMessage = "Created sample_$ts.txt in filesDir"
                             },
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Create File")
+                            Text("Create Internal")
                         }
 
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = {
-                                try {
-                                    val (file, uri) = fileProviderHelper.createShareableSampleFile()
-                                    val shareIntent = fileProviderHelper.createShareIntent(uri)
-                                    context.startActivity(android.content.Intent.createChooser(shareIntent, "Share Test File"))
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Share error: ${e.message}", Toast.LENGTH_SHORT).show()
-                                }
+                                val ts = System.currentTimeMillis()
+                                val extFile = storageHelper.writeExternalSampleFile(
+                                    "ext_sample_$ts.txt",
+                                    "External app-specific document written at $ts"
+                                )
+                                refreshStorage()
+                                statusMessage = "Created ${extFile.name} in External Documents"
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Share via URI")
+                            Text("Write External")
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                val (_, uri) = fileProviderHelper.createShareableSampleFile()
+                                val shareIntent = fileProviderHelper.createShareIntent(uri)
+                                context.startActivity(Intent.createChooser(shareIntent, "Share Test File"))
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Share error: ${e.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Share Sample via FileProvider URI")
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Files in filesDir: ${internalFiles.size}",
+                        text = "Files in filesDir: ${internalDirUsage.first} (${StorageHelper.formatFileSize(internalDirUsage.second)})",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     internalFiles.take(5).forEach { file ->
-                        Text(
-                            text = "• ${file.name} (${StorageHelper.formatFileSize(file.length())})",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "• ${file.name} (${StorageHelper.formatFileSize(file.length())})",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row {
+                                IconButton(
+                                    onClick = {
+                                        try {
+                                            val text = storageHelper.readInternalSampleFile(file.name)
+                                            docContentPreview = text.take(500)
+                                            statusMessage = "Read ${file.name} (${text.length} chars)"
+                                        } catch (e: Exception) {
+                                            statusMessage = "Read failed: ${e.message}"
+                                        }
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.Visibility, contentDescription = "Read File", modifier = Modifier.size(16.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        try {
+                                            val (_, uri) = fileProviderHelper.createShareableSampleFile(
+                                                fileName = file.name,
+                                                content = storageHelper.readInternalSampleFile(file.name)
+                                            )
+                                            val viewIntent = fileProviderHelper.createViewIntent(uri, "text/plain")
+                                            context.startActivity(viewIntent)
+                                        } catch (e: Exception) {
+                                            Toast.makeText(context, "No viewer or error: ${e.message}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Default.OpenInNew, contentDescription = "View Externally", modifier = Modifier.size(16.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val deleted = storageHelper.deleteInternalFile(file.name)
+                                        refreshStorage()
+                                        statusMessage = if (deleted) "Deleted ${file.name}" else "Failed to delete ${file.name}"
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.DeleteOutline,
+                                        contentDescription = "Delete File",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -240,18 +340,29 @@ fun StorageExplorerView(modifier: Modifier = Modifier) {
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
-                            onClick = { openDocLauncher.launch(arrayOf("*/*")) },
+                            onClick = { openDocIntentLauncher.launch(safHelper.createOpenDocumentIntent()) },
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Open Document")
                         }
 
                         Button(
-                            onClick = { createDocLauncher.launch("DroidSample_Note.txt") },
+                            onClick = { createDocIntentLauncher.launch(safHelper.createCreateDocumentIntent("DroidSample_Note.txt")) },
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Create Document")
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedButton(
+                        onClick = { openTreeIntentLauncher.launch(safHelper.createOpenDocumentTreeIntent()) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Open Folder (Document Tree)")
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))

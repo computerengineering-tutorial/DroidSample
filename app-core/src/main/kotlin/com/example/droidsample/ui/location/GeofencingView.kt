@@ -184,7 +184,10 @@ fun GeofencingView(
                                 val lat = latInput.toDoubleOrNull()
                                 val lon = lonInput.toDoubleOrNull()
                                 val radius = radiusInput.toFloatOrNull()
-                                if (fenceName.isNotBlank() && lat != null && lon != null && radius != null && radius > 0f) {
+                                if (fenceName.isNotBlank() && lat != null && lon != null &&
+                                    DistanceCalculator.isValidCoordinate(lat, lon) &&
+                                    radius != null && radius > 0f
+                                ) {
                                     val created = geofenceManager.addGeofence(
                                         name = fenceName,
                                         latitude = lat,
@@ -248,6 +251,7 @@ fun GeofencingView(
             items(geofences, key = { it.id }) { fence ->
                 ActiveGeofenceCard(
                     fence = fence,
+                    geofenceManager = geofenceManager,
                     currentLat = currentLocation?.latitude,
                     currentLon = currentLocation?.longitude,
                     onRemove = { geofenceManager.removeGeofence(fence.id) },
@@ -289,6 +293,7 @@ fun GeofencingView(
 @Composable
 private fun ActiveGeofenceCard(
     fence: GeofenceItem,
+    geofenceManager: GeofenceManager,
     currentLat: Double?,
     currentLon: Double?,
     onRemove: () -> Unit,
@@ -297,11 +302,15 @@ private fun ActiveGeofenceCard(
 ) {
     val distanceMeters = remember(currentLat, currentLon, fence) {
         if (currentLat != null && currentLon != null) {
-            DistanceCalculator.haversineDistance(currentLat, currentLon, fence.latitude, fence.longitude)
+            geofenceManager.calculateDistance(currentLat, currentLon, fence).toDouble()
         } else null
     }
 
-    val isInside = distanceMeters?.let { it <= fence.radiusMeters } ?: false
+    val isInside = remember(currentLat, currentLon, fence) {
+        if (currentLat != null && currentLon != null) {
+            geofenceManager.isInsideGeofence(currentLat, currentLon, fence)
+        } else false
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),

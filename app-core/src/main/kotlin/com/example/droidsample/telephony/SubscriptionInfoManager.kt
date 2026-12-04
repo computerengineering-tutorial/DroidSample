@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
+import android.telephony.SubscriptionPlan
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.channels.awaitClose
@@ -31,10 +32,18 @@ data class SimSubscriptionData(
     val isDefaultSms: Boolean,
     val isDefaultData: Boolean,
     val cardId: Int = -1,
-    val phoneNumber: String? = null
+    val phoneNumber: String? = null,
+    val isOpportunistic: Boolean = false,
+    val isNetworkRoaming: Boolean = false,
+    val subscriptionTypeLabel: String = "Local SIM",
+    val usageSettingLabel: String = "Default"
 ) {
     val displaySlotNumber: String
-        get() = if (simSlotIndex >= 0) "SIM ${simSlotIndex + 1}" else "Embedded (eSIM)"
+        get() = if (simSlotIndex >= 0 && simSlotIndex != SubscriptionManager.INVALID_SIM_SLOT_INDEX) {
+            "SIM ${simSlotIndex + 1}"
+        } else {
+            "Embedded (eSIM)"
+        }
 
     val plmn: String
         get() = if (!mcc.isNullOrEmpty() && !mnc.isNullOrEmpty()) "$mcc-$mnc" else "Unknown"
@@ -45,11 +54,15 @@ data class SimSubscriptionData(
  */
 data class SubscriptionsState(
     val activeSubscriptions: List<SimSubscriptionData> = emptyList(),
+    val opportunisticSubscriptions: List<SimSubscriptionData> = emptyList(),
     val activeSubscriptionCount: Int = 0,
+    val maxSubscriptionCount: Int = 1,
     val isMultiSimSupported: Boolean = false,
     val defaultVoiceSubId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
     val defaultSmsSubId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
     val defaultDataSubId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
+    val activeDataSubId: Int = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
+    val defaultSubId: Int = SubscriptionManager.DEFAULT_SUBSCRIPTION_ID,
     val hasPermission: Boolean = false
 )
 
@@ -111,22 +124,56 @@ class SubscriptionInfoManager(private val context: Context) {
         }
 
         return try {
-            val subList: List<SubscriptionInfo> = subscriptionManager?.activeSubscriptionInfoList ?: emptyList()
+            val subManager = subscriptionManager!!
+            val subList: List<SubscriptionInfo> = subManager.activeSubscriptionInfoList ?: emptyList()
+            val opportunisticList: List<SubscriptionInfo> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    subManager.opportunisticSubscriptions
+                } catch (_: SecurityException) {
+                    emptyList()
+                }
+            } else {
+                emptyList()
+            }
+
             val defaultVoiceId = SubscriptionManager.getDefaultVoiceSubscriptionId()
             val defaultSmsId = SubscriptionManager.getDefaultSmsSubscriptionId()
             val defaultDataId = SubscriptionManager.getDefaultDataSubscriptionId()
+            val activeDataId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                SubscriptionManager.getActiveDataSubscriptionId()
+            } else {
+                defaultDataId
+            }
 
             val mappedSubscriptions = subList.map { info ->
                 mapSubscriptionInfo(info, defaultVoiceId, defaultSmsId, defaultDataId)
             }
+            val mappedOpportunistic = opportunisticList.map { info ->
+                mapSubscriptionInfo(info, defaultVoiceId, defaultSmsId, defaultDataId)
+            }
+
+            val activeCount = try {
+                subManager.activeSubscriptionInfoCount
+            } catch (_: Exception) {
+                mappedSubscriptions.size
+            }
+            val maxCount = try {
+                subManager.activeSubscriptionInfoCountMax
+            } catch (_: Exception) {
+                1
+            }
 
             SubscriptionsState(
                 activeSubscriptions = mappedSubscriptions,
-                activeSubscriptionCount = mappedSubscriptions.size,
+                opportunisticSubscriptions = mappedOpportunistic,
+                activeSubscriptionCount = activeCount,
+                maxSubscriptionCount = maxCount,
                 isMultiSimSupported = isMultiSimSupported() || mappedSubscriptions.size > 1,
                 defaultVoiceSubId = defaultVoiceId,
                 defaultSmsSubId = defaultSmsId,
                 defaultDataSubId = defaultDataId,
+                activeDataSubId = activeDataId,
+                defaultSubId = SubscriptionManager.getDefaultSubscriptionId(),
                 hasPermission = true
             )
         } catch (se: SecurityException) {
@@ -208,6 +255,40 @@ class SubscriptionInfoManager(private val context: Context) {
 
         val phoneNumber: String? = resolvePhoneNumber(subId, info)
 
+        val isOpportunistic = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            info.isOpportunistic
+        } else {
+            false
+        }
+
+        val isNetworkRoaming = try {
+            subscriptionManager?.isNetworkRoaming(subId) ?: false
+        } catch (_: Exception) {
+            false
+        }
+
+        val subTypeLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            when (info.subscriptionType) {
+                SubscriptionManager.SUBSCRIPTION_TYPE_REMOTE_SIM -> "Remote SIM"
+                SubscriptionManager.SUBSCRIPTION_TYPE_LOCAL_SIM -> "Local SIM"
+                else -> "Unknown"
+            }
+        } else {
+            "Local SIM"
+        }
+
+        val usageSettingLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            when (info.usageSetting) {
+                SubscriptionManager.USAGE_SETTING_VOICE_CENTRIC -> "Voice Centric"
+                SubscriptionManager.USAGE_SETTING_DATA_CENTRIC -> "Data Centric"
+                SubscriptionManager.USAGE_SETTING_DEFAULT -> "Default"
+                SubscriptionManager.USAGE_SETTING_UNKNOWN -> "Unknown"
+                else -> "Default"
+            }
+        } else {
+            "Default"
+        }
+
         return SimSubscriptionData(
             subscriptionId = subId,
             simSlotIndex = info.simSlotIndex,
@@ -216,14 +297,169 @@ class SubscriptionInfoManager(private val context: Context) {
             countryIso = info.countryIso?.uppercase(Locale.ROOT) ?: "",
             mcc = mcc,
             mnc = mnc,
-            isDataRoaming = info.dataRoaming == SubscriptionManager.DATA_ROAMING_ENABLE,
+            isDataRoaming = info.dataRoaming == SubscriptionManager.DATA_ROAMING_ENABLE &&
+                info.dataRoaming != SubscriptionManager.DATA_ROAMING_DISABLE,
             isEmbedded = isEmbedded,
             isDefaultVoice = subId == defaultVoiceId,
             isDefaultSms = subId == defaultSmsId,
             isDefaultData = subId == defaultDataId,
             cardId = cardId,
-            phoneNumber = phoneNumber
+            phoneNumber = phoneNumber,
+            isOpportunistic = isOpportunistic,
+            isNetworkRoaming = isNetworkRoaming,
+            subscriptionTypeLabel = subTypeLabel,
+            usageSettingLabel = usageSettingLabel
         )
+    }
+
+    /**
+     * Checks whether [subscriptionId] is currently active on the device (API 29+).
+     * Falls back to scanning [SubscriptionManager.getActiveSubscriptionInfoList] on older APIs.
+     */
+    @SuppressLint("MissingPermission")
+    fun isSubscriptionActive(subscriptionId: Int): Boolean {
+        val subManager = subscriptionManager ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                subManager.isActiveSubscriptionId(subscriptionId)
+            } else {
+                hasReadPhoneStatePermission() &&
+                    subManager.activeSubscriptionInfoList?.any { it.subscriptionId == subscriptionId } == true
+            }
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Validates whether [subscriptionId] is syntactically valid and usable (API 29+).
+     */
+    fun isSubscriptionIdValidAndUsable(subscriptionId: Int): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            SubscriptionManager.isValidSubscriptionId(subscriptionId) &&
+                SubscriptionManager.isUsableSubscriptionId(subscriptionId)
+        } else {
+            subscriptionId != SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        }
+    }
+
+    /**
+     * Returns the subscription IDs associated with a physical SIM [slotIndex] (API 29+),
+     * or falls back to querying [SubscriptionManager.getActiveSubscriptionInfoForSimSlotIndex].
+     */
+    @SuppressLint("MissingPermission")
+    fun getSubscriptionIdsForSlot(slotIndex: Int): List<Int> {
+        val subManager = subscriptionManager ?: return emptyList()
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                subManager.getSubscriptionIds(slotIndex)?.toList() ?: emptyList()
+            } else if (hasReadPhoneStatePermission()) {
+                val info = subManager.getActiveSubscriptionInfoForSimSlotIndex(slotIndex)
+                if (info != null) listOf(info.subscriptionId) else emptyList()
+            } else {
+                emptyList()
+            }
+        } catch (_: SecurityException) {
+            emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Resolves the SIM slot index for a given [subscriptionId] (API 29+),
+     * or returns [SubscriptionManager.INVALID_SIM_SLOT_INDEX] if unavailable.
+     */
+    @SuppressLint("MissingPermission")
+    fun getSlotIndexForSubscription(subscriptionId: Int): Int {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                SubscriptionManager.getSlotIndex(subscriptionId)
+            } else if (hasReadPhoneStatePermission()) {
+                subscriptionManager?.getActiveSubscriptionInfo(subscriptionId)?.simSlotIndex
+                    ?: SubscriptionManager.INVALID_SIM_SLOT_INDEX
+            } else {
+                SubscriptionManager.INVALID_SIM_SLOT_INDEX
+            }
+        } catch (_: Exception) {
+            SubscriptionManager.INVALID_SIM_SLOT_INDEX
+        }
+    }
+
+    /**
+     * Returns eSIM/accessible subscriptions that this app has carrier/manageable access to (API 28+).
+     */
+    @SuppressLint("MissingPermission")
+    fun getAccessibleSubscriptions(): List<SimSubscriptionData> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return emptyList()
+        val subManager = subscriptionManager ?: return emptyList()
+        if (!hasReadPhoneStatePermission()) return emptyList()
+
+        return try {
+            val defaultVoiceId = SubscriptionManager.getDefaultVoiceSubscriptionId()
+            val defaultSmsId = SubscriptionManager.getDefaultSmsSubscriptionId()
+            val defaultDataId = SubscriptionManager.getDefaultDataSubscriptionId()
+            subManager.accessibleSubscriptionInfoList.orEmpty().map { info ->
+                mapSubscriptionInfo(info, defaultVoiceId, defaultSmsId, defaultDataId)
+            }
+        } catch (_: SecurityException) {
+            emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Retrieves carrier-configured [SubscriptionPlan] entries for [subscriptionId] (API 28+).
+     * Returns an empty list if the caller lacks carrier privileges or on older APIs.
+     */
+    fun getSubscriptionPlansForId(subscriptionId: Int): List<SubscriptionPlan> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return emptyList()
+        val subManager = subscriptionManager ?: return emptyList()
+        return try {
+            subManager.getSubscriptionPlans(subscriptionId)
+        } catch (_: SecurityException) {
+            emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Produces a cold [Flow] that observes opportunistic subscription changes on API 29+.
+     * Emits the current opportunistic list immediately and updates on changes.
+     */
+    @SuppressLint("MissingPermission")
+    fun opportunisticSubscriptionsFlow(): Flow<List<SimSubscriptionData>> = callbackFlow {
+        trySend(getSubscriptionsState().opportunisticSubscriptions)
+
+        val subManager = subscriptionManager
+        if (subManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !hasReadPhoneStatePermission()) {
+            awaitClose { }
+            return@callbackFlow
+        }
+
+        val listener = object : SubscriptionManager.OnOpportunisticSubscriptionsChangedListener() {
+            override fun onOpportunisticSubscriptionsChanged() {
+                trySend(getSubscriptionsState().opportunisticSubscriptions)
+            }
+        }
+
+        try {
+            subManager.addOnOpportunisticSubscriptionsChangedListener(context.mainExecutor, listener)
+        } catch (_: SecurityException) {
+            trySend(emptyList())
+        } catch (_: Exception) {
+        }
+
+        awaitClose {
+            try {
+                subManager.removeOnOpportunisticSubscriptionsChangedListener(listener)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")

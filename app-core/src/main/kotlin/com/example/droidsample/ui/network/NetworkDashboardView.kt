@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Policy
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.Speed
@@ -48,16 +50,25 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.network.ConnectivityPolicyInfo
+import com.example.droidsample.network.LinkPropertiesInfo
+import com.example.droidsample.network.NetworkCapabilitiesInfo
 import com.example.droidsample.network.NetworkState
+import com.example.droidsample.network.ProxySettings
+import com.example.droidsample.network.RestrictBackgroundStatus
 import com.example.droidsample.network.TransportType
 
 /**
- * Overview dashboard displaying active connection status, transport badges, IP routing, and bandwidth.
+ * Overview dashboard displaying active connection status, transport badges, IP routing,
+ * bandwidth, and system-wide connectivity policy.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NetworkDashboardView(
     state: NetworkState,
+    policyInfo: ConnectivityPolicyInfo = state.policy,
+    isDefaultNetworkActive: Boolean = policyInfo.isDefaultNetworkActive,
+    defaultNetworkState: NetworkState? = null,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -73,13 +84,20 @@ fun NetworkDashboardView(
         StatusHeroCard(state = state)
 
         // Capabilities & Flags Card
-        CapabilitiesCard(state = state)
+        CapabilitiesCard(capabilities = state.capabilities)
 
         // IP & Routing Details Card
-        IpRoutingCard(state = state)
+        IpRoutingCard(linkProperties = state.linkProperties)
 
         // Bandwidth & Interface Card
         BandwidthCard(state = state)
+
+        // Connectivity Policy & Default Network Card
+        ConnectivityPolicyCard(
+            policy = policyInfo,
+            isDefaultNetworkActive = isDefaultNetworkActive,
+            defaultNetworkState = defaultNetworkState
+        )
     }
 }
 
@@ -169,11 +187,11 @@ private fun StatusHeroCard(state: NetworkState) {
 }
 
 /**
- * Card displaying network capabilities (metered status, VPN status) and active transport types as chips.
+ * Card displaying network capabilities (metered status, VPN status, captive portal) and active transport types as chips.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CapabilitiesCard(state: NetworkState) {
+private fun CapabilitiesCard(capabilities: NetworkCapabilitiesInfo) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -196,10 +214,10 @@ private fun CapabilitiesCard(state: NetworkState) {
                 AssistChip(
                     onClick = {},
                     label = {
-                        Text(if (state.capabilities.isMetered) "Metered Data" else "Unmetered (Free)")
+                        Text(if (capabilities.isMetered) "Metered Data" else "Unmetered (Free)")
                     },
                     colors = AssistChipDefaults.assistChipColors(
-                        containerColor = if (state.capabilities.isMetered) {
+                        containerColor = if (capabilities.isMetered) {
                             MaterialTheme.colorScheme.secondaryContainer
                         } else {
                             MaterialTheme.colorScheme.tertiaryContainer
@@ -208,7 +226,7 @@ private fun CapabilitiesCard(state: NetworkState) {
                 )
 
                 // VPN status chip
-                if (state.capabilities.isVpn) {
+                if (capabilities.isVpn) {
                     AssistChip(
                         onClick = {},
                         leadingIcon = {
@@ -218,8 +236,28 @@ private fun CapabilitiesCard(state: NetworkState) {
                     )
                 }
 
+                if (capabilities.isCaptivePortal) {
+                    AssistChip(onClick = {}, label = { Text("Captive Portal") })
+                }
+
+                if (capabilities.isTemporarilyNotMetered) {
+                    SuggestionChip(onClick = {}, label = { Text("Temp Unmetered") })
+                }
+
+                if (!capabilities.isNotRoaming) {
+                    SuggestionChip(onClick = {}, label = { Text("Roaming") })
+                }
+
+                if (capabilities.prioritizeBandwidth) {
+                    SuggestionChip(onClick = {}, label = { Text("Prioritize Bandwidth") })
+                }
+
+                if (capabilities.prioritizeLatency) {
+                    SuggestionChip(onClick = {}, label = { Text("Prioritize Latency") })
+                }
+
                 // Transport chips
-                state.capabilities.transports.forEach { transport ->
+                capabilities.transports.forEach { transport ->
                     SuggestionChip(
                         onClick = {},
                         label = { Text(transport.name) }
@@ -231,10 +269,11 @@ private fun CapabilitiesCard(state: NetworkState) {
 }
 
 /**
- * Card displaying IP and routing parameters including interface name, IPv4/IPv6 addresses, default gateway, and DNS servers.
+ * Card displaying IP and routing parameters including interface name, IPv4/IPv6 addresses,
+ * default gateway, DNS servers, and private DNS state.
  */
 @Composable
-private fun IpRoutingCard(state: NetworkState) {
+private fun IpRoutingCard(linkProperties: LinkPropertiesInfo) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -260,35 +299,45 @@ private fun IpRoutingCard(state: NetworkState) {
 
             InfoRow(
                 label = "Interface",
-                value = state.linkProperties.interfaceName ?: "None"
+                value = linkProperties.interfaceName ?: "None"
             )
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
 
             InfoRow(
                 label = "IPv4 Address",
-                value = state.linkProperties.ipv4Addresses.firstOrNull() ?: "Unavailable"
+                value = linkProperties.ipv4Addresses.firstOrNull() ?: "Unavailable"
             )
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
 
             InfoRow(
                 label = "IPv6 Address",
-                value = state.linkProperties.ipv6Addresses.firstOrNull() ?: "Unavailable",
+                value = linkProperties.ipv6Addresses.firstOrNull() ?: "Unavailable",
                 isMonospace = true
             )
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
 
             InfoRow(
                 label = "Default Gateway",
-                value = state.linkProperties.gateway ?: "None / Automatic"
+                value = linkProperties.gateway ?: "None / Automatic"
             )
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
 
             InfoRow(
                 label = "DNS Servers",
-                value = if (state.linkProperties.dnsServers.isEmpty()) {
+                value = if (linkProperties.dnsServers.isEmpty()) {
                     "None"
                 } else {
-                    state.linkProperties.dnsServers.joinToString(", ")
+                    linkProperties.dnsServers.joinToString(", ")
+                }
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+            InfoRow(
+                label = "Private DNS",
+                value = if (linkProperties.isPrivateDnsActive) {
+                    linkProperties.privateDnsServerName ?: "Active (Automatic)"
+                } else {
+                    "Off"
                 }
             )
         }
@@ -338,6 +387,111 @@ private fun BandwidthCard(state: NetworkState) {
                 )
             }
         }
+    }
+}
+
+/**
+ * Card displaying system-wide connectivity policy, background data restriction status,
+ * default network activity, multipath preferences, and HTTP proxy configuration.
+ */
+@Composable
+private fun ConnectivityPolicyCard(
+    policy: ConnectivityPolicyInfo,
+    isDefaultNetworkActive: Boolean,
+    defaultNetworkState: NetworkState?
+) {
+    val restrictLabel = when (policy.restrictBackgroundStatus) {
+        RestrictBackgroundStatus.DISABLED -> "Disabled"
+        RestrictBackgroundStatus.WHITELISTED -> "Whitelisted"
+        RestrictBackgroundStatus.ENABLED -> "Enabled (Restricted)"
+        RestrictBackgroundStatus.UNKNOWN -> "Unknown"
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Policy,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Connectivity Policy & Default Network",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            InfoRow(
+                label = "Default Network Power",
+                value = if (isDefaultNetworkActive) "Active (High Power)" else "Idle / Low Power"
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+            defaultNetworkState?.let { defState ->
+                InfoRow(
+                    label = "Default Network Transport",
+                    value = if (defState.isConnected) defState.activeTransport.name else "Disconnected"
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            }
+
+            InfoRow(label = "Background Data Saver", value = restrictLabel)
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+            InfoRow(
+                label = "Active Network Metered",
+                value = if (policy.isActiveNetworkMetered) "Yes" else "No"
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+            InfoRow(
+                label = "Process Bound Network",
+                value = if (policy.hasBoundNetworkForProcess) "Bound" else "None"
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+            InfoRow(
+                label = "Multipath Preferences",
+                value = if (policy.multipathPreferences.isEmpty()) {
+                    "None (${policy.multipathPreferenceFlags})"
+                } else {
+                    policy.multipathPreferences.joinToString(", ")
+                }
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+            InfoRow(
+                label = "HTTP Proxy",
+                value = formatProxySettings(policy.defaultProxy),
+                isMonospace = policy.defaultProxy != null
+            )
+
+            policy.watchlistConfigHashHex?.let { hash ->
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+                InfoRow(label = "Watchlist Config Hash", value = hash.take(16) + "...", isMonospace = true)
+            }
+        }
+    }
+}
+
+/**
+ * Formats a [ProxySettings] instance into a concise display string.
+ */
+private fun formatProxySettings(proxy: ProxySettings?): String {
+    if (proxy == null) return "Direct (No Proxy)"
+    return when {
+        !proxy.pacFileUrl.isNullOrBlank() -> "PAC: ${proxy.pacFileUrl}"
+        !proxy.host.isNullOrBlank() -> "${proxy.host}:${proxy.port}"
+        else -> "Configured"
     }
 }
 

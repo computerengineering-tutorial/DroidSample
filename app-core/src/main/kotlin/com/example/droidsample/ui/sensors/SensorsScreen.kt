@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.AvTimer
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CompassCalibration
+import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.WbSunny
@@ -59,7 +60,8 @@ enum class SensorTab(val title: String, val icon: ImageVector) {
     MOTION("Motion", Icons.Default.Timeline),
     ENVIRONMENT("Environment", Icons.Default.WbSunny),
     COMPASS("3D Compass", Icons.Default.CompassCalibration),
-    PEDOMETER("Steps", Icons.AutoMirrored.Filled.DirectionsWalk)
+    PEDOMETER("Steps", Icons.AutoMirrored.Filled.DirectionsWalk),
+    NOVEL("Novel / XR", Icons.Default.Sensors)
 }
 
 /**
@@ -191,7 +193,10 @@ fun SensorsScreen(
             ) {
                 when (selectedTab) {
                     SensorTab.CATALOG -> {
-                        SensorCatalogView(sensors = allSensors)
+                        SensorCatalogView(
+                            sensors = allSensors,
+                            inventoryManager = inventoryManager
+                        )
                     }
                     SensorTab.MOTION -> {
                         MotionOscilloscopeView(samplingDelay = currentSamplingDelay)
@@ -204,6 +209,9 @@ fun SensorsScreen(
                     }
                     SensorTab.PEDOMETER -> {
                         StepTrackerView(samplingDelay = currentSamplingDelay)
+                    }
+                    SensorTab.NOVEL -> {
+                        NovelSensorsView(samplingDelay = currentSamplingDelay)
                     }
                 }
             }

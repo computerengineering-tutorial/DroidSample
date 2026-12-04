@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -55,8 +56,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.droidsample.connectivity.BleDiscoveredDevice
+import com.example.droidsample.connectivity.BleParsedScanRecord
 import com.example.droidsample.connectivity.BleScanMode
+import com.example.droidsample.connectivity.BleScanRecordParser
 import com.example.droidsample.connectivity.BleScannerManager
+import java.util.UUID
 
 /** Displays the BLE scanner UI with name/MAC filtering, scan mode selection, and discovered peripheral cards. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -71,8 +75,17 @@ fun BleScannerView(
     val errorMessage by scannerManager.errorMessage.collectAsState()
 
     var nameFilter by remember { mutableStateOf("") }
+    var uuid16FilterHex by remember { mutableStateOf("") }
+    var showRecordParser by remember { mutableStateOf(false) }
+    var rawPayloadHex by remember { mutableStateOf("02 01 06 03 03 E0 FF 09 09 44 72 6F 69 64 42 4C 45") }
+    var parsedPreview by remember { mutableStateOf<BleParsedScanRecord?>(null) }
     var selectedMode by remember { mutableStateOf(BleScanMode.BALANCED) }
     var showModeDropdown by remember { mutableStateOf(false) }
+
+    val resolvedServiceFilter: UUID? = remember(uuid16FilterHex) {
+        val cleaned = uuid16FilterHex.trim().removePrefix("0x").removePrefix("0X")
+        cleaned.toIntOrNull(16)?.let { BleScanRecordParser.from16BitUuid(it) }
+    }
 
     val filteredList = remember(scanResults, nameFilter) {
         if (nameFilter.isBlank()) scanResults.sortedByDescending { it.rssi }
@@ -137,7 +150,11 @@ fun BleScannerView(
                         scannerManager.stopScan()
                     } else {
                         scannerManager.clearResults()
-                        scannerManager.startScan(mode = selectedMode)
+                        scannerManager.startScan(
+                            mode = selectedMode,
+                            serviceUuidFilter = resolvedServiceFilter,
+                            nameFilter = nameFilter.takeIf { it.isNotBlank() }
+                        )
                     }
                 },
                 colors = ButtonDefaults.buttonColors(
@@ -152,10 +169,36 @@ fun BleScannerView(
                 Text(if (isScanning) "Stop Scan" else "Start Scan")
             }
 
-            Text(
-                text = "${filteredList.size} Peripherals Found",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { showRecordParser = !showRecordParser }) {
+                    Icon(imageVector = Icons.Default.Code, contentDescription = "Toggle scan record parser")
+                }
+                Text(
+                    text = "${filteredList.size} Found",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = showRecordParser) {
+            BleScanRecordToolsCard(
+                uuid16Hex = uuid16FilterHex,
+                onUuid16HexChange = { uuid16FilterHex = it },
+                resolvedUuid = resolvedServiceFilter,
+                rawPayloadHex = rawPayloadHex,
+                onRawPayloadHexChange = { rawPayloadHex = it },
+                parsedPreview = parsedPreview,
+                onParseClick = {
+                    val bytes = rawPayloadHex
+                        .trim()
+                        .split(Regex("\\s+"))
+                        .filter { it.isNotEmpty() }
+                        .mapNotNull { it.toIntOrNull(16)?.toByte() }
+                        .toByteArray()
+                    parsedPreview = BleScanRecordParser.parseFromBytes(bytes)
+                },
+                modifier = Modifier.padding(top = 8.dp)
             )
         }
 
@@ -259,7 +302,15 @@ fun BleDeviceCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             // Extra advertisement details
-            val record = deviceItem.parsedRecord
+            val record: BleParsedScanRecord = deviceItem.parsedRecord
+            if (record.advertiseFlags >= 0) {
+                Text(
+                    text = "Adv Flags: 0x%02X".format(record.advertiseFlags),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             record.txPowerLevel?.let { txPower ->
                 Text(
                     text = "Tx Power: $txPower dBm",
@@ -364,5 +415,89 @@ fun RssiSignalMeter(rssi: Int, modifier: Modifier = Modifier) {
             fontSize = 9.sp,
             color = color
         )
+    }
+}
+
+/** Displays interactive tools for 16-bit UUID expansion and raw BLE advertisement byte parsing via [BleScanRecordParser]. */
+@Composable
+fun BleScanRecordToolsCard(
+    uuid16Hex: String,
+    onUuid16HexChange: (String) -> Unit,
+    resolvedUuid: UUID?,
+    rawPayloadHex: String,
+    onRawPayloadHexChange: (String) -> Unit,
+    parsedPreview: BleParsedScanRecord?,
+    onParseClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ElevatedCard(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Scan Filter & Advertisement Parser",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+
+            OutlinedTextField(
+                value = uuid16Hex,
+                onValueChange = onUuid16HexChange,
+                label = { Text("16-bit Service UUID Filter (hex, e.g. FFE0)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            resolvedUuid?.let { uuid ->
+                Text(
+                    text = "Expanded 128-bit UUID: $uuid",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            OutlinedTextField(
+                value = rawPayloadHex,
+                onValueChange = onRawPayloadHexChange,
+                label = { Text("Raw Advertisement Hex Bytes") },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                OutlinedButton(onClick = onParseClick) {
+                    Text("Parse Scan Record")
+                }
+            }
+
+            parsedPreview?.let { parsed ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Name: ${parsed.deviceName ?: "(none)"} | Flags: ${parsed.advertiseFlags} | TxPower: ${parsed.txPowerLevel ?: "N/A"}",
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text(
+                            text = "Services (${parsed.serviceUuids.size}): ${parsed.serviceUuids.joinToString { it.toString().take(8) }}",
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text(
+                            text = "Manufacturer entries: ${parsed.manufacturerSpecificData.size} | Service data entries: ${parsed.serviceData.size}",
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+        }
     }
 }

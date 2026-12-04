@@ -23,6 +23,20 @@ data class EnvironmentalData(
 )
 
 /**
+ * Qualitative ambient light levels mapped to [SensorManager] lux reference constants.
+ */
+enum class LightCondition(val displayName: String, val maxLuxThreshold: Float) {
+    NO_MOON("Pitch Dark / No Moon", SensorManager.LIGHT_NO_MOON),
+    FULL_MOON("Moonlit Night", SensorManager.LIGHT_FULLMOON),
+    CLOUDY("Dim / Cloudy Night", SensorManager.LIGHT_CLOUDY),
+    SUNRISE("Sunrise / Indoor Dim", SensorManager.LIGHT_SUNRISE),
+    OVERCAST("Overcast / Bright Indoor", SensorManager.LIGHT_OVERCAST),
+    SHADE("Outdoor Shade", SensorManager.LIGHT_SHADE),
+    SUNLIGHT("Direct Sunlight", SensorManager.LIGHT_SUNLIGHT),
+    SUNLIGHT_MAX("Peak Sunlight", SensorManager.LIGHT_SUNLIGHT_MAX)
+}
+
+/**
  * Manages environmental sensors: Ambient Light, Barometer/Pressure, Ambient Temperature,
  * and Relative Humidity.
  */
@@ -220,6 +234,23 @@ class EnvironmentalSensorManager(private val context: Context) {
         fun calculateAltitude(p0: Float, p: Float): Float {
             if (p <= 0f || p0 <= 0f) return 0f
             return 44330.0f * (1.0f - (p / p0).pow(1.0f / 5.255f))
+        }
+
+        /**
+         * Classifies a raw illuminance reading (in lux) into a [LightCondition]
+         * using [SensorManager] standard light constants.
+         */
+        fun classifyLightCondition(lux: Float): LightCondition {
+            return when {
+                lux <= SensorManager.LIGHT_NO_MOON -> LightCondition.NO_MOON
+                lux <= SensorManager.LIGHT_FULLMOON -> LightCondition.FULL_MOON
+                lux <= SensorManager.LIGHT_CLOUDY -> LightCondition.CLOUDY
+                lux <= SensorManager.LIGHT_SUNRISE -> LightCondition.SUNRISE
+                lux <= SensorManager.LIGHT_OVERCAST -> LightCondition.OVERCAST
+                lux <= SensorManager.LIGHT_SHADE -> LightCondition.SHADE
+                lux <= SensorManager.LIGHT_SUNLIGHT -> LightCondition.SUNLIGHT
+                else -> LightCondition.SUNLIGHT_MAX
+            }
         }
     }
 }

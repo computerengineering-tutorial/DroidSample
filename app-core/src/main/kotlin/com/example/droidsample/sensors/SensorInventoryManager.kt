@@ -1,9 +1,15 @@
 package com.example.droidsample.sensors
 
 import android.content.Context
+import android.hardware.HardwareBuffer
 import android.hardware.Sensor
+import android.hardware.SensorDirectChannel
 import android.hardware.SensorManager
 import android.os.Build
+import android.os.MemoryFile
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 
 /**
  * Categorization of Android hardware and software sensors.
@@ -49,8 +55,21 @@ data class SensorMetadata(
     val isDynamicSensor: Boolean,
     val fifoMaxEventCount: Int,
     val fifoReservedEventCount: Int,
-    val stringType: String
+    val stringType: String,
+    val isAdditionalInfoSupported: Boolean = false,
+    val highestDirectReportRateLevel: Int = 0,
+    val supportsMemoryFileDirectChannel: Boolean = false,
+    val supportsHardwareBufferDirectChannel: Boolean = false,
+    val debugSummary: String = ""
 )
+
+/**
+ * Events emitted when hot-pluggable dynamic sensors are connected or disconnected.
+ */
+sealed class DynamicSensorEvent {
+    data class Connected(val sensor: SensorMetadata) : DynamicSensorEvent()
+    data class Disconnected(val sensor: SensorMetadata) : DynamicSensorEvent()
+}
 
 /**
  * Discovers and inspects device hardware and synthetic sensors via [SensorManager].
@@ -91,6 +110,91 @@ class SensorInventoryManager(private val context: Context) {
         return sensorManager.getDefaultSensor(sensorType)
     }
 
+    /**
+     * Checks whether the device supports hot-pluggable dynamic sensor discovery (API 24+).
+     */
+    fun isDynamicSensorDiscoverySupported(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            sensorManager.isDynamicSensorDiscoverySupported
+        } else {
+            false
+        }
+    }
+
+    /**
+     * Queries currently connected dynamic sensors of the given [sensorType] (API 24+).
+     */
+    fun getDynamicSensors(sensorType: Int = Sensor.TYPE_ALL): List<SensorMetadata> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return emptyList()
+        val rawList = sensorManager.getDynamicSensorList(sensorType) ?: emptyList()
+        return rawList.map { sensorToMetadata(it) }
+    }
+
+    /**
+     * Observes dynamic sensor connection and disconnection events via
+     * [SensorManager.registerDynamicSensorCallback] (API 24+).
+     */
+    fun observeDynamicSensors(): Flow<DynamicSensorEvent> = callbackFlow {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isDynamicSensorDiscoverySupported()) {
+            close()
+            return@callbackFlow
+        }
+
+        val callback = object : SensorManager.DynamicSensorCallback() {
+            override fun onDynamicSensorConnected(sensor: Sensor?) {
+                if (sensor != null) {
+                    trySend(DynamicSensorEvent.Connected(sensorToMetadata(sensor)))
+                }
+            }
+
+            override fun onDynamicSensorDisconnected(sensor: Sensor?) {
+                if (sensor != null) {
+                    trySend(DynamicSensorEvent.Disconnected(sensorToMetadata(sensor)))
+                }
+            }
+        }
+
+        sensorManager.registerDynamicSensorCallback(callback)
+        awaitClose {
+            sensorManager.unregisterDynamicSensorCallback(callback)
+        }
+    }
+
+    /**
+     * Creates a [SensorDirectChannel] backed by a [MemoryFile] for low-latency direct reporting (API 26+).
+     * Returns null on older API levels or if creation fails.
+     */
+    fun createMemoryFileDirectChannel(memoryFile: MemoryFile): SensorDirectChannel? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        return try {
+            sensorManager.createDirectChannel(memoryFile)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Creates a [SensorDirectChannel] backed by a [HardwareBuffer] for low-latency direct reporting (API 26+).
+     * Returns null on older API levels or if creation fails.
+     */
+    fun createHardwareBufferDirectChannel(hardwareBuffer: HardwareBuffer): SensorDirectChannel? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        return try {
+            sensorManager.createDirectChannel(hardwareBuffer)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Checks whether the default sensor of [sensorType] supports the given [SensorDirectChannel] type (API 26+).
+     */
+    fun isDirectChannelSupported(sensorType: Int, channelType: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val sensor = sensorManager.getDefaultSensor(sensorType) ?: return false
+        return sensor.isDirectChannelTypeSupported(channelType)
+    }
+
     private fun sensorToMetadata(sensor: Sensor): SensorMetadata {
         val reportingMode = when (sensor.reportingMode) {
             Sensor.REPORTING_MODE_CONTINUOUS -> SensorReportingMode.CONTINUOUS
@@ -106,10 +210,40 @@ class SensorInventoryManager(private val context: Context) {
             false
         }
 
+        val sensorId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            sensor.id
+        } else {
+            sensor.type
+        }
+
+        val additionalInfoSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            sensor.isAdditionalInfoSupported
+        } else {
+            false
+        }
+
+        val highestDirectRate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            sensor.highestDirectReportRateLevel
+        } else {
+            0
+        }
+
+        val supportsMemoryFile = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            sensor.isDirectChannelTypeSupported(SensorDirectChannel.TYPE_MEMORY_FILE)
+        } else {
+            false
+        }
+
+        val supportsHardwareBuffer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            sensor.isDirectChannelTypeSupported(SensorDirectChannel.TYPE_HARDWARE_BUFFER)
+        } else {
+            false
+        }
+
         val stringType = sensor.stringType ?: "android.sensor.unknown"
 
         return SensorMetadata(
-            id = sensor.type,
+            id = sensorId,
             name = sensor.name.orEmpty(),
             vendor = sensor.vendor.orEmpty(),
             version = sensor.version,
@@ -126,13 +260,36 @@ class SensorInventoryManager(private val context: Context) {
             isDynamicSensor = isDynamic,
             fifoMaxEventCount = sensor.fifoMaxEventCount,
             fifoReservedEventCount = sensor.fifoReservedEventCount,
-            stringType = stringType
+            stringType = stringType,
+            isAdditionalInfoSupported = additionalInfoSupported,
+            highestDirectReportRateLevel = highestDirectRate,
+            supportsMemoryFileDirectChannel = supportsMemoryFile,
+            supportsHardwareBufferDirectChannel = supportsHardwareBuffer,
+            debugSummary = sensor.toString()
         )
     }
 
     companion object {
         @Suppress("DEPRECATION")
         fun getSensorCategory(sensorType: Int): SensorCategory {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                when (sensorType) {
+                    Sensor.TYPE_ACCELEROMETER_LIMITED_AXES,
+                    Sensor.TYPE_ACCELEROMETER_LIMITED_AXES_UNCALIBRATED,
+                    Sensor.TYPE_GYROSCOPE_LIMITED_AXES,
+                    Sensor.TYPE_GYROSCOPE_LIMITED_AXES_UNCALIBRATED -> return SensorCategory.MOTION
+
+                    Sensor.TYPE_HEAD_TRACKER,
+                    Sensor.TYPE_HEADING -> return SensorCategory.POSITION
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && sensorType == Sensor.TYPE_HINGE_ANGLE) {
+                return SensorCategory.POSITION
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && sensorType == Sensor.TYPE_POSE_6DOF) {
+                return SensorCategory.MOTION
+            }
+
             return when (sensorType) {
                 Sensor.TYPE_ACCELEROMETER,
                 Sensor.TYPE_ACCELEROMETER_UNCALIBRATED,
@@ -166,6 +323,21 @@ class SensorInventoryManager(private val context: Context) {
         }
 
         fun getSensorTypeName(sensorType: Int): String {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                when (sensorType) {
+                    Sensor.TYPE_ACCELEROMETER_LIMITED_AXES -> return "Accelerometer (Limited Axes)"
+                    Sensor.TYPE_ACCELEROMETER_LIMITED_AXES_UNCALIBRATED -> return "Accelerometer (Limited Axes, Uncalibrated)"
+                    Sensor.TYPE_GYROSCOPE_LIMITED_AXES -> return "Gyroscope (Limited Axes)"
+                    Sensor.TYPE_GYROSCOPE_LIMITED_AXES_UNCALIBRATED -> return "Gyroscope (Limited Axes, Uncalibrated)"
+                    Sensor.TYPE_HEAD_TRACKER -> return "Head Tracker"
+                    Sensor.TYPE_HEADING -> return "Heading"
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                if (sensorType == Sensor.TYPE_POSE_6DOF) return "6DoF Pose"
+                if (sensorType >= Sensor.TYPE_DEVICE_PRIVATE_BASE) return "Device Private ($sensorType)"
+            }
+
             return when (sensorType) {
                 Sensor.TYPE_ACCELEROMETER -> "Accelerometer"
                 Sensor.TYPE_ACCELEROMETER_UNCALIBRATED -> "Accelerometer (Uncalibrated)"

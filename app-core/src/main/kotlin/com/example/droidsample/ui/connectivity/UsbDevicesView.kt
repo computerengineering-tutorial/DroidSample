@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.droidsample.connectivity.UsbAccessoryItem
 import com.example.droidsample.connectivity.UsbDeviceItem
 import com.example.droidsample.connectivity.UsbEndpointDirection
 import com.example.droidsample.connectivity.UsbEndpointKind
@@ -66,6 +67,7 @@ fun UsbDevicesView(
     modifier: Modifier = Modifier
 ) {
     val devices by usbManager.devices.collectAsState()
+    val accessories by usbManager.accessories.collectAsState()
     val logs by usbManager.statusLogs.collectAsState()
 
     var showLogs by remember { mutableStateOf(false) }
@@ -102,7 +104,7 @@ fun UsbDevicesView(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${devices.size} USB peripheral(s) attached",
+                            text = "${devices.size} device(s) · ${accessories.size} accessory(ies)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -114,7 +116,12 @@ fun UsbDevicesView(
                         Text(if (showLogs) "Hide Logs" else "Logs")
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    IconButton(onClick = { usbManager.refreshDevices() }) {
+                    IconButton(
+                        onClick = {
+                            usbManager.refreshDevices()
+                            usbManager.refreshAccessories()
+                        }
+                    ) {
                         Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh")
                     }
                 }
@@ -155,7 +162,7 @@ fun UsbDevicesView(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        if (devices.isEmpty()) {
+        if (devices.isEmpty() && accessories.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -201,6 +208,156 @@ fun UsbDevicesView(
                         }
                     )
                 }
+
+                if (accessories.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "USB Accessories (${accessories.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    items(accessories, key = { "${it.manufacturer}_${it.model}_${it.serial ?: ""}" }) { accessoryItem ->
+                        UsbAccessoryCard(
+                            accessoryItem = accessoryItem,
+                            onRequestPermission = { usbManager.requestAccessoryPermission(accessoryItem.rawAccessory) },
+                            onOpenAccessory = {
+                                val pfd = usbManager.openAccessory(accessoryItem.rawAccessory)
+                                val opened = pfd != null
+                                pfd?.close()
+                                opened
+                            },
+                            onOpenStreams = {
+                                val streams = usbManager.openAccessoryStreams(accessoryItem.rawAccessory)
+                                val opened = streams != null
+                                streams?.let { (input, output) ->
+                                    try {
+                                        input.close()
+                                    } catch (_: Exception) {}
+                                    try {
+                                        output.close()
+                                    } catch (_: Exception) {}
+                                }
+                                opened
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Renders a card for an attached USB [accessoryItem] with metadata, authorization, and descriptor/stream test actions. */
+@Composable
+fun UsbAccessoryCard(
+    accessoryItem: UsbAccessoryItem,
+    onRequestPermission: () -> Unit,
+    onOpenAccessory: () -> Boolean,
+    onOpenStreams: () -> Boolean,
+    modifier: Modifier = Modifier
+) {
+    var actionStatus by remember { mutableStateOf<String?>(null) }
+
+    ElevatedCard(
+        modifier = modifier.fillMaxWidth(),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${accessoryItem.manufacturer} ${accessoryItem.model}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    accessoryItem.description?.let { desc ->
+                        Text(
+                            text = desc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (accessoryItem.hasPermission) {
+                    Surface(
+                        color = Color(0xFFC8E6C9),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF2E7D32), modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Permission OK", fontSize = 10.sp, color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = onRequestPermission,
+                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding
+                    ) {
+                        Icon(imageVector = Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Authorize")
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            accessoryItem.version?.let { ver ->
+                Text(text = "Version: $ver", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            accessoryItem.uri?.let { uri ->
+                Text(text = "URI: $uri", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            accessoryItem.serial?.let { serial ->
+                Text(
+                    text = "Serial: $serial",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.outline
+                )
+            }
+
+            if (accessoryItem.hasPermission) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            actionStatus = if (onOpenAccessory()) "Accessory FD opened" else "Failed to open FD"
+                        }
+                    ) {
+                        Text("Open FD", fontSize = 11.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            actionStatus = if (onOpenStreams()) "Accessory streams opened" else "Failed to open streams"
+                        }
+                    ) {
+                        Text("Open Streams", fontSize = 11.sp)
+                    }
+                }
+            }
+
+            actionStatus?.let { status ->
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         }
     }

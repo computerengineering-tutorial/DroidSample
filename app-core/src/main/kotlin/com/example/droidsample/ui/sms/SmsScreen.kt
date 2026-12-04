@@ -22,7 +22,9 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.sms.DefaultSmsRoleManager
 import com.example.droidsample.sms.MmsMetadataHelper
 import com.example.droidsample.sms.SmsDatabaseRepository
+import com.example.droidsample.sms.SmsDiagnosticsHelper
 import com.example.droidsample.sms.SmsRetrieverHelper
+import com.example.droidsample.sms.SmsRolePrivilege
 import com.example.droidsample.sms.SmsSenderHelper
 
 /**
@@ -33,6 +35,7 @@ enum class SmsTab(val title: String) {
     INBOX("Inbox & Threads"),
     MONITOR("Live Monitor"),
     OTP("OTP Lab"),
+    DIAGNOSTICS("Diagnostics"),
     ROLE("Default Role")
 }
 
@@ -54,6 +57,7 @@ fun SmsScreen(
     val retrieverHelper = remember { SmsRetrieverHelper(context) }
     val mmsHelper = remember { MmsMetadataHelper(context) }
     val roleManager = remember { DefaultSmsRoleManager(context) }
+    val diagnosticsHelper = remember { SmsDiagnosticsHelper(context) }
 
     // Register / clean up lifecycle listeners
     DisposableEffect(Unit) {
@@ -166,6 +170,12 @@ fun SmsScreen(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+                SmsTab.DIAGNOSTICS -> {
+                    SmsDiagnosticsView(
+                        diagnosticsHelper = diagnosticsHelper,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 SmsTab.ROLE -> {
                     SmsRoleDetailsView(
                         roleManager = roleManager,
@@ -268,7 +278,7 @@ fun SmsRoleDetailsView(
             )
         }
 
-        items(DefaultSmsRoleManager.PRIVILEGES) { privilege ->
+        items(DefaultSmsRoleManager.PRIVILEGES) { privilege: SmsRolePrivilege ->
             Card(
                 shape = RoundedCornerShape(10.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

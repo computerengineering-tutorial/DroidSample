@@ -16,6 +16,28 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.UUID
 
+/** Connection interval priority modes mapped to [BluetoothGatt] constants. */
+enum class BleConnectionPriority(val androidPriority: Int) {
+    BALANCED(BluetoothGatt.CONNECTION_PRIORITY_BALANCED),
+    HIGH(BluetoothGatt.CONNECTION_PRIORITY_HIGH),
+    LOW_POWER(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER),
+    DCK(
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            BluetoothGatt.CONNECTION_PRIORITY_DCK
+        } else {
+            BluetoothGatt.CONNECTION_PRIORITY_HIGH
+        }
+    )
+}
+
+/** Snapshot of active BLE TX/RX physical layer (PHY) settings. */
+data class BlePhyInfo(
+    val txPhy: Int,
+    val rxPhy: Int,
+    val txLabel: String,
+    val rxLabel: String
+)
+
 /** Connection lifecycle states for a BLE GATT client. */
 enum class GattConnectionState {
     DISCONNECTED,
@@ -119,6 +141,15 @@ class BleGattClientManager(private val context: Context) {
     private val _logMessages = MutableStateFlow<List<String>>(emptyList())
     val logMessages: StateFlow<List<String>> = _logMessages.asStateFlow()
 
+    private val _remoteRssi = MutableStateFlow<Int?>(null)
+    val remoteRssi: StateFlow<Int?> = _remoteRssi.asStateFlow()
+
+    private val _currentMtu = MutableStateFlow(23)
+    val currentMtu: StateFlow<Int> = _currentMtu.asStateFlow()
+
+    private val _currentPhy = MutableStateFlow<BlePhyInfo?>(null)
+    val currentPhy: StateFlow<BlePhyInfo?> = _currentPhy.asStateFlow()
+
     private val gattCallback = object : BluetoothGattCallback() {
         @SuppressLint("MissingPermission")
         override fun onConnectionStateChange(gatt: BluetoothGatt?, status: Int, newState: Int) {
@@ -134,6 +165,9 @@ class BleGattClientManager(private val context: Context) {
                     BluetoothProfile.STATE_DISCONNECTED -> {
                         _connectionState.value = GattConnectionState.DISCONNECTED
                         _services.value = emptyList()
+                        _remoteRssi.value = null
+                        _currentPhy.value = null
+                        _currentMtu.value = 23
                         close()
                         log("Disconnected successfully.")
                     }
@@ -141,8 +175,11 @@ class BleGattClientManager(private val context: Context) {
             } else {
                 _connectionState.value = GattConnectionState.DISCONNECTED
                 _services.value = emptyList()
+                _remoteRssi.value = null
+                _currentPhy.value = null
+                _currentMtu.value = 23
                 close()
-                log("Connection error: status=$status")
+                log("Connection error: ${formatGattStatus(status)} ($status)")
             }
         }
 
@@ -232,7 +269,85 @@ class BleGattClientManager(private val context: Context) {
             descriptor: BluetoothGattDescriptor?,
             status: Int
         ) {
-            log("Descriptor write status: $status on ${descriptor?.uuid}")
+            log("Descriptor write ${formatGattStatus(status)} ($status) on ${descriptor?.uuid}")
+        }
+
+        // Android 13+ (API 33)
+        override fun onDescriptorRead(
+            gatt: BluetoothGatt,
+            descriptor: BluetoothGattDescriptor,
+            status: Int,
+            value: ByteArray
+        ) {
+            handleDescriptorRead(descriptor, value, status)
+        }
+
+        // Legacy pre-API 33
+        @Deprecated("Deprecated in Java")
+        @Suppress("DEPRECATION")
+        override fun onDescriptorRead(
+            gatt: BluetoothGatt?,
+            descriptor: BluetoothGattDescriptor?,
+            status: Int
+        ) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && descriptor != null) {
+                handleDescriptorRead(descriptor, descriptor.value ?: byteArrayOf(), status)
+            }
+        }
+
+        override fun onReadRemoteRssi(gatt: BluetoothGatt?, rssi: Int, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                _remoteRssi.value = rssi
+                log("Remote RSSI: $rssi dBm")
+            } else {
+                log("Read RSSI failed: ${formatGattStatus(status)}")
+            }
+        }
+
+        override fun onMtuChanged(gatt: BluetoothGatt?, mtu: Int, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                _currentMtu.value = mtu
+                log("MTU updated to $mtu bytes")
+            } else {
+                log("MTU request failed: ${formatGattStatus(status)} (mtu=$mtu)")
+            }
+        }
+
+        override fun onPhyRead(gatt: BluetoothGatt?, txPhy: Int, rxPhy: Int, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                val info = BlePhyInfo(txPhy, rxPhy, formatPhy(txPhy), formatPhy(rxPhy))
+                _currentPhy.value = info
+                log("PHY read: TX=${info.txLabel}, RX=${info.rxLabel}")
+            } else {
+                log("PHY read failed: ${formatGattStatus(status)}")
+            }
+        }
+
+        override fun onPhyUpdate(gatt: BluetoothGatt?, txPhy: Int, rxPhy: Int, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                val info = BlePhyInfo(txPhy, rxPhy, formatPhy(txPhy), formatPhy(rxPhy))
+                _currentPhy.value = info
+                log("PHY updated: TX=${info.txLabel}, RX=${info.rxLabel}")
+            } else {
+                log("PHY update failed: ${formatGattStatus(status)}")
+            }
+        }
+
+        override fun onReliableWriteCompleted(gatt: BluetoothGatt?, status: Int) {
+            log("Reliable write completed: ${formatGattStatus(status)} ($status)")
+        }
+    }
+
+    private fun handleDescriptorRead(
+        descriptor: BluetoothGattDescriptor,
+        value: ByteArray,
+        status: Int
+    ) {
+        if (status == BluetoothGatt.GATT_SUCCESS) {
+            val hex = value.joinToString(" ") { "%02X".format(it) }
+            log("Descriptor read SUCCESS for ${descriptor.uuid}: [$hex]")
+        } else {
+            log("Descriptor read FAILED for ${descriptor.uuid}: ${formatGattStatus(status)}")
         }
     }
 
@@ -412,6 +527,176 @@ class BleGattClientManager(private val context: Context) {
                 }
             }
         }
+    }
+
+    /**
+     * Reads a specific GATT [descriptorUuid] belonging to [charUuid] in [serviceUuid].
+     *
+     * @return `true` if the read operation was initiated.
+     */
+    @SuppressLint("MissingPermission")
+    fun readDescriptor(serviceUuid: UUID, charUuid: UUID, descriptorUuid: UUID): Boolean {
+        val gatt = bluetoothGatt ?: return false
+        val service = gatt.getService(serviceUuid) ?: return false
+        val char = service.getCharacteristic(charUuid) ?: return false
+        val descriptor = char.getDescriptor(descriptorUuid) ?: return false
+        return try {
+            gatt.readDescriptor(descriptor)
+        } catch (e: SecurityException) {
+            log("Read descriptor failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Requests a link-layer RSSI reading from the connected peripheral.
+     * Result is delivered via [remoteRssi].
+     */
+    @SuppressLint("MissingPermission")
+    fun readRemoteRssi(): Boolean {
+        val gatt = bluetoothGatt ?: return false
+        return try {
+            gatt.readRemoteRssi()
+        } catch (e: SecurityException) {
+            log("readRemoteRssi failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Requests an ATT MTU size change (23..517 bytes).
+     * Result is delivered via [currentMtu].
+     */
+    @SuppressLint("MissingPermission")
+    fun requestMtu(mtu: Int): Boolean {
+        val gatt = bluetoothGatt ?: return false
+        val clampedMtu = mtu.coerceIn(23, 517)
+        return try {
+            gatt.requestMtu(clampedMtu)
+        } catch (e: SecurityException) {
+            log("requestMtu failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Requests a BLE connection interval priority on the active GATT link.
+     */
+    @SuppressLint("MissingPermission")
+    fun requestConnectionPriority(priority: BleConnectionPriority): Boolean {
+        val gatt = bluetoothGatt ?: return false
+        return try {
+            val ok = gatt.requestConnectionPriority(priority.androidPriority)
+            log("Requested connection priority ${priority.name}: $ok")
+            ok
+        } catch (e: SecurityException) {
+            log("requestConnectionPriority failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Reads the current TX and RX PHY on Android 8.0 (API 26)+.
+     * Result is delivered via [currentPhy].
+     */
+    @SuppressLint("MissingPermission")
+    fun readPhy(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            log("readPhy requires Android 8.0 (API 26)+")
+            return false
+        }
+        val gatt = bluetoothGatt ?: return false
+        return try {
+            gatt.readPhy()
+            true
+        } catch (e: SecurityException) {
+            log("readPhy failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Requests preferred TX/RX PHY masks (e.g. [BluetoothDevice.PHY_LE_2M_MASK],
+     * [BluetoothDevice.PHY_LE_CODED_MASK]) on Android 8.0 (API 26)+.
+     */
+    @SuppressLint("MissingPermission")
+    fun setPreferredPhy(
+        txPhyMask: Int = BluetoothDevice.PHY_LE_1M_MASK or BluetoothDevice.PHY_LE_2M_MASK,
+        rxPhyMask: Int = BluetoothDevice.PHY_LE_1M_MASK or BluetoothDevice.PHY_LE_2M_MASK,
+        phyOptions: Int = BluetoothDevice.PHY_OPTION_NO_PREFERRED
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            log("setPreferredPhy requires Android 8.0 (API 26)+")
+            return false
+        }
+        val gatt = bluetoothGatt ?: return false
+        return try {
+            gatt.setPreferredPhy(txPhyMask, rxPhyMask, phyOptions)
+            true
+        } catch (e: SecurityException) {
+            log("setPreferredPhy failed: ${e.message}")
+            false
+        }
+    }
+
+    /** Begins a reliable write transaction on the connected GATT server. */
+    @SuppressLint("MissingPermission")
+    fun beginReliableWrite(): Boolean {
+        val gatt = bluetoothGatt ?: return false
+        return try {
+            gatt.beginReliableWrite()
+        } catch (e: SecurityException) {
+            log("beginReliableWrite failed: ${e.message}")
+            false
+        }
+    }
+
+    /** Commits all queued writes in the active reliable write transaction. */
+    @SuppressLint("MissingPermission")
+    fun executeReliableWrite(): Boolean {
+        val gatt = bluetoothGatt ?: return false
+        return try {
+            gatt.executeReliableWrite()
+        } catch (e: SecurityException) {
+            log("executeReliableWrite failed: ${e.message}")
+            false
+        }
+    }
+
+    /** Aborts the active reliable write transaction without applying queued writes. */
+    @SuppressLint("MissingPermission")
+    fun abortReliableWrite() {
+        val gatt = bluetoothGatt ?: return
+        try {
+            gatt.abortReliableWrite()
+            log("Aborted reliable write.")
+        } catch (e: SecurityException) {
+            log("abortReliableWrite failed: ${e.message}")
+        }
+    }
+
+    /** Formats a [BluetoothGatt] status code into a human-readable label. */
+    fun formatGattStatus(status: Int): String = when (status) {
+        BluetoothGatt.GATT_SUCCESS -> "GATT_SUCCESS"
+        BluetoothGatt.GATT_READ_NOT_PERMITTED -> "GATT_READ_NOT_PERMITTED"
+        BluetoothGatt.GATT_WRITE_NOT_PERMITTED -> "GATT_WRITE_NOT_PERMITTED"
+        BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION -> "GATT_INSUFFICIENT_AUTHENTICATION"
+        BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED -> "GATT_REQUEST_NOT_SUPPORTED"
+        BluetoothGatt.GATT_INVALID_OFFSET -> "GATT_INVALID_OFFSET"
+        BluetoothGatt.GATT_INSUFFICIENT_AUTHORIZATION -> "GATT_INSUFFICIENT_AUTHORIZATION"
+        BluetoothGatt.GATT_INVALID_ATTRIBUTE_LENGTH -> "GATT_INVALID_ATTRIBUTE_LENGTH"
+        BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION -> "GATT_INSUFFICIENT_ENCRYPTION"
+        BluetoothGatt.GATT_CONNECTION_CONGESTED -> "GATT_CONNECTION_CONGESTED"
+        BluetoothGatt.GATT_CONNECTION_TIMEOUT -> "GATT_CONNECTION_TIMEOUT"
+        BluetoothGatt.GATT_FAILURE -> "GATT_FAILURE"
+        else -> "GATT_STATUS_$status"
+    }
+
+    private fun formatPhy(phy: Int): String = when (phy) {
+        BluetoothDevice.PHY_LE_1M -> "LE 1M"
+        BluetoothDevice.PHY_LE_2M -> "LE 2M"
+        BluetoothDevice.PHY_LE_CODED -> "LE Coded"
+        else -> "PHY($phy)"
     }
 
     private fun log(message: String) {

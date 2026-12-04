@@ -1,5 +1,6 @@
 package com.example.droidsample.ui.system
 
+import android.app.Notification
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.system.AppForegroundService
+import com.example.droidsample.system.NotificationHelper
 
 /**
  * ForegroundServiceView:
@@ -244,6 +247,10 @@ fun ForegroundServiceView(modifier: Modifier = Modifier) {
         }
 
         // Compliance Architecture Info
+        ForegroundNotificationPreviewCard(
+            selectedTypesMask = selectedTypesMask
+        )
+
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -278,6 +285,73 @@ fun ForegroundServiceView(modifier: Modifier = Modifier) {
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Preview card that builds the persistent foreground notification via
+ * [NotificationHelper.createForegroundServiceNotification] for the currently selected types.
+ */
+@Composable
+private fun ForegroundNotificationPreviewCard(selectedTypesMask: Int) {
+    val context = LocalContext.current
+    val activeTypeDescription = remember(selectedTypesMask) {
+        AppForegroundService.describeServiceTypes(selectedTypesMask)
+    }
+    var previewNotification by remember(selectedTypesMask) {
+        mutableStateOf(
+            NotificationHelper.createForegroundServiceNotification(
+                context = context,
+                serviceTypeTitle = "Foreground Service Active",
+                description = "Active types: $activeTypeDescription"
+            )
+        )
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Persistent Notification Preview",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                OutlinedButton(
+                    onClick = {
+                        previewNotification = NotificationHelper.createForegroundServiceNotification(
+                            context = context,
+                            serviceTypeTitle = "Foreground Service Active",
+                            description = "Active types: $activeTypeDescription"
+                        )
+                    }
+                ) {
+                    Text("Rebuild")
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            val title = previewNotification.extras.getString(Notification.EXTRA_TITLE) ?: "Foreground Service Active"
+            val text = previewNotification.extras.getString(Notification.EXTRA_TEXT) ?: activeTypeDescription
+            val actionCount = previewNotification.actions?.size ?: 0
+            Text(
+                text = "Title: $title",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = "Body: $text",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Channel: ${NotificationHelper.CHANNEL_ID_SERVICE} • Ongoing: ${(previewNotification.flags and Notification.FLAG_ONGOING_EVENT) != 0} • Actions: $actionCount",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

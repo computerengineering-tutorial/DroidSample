@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
@@ -12,10 +13,13 @@ import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.InputStream
+import java.io.OutputStream
 
 /** Data transfer direction of a USB endpoint relative to the host. */
 enum class UsbEndpointDirection {
@@ -91,6 +95,18 @@ data class UsbDeviceItem(
     val pidHex: String = "0x%04X".format(productId)
 }
 
+/** Snapshot of an attached USB accessory and its permission state. */
+data class UsbAccessoryItem(
+    val manufacturer: String,
+    val model: String,
+    val description: String?,
+    val version: String?,
+    val uri: String?,
+    val serial: String?,
+    val hasPermission: Boolean,
+    val rawAccessory: UsbAccessory
+)
+
 /** Manages USB Host mode device enumeration, permission requests, and attach/detach events via [UsbManager]. */
 class UsbHostManager(private val context: Context) {
 
@@ -124,6 +140,9 @@ class UsbHostManager(private val context: Context) {
     private val _devices = MutableStateFlow<List<UsbDeviceItem>>(emptyList())
     val devices: StateFlow<List<UsbDeviceItem>> = _devices.asStateFlow()
 
+    private val _accessories = MutableStateFlow<List<UsbAccessoryItem>>(emptyList())
+    val accessories: StateFlow<List<UsbAccessoryItem>> = _accessories.asStateFlow()
+
     private val _statusLogs = MutableStateFlow<List<String>>(emptyList())
     val statusLogs: StateFlow<List<String>> = _statusLogs.asStateFlow()
 
@@ -145,16 +164,32 @@ class UsbHostManager(private val context: Context) {
                     refreshDevices()
                 }
 
+                UsbManager.ACTION_USB_ACCESSORY_ATTACHED -> {
+                    val accessory: UsbAccessory? = getAccessoryFromIntent(intent)
+                    log("USB Accessory attached: ${accessory?.model}")
+                    refreshAccessories()
+                }
+
+                UsbManager.ACTION_USB_ACCESSORY_DETACHED -> {
+                    val accessory: UsbAccessory? = getAccessoryFromIntent(intent)
+                    log("USB Accessory detached: ${accessory?.model}")
+                    refreshAccessories()
+                }
+
                 ACTION_USB_PERMISSION -> {
                     synchronized(this) {
                         val device: UsbDevice? = getDeviceFromIntent(intent)
+                        val accessory: UsbAccessory? = getAccessoryFromIntent(intent)
                         val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-                        if (granted && device != null) {
-                            log("USB Permission GRANTED for ${device.deviceName}")
-                        } else {
-                            log("USB Permission DENIED for ${device?.deviceName}")
+                        when {
+                            device != null && granted -> log("USB Permission GRANTED for ${device.deviceName}")
+                            device != null -> log("USB Permission DENIED for ${device.deviceName}")
+                            accessory != null && granted -> log("USB Accessory Permission GRANTED for ${accessory.model}")
+                            accessory != null -> log("USB Accessory Permission DENIED for ${accessory.model}")
+                            else -> log("USB Permission result received (granted=$granted)")
                         }
                         refreshDevices()
+                        refreshAccessories()
                     }
                 }
             }
@@ -164,6 +199,7 @@ class UsbHostManager(private val context: Context) {
     init {
         registerReceiver()
         refreshDevices()
+        refreshAccessories()
     }
 
     fun registerReceiver() {
@@ -171,6 +207,8 @@ class UsbHostManager(private val context: Context) {
         val filter = IntentFilter().apply {
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            addAction(UsbManager.ACTION_USB_ACCESSORY_ATTACHED)
+            addAction(UsbManager.ACTION_USB_ACCESSORY_DETACHED)
             addAction(ACTION_USB_PERMISSION)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -228,6 +266,101 @@ class UsbHostManager(private val context: Context) {
         )
         manager.requestPermission(device, permissionIntent)
         log("Requested USB permission for ${device.deviceName}")
+    }
+
+    /**
+     * Enumerates currently attached USB accessories via [UsbManager.getAccessoryList]
+     * and updates [accessories].
+     */
+    fun refreshAccessories() {
+        val manager = usbManager
+        if (manager == null) {
+            _accessories.value = emptyList()
+            return
+        }
+        val list = manager.accessoryList?.map { accessory ->
+            UsbAccessoryItem(
+                manufacturer = accessory.manufacturer,
+                model = accessory.model,
+                description = accessory.description,
+                version = accessory.version,
+                uri = accessory.uri,
+                serial = accessory.serial,
+                hasPermission = manager.hasPermission(accessory),
+                rawAccessory = accessory
+            )
+        } ?: emptyList()
+        _accessories.value = list
+        log("Enumerated ${list.size} USB accessory(ies).")
+    }
+
+    /** Requests USB permission from the user for [accessory]. */
+    fun requestAccessoryPermission(accessory: UsbAccessory) {
+        val manager = usbManager ?: return
+        if (manager.hasPermission(accessory)) {
+            log("Permission already held for accessory ${accessory.model}")
+            refreshAccessories()
+            return
+        }
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val permissionIntent = PendingIntent.getBroadcast(
+            context,
+            1,
+            Intent(ACTION_USB_PERMISSION).setPackage(context.packageName),
+            flags
+        )
+        manager.requestPermission(accessory, permissionIntent)
+        log("Requested USB permission for accessory ${accessory.model}")
+    }
+
+    /**
+     * Opens a [ParcelFileDescriptor] for communicating with [accessory],
+     * returning `null` if permission is missing or the accessory cannot be opened.
+     */
+    fun openAccessory(accessory: UsbAccessory): ParcelFileDescriptor? {
+        val manager = usbManager ?: return null
+        if (!manager.hasPermission(accessory)) {
+            log("Missing USB permission for accessory ${accessory.model}")
+            return null
+        }
+        return try {
+            manager.openAccessory(accessory)
+        } catch (e: Exception) {
+            log("Failed to open accessory ${accessory.model}: ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * Opens input and output streams for [accessory]. Uses [UsbManager.openAccessoryInputStream]
+     * and [UsbManager.openAccessoryOutputStream] on Android 16 (API 36)+, falling back to
+     * [ParcelFileDescriptor] streams on earlier versions.
+     */
+    fun openAccessoryStreams(accessory: UsbAccessory): Pair<InputStream, OutputStream>? {
+        val manager = usbManager ?: return null
+        if (!manager.hasPermission(accessory)) {
+            log("Missing USB permission for accessory ${accessory.model}")
+            return null
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            try {
+                val input = manager.openAccessoryInputStream(accessory)
+                val output = manager.openAccessoryOutputStream(accessory)
+                input to output
+            } catch (e: Exception) {
+                log("Failed to open accessory streams: ${e.message}")
+                null
+            }
+        } else {
+            val pfd = openAccessory(accessory) ?: return null
+            val input = ParcelFileDescriptor.AutoCloseInputStream(pfd)
+            val output = ParcelFileDescriptor.AutoCloseOutputStream(pfd)
+            input to output
+        }
     }
 
     fun performBulkTransfer(
@@ -361,6 +494,15 @@ class UsbHostManager(private val context: Context) {
         } else {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
+        }
+    }
+
+    private fun getAccessoryFromIntent(intent: Intent): UsbAccessory? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY, UsbAccessory::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(UsbManager.EXTRA_ACCESSORY)
         }
     }
 

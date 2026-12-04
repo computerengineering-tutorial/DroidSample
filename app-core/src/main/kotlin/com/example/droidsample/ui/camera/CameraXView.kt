@@ -1,6 +1,9 @@
 package com.example.droidsample.ui.camera
 
 import android.annotation.SuppressLint
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
 import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -47,15 +50,23 @@ fun CameraXView(
 
     var currentMode by remember { mutableStateOf(UnifiedCameraMode.PHOTO) }
     var selectedExtension by remember { mutableIntStateOf(ExtensionMode.NONE) }
-    val availableExtensions by extensionsManager.availableExtensions.collectAsState()
+    val rawAvailableExtensions by extensionsManager.availableExtensions.collectAsState()
+    val availableExtensions: AvailableExtensions = rawAvailableExtensions
+    val extensionsState: ExtensionsState by extensionsManager.state.collectAsState()
 
     val lensFacing by cameraXManager.lensFacing.collectAsState()
     val flashMode by cameraXManager.flashMode.collectAsState()
     val torchEnabled by cameraXManager.torchEnabled.collectAsState()
     val zoomRatio by cameraXManager.zoomRatio.collectAsState()
-    val analysisStats by cameraXManager.analysisStats.collectAsState()
+    val rawAnalysisStats by cameraXManager.analysisStats.collectAsState()
+    val analysisStats: CameraAnalysisStats = rawAnalysisStats
     val recordingState by cameraXManager.recordingState.collectAsState()
-    val concurrentState by concurrentManager.state.collectAsState()
+    val rawConcurrentState by concurrentManager.state.collectAsState()
+    val concurrentState: ConcurrentCameraState = rawConcurrentState
+
+    var frontPreviewView by remember { mutableStateOf<PreviewView?>(null) }
+    var interopSummary by remember { mutableStateOf<String?>(null) }
+    var videoQualityOptions by remember { mutableStateOf<List<VideoResolutionOption>>(emptyList()) }
 
     var primaryPreviewView by remember { mutableStateOf<PreviewView?>(null) }
     var showProDrawer by remember { mutableStateOf(false) }
@@ -329,6 +340,11 @@ fun CameraXView(
         extraOverlayContent = {
             // Video Quality Selector Chips in VIDEO mode
             if (currentMode == UnifiedCameraMode.VIDEO) {
+                LaunchedEffect(cameraXManager.getCameraInfo()) {
+                    cameraXManager.getCameraInfo()?.let { info ->
+                        videoQualityOptions = CameraXVideoQualityHelper.getSupportedVideoQualities(info)
+                    }
+                }
                 Surface(
                     modifier = Modifier
                         .padding(top = 64.dp)
@@ -336,41 +352,105 @@ fun CameraXView(
                     color = Color.Black.copy(alpha = 0.75f),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Row(modifier = Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf(
-                            androidx.camera.video.Quality.HIGHEST to "AUTO",
-                            androidx.camera.video.Quality.UHD to "4K",
-                            androidx.camera.video.Quality.FHD to "1080P",
-                            androidx.camera.video.Quality.HD to "720P",
-                            androidx.camera.video.Quality.SD to "480P"
-                        ).forEach { (quality, label) ->
-                            FilterChip(
-                                selected = selectedVideoQualityName == label,
-                                onClick = {
-                                    selectedVideoQuality = quality
-                                    selectedVideoQualityName = label
+                    Column(modifier = Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(
+                                androidx.camera.video.Quality.HIGHEST to "AUTO",
+                                androidx.camera.video.Quality.UHD to "4K",
+                                androidx.camera.video.Quality.FHD to "1080P",
+                                androidx.camera.video.Quality.HD to "720P",
+                                androidx.camera.video.Quality.SD to "480P"
+                            ).forEach { (quality, label) ->
+                                FilterChip(
+                                    selected = selectedVideoQualityName == label,
+                                    onClick = {
+                                        selectedVideoQuality = quality
+                                        selectedVideoQualityName = label
+                                    },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                        if (videoQualityOptions.isNotEmpty()) {
+                            Text(
+                                text = videoQualityOptions.filter { it.isSupported }.joinToString(" | ") {
+                                    "${it.name.substringBefore(" ")}:${it.resolution?.let { r -> "${r.width}x${r.height}" } ?: "?"}"
                                 },
-                                label = { Text(label) }
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall
                             )
                         }
                     }
                 }
             }
 
-            // Live Image Analysis HUD in PRO mode
+            // Live Image Analysis HUD & Camera2 Interop Controls in PRO mode
             if (currentMode == UnifiedCameraMode.PRO) {
                 Surface(
                     modifier = Modifier
-                        .padding(top = 64.dp, start = 16.dp),
+                        .padding(top = 64.dp, start = 16.dp, end = 16.dp),
                     color = Color.Black.copy(alpha = 0.75f),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("CameraX Vision AI", style = MaterialTheme.typography.labelMedium, color = Color.Yellow)
-                        Text("FPS: ${String.format("%.1f", analysisStats.fps)}", color = Color.White, style = MaterialTheme.typography.bodySmall)
-                        Text("Luminance: ${String.format("%.1f", analysisStats.averageLuminance)}", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("CameraX Vision AI & Interop", style = MaterialTheme.typography.labelMedium, color = Color.Yellow)
+                        Text("FPS: ${String.format("%.1f", analysisStats.fps)} | Luma: ${String.format("%.1f", analysisStats.averageLuminance)}", color = Color.White, style = MaterialTheme.typography.bodySmall)
                         visionDetectionText?.let {
                             Text(it, color = Color.Green, style = MaterialTheme.typography.bodySmall)
+                        }
+                        interopSummary?.let {
+                            Text(it, color = Color.Cyan, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedButton(
+                                onClick = { cameraXManager.toggleTorch() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) { Text(if (torchEnabled) "Torch Off" else "Torch On", color = Color.White) }
+                            OutlinedButton(
+                                onClick = {
+                                    cameraXManager.setLinearZoom(0.25f)
+                                    val info = cameraXManager.getCameraInfo()
+                                    val ctrl = cameraXManager.getCameraControl()
+                                    if (info != null && ctrl != null) {
+                                        val camId = CameraXCamera2InteropHelper.getCameraId(info)
+                                        val hw = CameraXCamera2InteropHelper.queryHardwareLevel(info)
+                                        val orient = CameraXCamera2InteropHelper.querySensorOrientation(info)
+                                        val iso = CameraXCamera2InteropHelper.queryIsoRange(info)
+                                        val exp = CameraXCamera2InteropHelper.queryExposureTimeRange(info)
+                                        CameraXCamera2InteropHelper.setOpticalStabilization(ctrl, true)
+                                        CameraXCamera2InteropHelper.setEdgeEnhancementMode(ctrl, CameraMetadata.EDGE_MODE_FAST)
+                                        CameraXCamera2InteropHelper.setNoiseReductionMode(ctrl, CameraMetadata.NOISE_REDUCTION_MODE_FAST)
+                                        interopSummary = "ID=$camId HW=$hw Rot=${orient}° ISO=$iso Exp=$exp"
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) { Text("Interop", color = Color.White) }
+                            OutlinedButton(
+                                onClick = {
+                                    cameraXManager.getCameraControl()?.let { ctrl ->
+                                        CameraXCamera2InteropHelper.clearAllCamera2Settings(ctrl)
+                                        cameraXManager.setTorch(false)
+                                        interopSummary = "Cleared Camera2 interop"
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) { Text("Reset", color = Color.White) }
+                            OutlinedButton(
+                                onClick = {
+                                    cameraXManager.capturePhotoToMemory(
+                                        onSuccess = { proxy ->
+                                            val w = proxy.width
+                                            val h = proxy.height
+                                            proxy.close()
+                                            Toast.makeText(context, "In-memory ImageProxy: ${w}x${h}", Toast.LENGTH_SHORT).show()
+                                        },
+                                        onError = { e ->
+                                            Toast.makeText(context, "Mem capture err: ${e.message}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) { Text("MemSnap", color = Color.White) }
                         }
                     }
                 }
@@ -415,6 +495,15 @@ fun CameraXView(
                             enabled = availableExtensions.isFaceRetouchAvailable,
                             label = { Text("Retouch") }
                         )
+                        OutlinedButton(
+                            onClick = {
+                                extensionsManager.querySupportedExtensions(
+                                    if (lensFacing == CameraSelector.LENS_FACING_FRONT) CameraSelector.DEFAULT_FRONT_CAMERA
+                                    else CameraSelector.DEFAULT_BACK_CAMERA
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) { Text("Requery", color = Color.White) }
                     }
                 }
             }

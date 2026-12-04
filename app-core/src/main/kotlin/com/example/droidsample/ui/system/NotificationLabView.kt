@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -35,6 +36,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,6 +88,9 @@ fun NotificationLabView(modifier: Modifier = Modifier) {
     }
 
     var selectedChannel by remember { mutableStateOf(NotificationHelper.CHANNEL_ID_DEFAULT) }
+    var isSelectedChannelEnabled by remember(selectedChannel) {
+        mutableStateOf(NotificationHelper.isChannelEnabled(context, selectedChannel))
+    }
     var progressValue by remember { mutableFloatStateOf(45f) }
     var isIndeterminateProgress by remember { mutableStateOf(false) }
 
@@ -179,6 +184,31 @@ fun NotificationLabView(modifier: Modifier = Modifier) {
                         selected = selectedChannel == NotificationHelper.CHANNEL_ID_MIN,
                         onClick = { selectedChannel = NotificationHelper.CHANNEL_ID_MIN },
                         label = { Text("Min (Collapsed)") }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Channel Status: ${if (isSelectedChannelEnabled) "Enabled" else "Blocked / Disabled"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isSelectedChannelEnabled) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        }
+                    )
+                    AssistChip(
+                        onClick = {
+                            isSelectedChannelEnabled = NotificationHelper.isChannelEnabled(context, selectedChannel)
+                        },
+                        label = { Text("Recheck") }
                     )
                 }
             }
@@ -321,6 +351,46 @@ fun NotificationLabView(modifier: Modifier = Modifier) {
         }
 
         // Dismiss & Clear Controls
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "4. Cancel Specific Notification",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Dismiss an individual notification by ID without clearing all others.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                val cancelTargets = remember {
+                    listOf(
+                        "Standard" to NotificationHelper.NOTIFICATION_ID_STANDARD,
+                        "BigText" to NotificationHelper.NOTIFICATION_ID_BIG_TEXT,
+                        "BigPicture" to NotificationHelper.NOTIFICATION_ID_BIG_PICTURE,
+                        "Inbox" to NotificationHelper.NOTIFICATION_ID_INBOX,
+                        "Messaging" to NotificationHelper.NOTIFICATION_ID_MESSAGING,
+                        "Progress" to NotificationHelper.NOTIFICATION_ID_PROGRESS,
+                        "Group Summary" to NotificationHelper.NOTIFICATION_ID_GROUP_SUMMARY
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    cancelTargets.forEach { (label, id) ->
+                        AssistChip(
+                            onClick = { NotificationHelper.cancelNotification(context, id) },
+                            label = { Text("Cancel $label") }
+                        )
+                    }
+                }
+            }
+        }
+
         OutlinedButton(
             onClick = { NotificationHelper.cancelAll(context) },
             colors = ButtonDefaults.outlinedButtonColors(

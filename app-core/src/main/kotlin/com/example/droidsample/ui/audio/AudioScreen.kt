@@ -155,8 +155,14 @@ fun AudioScreen(
 
         Box(modifier = Modifier.weight(1f)) {
             when (selectedTabIndex) {
-                0 -> MediaRecorderView(recorder = mediaRecorder)
-                1 -> PcmRecorderView(pcmRecorder = pcmRecorder)
+                0 -> MediaRecorderView(
+                    recorder = mediaRecorder,
+                    routingManager = routingManager
+                )
+                1 -> PcmRecorderView(
+                    pcmRecorder = pcmRecorder,
+                    routingManager = routingManager
+                )
                 2 -> AudioEffectsView(
                     effectsManager = effectsManager,
                     activeAudioSessionId = pcmRecorder.audioSessionId

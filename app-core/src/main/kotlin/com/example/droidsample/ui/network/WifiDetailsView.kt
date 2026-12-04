@@ -19,12 +19,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.SignalWifi4Bar
 import androidx.compose.material.icons.filled.SignalWifiBad
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiFind
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -46,18 +49,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.network.NearbyWifiNetwork
+import com.example.droidsample.network.WifiAdapterState
 import com.example.droidsample.network.WifiBand
 import com.example.droidsample.network.WifiDetails
+import com.example.droidsample.network.WifiDhcpSummary
+import com.example.droidsample.network.WifiHardwareCapabilities
 import com.example.droidsample.network.WifiStandardLabel
 
 /**
- * Inspection view for connected Wi-Fi network, frequency bands, generational standards, and signal metrics.
+ * Inspection view for connected Wi-Fi network, adapter state, hardware capabilities, DHCP lease,
+ * nearby access points, frequency bands, generational standards, and signal metrics.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WifiDetailsView(
     wifiDetails: WifiDetails,
     onRefresh: () -> Unit,
+    adapterState: WifiAdapterState = wifiDetails.adapterState,
+    hardwareCapabilities: WifiHardwareCapabilities? = null,
+    maxSignalLevel: Int = wifiDetails.maxSignalLevel,
+    dhcpSummary: WifiDhcpSummary? = null,
+    nearbyNetworks: List<NearbyWifiNetwork> = emptyList(),
+    compareSignalLevels: (Int, Int) -> Int = { a, b -> a.compareTo(b) },
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -82,7 +96,7 @@ fun WifiDetailsView(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = if (wifiDetails.isWifiEnabled) "Wi-Fi Hardware Active" else "Wi-Fi Radio Disabled",
+                    text = "Adapter State: ${formatAdapterState(adapterState)}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -94,11 +108,21 @@ fun WifiDetailsView(
 
         if (!wifiDetails.isWifiEnabled) {
             WifiDisabledCard()
+            hardwareCapabilities?.let { WifiHardwareCapabilitiesCard(caps = it) }
             return@Column
         }
 
         if (!wifiDetails.isConnected) {
             WifiDisconnectedCard()
+            hardwareCapabilities?.let { WifiHardwareCapabilitiesCard(caps = it) }
+            if (nearbyNetworks.isNotEmpty()) {
+                NearbyWifiNetworksCard(
+                    networks = nearbyNetworks,
+                    currentRssi = wifiDetails.rssiDbm,
+                    maxSignalLevel = maxSignalLevel,
+                    compareSignalLevels = compareSignalLevels
+                )
+            }
             return@Column
         }
 
@@ -106,7 +130,7 @@ fun WifiDetailsView(
         WifiHeaderCard(wifiDetails = wifiDetails)
 
         // Signal Quality & RSSI Card
-        SignalQualityCard(wifiDetails = wifiDetails)
+        SignalQualityCard(wifiDetails = wifiDetails, maxSignalLevel = maxSignalLevel)
 
         // Frequency & Channel Properties Card
         RadioParametersCard(wifiDetails = wifiDetails)
@@ -116,6 +140,22 @@ fun WifiDetailsView(
 
         // Hardware & Network Address Card
         HardwareAddressCard(wifiDetails = wifiDetails)
+
+        // DHCP Lease Summary Card
+        dhcpSummary?.let { WifiDhcpCard(dhcp = it) }
+
+        // Hardware Capabilities Card
+        hardwareCapabilities?.let { WifiHardwareCapabilitiesCard(caps = it) }
+
+        // Nearby Wi-Fi Scan Results Card
+        if (nearbyNetworks.isNotEmpty()) {
+            NearbyWifiNetworksCard(
+                networks = nearbyNetworks,
+                currentRssi = wifiDetails.rssiDbm,
+                maxSignalLevel = maxSignalLevel,
+                compareSignalLevels = compareSignalLevels
+            )
+        }
     }
 }
 
@@ -279,7 +319,7 @@ private fun WifiHeaderCard(wifiDetails: WifiDetails) {
  * Card displaying the Wi-Fi RSSI in dBm, signal strength progress bar, bar level, and qualitative rating.
  */
 @Composable
-private fun SignalQualityCard(wifiDetails: WifiDetails) {
+private fun SignalQualityCard(wifiDetails: WifiDetails, maxSignalLevel: Int) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -331,7 +371,7 @@ private fun SignalQualityCard(wifiDetails: WifiDetails) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Signal: ${wifiDetails.signalPercentage}% (${wifiDetails.signalLevel}/4 bars)",
+                    text = "Signal: ${wifiDetails.signalPercentage}% (${wifiDetails.signalLevel}/$maxSignalLevel bars)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -482,6 +522,233 @@ private fun WifiInfoRow(label: String, value: String, isMonospace: Boolean = fal
             fontWeight = FontWeight.Medium,
             fontFamily = if (isMonospace) FontFamily.Monospace else FontFamily.Default
         )
+    }
+}
+
+/**
+ * Card displaying DHCP lease parameters from [WifiDhcpSummary].
+ */
+@Composable
+private fun WifiDhcpCard(dhcp: WifiDhcpSummary) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Router,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "DHCP Lease Summary",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            WifiInfoRow(label = "IP Address", value = dhcp.ipAddress, isMonospace = true)
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+            WifiInfoRow(label = "Gateway", value = dhcp.gateway, isMonospace = true)
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+            WifiInfoRow(label = "Subnet Mask", value = dhcp.netmask, isMonospace = true)
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+            WifiInfoRow(label = "Primary DNS", value = dhcp.dns1, isMonospace = true)
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+            WifiInfoRow(label = "Secondary DNS", value = dhcp.dns2, isMonospace = true)
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+            WifiInfoRow(label = "DHCP Server", value = dhcp.serverAddress, isMonospace = true)
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+
+            WifiInfoRow(label = "Lease Duration", value = "${dhcp.leaseDurationSeconds} s")
+        }
+    }
+}
+
+/**
+ * Card displaying device Wi-Fi hardware bands, standards, security, and concurrency capabilities.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WifiHardwareCapabilitiesCard(caps: WifiHardwareCapabilities) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.DeveloperBoard,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Wi-Fi Hardware Capabilities",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val supportedLabels = buildList {
+                if (caps.is24GHzSupported) add("2.4 GHz")
+                if (caps.is5GHzSupported) add("5 GHz")
+                if (caps.is6GHzSupported) add("6 GHz")
+                if (caps.is60GHzSupported) add("60 GHz")
+                if (caps.isWifi4Supported) add("Wi-Fi 4")
+                if (caps.isWifi5Supported) add("Wi-Fi 5")
+                if (caps.isWifi6Supported) add("Wi-Fi 6")
+                if (caps.isWifi7Supported) add("Wi-Fi 7")
+                if (caps.isWpa3SaeSupported) add("WPA3-SAE")
+                if (caps.isWpa3SuiteBSupported) add("WPA3-SuiteB")
+                if (caps.isEnhancedOpenSupported) add("OWE")
+                if (caps.isEasyConnectSupported) add("DPP/EasyConnect")
+                if (caps.isP2pSupported) add("Wi-Fi Direct (P2P)")
+                if (caps.isTdlsSupported) add("TDLS")
+                if (caps.isDeviceToApRttSupported) add("RTT")
+                if (caps.isStaApConcurrencySupported) add("STA+AP")
+                if (caps.isDualBandSimultaneousSupported) add("DBS")
+                if (caps.isPreferredNetworkOffloadSupported) add("PNO")
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                supportedLabels.forEach { label ->
+                    SuggestionChip(onClick = {}, label = { Text(label) })
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            WifiInfoRow(
+                label = "Scan Throttling",
+                value = if (caps.isScanThrottleEnabled) "Enabled" else "Disabled"
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            WifiInfoRow(
+                label = "Auto Wakeup",
+                value = if (caps.isAutoWakeupEnabled) "Enabled" else "Disabled"
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+            WifiInfoRow(
+                label = "Max Signal Level / Suggestions",
+                value = "${caps.maxSignalLevel} levels / ${caps.maxNetworkSuggestionsPerApp} max"
+            )
+        }
+    }
+}
+
+/**
+ * Card listing nearby scanned [NearbyWifiNetwork] access points and comparing their RSSI
+ * against the currently connected network.
+ */
+@Composable
+private fun NearbyWifiNetworksCard(
+    networks: List<NearbyWifiNetwork>,
+    currentRssi: Int,
+    maxSignalLevel: Int,
+    compareSignalLevels: (Int, Int) -> Int
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.WifiFind,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Nearby Wi-Fi Networks (${networks.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            networks.take(8).forEachIndexed { index, ap ->
+                val cmp = if (currentRssi > -127) compareSignalLevels(ap.rssiDbm, currentRssi) else 0
+                val cmpLabel = when {
+                    currentRssi <= -127 -> ""
+                    cmp > 0 -> " • Stronger"
+                    cmp < 0 -> " • Weaker"
+                    else -> " • Equal"
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = ap.ssid,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${ap.band.displayName} (${ap.frequencyMhz} MHz) • ${ap.bssid}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "${ap.rssiDbm} dBm (${ap.signalLevel}/$maxSignalLevel)$cmpLabel",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = getRssiColor(ap.rssiDbm)
+                        )
+                    }
+                    if (ap.capabilities.isNotBlank()) {
+                        Text(
+                            text = ap.capabilities,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (index < networks.take(8).lastIndex) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = DividerDefaults.color.copy(alpha = 0.5f))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Formats a [WifiAdapterState] enum into a human-readable hardware status label.
+ */
+private fun formatAdapterState(state: WifiAdapterState): String {
+    return when (state) {
+        WifiAdapterState.ENABLED -> "Enabled"
+        WifiAdapterState.ENABLING -> "Enabling..."
+        WifiAdapterState.DISABLED -> "Disabled"
+        WifiAdapterState.DISABLING -> "Disabling..."
+        WifiAdapterState.UNKNOWN -> "Unknown"
     }
 }
 

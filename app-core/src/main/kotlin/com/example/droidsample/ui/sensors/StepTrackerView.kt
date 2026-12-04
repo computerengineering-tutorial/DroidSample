@@ -1,6 +1,8 @@
 package com.example.droidsample.ui.sensors
 
 import android.Manifest
+import android.hardware.TriggerEvent
+import android.hardware.TriggerEventListener
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -84,12 +86,21 @@ fun StepTrackerView(
     val healthManager = remember(context) { HealthSensorManager(context) }
 
     var hasPermission by remember { mutableStateOf(healthManager.hasActivityRecognitionPermission()) }
+    val hasStepCounter = remember(healthManager) { healthManager.hasStepCounter() }
+    val hasStepDetector = remember(healthManager) { healthManager.hasStepDetector() }
+    val hasSignificantMotion = remember(healthManager) { healthManager.hasSignificantMotion() }
+
     var stepData by remember { mutableStateOf(StepCountSample()) }
     var lastDetectorTimestamp by remember { mutableLongStateOf(0L) }
     var isDetectorFlashing by remember { mutableStateOf(false) }
 
     var isSignificantMotionArmed by remember { mutableStateOf(false) }
     var significantMotionTriggered by remember { mutableStateOf(false) }
+    val cancelTriggerListener = remember {
+        object : TriggerEventListener() {
+            override fun onTrigger(event: TriggerEvent?) {}
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -236,6 +247,11 @@ fun StepTrackerView(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
+                Text(
+                    text = if (hasStepCounter) "Counter Online" else "Counter Absent",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (hasStepCounter) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error
+                )
             }
         }
 
@@ -306,7 +322,13 @@ fun StepTrackerView(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = if (isDetectorFlashing) "Step Pulse Detected!" else "Listening for per-step impacts...",
+                    text = if (!hasStepDetector) {
+                        "Step detector sensor not present"
+                    } else if (isDetectorFlashing) {
+                        "Step Pulse Detected!"
+                    } else {
+                        "Listening for per-step impacts..."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isDetectorFlashing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -364,7 +386,11 @@ fun StepTrackerView(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Low-power trigger that fires once when prolonged movement (walking, driving) is detected.",
+                    text = if (hasSignificantMotion) {
+                        "Low-power trigger that fires once when prolonged movement (walking, driving) is detected."
+                    } else {
+                        "Significant motion trigger sensor is not present on this device."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -389,21 +415,38 @@ fun StepTrackerView(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                Button(
-                    onClick = {
-                        if (!isSignificantMotionArmed) {
-                            significantMotionTriggered = false
-                            val armed = healthManager.armSignificantMotionTrigger {
-                                significantMotionTriggered = true
-                                isSignificantMotionArmed = false
-                            }
-                            isSignificantMotionArmed = armed
-                        }
-                    },
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !isSignificantMotionArmed
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(if (isSignificantMotionArmed) "Awaiting Motion Trigger..." else "Arm Significant Motion")
+                    Button(
+                        onClick = {
+                            if (!isSignificantMotionArmed) {
+                                significantMotionTriggered = false
+                                val armed = healthManager.armSignificantMotionTrigger {
+                                    significantMotionTriggered = true
+                                    isSignificantMotionArmed = false
+                                }
+                                isSignificantMotionArmed = armed
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = hasSignificantMotion && !isSignificantMotionArmed
+                    ) {
+                        Text(if (isSignificantMotionArmed) "Awaiting Motion..." else "Arm Motion")
+                    }
+
+                    if (isSignificantMotionArmed) {
+                        OutlinedButton(
+                            onClick = {
+                                healthManager.cancelSignificantMotionTrigger(cancelTriggerListener)
+                                isSignificantMotionArmed = false
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Cancel")
+                        }
+                    }
                 }
             }
         }

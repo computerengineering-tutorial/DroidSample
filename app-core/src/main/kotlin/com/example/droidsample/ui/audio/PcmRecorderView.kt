@@ -1,14 +1,19 @@
 package com.example.droidsample.ui.audio
 
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.media.MicrophoneDirection
+import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,14 +37,18 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,17 +65,21 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.audio.AudioAnalyzer
+import com.example.droidsample.audio.AudioRoutingManager
 import com.example.droidsample.audio.PcmAudioRecorder
 import java.util.Locale
 
 /**
  * Displays live PCM audio visualizations (oscilloscope, VU meter, and frequency spectrum), stream
- * configuration selectors, and recording/playback controls for [PcmAudioRecorder].
+ * configuration selectors (including 24-bit and 32-bit PCM on API 31+), buffer sizing, format
+ * details, monotonic timestamps, routing, microphone directionality, and playback controls for
+ * [PcmAudioRecorder].
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PcmRecorderView(
     pcmRecorder: PcmAudioRecorder,
+    routingManager: AudioRoutingManager? = null,
     modifier: Modifier = Modifier
 ) {
     val stats by pcmRecorder.stats.collectAsState()
@@ -74,12 +87,33 @@ fun PcmRecorderView(
     val metrics by pcmRecorder.audioMetricsFlow.collectAsState(
         initial = AudioAnalyzer.AudioMetrics(0f, 0f, -100f, FloatArray(100), FloatArray(8))
     )
+    val routingState = routingManager?.routingState?.collectAsState()?.value
+    val inputDevices = routingState?.inputDevices ?: emptyList()
 
     // Configuration selections
     var selectedSampleRate by remember { mutableIntStateOf(44100) }
     var selectedEncoding by remember { mutableIntStateOf(AudioFormat.ENCODING_PCM_16BIT) }
     var selectedChannels by remember { mutableIntStateOf(AudioFormat.CHANNEL_IN_MONO) }
     var selectedSource by remember { mutableIntStateOf(MediaRecorder.AudioSource.MIC) }
+
+    // Diagnostics & Routing states
+    var preferredDevice by remember { mutableStateOf<AudioDeviceInfo?>(null) }
+    var routedDeviceName by remember { mutableStateOf("Default") }
+    var formatDetails by remember { mutableStateOf<PcmAudioRecorder.FormatDetails?>(null) }
+    var timestamp by remember { mutableStateOf<AudioTimestamp?>(null) }
+    var activeConfigText by remember { mutableStateOf<String?>(null) }
+    var micDirection by remember { mutableIntStateOf(MicrophoneDirection.MIC_DIRECTION_UNSPECIFIED) }
+    var micZoom by remember { mutableFloatStateOf(0f) }
+
+    val previewConfig = PcmAudioRecorder.Config(
+        audioSource = selectedSource,
+        sampleRate = selectedSampleRate,
+        channelConfig = selectedChannels,
+        audioEncoding = selectedEncoding
+    )
+    val minBufferSizeBytes = remember(selectedSampleRate, selectedChannels, selectedEncoding) {
+        pcmRecorder.calculateMinBufferSize(previewConfig)
+    }
 
     // Playback
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
@@ -217,6 +251,9 @@ fun PcmRecorderView(
                             audioEncoding = selectedEncoding
                         )
                         pcmRecorder.startRecording(config)
+                        pcmRecorder.setRoutingChangedCallback { device ->
+                            routedDeviceName = device?.productName?.toString() ?: "Default"
+                        }
                     },
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
@@ -253,6 +290,148 @@ fun PcmRecorderView(
                     selected = selectedChannels,
                     onSelected = { selectedChannels = it }
                 )
+
+                Text(
+                    text = "Min Buffer Size: $minBufferSizeBytes bytes | Native State: ${if (pcmRecorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) "RECORDING" else "STOPPED"} | Privacy Sensitive: ${pcmRecorder.isPrivacySensitive()}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        // PCM Stream Routing, Format Details & Timestamps
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Stream Diagnostics & Routing",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Routed Device: $routedDeviceName | Session #${pcmRecorder.audioSessionId}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    Text(
+                        text = "Preferred Input: ${preferredDevice?.productName ?: "Auto"}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = preferredDevice == null,
+                            onClick = {
+                                pcmRecorder.setPreferredDevice(null)
+                                preferredDevice = pcmRecorder.getPreferredDevice()
+                            },
+                            label = { Text("Auto") }
+                        )
+                        inputDevices.forEach { dev ->
+                            FilterChip(
+                                selected = preferredDevice?.id == dev.id,
+                                onClick = {
+                                    pcmRecorder.setPreferredDevice(dev.rawDevice)
+                                    preferredDevice = pcmRecorder.getPreferredDevice()
+                                },
+                                label = { Text(dev.productName) }
+                            )
+                        }
+                    }
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            MicrophoneDirection.MIC_DIRECTION_UNSPECIFIED to "Unspecified",
+                            MicrophoneDirection.MIC_DIRECTION_TOWARDS_USER to "Towards User",
+                            MicrophoneDirection.MIC_DIRECTION_AWAY_FROM_USER to "Away",
+                            MicrophoneDirection.MIC_DIRECTION_EXTERNAL to "External"
+                        ).forEach { (dir, label) ->
+                            FilterChip(
+                                selected = micDirection == dir,
+                                onClick = {
+                                    micDirection = dir
+                                    pcmRecorder.setPreferredMicrophoneDirection(dir)
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = String.format(Locale.US, "Mic Field Dimension: %.2f", micZoom),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = micZoom,
+                        onValueChange = {
+                            micZoom = it
+                            pcmRecorder.setPreferredMicrophoneFieldDimension(it)
+                        },
+                        valueRange = -1f..1f
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { formatDetails = pcmRecorder.getFormatDetails() },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Format Details")
+                    }
+                    OutlinedButton(
+                        onClick = { timestamp = pcmRecorder.getCurrentTimestamp() },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Timestamp")
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val cfg = pcmRecorder.getActiveRecordingConfiguration()
+                        activeConfigText = if (cfg != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            "Session #${cfg.clientAudioSessionId} | Source=${cfg.clientAudioSource} | ${cfg.format.sampleRate} Hz, ${cfg.format.channelCount}ch | Silenced=${cfg.isClientSilenced}"
+                        } else {
+                            "No active recording configuration"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Inspect Active Recording Config")
+                }
+
+                formatDetails?.let { details ->
+                    Text(
+                        text = "Format: ${details.sampleRate} Hz, ${details.channelCount}ch, frame=${details.frameSizeInBytes}B, buf=${details.bufferSizeInFrames} frames, mask=${details.channelMask}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                timestamp?.let { ts ->
+                    Text(
+                        text = "AudioTimestamp: frame=${ts.framePosition}, nanoTime=${ts.nanoTime}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                activeConfigText?.let { cfgText ->
+                    Text(
+                        text = cfgText,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
             }
         }
 
@@ -471,11 +650,15 @@ private fun SampleRateDropdown(selected: Int, onSelected: (Int) -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EncodingDropdown(selected: Int, onSelected: (Int) -> Unit) {
-    val encodings = listOf(
-        AudioFormat.ENCODING_PCM_16BIT to "16-Bit Signed Integer (Default)",
-        AudioFormat.ENCODING_PCM_FLOAT to "32-Bit Float PCM (Direct)",
-        AudioFormat.ENCODING_PCM_8BIT to "8-Bit Unsigned Integer"
-    )
+    val encodings = buildList {
+        add(AudioFormat.ENCODING_PCM_16BIT to "16-Bit Signed Integer (Default)")
+        add(AudioFormat.ENCODING_PCM_FLOAT to "32-Bit Float PCM (Direct)")
+        add(AudioFormat.ENCODING_PCM_8BIT to "8-Bit Unsigned Integer")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            add(AudioFormat.ENCODING_PCM_24BIT_PACKED to "24-Bit Packed PCM (API 31+)")
+            add(AudioFormat.ENCODING_PCM_32BIT to "32-Bit Signed Integer PCM (API 31+)")
+        }
+    }
     var expanded by remember { mutableStateOf(false) }
     val label = encodings.firstOrNull { it.first == selected }?.second ?: "Format $selected"
 

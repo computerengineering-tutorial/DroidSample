@@ -1,9 +1,14 @@
 package com.example.droidsample.ui.audio
 
+import android.media.AudioDeviceInfo
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.media.MicrophoneDirection
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,19 +33,21 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,22 +57,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.audio.AudioRoutingManager
 import com.example.droidsample.audio.MediaAudioRecorder
-import java.io.File
+import com.example.droidsample.audio.MicrophoneCharacteristicsManager
 import java.util.Locale
 
 /**
- * Displays recording status, peak level meter, configuration controls, and playback actions for
- * [MediaAudioRecorder].
+ * Displays recording status, peak level meter, configuration controls, preferred input device
+ * routing, privacy-sensitive capture, microphone directionality, active recording diagnostics,
+ * recorder metrics, and playback actions for [MediaAudioRecorder].
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MediaRecorderView(
     recorder: MediaAudioRecorder,
+    routingManager: AudioRoutingManager? = null,
     modifier: Modifier = Modifier
 ) {
     val stats by recorder.stats.collectAsState()
     val state by recorder.state.collectAsState()
+    val routingState = routingManager?.routingState?.collectAsState()?.value
+    val inputDevices = routingState?.inputDevices ?: emptyList()
     val context = LocalContext.current
 
     // Recording configuration states
@@ -75,6 +87,16 @@ fun MediaRecorderView(
     var sampleRate by remember { mutableIntStateOf(44100) }
     var bitRate by remember { mutableIntStateOf(128000) }
     var channels by remember { mutableIntStateOf(1) }
+
+    // Hardware & Diagnostics states
+    var preferredDevice by remember { mutableStateOf<AudioDeviceInfo?>(null) }
+    var micDirection by remember { mutableIntStateOf(MicrophoneDirection.MIC_DIRECTION_UNSPECIFIED) }
+    var micZoom by remember { mutableFloatStateOf(0f) }
+    var activeMics by remember { mutableStateOf<List<MicrophoneCharacteristicsManager.MicrophoneDetail>>(emptyList()) }
+    var activeConfigSummary by remember { mutableStateOf<MediaAudioRecorder.ActiveRecordingSummary?>(null) }
+    var metricsEntries by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var privacyStatusText by remember { mutableStateOf("") }
+    val maxSourceId = remember { recorder.getMaxAudioSourceId() }
 
     // Playback state
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
@@ -288,6 +310,174 @@ fun MediaRecorderView(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { channels = 1 }) { Text("Mono (1)") }
                         OutlinedButton(onClick = { channels = 2 }) { Text("Stereo (2)") }
+                    }
+                }
+
+                Text(
+                    text = "Max Audio Source ID: $maxSourceId | Routed: ${stats.routedDeviceName ?: recorder.routedDevice?.productName ?: "Default"}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        // Hardware Routing, Privacy & Microphone Directionality
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Hardware Routing, Privacy & Diagnostics",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Privacy-Sensitive Capture", fontWeight = FontWeight.Medium)
+                            Text(
+                                text = "Current: ${recorder.isPrivacySensitive()} ${privacyStatusText}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Switch(
+                            checked = stats.isPrivacySensitive,
+                            onCheckedChange = { enabled ->
+                                val ok = recorder.setPrivacySensitive(enabled)
+                                privacyStatusText = "(set=$ok)"
+                            }
+                        )
+                    }
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    Text(
+                        text = "Preferred Input Device: ${preferredDevice?.productName ?: "Auto / Default"}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = preferredDevice == null,
+                            onClick = {
+                                recorder.setPreferredDevice(null)
+                                preferredDevice = recorder.getPreferredDevice()
+                            },
+                            label = { Text("Auto") }
+                        )
+                        inputDevices.forEach { dev ->
+                            FilterChip(
+                                selected = preferredDevice?.id == dev.id,
+                                onClick = {
+                                    recorder.setPreferredDevice(dev.rawDevice)
+                                    preferredDevice = recorder.getPreferredDevice()
+                                },
+                                label = { Text(dev.productName) }
+                            )
+                        }
+                    }
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Text("Microphone Directionality", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            MicrophoneDirection.MIC_DIRECTION_UNSPECIFIED to "Unspecified",
+                            MicrophoneDirection.MIC_DIRECTION_TOWARDS_USER to "Towards User",
+                            MicrophoneDirection.MIC_DIRECTION_AWAY_FROM_USER to "Away",
+                            MicrophoneDirection.MIC_DIRECTION_EXTERNAL to "External"
+                        ).forEach { (dir, label) ->
+                            FilterChip(
+                                selected = micDirection == dir,
+                                onClick = {
+                                    micDirection = dir
+                                    recorder.setPreferredMicrophoneDirection(dir)
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = String.format(Locale.US, "Mic Field Dimension (Zoom): %.2f", micZoom),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Slider(
+                        value = micZoom,
+                        onValueChange = {
+                            micZoom = it
+                            recorder.setPreferredMicrophoneFieldDimension(it)
+                        },
+                        valueRange = -1f..1f
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { activeMics = recorder.getActiveMicrophones() },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Active Mics (${stats.activeMicrophonesCount})")
+                    }
+                    OutlinedButton(
+                        onClick = { activeConfigSummary = recorder.getActiveRecordingConfigurationSummary() },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Active Config")
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val bundle = recorder.getRecorderMetrics()
+                        metricsEntries = bundle?.keySet()?.sorted()?.map { key ->
+                            @Suppress("DEPRECATION")
+                            key to (bundle.get(key)?.toString() ?: "null")
+                        } ?: listOf("Metrics" to "Unavailable (not recording or API < 26)")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Fetch Recorder Metrics")
+                }
+
+                if (activeMics.isNotEmpty()) {
+                    activeMics.forEach { mic ->
+                        Text(
+                            text = "Mic #${mic.id}: ${mic.typeName} (${mic.locationName}, ${mic.directionalityName})",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+
+                activeConfigSummary?.let { summary ->
+                    Text(
+                        text = "Session #${summary.clientAudioSessionId} | ${summary.sampleRate} Hz, ${summary.channelCount}ch | Silenced=${summary.isClientSilenced}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                if (metricsEntries.isNotEmpty()) {
+                    metricsEntries.forEach { (k, v) ->
+                        Text(
+                            text = "$k = $v",
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                 }
             }

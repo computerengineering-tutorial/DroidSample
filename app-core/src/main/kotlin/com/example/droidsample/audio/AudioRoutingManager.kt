@@ -6,8 +6,10 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.Spatializer
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,9 +39,21 @@ class AudioRoutingManager(private val context: Context) {
     data class RoutingState(
         val inputDevices: List<DeviceInfoSummary> = emptyList(),
         val outputDevices: List<DeviceInfoSummary> = emptyList(),
+        val availableCommunicationDevices: List<DeviceInfoSummary> = emptyList(),
         val activeCommunicationDevice: DeviceInfoSummary? = null,
         val isSpeakerphoneOn: Boolean = false,
         val isBluetoothScoOn: Boolean = false,
+        val isMicrophoneMute: Boolean = false,
+        val isMusicActive: Boolean = false,
+        val isHapticPlaybackSupported: Boolean = false,
+        val allowedCapturePolicy: Int = AudioAttributes.ALLOW_CAPTURE_BY_ALL,
+        val isSpatializerAvailable: Boolean = false,
+        val isSpatializerEnabled: Boolean = false,
+        val spatializerImmersiveLevel: Int = 0,
+        val ringerMode: Int = AudioManager.RINGER_MODE_NORMAL,
+        val musicStreamVolume: Int = 0,
+        val musicStreamMaxVolume: Int = 0,
+        val musicStreamMinVolume: Int = 0,
         val audioMode: Int = AudioManager.MODE_NORMAL,
         val audioFocusState: Int = AudioManager.AUDIOFOCUS_NONE
     )
@@ -48,12 +62,15 @@ class AudioRoutingManager(private val context: Context) {
     val routingState: StateFlow<RoutingState> = _routingState.asStateFlow()
 
     private var audioDeviceCallback: AudioDeviceCallback? = null
+    private var communicationDeviceListener: Any? = null
+    private var modeChangedListener: Any? = null
     private var activeFocusRequest: AudioFocusRequest? = null
     private var legacyFocusChangeListener: AudioManager.OnAudioFocusChangeListener? = null
 
     init {
         refreshDevices()
         registerDeviceCallback()
+        registerRoutingListeners()
     }
 
     /**
@@ -69,12 +86,55 @@ class AudioRoutingManager(private val context: Context) {
             audioManager.communicationDevice?.let { mapDeviceInfo(it) }
         } else null
 
+        val availableCommDevices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager.availableCommunicationDevices.map { mapDeviceInfo(it) }
+        } else emptyList()
+
+        val hapticSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            AudioManager.isHapticPlaybackSupported()
+        } else false
+
+        val capturePolicy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            audioManager.allowedCapturePolicy
+        } else AudioAttributes.ALLOW_CAPTURE_BY_ALL
+
+        val (spatialAvail, spatialEnabled, spatialLevel) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+            try {
+                val sp = audioManager.spatializer
+                Triple(
+                    sp.isAvailable,
+                    sp.isEnabled,
+                    sp.immersiveAudioLevel
+                )
+            } catch (e: Exception) {
+                Triple(false, false, Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE)
+            }
+        } else {
+            Triple(false, false, 0)
+        }
+
+        val minVol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            audioManager.getStreamMinVolume(AudioManager.STREAM_MUSIC)
+        } else 0
+
         _routingState.value = _routingState.value.copy(
             inputDevices = inputs,
             outputDevices = outputs,
+            availableCommunicationDevices = availableCommDevices,
             activeCommunicationDevice = activeCommDevice,
             isSpeakerphoneOn = audioManager.isSpeakerphoneOn,
             isBluetoothScoOn = audioManager.isBluetoothScoOn,
+            isMicrophoneMute = audioManager.isMicrophoneMute,
+            isMusicActive = audioManager.isMusicActive,
+            isHapticPlaybackSupported = hapticSupported,
+            allowedCapturePolicy = capturePolicy,
+            isSpatializerAvailable = spatialAvail,
+            isSpatializerEnabled = spatialEnabled,
+            spatializerImmersiveLevel = spatialLevel,
+            ringerMode = audioManager.ringerMode,
+            musicStreamVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC),
+            musicStreamMaxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+            musicStreamMinVolume = minVol,
             audioMode = audioManager.mode
         )
     }
@@ -93,6 +153,114 @@ class AudioRoutingManager(private val context: Context) {
             audioManager.registerAudioDeviceCallback(callback, null)
             audioDeviceCallback = callback
         }
+    }
+
+    private fun registerRoutingListeners() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val executor = ContextCompat.getMainExecutor(context)
+            val commListener = AudioManager.OnCommunicationDeviceChangedListener { device ->
+                _routingState.value = _routingState.value.copy(
+                    activeCommunicationDevice = device?.let { mapDeviceInfo(it) }
+                )
+            }
+            audioManager.addOnCommunicationDeviceChangedListener(executor, commListener)
+            communicationDeviceListener = commListener
+
+            val modeListener = AudioManager.OnModeChangedListener { mode ->
+                _routingState.value = _routingState.value.copy(audioMode = mode)
+            }
+            audioManager.addOnModeChangedListener(executor, modeListener)
+            modeChangedListener = modeListener
+        }
+    }
+
+    /**
+     * Returns all devices currently available for communication audio routing (API 31+).
+     */
+    fun getAvailableCommunicationDevices(): List<DeviceInfoSummary> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager.availableCommunicationDevices.map { mapDeviceInfo(it) }
+        } else emptyList()
+    }
+
+    /**
+     * Queries audio output devices suitable for the given [AudioAttributes] usage and content type (API 33+).
+     */
+    fun getAudioDevicesForAttributes(
+        usage: Int = AudioAttributes.USAGE_MEDIA,
+        contentType: Int = AudioAttributes.CONTENT_TYPE_MUSIC
+    ): List<DeviceInfoSummary> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return emptyList()
+        val attributes = AudioAttributes.Builder()
+            .setUsage(usage)
+            .setContentType(contentType)
+            .build()
+        return try {
+            audioManager.getAudioDevicesForAttributes(attributes).map { mapDeviceInfo(it) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Mutes or unmutes the system microphone.
+     */
+    fun setMicrophoneMute(mute: Boolean) {
+        audioManager.isMicrophoneMute = mute
+        _routingState.value = _routingState.value.copy(isMicrophoneMute = audioManager.isMicrophoneMute)
+    }
+
+    /**
+     * Sets the allowed audio playback capture policy for this app (API 29+).
+     * Pass [AudioAttributes.ALLOW_CAPTURE_BY_ALL], [AudioAttributes.ALLOW_CAPTURE_BY_SYSTEM],
+     * or [AudioAttributes.ALLOW_CAPTURE_BY_NONE].
+     */
+    fun setAllowedCapturePolicy(policy: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            audioManager.allowedCapturePolicy = policy
+            _routingState.value = _routingState.value.copy(allowedCapturePolicy = audioManager.allowedCapturePolicy)
+        }
+    }
+
+    /**
+     * Returns the stream volume in dB for the specified stream, volume index, and device type (API 28+).
+     * Returns 0f on API < 28 or if unsupported.
+     */
+    fun getStreamVolumeDb(
+        streamType: Int = AudioManager.STREAM_MUSIC,
+        index: Int = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC),
+        deviceType: Int = AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+    ): Float {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                audioManager.getStreamVolumeDb(streamType, index, deviceType)
+            } catch (e: Exception) {
+                0f
+            }
+        } else 0f
+    }
+
+    /**
+     * Generates a new unique audio session ID from the platform.
+     */
+    fun generateAudioSessionId(): Int {
+        return audioManager.generateAudioSessionId()
+    }
+
+    /**
+     * Returns the count of currently active audio playback configurations (API 26+).
+     */
+    fun getActivePlaybackCount(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioManager.activePlaybackConfigurations.size
+        } else 0
+    }
+
+    /**
+     * Returns the count of currently active audio recording configurations (API 24+).
+     */
+    fun getActiveRecordingCount(): Int {
+        return audioManager.activeRecordingConfigurations.size
     }
 
     /**
@@ -213,6 +381,16 @@ class AudioRoutingManager(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             audioDeviceCallback?.let { audioManager.unregisterAudioDeviceCallback(it) }
             audioDeviceCallback = null
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (communicationDeviceListener as? AudioManager.OnCommunicationDeviceChangedListener)?.let {
+                audioManager.removeOnCommunicationDeviceChangedListener(it)
+            }
+            communicationDeviceListener = null
+            (modeChangedListener as? AudioManager.OnModeChangedListener)?.let {
+                audioManager.removeOnModeChangedListener(it)
+            }
+            modeChangedListener = null
         }
         abandonAudioFocus()
     }

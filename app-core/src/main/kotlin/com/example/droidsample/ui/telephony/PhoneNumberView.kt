@@ -73,6 +73,27 @@ fun PhoneNumberView(
     val formattedResult = remember(inputNumber, selectedIso) {
         PhoneNumberHelper.formatComprehensive(inputNumber, selectedIso)
     }
+    val directCallingCode = remember(selectedIso) {
+        PhoneNumberHelper.getCountryCallingCode(selectedIso)
+    }
+    val directE164 = remember(inputNumber, selectedIso) {
+        PhoneNumberHelper.formatE164(inputNumber, selectedIso)
+    }
+    val directInternational = remember(inputNumber, selectedIso) {
+        PhoneNumberHelper.formatInternational(inputNumber, selectedIso)
+    }
+    val directNational = remember(inputNumber, selectedIso) {
+        PhoneNumberHelper.formatNational(inputNumber, selectedIso)
+    }
+    val directNormalized = remember(inputNumber) {
+        PhoneNumberHelper.normalizeNumber(inputNumber)
+    }
+    val strippedSeparators = remember(inputNumber) {
+        PhoneNumberHelper.stripSeparators(inputNumber)
+    }
+    val isGlobalValid = remember(inputNumber) {
+        PhoneNumberHelper.isGlobalPhoneNumber(inputNumber)
+    }
 
     val isLooseMatch = remember(compareNum1, compareNum2) {
         PhoneNumberHelper.compareNumbers(compareNum1, compareNum2, useStrict = false)
@@ -183,7 +204,7 @@ fun PhoneNumberView(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val callingCode = formattedResult.countryCallingCode
+                        val callingCode = directCallingCode ?: formattedResult.countryCallingCode
                         if (callingCode != null) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
@@ -199,16 +220,17 @@ fun PhoneNumberView(
                             }
                         }
 
+                        val validGlobal = isGlobalValid || formattedResult.isValidGlobal
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (formattedResult.isValidGlobal) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surfaceVariant
+                            color = if (validGlobal) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surfaceVariant
                         ) {
                             Text(
-                                text = if (formattedResult.isValidGlobal) "Valid Global Number" else "Unverified Structure",
+                                text = if (validGlobal) "Valid Global Number" else "Unverified Structure",
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (formattedResult.isValidGlobal) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (validGlobal) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -218,23 +240,28 @@ fun PhoneNumberView(
                     // Output formats
                     NumberFormatRow(
                         label = "ITU-T E.164 Format",
-                        value = formattedResult.e164 ?: "Unable to parse into E.164",
+                        value = directE164 ?: "Unable to parse into E.164",
                         isHighlight = true
                     )
 
                     NumberFormatRow(
                         label = "International Format",
-                        value = formattedResult.international.ifEmpty { "N/A" }
+                        value = directInternational.ifEmpty { "N/A" }
                     )
 
                     NumberFormatRow(
                         label = "National Format",
-                        value = formattedResult.national.ifEmpty { "N/A" }
+                        value = directNational.ifEmpty { "N/A" }
                     )
 
                     NumberFormatRow(
                         label = "Normalized Digits",
-                        value = formattedResult.normalized.ifEmpty { "N/A" }
+                        value = directNormalized.ifEmpty { "N/A" }
+                    )
+
+                    NumberFormatRow(
+                        label = "Stripped Separators",
+                        value = strippedSeparators.ifEmpty { "N/A" }
                     )
                 }
             }

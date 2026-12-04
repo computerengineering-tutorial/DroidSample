@@ -22,13 +22,24 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.droidsample.sms.NativeSmsLengthInfo
 import com.example.droidsample.sms.SimSubscription
 import com.example.droidsample.sms.SmsDispatchRecord
+import com.example.droidsample.sms.SmsEncodingInfo
 import com.example.droidsample.sms.SmsSenderHelper
 
 /**
+ * Dispatch mode options supported by [SmsComposerView].
+ */
+enum class SmsDispatchMode(val label: String) {
+    STANDARD("Standard SMS"),
+    TRANSIENT("Transient (API 28+)"),
+    DATA("Binary Data SMS")
+}
+
+/**
  * Composable screen for composing and dispatching SMS messages with SIM selection,
- * encoding/segment calculation, and a dispatch history list.
+ * encoding/segment calculation, native length diagnostics, and a dispatch history list.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,11 +51,17 @@ fun SmsComposerView(
     var recipient by remember { mutableStateOf("") }
     var messageText by remember { mutableStateOf("") }
     var selectedSim by remember { mutableStateOf<SimSubscription?>(null) }
+    var dispatchMode by remember { mutableStateOf(SmsDispatchMode.STANDARD) }
+    var dataPortInput by remember { mutableStateOf("2948") }
+    var use7BitOnlyNative by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
     val simCards = remember { smsSenderHelper.getAvailableSimCards() }
     val dispatchHistory by smsSenderHelper.dispatchHistory.collectAsState()
+    val resolvedManagerSubId = remember(selectedSim) {
+        smsSenderHelper.getSmsManager(selectedSim?.subscriptionId).subscriptionId
+    }
 
     // Default to first SIM or default SIM if available
     LaunchedEffect(simCards) {
@@ -54,8 +71,11 @@ fun SmsComposerView(
     }
 
     // Dynamic encoding calculation
-    val encodingInfo = remember(messageText) {
+    val encodingInfo: SmsEncodingInfo = remember(messageText) {
         SmsSenderHelper.calculateSmsEncoding(messageText)
+    }
+    val nativeLengthInfo: NativeSmsLengthInfo = remember(messageText, use7BitOnlyNative) {
+        SmsSenderHelper.calculateNativeSmsLength(messageText, use7BitOnly = use7BitOnlyNative)
     }
 
     // Permission launcher for SEND_SMS & READ_PHONE_STATE
@@ -108,11 +128,23 @@ fun SmsComposerView(
 
         // SIM card selector row
         item {
-            Text(
-                text = "Select SIM Subscription",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Select SIM Subscription",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "SmsManager subId: $resolvedManagerSubId",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.outline
+                )
+            }
             Spacer(modifier = Modifier.height(6.dp))
             if (simCards.isEmpty()) {
                 Surface(
@@ -293,6 +325,65 @@ fun SmsComposerView(
                             color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Native SmsMessage.calculateLength (${nativeLengthInfo.encodingLabel})",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("7-bit only", style = MaterialTheme.typography.labelSmall)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Switch(
+                                checked = use7BitOnlyNative,
+                                onCheckedChange = { use7BitOnlyNative = it }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Segments: ${nativeLengthInfo.segmentCount} | Code Units: ${nativeLengthInfo.codeUnitCount} | Remaining: ${nativeLengthInfo.codeUnitsRemaining} | Max Bytes/UDH: ${nativeLengthInfo.maxUserDataBytes}/${nativeLengthInfo.maxUserDataBytesWithHeader} | Max Septets/UDH: ${nativeLengthInfo.maxUserDataSeptets}/${nativeLengthInfo.maxUserDataSeptetsWithHeader}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+
+        // Dispatch Mode Selector
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Dispatch Mode",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(SmsDispatchMode.values()) { mode ->
+                        FilterChip(
+                            selected = dispatchMode == mode,
+                            onClick = { dispatchMode = mode },
+                            label = { Text(mode.label) }
+                        )
+                    }
+                }
+                if (dispatchMode == SmsDispatchMode.DATA) {
+                    OutlinedTextField(
+                        value = dataPortInput,
+                        onValueChange = { dataPortInput = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Destination Port (Binary Data SMS)") },
+                        placeholder = { Text("2948") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
@@ -332,14 +423,30 @@ fun SmsComposerView(
                             return@Button
                         }
 
-                        val result = smsSenderHelper.sendSms(
-                            destinationAddress = recipient.trim(),
-                            messageText = messageText,
-                            subscriptionId = selectedSim?.subscriptionId
-                        )
+                        val result = when (dispatchMode) {
+                            SmsDispatchMode.STANDARD -> smsSenderHelper.sendSms(
+                                destinationAddress = recipient.trim(),
+                                messageText = messageText,
+                                subscriptionId = selectedSim?.subscriptionId
+                            )
+                            SmsDispatchMode.TRANSIENT -> smsSenderHelper.sendTextMessageTransient(
+                                destinationAddress = recipient.trim(),
+                                messageText = messageText,
+                                subscriptionId = selectedSim?.subscriptionId
+                            )
+                            SmsDispatchMode.DATA -> {
+                                val port = (dataPortInput.toIntOrNull() ?: 2948).toShort()
+                                smsSenderHelper.sendDataSms(
+                                    destinationAddress = recipient.trim(),
+                                    destinationPort = port,
+                                    data = messageText.toByteArray(Charsets.UTF_8),
+                                    subscriptionId = selectedSim?.subscriptionId
+                                )
+                            }
+                        }
 
                         if (result.isSuccess) {
-                            statusMessage = "Message dispatched to cellular network!"
+                            statusMessage = "${dispatchMode.label} dispatched to cellular network!"
                             isError = false
                         } else {
                             statusMessage = "Failed: ${result.exceptionOrNull()?.message}"
@@ -353,7 +460,13 @@ fun SmsComposerView(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Send SMS (${encodingInfo.segmentCount} ${if (encodingInfo.segmentCount == 1) "part" else "parts"})")
+                    Text(
+                        when (dispatchMode) {
+                            SmsDispatchMode.STANDARD -> "Send SMS (${encodingInfo.segmentCount} ${if (encodingInfo.segmentCount == 1) "part" else "parts"})"
+                            SmsDispatchMode.TRANSIENT -> "Send Transient SMS (No DB Persist)"
+                            SmsDispatchMode.DATA -> "Send Data SMS (Port ${dataPortInput.ifBlank { "2948" }})"
+                        }
+                    )
                 }
 
                 statusMessage?.let { msg ->

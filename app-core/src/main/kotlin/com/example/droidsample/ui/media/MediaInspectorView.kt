@@ -1,6 +1,7 @@
 package com.example.droidsample.ui.media
 
 import android.graphics.Bitmap
+import android.media.MediaExtractor
 import android.net.Uri
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -26,30 +27,36 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Transform
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.droidsample.media.MediaPipelineProcessor
 import com.example.droidsample.media.MediaPipelineProcessor.MediaFileInfo
+import com.example.droidsample.media.MediaPipelineProcessor.SampleTimelineReport
 import com.example.droidsample.media.MediaPlayerController
 import com.example.droidsample.media.MediaPlayerController.PlayerState
 import kotlinx.coroutines.launch
@@ -96,9 +104,21 @@ fun MediaInspectorView(
     var demuxResultPath by remember { mutableStateOf<String?>(null) }
     var isDemuxing by remember { mutableStateOf(false) }
 
+    var selectedOrientationHint by remember { mutableIntStateOf(0) }
+    var includeGeoLocation by remember { mutableStateOf(false) }
+    var geoLatInput by remember { mutableStateOf("37.7749") }
+    var geoLonInput by remember { mutableStateOf("-122.4194") }
+
+    var timelineSeekMs by remember { mutableFloatStateOf(0f) }
+    var timelineSeekMode by remember { mutableIntStateOf(MediaExtractor.SEEK_TO_CLOSEST_SYNC) }
+    var timelineReport by remember { mutableStateOf<SampleTimelineReport?>(null) }
+    var timelineError by remember { mutableStateOf<String?>(null) }
+
     val playerState by playerController.playerState.collectAsState()
     val currentPositionMs by playerController.currentPositionMs.collectAsState()
     val totalDurationMs by playerController.durationMs.collectAsState()
+    val isLooping by playerController.isLooping.collectAsState()
+    val volume by playerController.volume.collectAsState()
 
     val filePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -259,9 +279,34 @@ fun MediaInspectorView(
                                 },
                                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                             )
+
+                            IconButton(onClick = { playerController.setLooping(!isLooping) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Loop,
+                                    contentDescription = "Toggle Loop",
+                                    tint = if (isLooping) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.6f)
+                                )
+                            }
                         }
                     }
                 }
+            }
+
+            // Player Volume & Loop Controls
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
+                Text("Volume", style = MaterialTheme.typography.labelMedium)
+                Slider(
+                    value = volume,
+                    onValueChange = { playerController.setVolume(it) },
+                    valueRange = 0f..1f,
+                    modifier = Modifier.weight(1f)
+                )
+                Text("${(volume * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
             }
         }
 
@@ -396,6 +441,92 @@ fun MediaInspectorView(
                 }
             }
 
+            // Sample Timeline Inspector (MediaExtractor.seekTo)
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Sample Timeline Inspector",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (info.durationMs > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Seek Time", style = MaterialTheme.typography.labelMedium)
+                            Text("${timelineSeekMs.toLong()} ms", fontWeight = FontWeight.Bold)
+                        }
+                        Slider(
+                            value = timelineSeekMs,
+                            onValueChange = { timelineSeekMs = it },
+                            valueRange = 0f..info.durationMs.toFloat()
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            MediaExtractor.SEEK_TO_CLOSEST_SYNC to "Closest",
+                            MediaExtractor.SEEK_TO_NEXT_SYNC to "Next",
+                            MediaExtractor.SEEK_TO_PREVIOUS_SYNC to "Prev"
+                        ).forEach { (mode, label) ->
+                            FilterChip(
+                                selected = timelineSeekMode == mode,
+                                onClick = { timelineSeekMode = mode },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            selectedUri?.let { u ->
+                                scope.launch {
+                                    processor.inspectSampleTimeline(
+                                        inputUri = u,
+                                        seekTimeUs = (timelineSeekMs * 1000).toLong(),
+                                        seekMode = timelineSeekMode
+                                    ).onSuccess {
+                                        timelineReport = it
+                                        timelineError = null
+                                    }.onFailure {
+                                        timelineReport = null
+                                        timelineError = it.message
+                                    }
+                                }
+                            }
+                        }
+                    ) {
+                        Text("Inspect Sample at Seek Position")
+                    }
+
+                    timelineError?.let { err ->
+                        Text(text = "Timeline error: $err", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+
+                    timelineReport?.let { report ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                MetadataRow("Track Index", "#${report.trackIndex}")
+                                MetadataRow("Sample Time", "${report.sampleTimeUs} µs")
+                                MetadataRow("Sample Size", "${report.sampleSizeBytes} bytes")
+                                MetadataRow("Sync Frame", report.isSyncFrame.toString())
+                                MetadataRow("Encrypted / CryptoInfo", "${report.isEncrypted} / ${report.hasCryptoInfo}")
+                                MetadataRow("Partial Frame", report.isPartialFrame.toString())
+                            }
+                        }
+                    }
+                }
+            }
+
             // MediaMuxer Actions: Strip Audio / Demux Tracks
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -412,6 +543,47 @@ fun MediaInspectorView(
                         style = MaterialTheme.typography.bodySmall
                     )
 
+                    if (info.hasVideo && info.hasAudio) {
+                        Text("Muxer Orientation Hint", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(0, 90, 180, 270).forEach { deg ->
+                                FilterChip(
+                                    selected = selectedOrientationHint == deg,
+                                    onClick = { selectedOrientationHint = deg },
+                                    label = { Text("${deg}°") }
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Embed GPS Location Metadata", style = MaterialTheme.typography.bodySmall)
+                            Switch(checked = includeGeoLocation, onCheckedChange = { includeGeoLocation = it })
+                        }
+
+                        if (includeGeoLocation) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = geoLatInput,
+                                    onValueChange = { geoLatInput = it },
+                                    label = { Text("Latitude") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = geoLonInput,
+                                    onValueChange = { geoLonInput = it },
+                                    label = { Text("Longitude") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -422,9 +594,19 @@ fun MediaInspectorView(
                                     selectedUri?.let { u ->
                                         isDemuxing = true
                                         val out = File(context.cacheDir, "VIDEO_MUTED_${System.currentTimeMillis()}.mp4")
+                                        val loc = if (includeGeoLocation) {
+                                            val lat = geoLatInput.toFloatOrNull()
+                                            val lon = geoLonInput.toFloatOrNull()
+                                            if (lat != null && lon != null) Pair(lat, lon) else null
+                                        } else null
                                         scope.launch {
-                                            processor.extractVideoTrackOnly(u, out).onSuccess { f ->
-                                                demuxResultPath = "Video only saved to: ${f.name} (${f.length() / 1024} KB)"
+                                            processor.extractVideoTrackOnly(
+                                                inputUri = u,
+                                                outputFile = out,
+                                                orientationHint = selectedOrientationHint,
+                                                location = loc
+                                            ).onSuccess { f ->
+                                                demuxResultPath = "Video only (${selectedOrientationHint}°${if (loc != null) ", GPS" else ""}) saved to: ${f.name} (${f.length() / 1024} KB)"
                                             }.onFailure { err ->
                                                 demuxResultPath = "Error: ${err.message}"
                                             }

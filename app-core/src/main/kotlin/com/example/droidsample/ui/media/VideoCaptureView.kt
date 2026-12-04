@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.droidsample.media.Camera2MediaRecorder
 import com.example.droidsample.media.CameraVideoRecorder
 import com.example.droidsample.media.CameraVideoRecorder.RecordingStatus
 import com.example.droidsample.media.CameraVideoRecorder.TargetQuality
@@ -88,11 +89,19 @@ fun VideoCaptureView(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val recorder = remember { CameraVideoRecorder(context) }
+    val camera2Recorder = remember { Camera2MediaRecorder(context) }
 
     val recordingState by recorder.recordingState.collectAsState()
     val isAudioEnabled by recorder.isAudioEnabled.collectAsState()
     val selectedQuality by recorder.selectedQuality.collectAsState()
     val lensFacing by recorder.lensFacing.collectAsState()
+    val camera2Id = remember(lensFacing) {
+        runCatching {
+            camera2Recorder.getCameraId(
+                facingFront = lensFacing == androidx.camera.core.CameraSelector.LENS_FACING_FRONT
+            )
+        }.getOrNull()
+    }
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -206,34 +215,49 @@ fun VideoCaptureView(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Quality Dropdown
-                var expanded by remember { mutableStateOf(false) }
-                ExposedDropdownMenuBox(
-                    expanded = expanded,
-                    onExpandedChange = { expanded = !expanded },
-                    modifier = Modifier.width(150.dp)
-                ) {
-                    OutlinedTextField(
-                        value = selectedQuality.name,
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                        modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                        textStyle = MaterialTheme.typography.labelMedium
-                    )
-                    ExposedDropdownMenu(
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    // Quality Dropdown
+                    var expanded by remember { mutableStateOf(false) }
+                    ExposedDropdownMenuBox(
                         expanded = expanded,
-                        onDismissRequest = { expanded = false }
+                        onExpandedChange = { expanded = !expanded },
+                        modifier = Modifier.width(150.dp)
                     ) {
-                        TargetQuality.values().forEach { quality ->
-                            DropdownMenuItem(
-                                text = { Text(quality.label) },
-                                onClick = {
-                                    recorder.setSelectedQuality(quality)
-                                    expanded = false
-                                }
-                            )
+                        OutlinedTextField(
+                            value = selectedQuality.name,
+                            onValueChange = {},
+                            readOnly = true,
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                            textStyle = MaterialTheme.typography.labelMedium
+                        )
+                        ExposedDropdownMenu(
+                            expanded = expanded,
+                            onDismissRequest = { expanded = false }
+                        ) {
+                            TargetQuality.values().forEach { quality ->
+                                DropdownMenuItem(
+                                    text = { Text(quality.label) },
+                                    onClick = {
+                                        recorder.setSelectedQuality(quality)
+                                        expanded = false
+                                    }
+                                )
+                            }
                         }
+                    }
+
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "Camera2 ID: ${camera2Id ?: "N/A"}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
                     }
                 }
 

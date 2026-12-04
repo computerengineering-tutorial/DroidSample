@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.droidsample.camera.CameraIntentExtrasHelper
 import com.example.droidsample.camera.CameraIntentsHelper
 
 /**
@@ -44,6 +45,7 @@ fun CameraScreen(
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(CameraDashboardTab.CAMERAX) }
+    var showAdvancedLab by remember { mutableStateOf(false) }
 
     // Permission state
     var hasCameraPermission by remember {
@@ -70,6 +72,11 @@ fun CameraScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Camera & Imaging Suite") },
+                actions = {
+                    IconButton(onClick = { showAdvancedLab = true }) {
+                        Icon(Icons.Default.Science, contentDescription = "Advanced Camera Lab")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant
                 )
@@ -116,6 +123,10 @@ fun CameraScreen(
                 }
             }
         }
+    }
+
+    if (showAdvancedLab) {
+        CameraAdvancedControlsDialog(onDismiss = { showAdvancedLab = false })
     }
 }
 
@@ -166,6 +177,17 @@ fun CameraIntentsView() {
     var lastCapturedUri by remember { mutableStateOf<Uri?>(null) }
     var selectedMediaUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var tempCaptureUri by remember { mutableStateOf<Uri?>(null) }
+    var quickCapture by remember { mutableStateOf(true) }
+    var useFrontCamera by remember { mutableStateOf(false) }
+
+    val enhancedIntentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            lastCapturedUri = tempCaptureUri
+            Toast.makeText(context, "Enhanced camera intent completed!", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     // System Image Capture Launcher
     val takePictureLauncher = rememberLauncherForActivityResult(
@@ -255,6 +277,86 @@ fun CameraIntentsView() {
                         Text("Record Video")
                     }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        try {
+                            val file = CameraIntentsHelper.createImageFile(context)
+                            val uri = CameraIntentsHelper.getUriForFile(context, file)
+                            tempCaptureUri = uri
+                            val intent = CameraIntentExtrasHelper.enhanceCaptureIntent(
+                                CameraIntentsHelper.createCaptureImageIntent(uri),
+                                quickCapture = quickCapture,
+                                useFrontCamera = useFrontCamera
+                            )
+                            enhancedIntentLauncher.launch(intent)
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Failed to launch camera: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                        }
+                    }) {
+                        Text("Enhanced Photo")
+                    }
+
+                    Button(onClick = {
+                        try {
+                            val file = CameraIntentsHelper.createVideoFile(context)
+                            val uri = CameraIntentsHelper.getUriForFile(context, file)
+                            tempCaptureUri = uri
+                            val intent = CameraIntentExtrasHelper.createVideoCaptureIntent(
+                                destinationUri = uri,
+                                quickCapture = quickCapture,
+                                useFrontCamera = useFrontCamera
+                            )
+                            enhancedIntentLauncher.launch(intent)
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Failed to launch video recorder: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+                        }
+                    }) {
+                        Text("Enhanced Video")
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    FilterChip(
+                        selected = quickCapture,
+                        onClick = { quickCapture = !quickCapture },
+                        label = { Text("Quick Capture") }
+                    )
+                    FilterChip(
+                        selected = useFrontCamera,
+                        onClick = { useFrontCamera = !useFrontCamera },
+                        label = { Text("Front Camera") }
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        try {
+                            val file = CameraIntentsHelper.createImageFile(context)
+                            val uri = CameraIntentsHelper.getUriForFile(context, file)
+                            tempCaptureUri = uri
+                            enhancedIntentLauncher.launch(
+                                CameraIntentExtrasHelper.createPhotoCaptureIntent(uri, quickCapture, useFrontCamera)
+                            )
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Error: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                        }
+                    }) {
+                        Text("Photo Intent")
+                    }
+                    OutlinedButton(onClick = {
+                        try {
+                            val file = CameraIntentsHelper.createVideoFile(context)
+                            val uri = CameraIntentsHelper.getUriForFile(context, file)
+                            tempCaptureUri = uri
+                            enhancedIntentLauncher.launch(CameraIntentsHelper.createCaptureVideoIntent(uri))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "Error: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                        }
+                    }) {
+                        Text("Video Intent")
+                    }
+                }
                 lastCapturedUri?.let {
                     Text("Last output: $it", style = MaterialTheme.typography.bodySmall)
                 }
@@ -274,15 +376,15 @@ fun CameraIntentsView() {
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
-                        pickSingleMediaLauncher.launch(CameraIntentsHelper.buildVisualMediaPickRequest())
+                        pickSingleMediaLauncher.launch(CameraIntentsHelper.buildImagePickRequest())
                     }) {
-                        Text("Pick Single Media")
+                        Text("Pick Image")
                     }
 
                     Button(onClick = {
-                        pickMultipleMediaLauncher.launch(CameraIntentsHelper.buildVisualMediaPickRequest())
+                        pickMultipleMediaLauncher.launch(CameraIntentsHelper.buildVideoPickRequest())
                     }) {
-                        Text("Pick Up to 5")
+                        Text("Pick Videos (5)")
                     }
                 }
                 if (selectedMediaUris.isNotEmpty()) {

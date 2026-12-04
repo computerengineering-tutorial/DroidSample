@@ -56,6 +56,7 @@ import androidx.core.content.ContextCompat
 import com.example.droidsample.location.GeocodingHelper
 import com.example.droidsample.location.GeofenceManager
 import com.example.droidsample.location.GnssStatusManager
+import com.example.droidsample.location.GnssTelemetryMonitor
 import com.example.droidsample.location.NativeLocationManager
 
 /**
@@ -78,13 +79,17 @@ fun LocationScreen(
 
     val locationManager = remember { NativeLocationManager(context) }
     val gnssStatusManager = remember { GnssStatusManager(context) }
+    val gnssTelemetryMonitor = remember { GnssTelemetryMonitor(context) }
     val geocodingHelper = remember { GeocodingHelper(context) }
     val geofenceManager = remember { GeofenceManager(context) }
 
     DisposableEffect(Unit) {
+        locationManager.registerProviderChangeReceiver()
         onDispose {
             locationManager.stopLocationUpdates()
+            locationManager.unregisterProviderChangeReceiver()
             gnssStatusManager.unregisterCallback()
+            gnssTelemetryMonitor.stopAll()
             geofenceManager.cleanup()
         }
     }
@@ -224,7 +229,10 @@ fun LocationScreen(
             Box(modifier = Modifier.weight(1f)) {
                 when (selectedTabIndex) {
                     0 -> GpsDashboardView(locationManager = locationManager)
-                    1 -> GnssSatellitesView(gnssStatusManager = gnssStatusManager)
+                    1 -> GnssSatellitesView(
+                        gnssStatusManager = gnssStatusManager,
+                        gnssTelemetryMonitor = gnssTelemetryMonitor
+                    )
                     2 -> GeocodingView(
                         geocodingHelper = geocodingHelper,
                         locationManager = locationManager

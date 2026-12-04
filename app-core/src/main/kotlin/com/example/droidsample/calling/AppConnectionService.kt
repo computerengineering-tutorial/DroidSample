@@ -45,6 +45,20 @@ data class ActiveVoipCall(
     val disconnectReason: String? = null
 )
 
+/**
+ * Diagnostic snapshot of the active [VoipConnection] Telecom state and capabilities.
+ */
+data class VoipConnectionDiagnostics(
+    val state: Int,
+    val stateString: String,
+    val capabilitiesString: String,
+    val propertiesString: String,
+    val callerDisplayName: String?,
+    val audioModeIsVoip: Boolean,
+    val isRingbackRequested: Boolean,
+    val disconnectCauseDescription: String?
+)
+
 @Suppress("DEPRECATION")
 /**
  * Singleton state holder connecting AppConnectionService to the Compose UI.
@@ -161,6 +175,40 @@ object VoipCallManager {
             state = if (incoming) VoipState.RINGING else VoipState.DIALING
         )
     }
+
+    /**
+     * Updates the caller display name on the active [VoipConnection] and UI state.
+     */
+    fun updateCallerDisplayName(
+        name: String,
+        presentation: Int = TelecomManager.PRESENTATION_ALLOWED
+    ) {
+        activeConnection?.updateCallerDisplayName(name, presentation)
+        _currentCall.update { current ->
+            current?.copy(displayName = name)
+        }
+    }
+
+    /**
+     * Configures whether the active [VoipConnection] uses VoIP audio mode.
+     */
+    fun setVoipAudioMode(isVoip: Boolean) {
+        activeConnection?.setAudioModeIsVoip(isVoip)
+    }
+
+    /**
+     * Sends a custom connection event from the active [VoipConnection] to Telecom/InCallService.
+     */
+    fun sendCustomEvent(event: String, extras: Bundle? = null) {
+        activeConnection?.sendConnectionEvent(event, extras)
+    }
+
+    /**
+     * Returns diagnostic details for the active [VoipConnection], or null if no connection is active.
+     */
+    fun getActiveConnectionDiagnostics(): VoipConnectionDiagnostics? {
+        return activeConnection?.toDiagnostics()
+    }
 }
 
 /**
@@ -174,7 +222,71 @@ class VoipConnection : Connection() {
                 CAPABILITY_SUPPORT_HOLD or
                 CAPABILITY_MUTE
         connectionCapabilities = caps
-        connectionProperties = PROPERTY_SELF_MANAGED
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            connectionProperties = PROPERTY_SELF_MANAGED
+        }
+        setAudioModeIsVoip(true)
+    }
+
+    /**
+     * Returns a human-readable string of this connection's capability flags.
+     */
+    fun describeCapabilities(): String = capabilitiesToString(connectionCapabilities)
+
+    /**
+     * Returns a human-readable string of this connection's property flags.
+     */
+    fun describeProperties(): String = propertiesToString(connectionProperties)
+
+    /**
+     * Returns a human-readable string of this connection's current Telecom state.
+     */
+    fun describeState(): String = stateToString(state)
+
+    /**
+     * Updates the caller display name and presentation on this [Connection].
+     */
+    fun updateCallerDisplayName(
+        name: String,
+        presentation: Int = TelecomManager.PRESENTATION_ALLOWED
+    ) {
+        setCallerDisplayName(name, presentation)
+    }
+
+    /**
+     * Captures a [VoipConnectionDiagnostics] snapshot of this connection.
+     */
+    fun toDiagnostics(): VoipConnectionDiagnostics {
+        return VoipConnectionDiagnostics(
+            state = state,
+            stateString = describeState(),
+            capabilitiesString = describeCapabilities(),
+            propertiesString = describeProperties(),
+            callerDisplayName = callerDisplayName,
+            audioModeIsVoip = audioModeIsVoip,
+            isRingbackRequested = isRingbackRequested,
+            disconnectCauseDescription = disconnectCause?.description?.toString()
+        )
+    }
+
+    override fun onStateChanged(state: Int) {
+        super.onStateChanged(state)
+        Log.d("VoipConnection", "State changed -> ${stateToString(state)}")
+    }
+
+    override fun onShowIncomingCallUi() {
+        super.onShowIncomingCallUi()
+        Log.i("VoipConnection", "onShowIncomingCallUi requested for ${callerDisplayName ?: address}")
+    }
+
+    override fun onSilence() {
+        super.onSilence()
+        Log.i("VoipConnection", "Call ringer silenced by system")
+    }
+
+    override fun onHandoverComplete() {
+        super.onHandoverComplete()
+        Log.i("VoipConnection", "Call handover completed")
     }
 
     override fun onAnswer(videoState: Int) {
@@ -264,8 +376,11 @@ class AppConnectionService : ConnectionService() {
         val name = extras?.getString("EXTRA_CALLER_NAME") ?: "Incoming VoIP Call"
 
         val connection = VoipConnection().apply {
+            setInitializing()
             setAddress(Uri.fromParts("tel", number, null), TelecomManager.PRESENTATION_ALLOWED)
             setCallerDisplayName(name, TelecomManager.PRESENTATION_ALLOWED)
+            setAudioModeIsVoip(true)
+            setInitialized()
             setRinging()
         }
 
@@ -278,19 +393,67 @@ class AppConnectionService : ConnectionService() {
         request: ConnectionRequest?
     ): Connection {
         Log.i("AppConnectionService", "onCreateOutgoingConnection: $request")
-        val number = request?.address?.schemeSpecificPart ?: "Unknown"
-        val extras = request?.extras
+        val number = request?.address?.schemeSpecificPart
+        if (number.isNullOrBlank()) {
+            Log.w("AppConnectionService", "Missing destination address for outgoing VoIP call")
+            return Connection.createFailedConnection(
+                DisconnectCause(DisconnectCause.ERROR, "Missing destination number")
+            )
+        }
+        val extras = request.extras
         val callExtras = extras?.getBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS)
         val name = callExtras?.getString("EXTRA_RECIPIENT_NAME") ?: "VoIP Contact"
 
         val connection = VoipConnection().apply {
+            setInitializing()
             setAddress(Uri.fromParts("tel", number, null), TelecomManager.PRESENTATION_ALLOWED)
             setCallerDisplayName(name, TelecomManager.PRESENTATION_ALLOWED)
+            setAudioModeIsVoip(true)
+            setRingbackRequested(false)
+            setInitialized()
             setDialing()
         }
 
         VoipCallManager.registerConnection(connection, incoming = false, number = number, name = name)
         return connection
+    }
+
+    override fun onCreateIncomingHandoverConnection(
+        fromPhoneAccountHandle: PhoneAccountHandle?,
+        request: ConnectionRequest?
+    ): Connection {
+        Log.i("AppConnectionService", "onCreateIncomingHandoverConnection: $request")
+        val number = request?.address?.schemeSpecificPart ?: "Unknown"
+        val connection = VoipConnection().apply {
+            setAddress(Uri.fromParts("tel", number, null), TelecomManager.PRESENTATION_ALLOWED)
+            setCallerDisplayName("Handover Call", TelecomManager.PRESENTATION_ALLOWED)
+            setAudioModeIsVoip(true)
+            setActive()
+        }
+        VoipCallManager.registerConnection(connection, incoming = true, number = number, name = "Handover Call")
+        return connection
+    }
+
+    override fun onCreateOutgoingHandoverConnection(
+        fromPhoneAccountHandle: PhoneAccountHandle?,
+        request: ConnectionRequest?
+    ): Connection {
+        Log.i("AppConnectionService", "onCreateOutgoingHandoverConnection: $request")
+        val number = request?.address?.schemeSpecificPart ?: "Unknown"
+        val connection = VoipConnection().apply {
+            setAddress(Uri.fromParts("tel", number, null), TelecomManager.PRESENTATION_ALLOWED)
+            setCallerDisplayName("Handover Call", TelecomManager.PRESENTATION_ALLOWED)
+            setAudioModeIsVoip(true)
+            setActive()
+        }
+        VoipCallManager.registerConnection(connection, incoming = false, number = number, name = "Handover Call")
+        return connection
+    }
+
+    override fun onHandoverFailed(request: ConnectionRequest?, error: Int) {
+        super.onHandoverFailed(request, error)
+        Log.e("AppConnectionService", "onHandoverFailed: error=$error")
+        VoipCallManager.updateCallState(VoipState.DISCONNECTED, "Call handover failed ($error)")
     }
 
     override fun onCreateIncomingConnectionFailed(

@@ -21,17 +21,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SatelliteAlt
+import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,6 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,25 +56,38 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.droidsample.location.GnssHardwareInfo
 import com.example.droidsample.location.GnssState
 import com.example.droidsample.location.GnssStatusManager
+import com.example.droidsample.location.GnssTelemetryMonitor
+import com.example.droidsample.location.GnssTelemetryState
 import com.example.droidsample.location.SatelliteInfo
 
 /**
- * Displays live GNSS engine status, constellation summaries, and tracked satellite details.
+ * Displays live GNSS engine status, hardware capabilities, raw telemetry streams,
+ * constellation summaries, and tracked satellite details.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GnssSatellitesView(
     gnssStatusManager: GnssStatusManager,
+    gnssTelemetryMonitor: GnssTelemetryMonitor,
     modifier: Modifier = Modifier
 ) {
     val state by gnssStatusManager.gnssState.collectAsState()
+    val telemetryState: GnssTelemetryState by gnssTelemetryMonitor.telemetryState.collectAsState()
+    var hardwareInfo by remember { mutableStateOf<GnssHardwareInfo>(gnssStatusManager.getGnssHardwareInfo()) }
+
+    var measurementsActive by remember { mutableStateOf(false) }
+    var navigationActive by remember { mutableStateOf(false) }
+    var nmeaActive by remember { mutableStateOf(false) }
+    var antennaActive by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         gnssStatusManager.registerCallback()
         onDispose {
             gnssStatusManager.unregisterCallback()
+            gnssTelemetryMonitor.stopAll()
         }
     }
 
@@ -81,6 +103,64 @@ fun GnssSatellitesView(
                 state = state,
                 onStart = { gnssStatusManager.registerCallback() },
                 onStop = { gnssStatusManager.unregisterCallback() }
+            )
+        }
+
+        // Hardware Info & Capabilities Card
+        item {
+            GnssHardwareInfoCard(
+                hardwareInfo = hardwareInfo,
+                onRefresh = { hardwareInfo = gnssStatusManager.getGnssHardwareInfo() }
+            )
+        }
+
+        // Raw Telemetry Monitor Card
+        item {
+            GnssTelemetryMonitorCard(
+                telemetryState = telemetryState,
+                measurementsActive = measurementsActive,
+                navigationActive = navigationActive,
+                nmeaActive = nmeaActive,
+                antennaActive = antennaActive,
+                onToggleMeasurements = {
+                    if (measurementsActive) {
+                        gnssTelemetryMonitor.stopMeasurements()
+                        measurementsActive = false
+                    } else {
+                        measurementsActive = gnssTelemetryMonitor.startMeasurements()
+                    }
+                },
+                onToggleNavigation = {
+                    if (navigationActive) {
+                        gnssTelemetryMonitor.stopNavigationMessages()
+                        navigationActive = false
+                    } else {
+                        navigationActive = gnssTelemetryMonitor.startNavigationMessages()
+                    }
+                },
+                onToggleNmea = {
+                    if (nmeaActive) {
+                        gnssTelemetryMonitor.stopNmeaUpdates()
+                        nmeaActive = false
+                    } else {
+                        nmeaActive = gnssTelemetryMonitor.startNmeaUpdates()
+                    }
+                },
+                onToggleAntenna = {
+                    if (antennaActive) {
+                        gnssTelemetryMonitor.stopAntennaInfoUpdates()
+                        antennaActive = false
+                    } else {
+                        antennaActive = gnssTelemetryMonitor.startAntennaInfoUpdates()
+                    }
+                },
+                onStopAll = {
+                    gnssTelemetryMonitor.stopAll()
+                    measurementsActive = false
+                    navigationActive = false
+                    nmeaActive = false
+                    antennaActive = false
+                }
             )
         }
 
@@ -410,6 +490,196 @@ private fun MetaTag(text: String) {
             fontSize = 10.sp,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
         )
+    }
+}
+
+/**
+ * Displays GNSS receiver hardware metadata and capability flags from [GnssHardwareInfo].
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GnssHardwareInfoCard(
+    hardwareInfo: GnssHardwareInfo,
+    onRefresh: () -> Unit
+) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Memory,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "GNSS Hardware & Capabilities",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                IconButton(onClick = onRefresh, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh Hardware Info", modifier = Modifier.size(16.dp))
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = "Model: ${hardwareInfo.hardwareModelName ?: "Unknown"}  •  Year: ${hardwareInfo.yearOfHardware ?: "N/A"}  •  Antennas: ${hardwareInfo.antennaCount}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.outline
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                CapabilityBadge("Measurements", hardwareInfo.hasMeasurements)
+                CapabilityBadge("Nav Messages", hardwareInfo.hasNavigationMessages)
+                CapabilityBadge("Antenna Info", hardwareInfo.hasAntennaInfo)
+                CapabilityBadge("Blocklist", hardwareInfo.hasSatelliteBlocklist)
+                CapabilityBadge("Geofencing", hardwareInfo.hasGeofencing)
+                CapabilityBadge("Single-Shot Fix", hardwareInfo.hasSingleShotFix)
+                CapabilityBadge("Scheduling", hardwareInfo.hasScheduling)
+            }
+        }
+    }
+}
+
+/**
+ * Renders a compact capability chip indicating whether a GNSS feature is supported.
+ */
+@Composable
+private fun CapabilityBadge(label: String, supported: Boolean) {
+    val bgColor = if (supported) Color(0xFF2E7D32).copy(alpha = 0.14f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.10f)
+    val textColor = if (supported) Color(0xFF2E7D32) else MaterialTheme.colorScheme.outline
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(6.dp)
+    ) {
+        Text(
+            text = "${if (supported) "✓" else "✕"} $label",
+            color = textColor,
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+        )
+    }
+}
+
+/**
+ * Displays controls and live state for raw GNSS telemetry streams via [GnssTelemetryMonitor].
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GnssTelemetryMonitorCard(
+    telemetryState: GnssTelemetryState,
+    measurementsActive: Boolean,
+    navigationActive: Boolean,
+    nmeaActive: Boolean,
+    antennaActive: Boolean,
+    onToggleMeasurements: () -> Unit,
+    onToggleNavigation: () -> Unit,
+    onToggleNmea: () -> Unit,
+    onToggleAntenna: () -> Unit,
+    onStopAll: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Sensors,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Raw GNSS Telemetry Monitor",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                if (measurementsActive || navigationActive || nmeaActive || antennaActive) {
+                    OutlinedButton(
+                        onClick = onStopAll,
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Text("Stop All", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = measurementsActive,
+                    onClick = onToggleMeasurements,
+                    label = { Text("Measurements", style = MaterialTheme.typography.labelSmall) }
+                )
+                FilterChip(
+                    selected = navigationActive,
+                    onClick = onToggleNavigation,
+                    label = { Text("Nav Msgs", style = MaterialTheme.typography.labelSmall) }
+                )
+                FilterChip(
+                    selected = nmeaActive,
+                    onClick = onToggleNmea,
+                    label = { Text("NMEA", style = MaterialTheme.typography.labelSmall) }
+                )
+                FilterChip(
+                    selected = antennaActive,
+                    onClick = onToggleAntenna,
+                    label = { Text("Antenna", style = MaterialTheme.typography.labelSmall) }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Measurements: ${telemetryState.measurementCount} (Status: ${telemetryState.measurementsStatus ?: "--"}, Clock: ${telemetryState.lastMeasurementTimestampNanos ?: "--"})",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = "Nav Msg Type: ${telemetryState.lastNavigationMessageType ?: "--"} (Status: ${telemetryState.navigationStatus ?: "--"})  •  Antennas: ${telemetryState.antennaInfoCount}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = "NMEA (${telemetryState.lastNmeaTimestampMillis ?: "--"}): ${telemetryState.lastNmeaSentence?.trim() ?: "--"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 2
+                )
+            }
+        }
     }
 }
 

@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.droidsample.camera.*
 import java.io.File
@@ -52,6 +53,16 @@ fun Camera1View(
 
     var showExifDialog by remember { mutableStateOf(false) }
     var inspectedExif by remember { mutableStateOf<ExifMetadata?>(null) }
+
+    var aeLocked by remember { mutableStateOf(false) }
+    var awbLocked by remember { mutableStateOf(false) }
+    var shutterDisabled by remember { mutableStateOf(false) }
+    var faceDetectActive by remember { mutableStateOf(true) }
+    val availableDevices: List<Camera1DeviceInfo> = remember { manager.getAvailableCameras() }
+    val activeDeviceInfo: Camera1DeviceInfo? = availableDevices.firstOrNull { it.id == activeCameraId }
+    val canDisableShutter = remember(activeCameraId) {
+        Camera1LegacyFeaturesHelper.canDisableShutterSound(activeCameraId)
+    }
 
     DisposableEffect(activeCameraId) {
         manager.openCamera(activeCameraId)
@@ -111,6 +122,7 @@ fun Camera1View(
         flashMode = selectedFlash,
         onCycleFlash = {
             selectedFlash = manager.cycleFlashMode()
+            manager.setFlashMode(selectedFlash)
         },
         onFlipCamera = {
             val cameras = manager.getAvailableCameras()
@@ -244,6 +256,122 @@ fun Camera1View(
                 },
                 onClose = { showProDrawer = false }
             )
+        },
+        extraOverlayContent = {
+            val stateLabel = when (val s = state) {
+                is Camera1State.Uninitialized -> "Uninitialized"
+                is Camera1State.Opened -> "Opened (${s.cameraId})"
+                is Camera1State.Previewing -> "Previewing (${s.selectedPreviewSize.width}x${s.selectedPreviewSize.height})"
+                is Camera1State.Capturing -> "Capturing"
+                is Camera1State.Error -> "Error: ${s.message}"
+            }
+            val displayRot = remember(activeCameraId) { manager.calculateCameraDisplayOrientation(activeCameraId) }
+            val picRot = remember(activeCameraId) { manager.calculatePictureOrientation(activeCameraId) }
+            val currentInfo: Camera1ParametersInfo = paramsInfo
+
+            Surface(
+                modifier = Modifier
+                    .padding(top = 64.dp, start = 12.dp, end = 12.dp)
+                    .wrapContentSize(),
+                color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.72f),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "$stateLabel | Facing=${activeDeviceInfo?.facing ?: 0} | Disp=${displayRot}° Pic=${picRot}° | MaxZoom=${currentInfo.maxZoom}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = androidx.compose.ui.graphics.Color.White
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        FilterChip(
+                            selected = aeLocked,
+                            onClick = {
+                                val next = !aeLocked
+                                manager.getCameraInstance()?.let { cam ->
+                                    if (Camera1LegacyFeaturesHelper.setAeLock(cam, next)) aeLocked = next
+                                }
+                            },
+                            label = { Text("AE Lock") }
+                        )
+                        FilterChip(
+                            selected = awbLocked,
+                            onClick = {
+                                val next = !awbLocked
+                                manager.getCameraInstance()?.let { cam ->
+                                    if (Camera1LegacyFeaturesHelper.setAwbLock(cam, next)) awbLocked = next
+                                }
+                            },
+                            label = { Text("AWB Lock") }
+                        )
+                        FilterChip(
+                            selected = faceDetectActive,
+                            onClick = {
+                                if (faceDetectActive) {
+                                    manager.stopFaceDetection()
+                                    manager.getCameraInstance()?.let { Camera1LegacyFeaturesHelper.stopLegacyFaceDetection(it) }
+                                    detectedFaces = emptyList()
+                                    faceDetectActive = false
+                                } else {
+                                    manager.enableFaceDetection { faces ->
+                                        detectedFaces = faces.map { f ->
+                                            UiFaceBox(id = f.id, rect = f.rect, score = f.score)
+                                        }
+                                    }
+                                    faceDetectActive = true
+                                }
+                            },
+                            label = { Text("Faces") }
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                manager.setFocusMode(Camera.Parameters.FOCUS_MODE_AUTO)
+                                manager.triggerAutoFocus { ok ->
+                                    Toast.makeText(context, "AF: $ok", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) { Text("AF") }
+                        OutlinedButton(
+                            onClick = { manager.cancelAutoFocus() },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) { Text("Cancel AF") }
+                        OutlinedButton(
+                            onClick = {
+                                manager.getCameraInstance()?.let { cam ->
+                                    Camera1LegacyFeaturesHelper.setAntiBanding(cam, Camera1LegacyFeaturesHelper.ANTIBANDING_AUTO)
+                                    if (canDisableShutter) {
+                                        val next = !shutterDisabled
+                                        if (Camera1LegacyFeaturesHelper.disableShutterSound(cam, next)) {
+                                            shutterDisabled = next
+                                        }
+                                    }
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) { Text(if (shutterDisabled) "Unmute" else "Mute") }
+                        OutlinedButton(
+                            onClick = {
+                                manager.setZoom(0)
+                                manager.takePicture(
+                                    onShutter = {},
+                                    onPictureTaken = { bytes ->
+                                        Toast.makeText(context, "Camera1 takePicture: ${bytes.size}B", Toast.LENGTH_SHORT).show()
+                                    },
+                                    onError = { e ->
+                                        Toast.makeText(context, "takePicture err: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    }
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) { Text("Snap") }
+                    }
+                }
+            }
         },
         previewContent = {
             AndroidView(

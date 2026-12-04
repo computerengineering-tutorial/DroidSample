@@ -3,6 +3,7 @@ package com.example.droidsample.network
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.ScanResult
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -34,6 +35,71 @@ enum class WifiStandardLabel(val standardName: String, val generation: String) {
 }
 
 /**
+ * Hardware adapter state mapped from [WifiManager.getWifiState].
+ */
+enum class WifiAdapterState {
+    DISABLED,
+    DISABLING,
+    ENABLED,
+    ENABLING,
+    UNKNOWN
+}
+
+/**
+ * Device Wi-Fi hardware and protocol capabilities queried from [WifiManager].
+ */
+data class WifiHardwareCapabilities(
+    val is24GHzSupported: Boolean = true,
+    val is5GHzSupported: Boolean = false,
+    val is6GHzSupported: Boolean = false,
+    val is60GHzSupported: Boolean = false,
+    val isWifi4Supported: Boolean = false,
+    val isWifi5Supported: Boolean = false,
+    val isWifi6Supported: Boolean = false,
+    val isWifi7Supported: Boolean = false,
+    val isP2pSupported: Boolean = false,
+    val isPreferredNetworkOffloadSupported: Boolean = false,
+    val isEasyConnectSupported: Boolean = false,
+    val isEnhancedOpenSupported: Boolean = false,
+    val isWpa3SaeSupported: Boolean = false,
+    val isWpa3SuiteBSupported: Boolean = false,
+    val isTdlsSupported: Boolean = false,
+    val isDeviceToApRttSupported: Boolean = false,
+    val isStaApConcurrencySupported: Boolean = false,
+    val isDualBandSimultaneousSupported: Boolean = false,
+    val isScanThrottleEnabled: Boolean = false,
+    val isAutoWakeupEnabled: Boolean = false,
+    val maxSignalLevel: Int = 4,
+    val maxNetworkSuggestionsPerApp: Int = 0
+)
+
+/**
+ * DHCP lease parameters extracted from [WifiManager.getDhcpInfo].
+ */
+data class WifiDhcpSummary(
+    val ipAddress: String = "0.0.0.0",
+    val gateway: String = "0.0.0.0",
+    val netmask: String = "0.0.0.0",
+    val dns1: String = "0.0.0.0",
+    val dns2: String = "0.0.0.0",
+    val serverAddress: String = "0.0.0.0",
+    val leaseDurationSeconds: Int = 0
+)
+
+/**
+ * Summary of a nearby Wi-Fi access point from [WifiManager.getScanResults].
+ */
+data class NearbyWifiNetwork(
+    val ssid: String,
+    val bssid: String,
+    val rssiDbm: Int,
+    val signalLevel: Int,
+    val frequencyMhz: Int,
+    val band: WifiBand,
+    val capabilities: String
+)
+
+/**
  * Comprehensive details regarding the currently connected Wi-Fi network.
  */
 data class WifiDetails(
@@ -53,7 +119,9 @@ data class WifiDetails(
     val wifiStandard: WifiStandardLabel = WifiStandardLabel.UNKNOWN,
     val ipAddress: String = "0.0.0.0",
     val macAddress: String = "02:00:00:00:00:00",
-    val isHiddenSsid: Boolean = false
+    val isHiddenSsid: Boolean = false,
+    val maxSignalLevel: Int = 4,
+    val adapterState: WifiAdapterState = WifiAdapterState.UNKNOWN
 )
 
 /**
@@ -72,6 +140,178 @@ class WifiInfoManager(context: Context) {
      */
     fun isWifiEnabled(): Boolean {
         return wifiManager?.isWifiEnabled == true
+    }
+
+    /**
+     * Returns the current [WifiAdapterState] from [WifiManager.getWifiState].
+     */
+    fun getWifiAdapterState(): WifiAdapterState {
+        val wm = wifiManager ?: return WifiAdapterState.UNKNOWN
+        return when (wm.wifiState) {
+            WifiManager.WIFI_STATE_DISABLED -> WifiAdapterState.DISABLED
+            WifiManager.WIFI_STATE_DISABLING -> WifiAdapterState.DISABLING
+            WifiManager.WIFI_STATE_ENABLED -> WifiAdapterState.ENABLED
+            WifiManager.WIFI_STATE_ENABLING -> WifiAdapterState.ENABLING
+            else -> WifiAdapterState.UNKNOWN
+        }
+    }
+
+    /**
+     * Queries Wi-Fi hardware band, standard, security, and concurrency capabilities via [WifiManager].
+     */
+    fun getHardwareCapabilities(): WifiHardwareCapabilities {
+        val wm = wifiManager ?: return WifiHardwareCapabilities()
+
+        val is24GHz = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            wm.is24GHzBandSupported
+        } else {
+            true
+        }
+        val is5GHz = wm.is5GHzBandSupported
+        val is6GHz = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) wm.is6GHzBandSupported else false
+        val is60GHz = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) wm.is60GHzBandSupported else false
+
+        val isWifi4 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.isWifiStandardSupported(ScanResult.WIFI_STANDARD_11N)
+        } else {
+            true
+        }
+        val isWifi5 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.isWifiStandardSupported(ScanResult.WIFI_STANDARD_11AC)
+        } else {
+            is5GHz
+        }
+        val isWifi6 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.isWifiStandardSupported(ScanResult.WIFI_STANDARD_11AX)
+        } else {
+            false
+        }
+        val isWifi7 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            wm.isWifiStandardSupported(ScanResult.WIFI_STANDARD_11BE)
+        } else {
+            false
+        }
+
+        val isEasyConnect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) wm.isEasyConnectSupported else false
+        val isEnhancedOpen = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) wm.isEnhancedOpenSupported else false
+        val isWpa3Sae = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) wm.isWpa3SaeSupported else false
+        val isWpa3SuiteB = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) wm.isWpa3SuiteBSupported else false
+
+        val isStaApConcurrency = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.isStaApConcurrencySupported
+        } else {
+            false
+        }
+        val isDualBandSimultaneous = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            wm.isDualBandSimultaneousSupported
+        } else {
+            false
+        }
+        val isScanThrottle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) wm.isScanThrottleEnabled else false
+        val isAutoWakeup = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) wm.isAutoWakeupEnabled else false
+
+        val maxLevel = getMaxSignalLevel()
+        val maxSuggestions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            wm.maxNumberOfNetworkSuggestionsPerApp
+        } else {
+            0
+        }
+
+        return WifiHardwareCapabilities(
+            is24GHzSupported = is24GHz,
+            is5GHzSupported = is5GHz,
+            is6GHzSupported = is6GHz,
+            is60GHzSupported = is60GHz,
+            isWifi4Supported = isWifi4,
+            isWifi5Supported = isWifi5,
+            isWifi6Supported = isWifi6,
+            isWifi7Supported = isWifi7,
+            isP2pSupported = wm.isP2pSupported,
+            isPreferredNetworkOffloadSupported = wm.isPreferredNetworkOffloadSupported,
+            isEasyConnectSupported = isEasyConnect,
+            isEnhancedOpenSupported = isEnhancedOpen,
+            isWpa3SaeSupported = isWpa3Sae,
+            isWpa3SuiteBSupported = isWpa3SuiteB,
+            isTdlsSupported = wm.isTdlsSupported,
+            isDeviceToApRttSupported = wm.isDeviceToApRttSupported,
+            isStaApConcurrencySupported = isStaApConcurrency,
+            isDualBandSimultaneousSupported = isDualBandSimultaneous,
+            isScanThrottleEnabled = isScanThrottle,
+            isAutoWakeupEnabled = isAutoWakeup,
+            maxSignalLevel = maxLevel,
+            maxNetworkSuggestionsPerApp = maxSuggestions
+        )
+    }
+
+    /**
+     * Returns the maximum RSSI signal level supported by [WifiManager].
+     */
+    fun getMaxSignalLevel(): Int {
+        val wm = wifiManager ?: return 4
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.maxSignalLevel
+        } else {
+            4
+        }
+    }
+
+    /**
+     * Compares two Wi-Fi RSSI signal strengths using [WifiManager.compareSignalLevel].
+     * Returns < 0 if [rssiA] is weaker than [rssiB], 0 if equal, > 0 if stronger.
+     */
+    fun compareSignalLevels(rssiA: Int, rssiB: Int): Int {
+        return WifiManager.compareSignalLevel(rssiA, rssiB)
+    }
+
+    /**
+     * Reads current DHCP lease information when Wi-Fi is connected, or null if unavailable.
+     */
+    @Suppress("DEPRECATION")
+    fun getDhcpSummary(): WifiDhcpSummary? {
+        val wm = wifiManager ?: return null
+        if (!wm.isWifiEnabled) return null
+        val dhcp = wm.dhcpInfo ?: return null
+        return WifiDhcpSummary(
+            ipAddress = formatIpAddress(dhcp.ipAddress),
+            gateway = formatIpAddress(dhcp.gateway),
+            netmask = formatIpAddress(dhcp.netmask),
+            dns1 = formatIpAddress(dhcp.dns1),
+            dns2 = formatIpAddress(dhcp.dns2),
+            serverAddress = formatIpAddress(dhcp.serverAddress),
+            leaseDurationSeconds = dhcp.leaseDuration
+        )
+    }
+
+    /**
+     * Returns cached Wi-Fi scan results, or an empty list if permissions are missing or Wi-Fi is disabled.
+     */
+    @Suppress("DEPRECATION")
+    fun getNearbyNetworks(): List<NearbyWifiNetwork> {
+        val wm = wifiManager ?: return emptyList()
+        if (!wm.isWifiEnabled) return emptyList()
+        val results = try {
+            wm.scanResults ?: emptyList()
+        } catch (_: SecurityException) {
+            emptyList()
+        }
+        val maxLevel = getMaxSignalLevel()
+        val numLevels = maxLevel + 1
+        return results
+            .sortedByDescending { it.level }
+            .map { sr ->
+                val band = determineBand(sr.frequency)
+                @Suppress("DEPRECATION")
+                val rawSsid = sr.SSID ?: ""
+                NearbyWifiNetwork(
+                    ssid = rawSsid.ifBlank { "<Hidden SSID>" },
+                    bssid = sr.BSSID ?: "00:00:00:00:00:00",
+                    rssiDbm = sr.level,
+                    signalLevel = calculateSignalLevel(sr.level, numLevels),
+                    frequencyMhz = sr.frequency,
+                    band = band,
+                    capabilities = sr.capabilities ?: ""
+                )
+            }
     }
 
     /**
@@ -120,6 +360,9 @@ class WifiInfoManager(context: Context) {
         val mac = wifiInfo.macAddress ?: "02:00:00:00:00:00"
         val isHidden = wifiInfo.hiddenSSID
 
+        val maxLevel = getMaxSignalLevel()
+        val adapterState = getWifiAdapterState()
+
         return WifiDetails(
             isWifiEnabled = true,
             isConnected = true,
@@ -137,7 +380,9 @@ class WifiInfoManager(context: Context) {
             wifiStandard = standard,
             ipAddress = formattedIp,
             macAddress = mac,
-            isHiddenSsid = isHidden
+            isHiddenSsid = isHidden,
+            maxSignalLevel = maxLevel,
+            adapterState = adapterState
         )
     }
 

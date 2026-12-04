@@ -24,11 +24,29 @@ data class SatelliteInfo(
     val hasAlmanac: Boolean,
     val usedInFix: Boolean,
     val hasCarrierFrequency: Boolean,
-    val carrierFrequencyHz: Float? = null
+    val carrierFrequencyHz: Float? = null,
+    val hasBasebandCn0: Boolean = false,
+    val basebandCn0DbHz: Float? = null
 ) {
     val carrierFrequencyMhz: Float?
         get() = carrierFrequencyHz?.div(1_000_000f)
 }
+
+/**
+ * Hardware and capability metadata for the device's GNSS receiver.
+ */
+data class GnssHardwareInfo(
+    val hardwareModelName: String? = null,
+    val yearOfHardware: Int? = null,
+    val hasMeasurements: Boolean = false,
+    val hasNavigationMessages: Boolean = false,
+    val hasAntennaInfo: Boolean = false,
+    val hasSatelliteBlocklist: Boolean = false,
+    val hasGeofencing: Boolean = false,
+    val hasSingleShotFix: Boolean = false,
+    val hasScheduling: Boolean = false,
+    val antennaCount: Int = 0
+)
 
 /**
  * Aggregated GNSS status and satellite inventory.
@@ -99,6 +117,14 @@ class GnssStatusManager(private val context: Context) {
                     status.getCarrierFrequencyHz(i)
                 } else null
 
+                val hasBasebandCn0 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    status.hasBasebandCn0DbHz(i)
+                } else false
+
+                val basebandCn0 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasBasebandCn0) {
+                    status.getBasebandCn0DbHz(i)
+                } else null
+
                 if (used) {
                     usedInFixCount++
                     constUsedCounts[constellationName] = (constUsedCounts[constellationName] ?: 0) + 1
@@ -118,7 +144,9 @@ class GnssStatusManager(private val context: Context) {
                         hasAlmanac = hasAlmanac,
                         usedInFix = used,
                         hasCarrierFrequency = hasCarrierFreq,
-                        carrierFrequencyHz = carrierFreqHz
+                        carrierFrequencyHz = carrierFreqHz,
+                        hasBasebandCn0 = hasBasebandCn0,
+                        basebandCn0DbHz = basebandCn0
                     )
                 )
             }
@@ -174,6 +202,84 @@ class GnssStatusManager(private val context: Context) {
             isRegistered = false
             _gnssState.value = _gnssState.value.copy(isGnssActive = false)
         }
+    }
+
+    /**
+     * Queries GNSS receiver hardware metadata and capabilities from [LocationManager].
+     * Uses API 28+ (`getGnssHardwareModelName`, `getGnssYearOfHardware`),
+     * API 30+ (`getGnssCapabilities`, `getGnssAntennaInfos`), and API 31+ capability flags.
+     */
+    @SuppressLint("MissingPermission")
+    fun getGnssHardwareInfo(): GnssHardwareInfo {
+        val lm = locationManager ?: return GnssHardwareInfo()
+
+        val modelName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                lm.gnssHardwareModelName
+            } catch (e: Exception) {
+                null
+            }
+        } else null
+
+        val year = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                lm.gnssYearOfHardware.takeIf { it > 0 }
+            } catch (e: Exception) {
+                null
+            }
+        } else null
+
+        var hasMeasurements = false
+        var hasNavigationMessages = false
+        var hasAntennaInfo = false
+        var hasSatelliteBlocklist = false
+        var hasGeofencing = false
+        var hasSingleShotFix = false
+        var hasScheduling = false
+        var antennaCount = 0
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val caps = lm.gnssCapabilities
+                hasMeasurements = caps.hasMeasurements()
+                hasNavigationMessages = caps.hasNavigationMessages()
+                @Suppress("DEPRECATION")
+                hasAntennaInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    caps.hasAntennaInfo()
+                } else {
+                    caps.hasGnssAntennaInfo()
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    hasSatelliteBlocklist = caps.hasSatelliteBlocklist()
+                    hasGeofencing = caps.hasGeofencing()
+                    hasSingleShotFix = caps.hasSingleShotFix()
+                    hasScheduling = caps.hasScheduling()
+                }
+            } catch (e: Exception) {
+                // Ignored on unsupported hardware
+            }
+
+            antennaCount = try {
+                lm.gnssAntennaInfos?.size ?: 0
+            } catch (e: SecurityException) {
+                0
+            } catch (e: Exception) {
+                0
+            }
+        }
+
+        return GnssHardwareInfo(
+            hardwareModelName = modelName,
+            yearOfHardware = year,
+            hasMeasurements = hasMeasurements,
+            hasNavigationMessages = hasNavigationMessages,
+            hasAntennaInfo = hasAntennaInfo,
+            hasSatelliteBlocklist = hasSatelliteBlocklist,
+            hasGeofencing = hasGeofencing,
+            hasSingleShotFix = hasSingleShotFix,
+            hasScheduling = hasScheduling,
+            antennaCount = antennaCount
+        )
     }
 
     companion object {

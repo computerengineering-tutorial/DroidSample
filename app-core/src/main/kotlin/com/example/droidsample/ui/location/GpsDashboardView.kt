@@ -3,6 +3,7 @@ package com.example.droidsample.ui.location
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.location.Location
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -46,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -70,8 +72,11 @@ import androidx.compose.ui.unit.sp
 import com.example.droidsample.location.DistanceCalculator
 import com.example.droidsample.location.LocationData
 import com.example.droidsample.location.LocationTrackerService
+import com.example.droidsample.location.MockEvaluationResult
 import com.example.droidsample.location.MockLocationDetector
 import com.example.droidsample.location.NativeLocationManager
+import com.example.droidsample.location.ProviderPropertiesInfo
+import com.example.droidsample.location.ProviderStatus
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -89,14 +94,26 @@ fun GpsDashboardView(
     val currentLocation by locationManager.currentLocation.collectAsState()
     val isTracking by locationManager.isTracking.collectAsState()
     val activeProvider by locationManager.activeProvider.collectAsState()
-    val providerStatuses by locationManager.providerStatuses.collectAsState()
+    val providerStatuses: Map<String, ProviderStatus> by locationManager.providerStatuses.collectAsState()
+    val lastFlushRequestCode by locationManager.lastFlushRequestCode.collectAsState()
+    val isGlobalLocationEnabled by locationManager.isGlobalLocationEnabled.collectAsState()
     val isServiceRunning by LocationTrackerService.isServiceRunning.collectAsState()
 
     var showMph by remember { mutableStateOf(false) }
+    var coordFormat by remember { mutableStateOf(Location.FORMAT_DEGREES) }
+    var targetLatInput by remember { mutableStateOf("37.4220") }
+    var targetLonInput by remember { mutableStateOf("-122.0841") }
+    var radiusInput by remember { mutableStateOf("500") }
+    var rawAuditSummary by remember { mutableStateOf<String?>(null) }
 
-    val mockEvaluation = remember(currentLocation) {
+    val mockEvaluation: MockEvaluationResult = remember(currentLocation) {
         MockLocationDetector.evaluateLocationData(currentLocation, context)
     }
+    val mockSettingsEnabled = remember { MockLocationDetector.isMockSettingsEnabled(context) }
+    val activeProviderProperties: ProviderPropertiesInfo? = remember(activeProvider) {
+        locationManager.getProviderProperties(activeProvider)
+    }
+    val activeProviderStatus: ProviderStatus? = providerStatuses[activeProvider]
 
     Column(
         modifier = modifier
@@ -145,25 +162,45 @@ fun GpsDashboardView(
             }
         }
 
-        // Provider Selector Chips
+        // Provider Selector Chips & Hardware Properties
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = "Location Provider Selection",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Location Provider Selection",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (isGlobalLocationEnabled) "Device Location: Enabled" else "Device Location: Disabled",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isGlobalLocationEnabled) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error
+                        )
+                    }
+                    IconButton(
+                        onClick = { locationManager.refreshProviderStatuses() },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh Providers", modifier = Modifier.size(18.dp))
+                    }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     locationManager.getAvailableProviders().forEach { provider ->
-                        val isEnabled = providerStatuses[provider]?.isEnabled ?: false
+                        val hasProv = locationManager.hasProvider(provider)
+                        val isEnabled = providerStatuses[provider]?.isEnabled ?: locationManager.isProviderEnabled(provider)
                         val isSelected = activeProvider == provider
 
                         FilterChip(
@@ -171,11 +208,76 @@ fun GpsDashboardView(
                             onClick = { locationManager.setActiveProvider(provider) },
                             label = {
                                 Text(
-                                    text = "$provider ${if (isEnabled) "✓" else "✕"}",
+                                    text = "$provider ${if (isEnabled && hasProv) "✓" else "✕"}",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
                         )
+                    }
+                }
+
+                activeProviderProperties?.let { props ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ProviderPropertiesSummary(props = props, status = activeProviderStatus)
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val last = locationManager.getLastKnownLocation(activeProvider)
+                            val msg = if (last != null) {
+                                "Last known (${last.provider}): ${String.format(Locale.US, "%.4f, %.4f", last.latitude, last.longitude)}"
+                            } else {
+                                "No last known fix for $activeProvider"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("Last Known", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val flushed = locationManager.requestFlush(activeProvider, requestCode = 42)
+                            val msg = if (flushed) "Flush requested (code 42)" else "Flush requires API 31+"
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text(
+                            text = lastFlushRequestCode?.let { "Flush (Last: $it)" } ?: "Flush Batched",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val sent = locationManager.sendExtraCommand(activeProvider, "force_xtra_injection")
+                            Toast.makeText(
+                                context,
+                                if (sent) "XTRA injection command sent" else "Extra command not supported",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("Force XTRA", style = MaterialTheme.typography.labelSmall)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val sent = locationManager.sendExtraCommand(activeProvider, "delete_aiding_data")
+                            Toast.makeText(
+                                context,
+                                if (sent) "Aiding data cleared" else "Extra command not supported",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("Clear Aiding", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -231,18 +333,72 @@ fun GpsDashboardView(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                // Coordinate Format Toggle (DEC / DDM / DMS)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = coordFormat == Location.FORMAT_DEGREES,
+                        onClick = { coordFormat = Location.FORMAT_DEGREES },
+                        label = { Text("DEC", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    FilterChip(
+                        selected = coordFormat == Location.FORMAT_MINUTES,
+                        onClick = { coordFormat = Location.FORMAT_MINUTES },
+                        label = { Text("DDM", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    FilterChip(
+                        selected = coordFormat == Location.FORMAT_SECONDS,
+                        onClick = { coordFormat = Location.FORMAT_SECONDS },
+                        label = { Text("DMS", style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                val formattedLat = currentLocation?.let { loc ->
+                    if (coordFormat == Location.FORMAT_DEGREES) {
+                        String.format(Locale.US, "%.6f°", loc.latitude)
+                    } else {
+                        DistanceCalculator.formatCoordinate(loc.latitude, coordFormat)
+                            ?: String.format(Locale.US, "%.6f°", loc.latitude)
+                    }
+                } ?: "--"
+
+                val formattedLon = currentLocation?.let { loc ->
+                    if (coordFormat == Location.FORMAT_DEGREES) {
+                        String.format(Locale.US, "%.6f°", loc.longitude)
+                    } else {
+                        DistanceCalculator.formatCoordinate(loc.longitude, coordFormat)
+                            ?: String.format(Locale.US, "%.6f°", loc.longitude)
+                    }
+                } ?: "--"
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     CoordinateValueDisplay(
                         label = "LATITUDE",
-                        value = currentLocation?.latitude?.let { String.format(Locale.US, "%.6f°", it) } ?: "--"
+                        value = formattedLat
                     )
                     CoordinateValueDisplay(
                         label = "LONGITUDE",
-                        value = currentLocation?.longitude?.let { String.format(Locale.US, "%.6f°", it) } ?: "--"
+                        value = formattedLon
                     )
+                }
+
+                currentLocation?.let { loc ->
+                    DistanceCalculator.formatLatLonDms(loc.latitude, loc.longitude)?.let { dmsPair ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "DMS: $dmsPair",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -434,6 +590,38 @@ fun GpsDashboardView(
             }
         }
 
+        // Anti-Spoofing & Raw Location Audit Card
+        AntiSpoofingDiagnosticsCard(
+            mockEvaluation = mockEvaluation,
+            mockSettingsEnabled = mockSettingsEnabled,
+            rawAuditSummary = rawAuditSummary,
+            onRunAudit = {
+                val rawLoc = Location(activeProvider).apply {
+                    latitude = currentLocation?.latitude ?: 37.4220
+                    longitude = currentLocation?.longitude ?: -122.0841
+                    accuracy = currentLocation?.horizontalAccuracyMeters ?: 5.0f
+                    speed = currentLocation?.speedMetersPerSecond ?: 0.0f
+                    time = System.currentTimeMillis()
+                }
+                val isMockFlag = MockLocationDetector.isLocationMock(rawLoc)
+                val (suspAcc, suspSpd) = MockLocationDetector.hasSuspiciousTelemetry(rawLoc)
+                val eval: MockEvaluationResult = MockLocationDetector.evaluateLocation(rawLoc, context)
+                val mapped: LocationData = locationManager.mapLocationToData(rawLoc)
+                rawAuditSummary = "Audit [${mapped.provider}]: ${eval.summary} | isMock=$isMockFlag, suspAcc=$suspAcc, suspSpd=$suspSpd"
+            }
+        )
+
+        // Distance & Bearing Calculator Card
+        DistanceAndBearingCard(
+            currentLocation = currentLocation,
+            targetLatInput = targetLatInput,
+            onTargetLatChange = { targetLatInput = it },
+            targetLonInput = targetLonInput,
+            onTargetLonChange = { targetLonInput = it },
+            radiusInput = radiusInput,
+            onRadiusChange = { radiusInput = it }
+        )
+
         // Foreground Service Background Tracking Switch
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -514,6 +702,232 @@ fun GpsDashboardView(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(if (isTracking) "Stop Live" else "Start Live")
+            }
+        }
+    }
+}
+
+/**
+ * Displays [ProviderPropertiesInfo] capabilities and [ProviderStatus] last-known fix summary.
+ */
+@Composable
+private fun ProviderPropertiesSummary(
+    props: ProviderPropertiesInfo,
+    status: ProviderStatus?
+) {
+    val accuracyLabel = when (props.accuracy) {
+        1 -> "Fine"
+        2 -> "Coarse"
+        else -> "Level ${props.accuracy}"
+    }
+    val powerLabel = when (props.powerUsage) {
+        1 -> "Low"
+        2 -> "Medium"
+        3 -> "High"
+        else -> "Level ${props.powerUsage}"
+    }
+    val features = buildList {
+        if (props.supportsAltitude) add("Alt")
+        if (props.supportsSpeed) add("Speed")
+        if (props.supportsBearing) add("Bearing")
+        if (props.requiresSatellite) add("Sat")
+        if (props.requiresNetwork) add("Net")
+        if (props.requiresCell) add("Cell")
+        if (props.hasMonetaryCost) add("Cost")
+    }.joinToString(", ").ifEmpty { "Basic" }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = "Properties (${props.provider}): Accuracy=$accuracyLabel • Power=$powerLabel",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Capabilities: $features",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline
+            )
+            status?.lastKnownLocation?.let { last ->
+                Text(
+                    text = "Cached Fix: ${String.format(Locale.US, "%.5f, %.5f", last.latitude, last.longitude)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Displays [MockEvaluationResult] anti-spoofing diagnostics and runs a raw Android [Location] audit.
+ */
+@Composable
+private fun AntiSpoofingDiagnosticsCard(
+    mockEvaluation: MockEvaluationResult,
+    mockSettingsEnabled: Boolean,
+    rawAuditSummary: String?,
+    onRunAudit: () -> Unit
+) {
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = null,
+                        tint = if (mockEvaluation.isMock) MaterialTheme.colorScheme.error else Color(0xFF2E7D32),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Anti-Spoofing Diagnostics",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                OutlinedButton(
+                    onClick = onRunAudit,
+                    modifier = Modifier.height(30.dp)
+                ) {
+                    Text("Audit Location", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            Text(
+                text = "${mockEvaluation.summary} (Confidence: ${String.format(Locale.US, "%.0f%%", mockEvaluation.confidenceScore * 100f)})",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                text = "Flags: mockFlag=${mockEvaluation.hasMockFlag}, settings=$mockSettingsEnabled, suspAcc=${mockEvaluation.hasSuspiciousAccuracy}, suspSpd=${mockEvaluation.hasSuspiciousSpeed}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
+                fontFamily = FontFamily.Monospace
+            )
+            rawAuditSummary?.let { summary ->
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Computes great-circle distance, initial bearing, [DistanceCalculator.distanceAndBearing],
+ * and [DistanceCalculator.isWithinRadius] from the current fix to target coordinates.
+ */
+@Composable
+private fun DistanceAndBearingCard(
+    currentLocation: LocationData?,
+    targetLatInput: String,
+    onTargetLatChange: (String) -> Unit,
+    targetLonInput: String,
+    onTargetLonChange: (String) -> Unit,
+    radiusInput: String,
+    onRadiusChange: (String) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Distance & Bearing Calculator",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = targetLatInput,
+                    onValueChange = onTargetLatChange,
+                    label = { Text("Target Lat") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = targetLonInput,
+                    onValueChange = onTargetLonChange,
+                    label = { Text("Target Lon") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = radiusInput,
+                    onValueChange = onRadiusChange,
+                    label = { Text("Radius (m)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(0.8f)
+                )
+            }
+
+            val tLat = targetLatInput.toDoubleOrNull()
+            val tLon = targetLonInput.toDoubleOrNull()
+            val radius = radiusInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 500.0
+            val validTarget = tLat != null && tLon != null && DistanceCalculator.isValidCoordinate(tLat, tLon)
+
+            if (currentLocation != null && validTarget && tLat != null && tLon != null) {
+                val initialBrg = DistanceCalculator.initialBearing(
+                    currentLocation.latitude,
+                    currentLocation.longitude,
+                    tLat,
+                    tLon
+                )
+                val withinRadius = DistanceCalculator.isWithinRadius(
+                    tLat,
+                    tLon,
+                    currentLocation.latitude,
+                    currentLocation.longitude,
+                    radius
+                )
+                val originLoc = Location("current").apply {
+                    latitude = currentLocation.latitude
+                    longitude = currentLocation.longitude
+                }
+                val destLoc = Location("target").apply {
+                    latitude = tLat
+                    longitude = tLon
+                }
+                val (distMeters, androidBearing) = DistanceCalculator.distanceAndBearing(originLoc, destLoc)
+                val cardinal = DistanceCalculator.bearingToCardinal(initialBrg)
+
+                Text(
+                    text = "Distance: ${String.format(Locale.US, "%.1f m", distMeters)}  •  Initial Bearing: ${String.format(Locale.US, "%.1f°", initialBrg)} ($cardinal)  •  Android Bearing: ${String.format(Locale.US, "%.1f°", androidBearing)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = if (withinRadius) "Within ${radius.toInt()}m radius" else "Outside ${radius.toInt()}m radius",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (withinRadius) Color(0xFF2E7D32) else MaterialTheme.colorScheme.outline
+                )
+            } else {
+                Text(
+                    text = if (!validTarget) "Enter valid target coordinates (-90..90, -180..180)." else "Waiting for current GPS fix...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.outline
+                )
             }
         }
     }

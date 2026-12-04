@@ -32,6 +32,13 @@ class AudioEffectsManager {
         val implementor: String
     )
 
+    data class EffectRuntimeInfo(
+        val effectId: Int,
+        val descriptor: EffectDescriptor,
+        val enabled: Boolean,
+        val hasControl: Boolean
+    )
+
     data class EqualizerBandInfo(
         val bandIndex: Short,
         val centerFreqHz: Int,
@@ -63,6 +70,8 @@ class AudioEffectsManager {
         val loudnessGainMb: Int = 0,
         val isDynamicsProcessingAvailable: Boolean = false,
         val isDynamicsProcessingEnabled: Boolean = false,
+        val hasEqualizerControl: Boolean = false,
+        val attachedEffectsInfo: List<EffectRuntimeInfo> = emptyList(),
         val availableSystemEffects: List<EffectDescriptor> = emptyList(),
         val lastErrorMessage: String? = null
     )
@@ -161,6 +170,14 @@ class AudioEffectsManager {
         // 4. Equalizer
         try {
             val eq = Equalizer(0, sessionId).apply {
+                setControlStatusListener { _, controlGranted ->
+                    _effectsState.value = _effectsState.value.copy(hasEqualizerControl = controlGranted)
+                    refreshAttachedEffectMetadata()
+                }
+                setEnableStatusListener { _, isEnabled ->
+                    _effectsState.value = _effectsState.value.copy(isEqualizerEnabled = isEnabled)
+                    refreshAttachedEffectMetadata()
+                }
                 enabled = true
             }
             equalizer = eq
@@ -193,6 +210,7 @@ class AudioEffectsManager {
             _effectsState.value = _effectsState.value.copy(
                 isEqualizerAvailable = true,
                 isEqualizerEnabled = eq.enabled,
+                hasEqualizerControl = eq.hasControl(),
                 equalizerBands = bands,
                 equalizerPresets = presets,
                 currentPresetIndex = eq.currentPreset
@@ -267,6 +285,55 @@ class AudioEffectsManager {
                 // Not supported
             }
         }
+
+        refreshAttachedEffectMetadata()
+    }
+
+    /**
+     * Inspects runtime metadata (`id`, `descriptor`, `enabled`, `hasControl`) for a single [AudioEffect].
+     */
+    fun getEffectRuntimeInfo(effect: AudioEffect?): EffectRuntimeInfo? {
+        if (effect == null) return null
+        return try {
+            val desc = effect.descriptor
+            EffectRuntimeInfo(
+                effectId = effect.id,
+                descriptor = EffectDescriptor(
+                    type = desc.type?.toString() ?: "",
+                    uuid = desc.uuid?.toString() ?: "",
+                    connectMode = desc.connectMode ?: "",
+                    name = desc.name ?: "Unknown Effect",
+                    implementor = desc.implementor ?: "OEM"
+                ),
+                enabled = effect.enabled,
+                hasControl = effect.hasControl()
+            )
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Refreshes runtime metadata for all currently attached [AudioEffect] instances.
+     */
+    fun refreshAttachedEffectMetadata() {
+        val attached = listOfNotNull(
+            echoCanceler,
+            noiseSuppressor,
+            gainControl,
+            equalizer,
+            bassBoost,
+            virtualizer,
+            loudnessEnhancer,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) dynamicsProcessing else null
+        ).mapNotNull { getEffectRuntimeInfo(it) }
+
+        _effectsState.value = _effectsState.value.copy(
+            attachedEffectsInfo = attached,
+            hasEqualizerControl = equalizer?.let {
+                try { it.hasControl() } catch (e: Exception) { false }
+            } ?: false
+        )
     }
 
     fun setAecEnabled(enabled: Boolean) {
@@ -373,5 +440,64 @@ class AudioEffectsManager {
         virtualizer = null
         loudnessEnhancer = null
         dynamicsProcessing = null
+        _effectsState.value = _effectsState.value.copy(
+            attachedEffectsInfo = emptyList(),
+            hasEqualizerControl = false
+        )
+    }
+
+    companion object {
+        /**
+         * Maps an [AudioEffect] type UUID string to a human-readable effect category.
+         */
+        fun classifyEffectType(typeUuid: String): String {
+            val normalized = typeUuid.lowercase()
+            return when {
+                normalized == AudioEffect.EFFECT_TYPE_AEC.toString() -> "Acoustic Echo Canceler"
+                normalized == AudioEffect.EFFECT_TYPE_AGC.toString() -> "Automatic Gain Control"
+                normalized == AudioEffect.EFFECT_TYPE_NS.toString() -> "Noise Suppressor"
+                normalized == AudioEffect.EFFECT_TYPE_EQUALIZER.toString() -> "Equalizer"
+                normalized == AudioEffect.EFFECT_TYPE_BASS_BOOST.toString() -> "Bass Boost"
+                normalized == AudioEffect.EFFECT_TYPE_VIRTUALIZER.toString() -> "Virtualizer"
+                normalized == AudioEffect.EFFECT_TYPE_LOUDNESS_ENHANCER.toString() -> "Loudness Enhancer"
+                normalized == AudioEffect.EFFECT_TYPE_ENV_REVERB.toString() -> "Environmental Reverb"
+                normalized == AudioEffect.EFFECT_TYPE_PRESET_REVERB.toString() -> "Preset Reverb"
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                    normalized == AudioEffect.EFFECT_TYPE_DYNAMICS_PROCESSING.toString() -> "Dynamics Processing"
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    normalized == AudioEffect.EFFECT_TYPE_HAPTIC_GENERATOR.toString() -> "Haptic Generator"
+                else -> "Custom Effect ($typeUuid)"
+            }
+        }
+
+        /**
+         * Maps an [AudioEffect] connect mode constant to a readable label.
+         */
+        fun classifyConnectMode(connectMode: String): String {
+            return when (connectMode) {
+                AudioEffect.EFFECT_INSERT -> "Insert"
+                AudioEffect.EFFECT_AUXILIARY -> "Auxiliary"
+                AudioEffect.EFFECT_PRE_PROCESSING -> "Pre-Processing"
+                AudioEffect.EFFECT_POST_PROCESSING -> "Post-Processing"
+                else -> connectMode.ifBlank { "Unknown" }
+            }
+        }
+
+        /**
+         * Translates an [AudioEffect] status code to a diagnostic string.
+         */
+        fun formatEffectStatus(statusCode: Int): String {
+            return when (statusCode) {
+                AudioEffect.SUCCESS -> "SUCCESS"
+                AudioEffect.ALREADY_EXISTS -> "ALREADY_EXISTS"
+                AudioEffect.ERROR_NO_INIT -> "ERROR_NO_INIT"
+                AudioEffect.ERROR_BAD_VALUE -> "ERROR_BAD_VALUE"
+                AudioEffect.ERROR_INVALID_OPERATION -> "ERROR_INVALID_OPERATION"
+                AudioEffect.ERROR_NO_MEMORY -> "ERROR_NO_MEMORY"
+                AudioEffect.ERROR_DEAD_OBJECT -> "ERROR_DEAD_OBJECT"
+                AudioEffect.ERROR -> "ERROR"
+                else -> "UNKNOWN ($statusCode)"
+            }
+        }
     }
 }
