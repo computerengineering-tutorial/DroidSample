@@ -64,6 +64,9 @@ import com.example.droidsample.media.ScreenRecorderManager.ScreenConfig
 import com.example.droidsample.media.ScreenRecorderManager.ScreenRecordState
 import java.util.Locale
 
+/**
+ * Screen recording studio using `MediaProjection` with configurable resolution, frame rate, bitrate, and audio capture.
+ */
 @Composable
 fun ScreenCaptureView(
     modifier: Modifier = Modifier

@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.UUID
 
+/** Manages a local BLE GATT server and peripheral advertising, handling client read/write/descriptor requests. */
 class BleGattServerManager(private val context: Context) {
 
     companion object {

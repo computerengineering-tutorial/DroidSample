@@ -56,10 +56,16 @@ import com.example.droidsample.media.MediaCodecInspector.CodecSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/**
+ * Filter categories for narrowing down device media codecs in [CodecCapabilityBrowserView].
+ */
 enum class CodecFilter {
     ALL, ENCODERS, DECODERS, HARDWARE, SOFTWARE, VIDEO, AUDIO
 }
 
+/**
+ * Browser for inspecting device `MediaCodec` capabilities, overview statistics, search, and category filters.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CodecCapabilityBrowserView(
@@ -406,6 +412,9 @@ fun CodecCapabilityBrowserView(
     }
 }
 
+/**
+ * Centered label-and-value column used to display a single codec overview statistic.
+ */
 @Composable
 private fun StatItem(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {

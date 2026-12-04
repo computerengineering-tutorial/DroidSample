@@ -61,6 +61,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.cos
 import kotlin.math.sin
 
+/**
+ * Displays a 3D compass, orientation angles (azimuth, pitch, roll), magnetic field strength,
+ * and proximity sensor status using live data from [PositionSensorManager].
+ */
 @Composable
 fun Compass3DView(
     samplingDelay: SamplingDelay,
@@ -369,6 +373,9 @@ fun Compass3DView(
     }
 }
 
+/**
+ * Displays a color-coded pill badge indicating the current sensor calibration accuracy level.
+ */
 @Composable
 private fun AccuracyBadge(accuracy: Int) {
     val (text, color) = when (accuracy) {
@@ -403,6 +410,9 @@ private fun AccuracyBadge(accuracy: Int) {
     }
 }
 
+/**
+ * Converts an azimuth angle in degrees to a human-readable cardinal or intercardinal direction label.
+ */
 private fun getCardinalDirection(deg: Float): String {
     val normalized = (deg % 360f + 360f) % 360f
     return when {

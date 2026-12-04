@@ -26,6 +26,10 @@ import com.example.droidsample.sms.SimSubscription
 import com.example.droidsample.sms.SmsDispatchRecord
 import com.example.droidsample.sms.SmsSenderHelper
 
+/**
+ * Composable screen for composing and dispatching SMS messages with SIM selection,
+ * encoding/segment calculation, and a dispatch history list.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmsComposerView(
@@ -411,6 +415,10 @@ fun SmsComposerView(
     }
 }
 
+/**
+ * Card displaying a single dispatched SMS record with recipient, segment count, message preview,
+ * and sent/delivery statuses.
+ */
 @Composable
 fun DispatchRecordItem(record: SmsDispatchRecord) {
     Card(

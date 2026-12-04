@@ -72,6 +72,9 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
+/**
+ * Media file inspector supporting file picking, metadata inspection, playback, thumbnail extraction, and audio demuxing.
+ */
 @Composable
 fun MediaInspectorView(
     modifier: Modifier = Modifier
@@ -486,6 +489,9 @@ fun MediaInspectorView(
     }
 }
 
+/**
+ * Two-column row displaying a metadata label and its corresponding value.
+ */
 @Composable
 private fun MetadataRow(key: String, value: String) {
     Row(

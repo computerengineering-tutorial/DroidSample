@@ -23,6 +23,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Displays a tabbed browser for querying, inserting, inspecting, and deleting MediaStore
+ * images, audio, and video items.
+ */
 @Composable
 fun MediaStoreBrowserView(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -231,6 +235,10 @@ fun MediaStoreBrowserView(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Displays a card row for a [MediaItem] with its type icon, metadata summary, click action,
+ * and delete button.
+ */
 @Composable
 private fun MediaItemRow(
     item: MediaItem,
@@ -299,6 +307,9 @@ private fun MediaItemRow(
     }
 }
 
+/**
+ * Formats a duration in milliseconds [ms] as a `MM:SS` string.
+ */
 private fun formatDuration(ms: Long): String {
     val totalSec = ms / 1000
     val min = totalSec / 60

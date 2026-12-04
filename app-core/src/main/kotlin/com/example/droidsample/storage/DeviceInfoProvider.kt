@@ -11,6 +11,9 @@ import android.os.Environment
 import android.os.StatFs
 import android.view.WindowManager
 
+/**
+ * Device build metadata including manufacturer, model, OS release, SDK level, and security patch.
+ */
 data class BuildInfo(
     val manufacturer: String,
     val model: String,
@@ -24,12 +27,18 @@ data class BuildInfo(
     val securityPatch: String
 )
 
+/**
+ * CPU hardware details including supported ABIs, core count, and system architecture.
+ */
 data class CpuInfo(
     val supportedAbis: List<String>,
     val coreCount: Int,
     val architecture: String
 )
 
+/**
+ * System RAM usage metrics including total, available, used, and low-memory threshold bytes.
+ */
 data class RamInfo(
     val totalMemBytes: Long,
     val availableMemBytes: Long,
@@ -39,6 +48,9 @@ data class RamInfo(
     val usedPercentage: Double
 )
 
+/**
+ * Internal storage capacity metrics including total, available, and used bytes and percentages.
+ */
 data class StorageCapacityInfo(
     val totalBytes: Long,
     val availableBytes: Long,
@@ -47,6 +59,9 @@ data class StorageCapacityInfo(
     val usedPercentage: Double
 )
 
+/**
+ * Screen display characteristics including pixel dimensions, density, refresh rate, and HDR support.
+ */
 data class DisplayInfo(
     val widthPx: Int,
     val heightPx: Int,
@@ -57,6 +72,9 @@ data class DisplayInfo(
     val hdrCapabilities: List<String>
 )
 
+/**
+ * Battery status metrics including charge percentage, charging state, health, temperature, and voltage.
+ */
 data class BatteryInfo(
     val percentage: Int,
     val isCharging: Boolean,
@@ -66,6 +84,9 @@ data class BatteryInfo(
     val voltageMv: Int
 )
 
+/**
+ * Aggregated device specification sheet combining build, CPU, RAM, storage, display, and battery info.
+ */
 data class DeviceSpecSheet(
     val buildInfo: BuildInfo,
     val cpuInfo: CpuInfo,

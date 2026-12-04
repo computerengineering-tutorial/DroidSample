@@ -378,6 +378,9 @@ fun PingBenchmarkView(
     }
 }
 
+/**
+ * Displays a centered label-value statistic pair for ping benchmark results.
+ */
 @Composable
 private fun StatItem(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {

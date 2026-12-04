@@ -36,6 +36,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
+/**
+ * Native NDK Camera2 viewfinder and capture UI bridged via [CameraNdkBridge].
+ */
 @Composable
 fun CameraNdkView(
     modifier: Modifier = Modifier

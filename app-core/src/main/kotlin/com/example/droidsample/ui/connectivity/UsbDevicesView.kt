@@ -59,6 +59,7 @@ import com.example.droidsample.connectivity.UsbEndpointSpec
 import com.example.droidsample.connectivity.UsbHostManager
 import com.example.droidsample.connectivity.UsbInterfaceSpec
 
+/** Displays the USB Host inspector with attached device count, activity logs, and expandable device cards. */
 @Composable
 fun UsbDevicesView(
     usbManager: UsbHostManager,
@@ -205,6 +206,7 @@ fun UsbDevicesView(
     }
 }
 
+/** Renders a card for an attached USB [deviceItem] showing VID/PID, permission status, metadata, and expandable interfaces. */
 @Composable
 fun UsbDeviceCard(
     deviceItem: UsbDeviceItem,
@@ -329,6 +331,7 @@ fun UsbDeviceCard(
     }
 }
 
+/** Displays a USB interface card with its class/subclass/protocol identifiers and constituent endpoints. */
 @Composable
 fun UsbInterfaceCard(
     iface: UsbInterfaceSpec,
@@ -369,6 +372,7 @@ fun UsbInterfaceCard(
     }
 }
 
+/** Displays a USB [endpoint] row with direction badge, transfer kind, packet size, and a bulk transfer test button when authorized. */
 @Composable
 fun UsbEndpointItem(
     endpoint: UsbEndpointSpec,

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/** Represents the operational state of the local Bluetooth adapter. */
 enum class BluetoothAdapterStatus {
     UNAVAILABLE,
     OFF,
@@ -23,6 +24,7 @@ enum class BluetoothAdapterStatus {
     TURNING_OFF
 }
 
+/** Represents the pairing (bond) state of a remote Bluetooth device. */
 enum class DeviceBondStatus {
     NONE,
     BONDING,
@@ -37,6 +39,7 @@ enum class DeviceBondStatus {
     }
 }
 
+/** Classifies a Bluetooth device by its supported radio transport (Classic, LE, or Dual). */
 enum class BluetoothDeviceKind {
     CLASSIC,
     LE,
@@ -53,6 +56,7 @@ enum class BluetoothDeviceKind {
     }
 }
 
+/** Metadata for a paired or discovered Classic Bluetooth device. */
 data class ClassicDeviceInfo(
     val name: String,
     val address: String,
@@ -63,6 +67,7 @@ data class ClassicDeviceInfo(
     val rawDevice: BluetoothDevice? = null
 )
 
+/** Manages Classic Bluetooth adapter state, device discovery, and paired devices via [BroadcastReceiver] and [StateFlow]s. */
 class BluetoothClassicManager(private val context: Context) {
 
     private val bluetoothManager: BluetoothManager? =

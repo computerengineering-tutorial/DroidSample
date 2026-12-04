@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
+/**
+ * ViewModel for [MainScreen] exposing repository data as a [StateFlow] of [MainScreenUiState].
+ */
 class MainScreenViewModel(dataRepository: DataRepository) : ViewModel() {
   val uiState: StateFlow<MainScreenUiState> =
     dataRepository.data
@@ -18,6 +21,9 @@ class MainScreenViewModel(dataRepository: DataRepository) : ViewModel() {
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MainScreenUiState.Loading)
 }
 
+/**
+ * UI state hierarchy representing loading, error, and loaded data states for [MainScreen].
+ */
 sealed interface MainScreenUiState {
   object Loading : MainScreenUiState
 

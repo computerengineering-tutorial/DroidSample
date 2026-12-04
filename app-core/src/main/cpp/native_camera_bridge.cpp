@@ -5,6 +5,12 @@
 
 static JavaVM* gJvm = nullptr;
 
+/**
+ * @brief Caches the global JavaVM pointer when the native library is loaded.
+ * @param vm Pointer to the JavaVM instance.
+ * @param reserved Reserved pointer (unused).
+ * @return Required JNI version (JNI_VERSION_1_6).
+ */
 jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     gJvm = vm;
     return JNI_VERSION_1_6;
@@ -12,6 +18,10 @@ jint JNI_OnLoad(JavaVM* vm, void* reserved) {
 
 extern "C" {
 
+/**
+ * @brief Ensures the global JavaVM pointer is initialized from the calling JNIEnv.
+ * @return JNI_TRUE.
+ */
 JNIEXPORT jboolean JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeInit(JNIEnv* env, jobject thiz) {
     if (!gJvm) {
@@ -20,6 +30,10 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeInit(JNIEnv* env, jobj
     return JNI_TRUE;
 }
 
+/**
+ * @brief Allocates and initializes a native CameraEngine, wiring availability callbacks back to Kotlin.
+ * @return Native pointer handle to the created CameraEngine, or 0 on failure.
+ */
 JNIEXPORT jlong JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeCreateEngine(JNIEnv* env, jobject thiz) {
     if (!gJvm) {
@@ -69,6 +83,10 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeCreateEngine(JNIEnv* e
     return reinterpret_cast<jlong>(engine);
 }
 
+/**
+ * @brief Shuts down and destroys the native CameraEngine associated with the given handle.
+ * @param handle Native CameraEngine pointer handle.
+ */
 JNIEXPORT void JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeDestroyEngine(JNIEnv* env, jobject thiz, jlong handle) {
     auto* engine = reinterpret_cast<CameraEngine*>(handle);
@@ -79,6 +97,11 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeDestroyEngine(JNIEnv* 
     }
 }
 
+/**
+ * @brief Returns the list of available camera IDs as a Java String array.
+ * @param handle Native CameraEngine pointer handle.
+ * @return Java String array of camera IDs.
+ */
 JNIEXPORT jobjectArray JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeGetCameraIdList(JNIEnv* env, jobject thiz, jlong handle) {
     auto* engine = reinterpret_cast<CameraEngine*>(handle);
@@ -98,6 +121,13 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeGetCameraIdList(JNIEnv
     return array;
 }
 
+/**
+ * @brief Queries NDK camera characteristics for a camera ID and populates fields on a Java holder object.
+ * @param handle Native CameraEngine pointer handle.
+ * @param jCameraId Target camera ID string.
+ * @param jHolder Java metadata holder object whose fields are populated.
+ * @return JNI_TRUE if characteristics were populated, JNI_FALSE otherwise.
+ */
 JNIEXPORT jboolean JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativePopulateCharacteristics(
         JNIEnv* env, jobject thiz, jlong handle, jstring jCameraId, jobject jHolder) {
@@ -256,6 +286,12 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativePopulateCharacteristic
     return JNI_TRUE;
 }
 
+/**
+ * @brief Opens the specified camera device on the native CameraEngine.
+ * @param handle Native CameraEngine pointer handle.
+ * @param jCameraId Target camera ID string.
+ * @return JNI_TRUE if opened successfully, JNI_FALSE otherwise.
+ */
 JNIEXPORT jboolean JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeOpenCamera(
         JNIEnv* env, jobject thiz, jlong handle, jstring jCameraId) {
@@ -268,6 +304,14 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeOpenCamera(
     return result ? JNI_TRUE : JNI_FALSE;
 }
 
+/**
+ * @brief Converts a Java Surface into an ANativeWindow and sets it as the preview surface.
+ * @param handle Native CameraEngine pointer handle.
+ * @param jSurface Android Surface object for preview output.
+ * @param width Preview width in pixels.
+ * @param height Preview height in pixels.
+ * @return JNI_TRUE if the preview surface was configured, JNI_FALSE otherwise.
+ */
 JNIEXPORT jboolean JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeSetPreviewSurface(
         JNIEnv* env, jobject thiz, jlong handle, jobject jSurface, jint width, jint height) {
@@ -284,6 +328,15 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeSetPreviewSurface(
     return engine->SetPreviewSurface(window, width, height) ? JNI_TRUE : JNI_FALSE;
 }
 
+/**
+ * @brief Creates a native capture session with preview, YUV analysis, and still capture dimensions.
+ * @param handle Native CameraEngine pointer handle.
+ * @param previewW Preview width in pixels.
+ * @param previewH Preview height in pixels.
+ * @param capW Still capture width in pixels.
+ * @param capH Still capture height in pixels.
+ * @return JNI_TRUE if the session was created, JNI_FALSE otherwise.
+ */
 JNIEXPORT jboolean JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeCreateSession(
         JNIEnv* env, jobject thiz, jlong handle, jint previewW, jint previewH, jint capW, jint capH) {
@@ -292,6 +345,11 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeCreateSession(
     return engine->CreateCaptureSession(previewW, previewH, capW, capH) ? JNI_TRUE : JNI_FALSE;
 }
 
+/**
+ * @brief Starts the repeating preview capture stream on the native CameraEngine.
+ * @param handle Native CameraEngine pointer handle.
+ * @return JNI_TRUE if streaming started, JNI_FALSE otherwise.
+ */
 JNIEXPORT jboolean JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeStartStreaming(
         JNIEnv* env, jobject thiz, jlong handle) {
@@ -300,6 +358,11 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeStartStreaming(
     return engine->StartStreaming() ? JNI_TRUE : JNI_FALSE;
 }
 
+/**
+ * @brief Stops the repeating preview capture stream on the native CameraEngine.
+ * @param handle Native CameraEngine pointer handle.
+ * @return JNI_TRUE if stopped, JNI_FALSE if handle is invalid.
+ */
 JNIEXPORT jboolean JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeStopStreaming(
         JNIEnv* env, jobject thiz, jlong handle) {
@@ -308,6 +371,11 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeStopStreaming(
     return engine->StopStreaming() ? JNI_TRUE : JNI_FALSE;
 }
 
+/**
+ * @brief Forwards 3A, exposure, focus, zoom, stabilization, and ISP control settings to CameraEngine::UpdateControls.
+ * @param handle Native CameraEngine pointer handle.
+ * @return JNI_TRUE if controls were updated, JNI_FALSE otherwise.
+ */
 JNIEXPORT jboolean JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeUpdateControls(
         JNIEnv* env, jobject thiz, jlong handle,
@@ -339,6 +407,12 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeUpdateControls(
     return engine->UpdateControls(settings) ? JNI_TRUE : JNI_FALSE;
 }
 
+/**
+ * @brief Triggers or cancels an autofocus scan on the native CameraEngine.
+ * @param handle Native CameraEngine pointer handle.
+ * @param cancel JNI_TRUE to cancel AF, JNI_FALSE to start AF.
+ * @return JNI_TRUE if the trigger succeeded, JNI_FALSE otherwise.
+ */
 JNIEXPORT jboolean JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeTriggerAf(
         JNIEnv* env, jobject thiz, jlong handle, jboolean cancel) {
@@ -347,6 +421,11 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeTriggerAf(
     return engine->TriggerAf(cancel == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
 }
 
+/**
+ * @brief Submits a still capture request on the native CameraEngine.
+ * @param handle Native CameraEngine pointer handle.
+ * @return JNI_TRUE if the still capture was submitted, JNI_FALSE otherwise.
+ */
 JNIEXPORT jboolean JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeCaptureStill(
         JNIEnv* env, jobject thiz, jlong handle) {
@@ -355,6 +434,13 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeCaptureStill(
     return engine->CaptureStill() ? JNI_TRUE : JNI_FALSE;
 }
 
+/**
+ * @brief Enables or disables torch mode for the given camera ID.
+ * @param handle Native CameraEngine pointer handle.
+ * @param jCameraId Target camera ID string.
+ * @param enabled JNI_TRUE to enable torch, JNI_FALSE to disable.
+ * @return JNI_TRUE if torch mode was updated, JNI_FALSE otherwise.
+ */
 JNIEXPORT jboolean JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeSetTorchMode(
         JNIEnv* env, jobject thiz, jlong handle, jstring jCameraId, jboolean enabled) {
@@ -367,6 +453,11 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeSetTorchMode(
     return result ? JNI_TRUE : JNI_FALSE;
 }
 
+/**
+ * @brief Copies the latest captured JPEG image bytes into a new Java byte array.
+ * @param handle Native CameraEngine pointer handle.
+ * @return Java byte array containing JPEG data, or nullptr if unavailable.
+ */
 JNIEXPORT jbyteArray JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeGetLatestCapturedImage(
         JNIEnv* env, jobject thiz, jlong handle) {
@@ -383,6 +474,11 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeGetLatestCapturedImage
     return array;
 }
 
+/**
+ * @brief Returns capture statistics (frameCount, fps, lastTimestampNs, droppedFrames, exposureNs, iso) as a 6-element double array.
+ * @param handle Native CameraEngine pointer handle.
+ * @return Java double array of capture statistics, or nullptr if handle is invalid.
+ */
 JNIEXPORT jdoubleArray JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeGetCaptureStats(
         JNIEnv* env, jobject thiz, jlong handle) {
@@ -406,6 +502,11 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeGetCaptureStats(
     return array;
 }
 
+/**
+ * @brief Returns the 64-bin normalized luminance histogram as a Java float array.
+ * @param handle Native CameraEngine pointer handle.
+ * @return Java float array of histogram bins, or nullptr if empty or invalid handle.
+ */
 JNIEXPORT jfloatArray JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeGetLuminanceHistogram(
         JNIEnv* env, jobject thiz, jlong handle) {
@@ -422,6 +523,11 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeGetLuminanceHistogram(
     return array;
 }
 
+/**
+ * @brief Returns detected face bounding boxes and scores packed as [left, top, right, bottom, score, ...] in a Java int array.
+ * @param handle Native CameraEngine pointer handle.
+ * @return Java int array of flattened face rectangles, or nullptr if handle is invalid.
+ */
 JNIEXPORT jintArray JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeGetFaceRectangles(
         JNIEnv* env, jobject thiz, jlong handle) {
@@ -446,6 +552,10 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeGetFaceRectangles(
     return array;
 }
 
+/**
+ * @brief Closes the active camera device and releases session resources on the native CameraEngine.
+ * @param handle Native CameraEngine pointer handle.
+ */
 JNIEXPORT void JNICALL
 Java_com_example_droidsample_camera_CameraNdkBridge_nativeCloseCamera(
         JNIEnv* env, jobject thiz, jlong handle) {

@@ -54,6 +54,10 @@ import com.example.droidsample.audio.MediaAudioRecorder
 import java.io.File
 import java.util.Locale
 
+/**
+ * Displays recording status, peak level meter, configuration controls, and playback actions for
+ * [MediaAudioRecorder].
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaRecorderView(
@@ -356,6 +360,9 @@ fun MediaRecorderView(
     }
 }
 
+/**
+ * Dropdown selector for choosing a [MediaRecorder.AudioSource] input source.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SourceDropdown(selected: Int, onSelected: (Int) -> Unit) {
@@ -402,6 +409,9 @@ private fun SourceDropdown(selected: Int, onSelected: (Int) -> Unit) {
     }
 }
 
+/**
+ * Dropdown selector for choosing a [MediaRecorder.OutputFormat] container format.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FormatDropdown(selected: Int, onSelected: (Int) -> Unit) {
@@ -447,6 +457,9 @@ private fun FormatDropdown(selected: Int, onSelected: (Int) -> Unit) {
     }
 }
 
+/**
+ * Dropdown selector for choosing a [MediaRecorder.AudioEncoder] codec.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EncoderDropdown(selected: Int, onSelected: (Int) -> Unit) {

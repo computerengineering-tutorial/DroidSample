@@ -41,6 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 
+/**
+ * Top-level calling feature screen with telecom permission prompt and tabs for Dialer, Call Log, Screening, and VoIP.
+ */
 @Composable
 fun CallingScreen(
     modifier: Modifier = Modifier

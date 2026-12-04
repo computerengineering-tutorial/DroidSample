@@ -58,6 +58,7 @@ import com.example.droidsample.connectivity.BleDiscoveredDevice
 import com.example.droidsample.connectivity.BleScanMode
 import com.example.droidsample.connectivity.BleScannerManager
 
+/** Displays the BLE scanner UI with name/MAC filtering, scan mode selection, and discovered peripheral cards. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BleScannerView(
@@ -220,6 +221,7 @@ fun BleScannerView(
     }
 }
 
+/** Renders a card for a discovered BLE device showing its name, MAC address, RSSI meter, advertisement details, and a GATT connect button. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BleDeviceCard(
@@ -319,6 +321,7 @@ fun BleDeviceCard(
     }
 }
 
+/** Displays a color-coded signal strength bar and quality label for the given [rssi] value in dBm. */
 @Composable
 fun RssiSignalMeter(rssi: Int, modifier: Modifier = Modifier) {
     val (color, label) = when {

@@ -34,6 +34,10 @@ import com.example.droidsample.audio.AudioRoutingManager
 import com.example.droidsample.audio.MicrophoneCharacteristicsManager
 import java.util.Locale
 
+/**
+ * Displays audio routing controls for communication devices, speakerphone and Bluetooth SCO
+ * toggles, audio focus management, connected input/output devices, and microphone characteristics.
+ */
 @Composable
 fun AudioRoutingView(
     routingManager: AudioRoutingManager,
@@ -306,6 +310,9 @@ fun AudioRoutingView(
     }
 }
 
+/**
+ * Returns a human-readable label for the given [AudioManager] audio focus [state] constant.
+ */
 private fun getFocusStateName(state: Int): String {
     return when (state) {
         AudioManager.AUDIOFOCUS_NONE -> "None"

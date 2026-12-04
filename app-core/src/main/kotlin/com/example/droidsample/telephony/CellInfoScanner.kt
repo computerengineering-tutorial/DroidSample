@@ -96,6 +96,9 @@ data class CellScanResult(
  * Parses 5G NR, 4G LTE, 3G WCDMA, and 2G GSM cell identities and signal parameters.
  */
 @Suppress("DEPRECATION")
+/**
+ * Scans visible and serving cellular base stations across 5G NR, 4G LTE, 3G WCDMA, and 2G GSM.
+ */
 class CellInfoScanner(private val context: Context) {
 
     private val telephonyManager: TelephonyManager? by lazy {

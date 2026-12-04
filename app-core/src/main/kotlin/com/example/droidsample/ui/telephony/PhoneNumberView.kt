@@ -50,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.telephony.FormattedNumberResult
 import com.example.droidsample.telephony.PhoneNumberHelper
 
+/**
+ * Displays the device's line 1 phone number, an interactive multi-format phone number formatter, and a loose/strict number comparison tool.
+ */
 @Suppress("DEPRECATION")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -311,6 +314,9 @@ fun PhoneNumberView(
     }
 }
 
+/**
+ * Displays a labeled formatted phone number value with a copy-to-clipboard action button.
+ */
 @Suppress("DEPRECATION")
 @Composable
 private fun NumberFormatRow(
@@ -354,6 +360,9 @@ private fun NumberFormatRow(
     }
 }
 
+/**
+ * Badge indicating whether two compared phone numbers match or differ.
+ */
 @Composable
 private fun MatchBadge(isMatch: Boolean) {
     Surface(

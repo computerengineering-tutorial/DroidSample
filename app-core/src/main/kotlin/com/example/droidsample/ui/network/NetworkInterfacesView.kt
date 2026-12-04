@@ -106,6 +106,9 @@ fun NetworkInterfacesView(
     }
 }
 
+/**
+ * Card displaying details for a single network interface adapter, including up/down status, flags, MTU, MAC address, and assigned IPs.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdapterCard(adapter: NetworkAdapterInfo) {
@@ -244,6 +247,9 @@ private fun AdapterCard(adapter: NetworkAdapterInfo) {
     }
 }
 
+/**
+ * Returns a Material icon corresponding to the network interface [name] prefix (e.g., `wlan`, `rmnet`, `tun`, `eth`, `lo`).
+ */
 private fun getAdapterIcon(name: String): ImageVector {
     val lower = name.lowercase()
     return when {

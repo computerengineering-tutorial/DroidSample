@@ -72,6 +72,7 @@ import com.example.droidsample.connectivity.BluetoothClassicManager
 import com.example.droidsample.connectivity.CompanionDeviceHelper
 import com.example.droidsample.connectivity.UsbHostManager
 
+/** Top-level screen for the Device Connectivity Hub, managing runtime permissions and tabbed views for BLE, Classic BT, USB, and GATT Server/CDM. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConnectivityScreen(
@@ -200,6 +201,7 @@ fun ConnectivityScreen(
     }
 }
 
+/** Tab content for hosting a BLE GATT server/advertiser, sending notifications, and managing Companion Device Manager associations. */
 @Composable
 fun GattServerAndCompanionTab(
     serverManager: BleGattServerManager,
@@ -417,6 +419,7 @@ fun GattServerAndCompanionTab(
     }
 }
 
+/** Returns the runtime Bluetooth and location permissions required for the current Android SDK version. */
 private fun getRequiredPermissions(): Array<String> {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         arrayOf(
@@ -433,6 +436,7 @@ private fun getRequiredPermissions(): Array<String> {
     }
 }
 
+/** Checks whether all permissions returned by [getRequiredPermissions] are granted for [context]. */
 private fun checkAllPermissions(context: Context): Boolean {
     val perms = getRequiredPermissions()
     return perms.all {

@@ -23,6 +23,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 
+/**
+ * Detailed hardware and capability metadata extracted from [CameraCharacteristics] for a camera device.
+ */
 data class CameraDetailedMetadata(
     val cameraId: String,
     val facing: String,
@@ -111,6 +114,9 @@ fun extractCameraDetailedMetadata(cameraId: String, chars: CameraCharacteristics
     )
 }
 
+/**
+ * Diagnostics screen that inspects Camera2 hardware characteristics, CTS scorecards, and pipeline stages.
+ */
 @Composable
 fun CameraMetadataInspector(
     modifier: Modifier = Modifier
@@ -275,6 +281,9 @@ fun CameraMetadataInspector(
     }
 }
 
+/**
+ * Styled card container displaying a titled group of camera metadata entries.
+ */
 @Composable
 private fun MetadataCard(
     title: String,
@@ -293,6 +302,9 @@ private fun MetadataCard(
     }
 }
 
+/**
+ * Key-value row displaying a single camera metadata label and its formatted value.
+ */
 @Composable
 private fun MetadataRow(label: String, value: String) {
     Row(

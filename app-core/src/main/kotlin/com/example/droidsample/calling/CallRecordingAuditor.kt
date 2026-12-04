@@ -5,6 +5,9 @@ import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.os.Build
 
+/**
+ * Audit report summarizing device permissions, OS restrictions, and policy compliance for call recording.
+ */
 data class CallRecordingAuditReport(
     val androidSdkVersion: Int,
     val canRecordCellularCalls: Boolean,

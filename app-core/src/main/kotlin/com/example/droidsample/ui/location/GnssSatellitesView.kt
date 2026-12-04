@@ -51,6 +51,9 @@ import com.example.droidsample.location.GnssState
 import com.example.droidsample.location.GnssStatusManager
 import com.example.droidsample.location.SatelliteInfo
 
+/**
+ * Displays live GNSS engine status, constellation summaries, and tracked satellite details.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GnssSatellitesView(
@@ -144,6 +147,9 @@ fun GnssSatellitesView(
     }
 }
 
+/**
+ * Displays the GNSS engine active status, start/stop toggle, and key satellite metrics.
+ */
 @Composable
 private fun GnssOverviewHeader(
     state: GnssState,
@@ -218,6 +224,9 @@ private fun GnssOverviewHeader(
     }
 }
 
+/**
+ * Renders a centered label and monospace value metric column.
+ */
 @Composable
 private fun MetricPill(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -231,6 +240,9 @@ private fun MetricPill(label: String, value: String) {
     }
 }
 
+/**
+ * Displays a flow grid summarizing used vs. total satellites per GNSS constellation.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConstellationSummaryCard(state: GnssState) {
@@ -282,6 +294,9 @@ private fun ConstellationSummaryCard(state: GnssState) {
     }
 }
 
+/**
+ * Displays signal strength, constellation badge, and metadata for a single tracked satellite.
+ */
 @Composable
 private fun SatelliteCard(satellite: SatelliteInfo) {
     Card(
@@ -380,6 +395,9 @@ private fun SatelliteCard(satellite: SatelliteInfo) {
     }
 }
 
+/**
+ * Renders a compact badge tag for satellite metadata such as carrier frequency.
+ */
 @Composable
 private fun MetaTag(text: String) {
     Surface(
@@ -395,6 +413,9 @@ private fun MetaTag(text: String) {
     }
 }
 
+/**
+ * Returns a status color representing GNSS carrier-to-noise density (C/N0) signal strength.
+ */
 private fun getCn0Color(cn0: Float): Color {
     return when {
         cn0 >= 35f -> Color(0xFF2E7D32) // Strong green
@@ -403,6 +424,9 @@ private fun getCn0Color(cn0: Float): Color {
     }
 }
 
+/**
+ * Returns the badge color associated with the given GNSS constellation name.
+ */
 private fun getConstellationColor(name: String): Color {
     return when (name) {
         "GPS" -> Color(0xFF1565C0)

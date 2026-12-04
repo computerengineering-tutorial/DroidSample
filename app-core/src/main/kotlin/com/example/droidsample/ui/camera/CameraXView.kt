@@ -30,6 +30,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.droidsample.camera.*
 import java.io.File
 
+/**
+ * CameraX viewfinder and capture UI supporting extensions, concurrent cameras, and ML vision analysis.
+ */
 @SuppressLint("DefaultLocale")
 @Composable
 fun CameraXView(

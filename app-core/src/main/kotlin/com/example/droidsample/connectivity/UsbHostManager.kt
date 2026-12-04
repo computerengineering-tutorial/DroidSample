@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/** Data transfer direction of a USB endpoint relative to the host. */
 enum class UsbEndpointDirection {
     IN,
     OUT;
@@ -29,6 +30,7 @@ enum class UsbEndpointDirection {
     }
 }
 
+/** USB endpoint transfer type mapped from [UsbConstants]. */
 enum class UsbEndpointKind {
     BULK,
     INTERRUPT,
@@ -47,6 +49,7 @@ enum class UsbEndpointKind {
     }
 }
 
+/** Descriptor details for a single USB endpoint on an interface. */
 data class UsbEndpointSpec(
     val address: Int,
     val endpointNumber: Int,
@@ -56,6 +59,7 @@ data class UsbEndpointSpec(
     val interval: Int
 )
 
+/** Descriptor details for a USB interface and its associated endpoints. */
 data class UsbInterfaceSpec(
     val id: Int,
     val name: String?,
@@ -66,6 +70,7 @@ data class UsbInterfaceSpec(
     val endpoints: List<UsbEndpointSpec>
 )
 
+/** Snapshot of an attached USB device, including identifiers, permission status, and parsed interfaces. */
 data class UsbDeviceItem(
     val deviceId: Int,
     val deviceName: String,
@@ -86,6 +91,7 @@ data class UsbDeviceItem(
     val pidHex: String = "0x%04X".format(productId)
 }
 
+/** Manages USB Host mode device enumeration, permission requests, and attach/detach events via [UsbManager]. */
 class UsbHostManager(private val context: Context) {
 
     companion object {

@@ -302,6 +302,9 @@ data class ExifMetadata(
     val orientation: Int? = null
 )
 
+/**
+ * Helper for reading and writing EXIF photographic metadata and GPS tags on image files and streams.
+ */
 object CameraExifHelper {
 
     private const val TAG = "CameraExifHelper"

@@ -51,6 +51,10 @@ import androidx.compose.ui.unit.sp
 import com.example.droidsample.sensors.SensorCategory
 import com.example.droidsample.sensors.SensorMetadata
 
+/**
+ * Displays a searchable, category-filterable list of hardware sensors on the device with a
+ * detail dialog for inspecting sensor metadata.
+ */
 @Composable
 fun SensorCatalogView(
     sensors: List<SensorMetadata>,
@@ -158,6 +162,10 @@ fun SensorCatalogView(
     }
 }
 
+/**
+ * Card summarizing a single sensor's type, category, name, vendor, power usage, max range,
+ * and reporting mode.
+ */
 @Composable
 private fun SensorItemCard(
     sensor: SensorMetadata,
@@ -255,6 +263,9 @@ private fun SensorItemCard(
     }
 }
 
+/**
+ * Modal dialog presenting detailed hardware metadata and capabilities for a selected [SensorMetadata].
+ */
 @Composable
 private fun SensorDetailDialog(
     sensor: SensorMetadata,
@@ -306,6 +317,9 @@ private fun SensorDetailDialog(
     )
 }
 
+/**
+ * Renders a single key-value row inside [SensorDetailDialog].
+ */
 @Composable
 private fun DetailRow(label: String, value: String) {
     Row(

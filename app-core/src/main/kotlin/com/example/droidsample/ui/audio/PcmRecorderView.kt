@@ -59,6 +59,10 @@ import com.example.droidsample.audio.AudioAnalyzer
 import com.example.droidsample.audio.PcmAudioRecorder
 import java.util.Locale
 
+/**
+ * Displays live PCM audio visualizations (oscilloscope, VU meter, and frequency spectrum), stream
+ * configuration selectors, and recording/playback controls for [PcmAudioRecorder].
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PcmRecorderView(
@@ -305,6 +309,9 @@ fun PcmRecorderView(
     }
 }
 
+/**
+ * Renders a real-time waveform path from normalized [waveform] samples on a canvas.
+ */
 @Composable
 private fun OscilloscopeCanvas(waveform: FloatArray, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
@@ -343,6 +350,9 @@ private fun OscilloscopeCanvas(waveform: FloatArray, modifier: Modifier = Modifi
     }
 }
 
+/**
+ * Renders an animated horizontal VU meter bar from [rms] with a peak hold marker at [peakDb].
+ */
 @Composable
 private fun VuMeterCanvas(rms: Float, peakDb: Float, modifier: Modifier = Modifier) {
     val animatedRms by animateFloatAsState(targetValue = rms.coerceIn(0f, 1f), label = "vuRms")
@@ -381,6 +391,9 @@ private fun VuMeterCanvas(rms: Float, peakDb: Float, modifier: Modifier = Modifi
     }
 }
 
+/**
+ * Renders vertical gradient bars representing magnitude levels across [frequencyBands].
+ */
 @Composable
 private fun SpectrumBarsCanvas(frequencyBands: FloatArray, modifier: Modifier = Modifier) {
     val labels = listOf("Sub", "Bass", "LoMid", "Mid", "HiMid", "Pres", "Brill", "Ultra")
@@ -414,6 +427,9 @@ private fun SpectrumBarsCanvas(frequencyBands: FloatArray, modifier: Modifier = 
     }
 }
 
+/**
+ * Dropdown selector for choosing the PCM capture sample rate in Hz.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SampleRateDropdown(selected: Int, onSelected: (Int) -> Unit) {
@@ -449,6 +465,9 @@ private fun SampleRateDropdown(selected: Int, onSelected: (Int) -> Unit) {
     }
 }
 
+/**
+ * Dropdown selector for choosing the [AudioFormat] PCM sample encoding.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun EncodingDropdown(selected: Int, onSelected: (Int) -> Unit) {
@@ -489,6 +508,9 @@ private fun EncodingDropdown(selected: Int, onSelected: (Int) -> Unit) {
     }
 }
 
+/**
+ * Dropdown selector for choosing mono or stereo [AudioFormat] input channels.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChannelDropdown(selected: Int, onSelected: (Int) -> Unit) {

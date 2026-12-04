@@ -1475,6 +1475,9 @@ class GlShaderEffect(
  * of [CameraCharacteristics].
  */
 @OptIn(ExperimentalCamera2Interop::class)
+/**
+ * Bridges CameraX and Camera2 APIs for raw [CaptureRequest] options and [CameraCharacteristics] queries.
+ */
 object CameraXCamera2InteropHelper {
 
     private const val TAG = "Camera2InteropHelper"

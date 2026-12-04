@@ -49,6 +49,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Tabs available in [TelephonyScreen] for inspecting SIMs, cellular signal, phone numbers, and security audits.
+ */
 enum class TelephonyTab(val title: String) {
     SIM_CARDS("SIM Cards"),
     CELLULAR_SIGNAL("Cellular & Towers"),
@@ -56,6 +59,9 @@ enum class TelephonyTab(val title: String) {
     SECURITY_AUDIT("Security Audit")
 }
 
+/**
+ * Top-level tabbed screen for inspecting SIM subscriptions, cellular signal and cell towers, phone number formatting, and telephony security audits.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TelephonyScreen(

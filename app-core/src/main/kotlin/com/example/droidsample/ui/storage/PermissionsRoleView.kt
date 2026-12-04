@@ -24,6 +24,10 @@ import com.example.droidsample.storage.PermissionRoleManager
 import com.example.droidsample.storage.RoleItem
 import com.example.droidsample.storage.SpecialAccessItem
 
+/**
+ * Displays biometric authentication status, runtime permissions, special app access, and system
+ * roles with interactive request actions.
+ */
 @Composable
 fun PermissionsRoleView(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -215,6 +219,9 @@ fun PermissionsRoleView(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Displays a card row for a runtime [PermissionItem] showing its granted state or an allow button.
+ */
 @Composable
 private fun PermissionItemRow(item: PermissionItem, onRequest: () -> Unit) {
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
@@ -245,6 +252,9 @@ private fun PermissionItemRow(item: PermissionItem, onRequest: () -> Unit) {
     }
 }
 
+/**
+ * Displays a row for a [SpecialAccessItem] showing its allowed state or an enable button.
+ */
 @Composable
 private fun SpecialAccessRow(item: SpecialAccessItem, onRequest: () -> Unit) {
     Row(
@@ -273,6 +283,9 @@ private fun SpecialAccessRow(item: SpecialAccessItem, onRequest: () -> Unit) {
     }
 }
 
+/**
+ * Displays a row for a system [RoleItem] showing whether it is held, requestable, or unavailable.
+ */
 @Composable
 private fun RoleRow(role: RoleItem, onRequest: () -> Unit) {
     Row(

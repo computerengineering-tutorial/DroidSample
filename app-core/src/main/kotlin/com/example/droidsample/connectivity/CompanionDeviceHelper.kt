@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.update
 import java.util.UUID
 import java.util.regex.Pattern
 
+/** Represents a companion device association registered with Android's [CompanionDeviceManager]. */
 data class CompanionAssociation(
     val id: Int,
     val deviceAddress: String,
@@ -26,6 +27,7 @@ data class CompanionAssociation(
     val isSelfManaged: Boolean = false
 )
 
+/** Wraps [CompanionDeviceManager] to list existing associations and launch Classic Bluetooth or BLE association requests. */
 class CompanionDeviceHelper(private val context: Context) {
 
     private val companionManager: CompanionDeviceManager? =

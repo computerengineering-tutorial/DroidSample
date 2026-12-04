@@ -52,6 +52,10 @@ import com.example.droidsample.sensors.EnvironmentalSensorManager
 import com.example.droidsample.sensors.SamplingDelay
 import kotlinx.coroutines.flow.collectLatest
 
+/**
+ * Displays real-time ambient light, barometric pressure, temperature, and humidity readings
+ * from [EnvironmentalSensorManager].
+ */
 @Composable
 fun EnvironmentalSensorsView(
     samplingDelay: SamplingDelay,
@@ -152,6 +156,10 @@ fun EnvironmentalSensorsView(
     }
 }
 
+/**
+ * Card displaying an environmental sensor's current reading, status classification, availability
+ * badge, and a normalized progress bar between minimum and maximum bounds.
+ */
 @Composable
 private fun EnvironmentalGaugeCard(
     title: String,
@@ -252,6 +260,10 @@ private fun EnvironmentalGaugeCard(
     }
 }
 
+/**
+ * Compact card showing a secondary environmental sensor's title, reading, icon, and hardware
+ * availability status.
+ */
 @Composable
 private fun CompactEnvCard(
     title: String,
@@ -304,6 +316,9 @@ private fun CompactEnvCard(
     }
 }
 
+/**
+ * Classifies an ambient illuminance reading in lux into a descriptive lighting condition label.
+ */
 private fun classifyLux(lux: Float): String {
     return when {
         lux < 1f -> "Pitch Darkness"
@@ -316,6 +331,9 @@ private fun classifyLux(lux: Float): String {
     }
 }
 
+/**
+ * Classifies a barometric pressure reading in hPa into a descriptive weather condition label.
+ */
 private fun classifyPressure(hPa: Float): String {
     return when {
         hPa < 990f -> "Low Pressure (Stormy / Rain)"

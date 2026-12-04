@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.UUID
 
+/** Connection lifecycle states for a BLE GATT client. */
 enum class GattConnectionState {
     DISCONNECTED,
     CONNECTING,
@@ -24,6 +25,7 @@ enum class GattConnectionState {
     READY
 }
 
+/** Supported GATT characteristic property flags and their display labels. */
 enum class CharacteristicProperty(val flag: Int, val label: String) {
     BROADCAST(BluetoothGattCharacteristic.PROPERTY_BROADCAST, "Broadcast"),
     READ(BluetoothGattCharacteristic.PROPERTY_READ, "Read"),
@@ -40,6 +42,7 @@ enum class CharacteristicProperty(val flag: Int, val label: String) {
     }
 }
 
+/** Snapshot of a discovered GATT characteristic, including its properties, descriptors, and latest value. */
 data class GattCharacteristicInfo(
     val uuid: UUID,
     val properties: List<CharacteristicProperty>,
@@ -85,12 +88,14 @@ data class GattCharacteristicInfo(
     }
 }
 
+/** Metadata for a discovered GATT service and its characteristics. */
 data class GattServiceInfo(
     val uuid: UUID,
     val isPrimary: Boolean,
     val characteristics: List<GattCharacteristicInfo>
 )
 
+/** Manages a BLE GATT client connection, service discovery, and characteristic I/O, exposing state via [StateFlow]s. */
 class BleGattClientManager(private val context: Context) {
 
     companion object {

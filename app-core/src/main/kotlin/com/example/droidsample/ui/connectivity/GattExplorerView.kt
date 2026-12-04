@@ -62,6 +62,7 @@ import com.example.droidsample.connectivity.GattConnectionState
 import com.example.droidsample.connectivity.GattServiceInfo
 import java.util.UUID
 
+/** Displays the GATT client explorer for inspecting connected peripheral services, characteristics, and transaction logs. */
 @Composable
 fun GattExplorerView(
     gattManager: BleGattClientManager,
@@ -242,6 +243,7 @@ fun GattExplorerView(
     }
 }
 
+/** Renders a color-coded status badge for the current [connectionState]. */
 @Composable
 fun GattStateBadge(connectionState: GattConnectionState) {
     val (color, label) = when (connectionState) {
@@ -266,6 +268,7 @@ fun GattStateBadge(connectionState: GattConnectionState) {
     }
 }
 
+/** Renders an expandable card for a GATT [service] listing its UUID, primary/secondary type, and characteristics. */
 @Composable
 fun GattServiceCard(
     service: GattServiceInfo,
@@ -333,6 +336,7 @@ fun GattServiceCard(
     }
 }
 
+/** Displays a GATT [characteristic] with its property chips, last read/notified hex and ASCII values, and read/write/notify actions. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GattCharacteristicItem(
@@ -473,6 +477,7 @@ fun GattCharacteristicItem(
     }
 }
 
+/** Shows a dialog for writing a text/ASCII or hex payload to the specified GATT [characteristic]. */
 @Composable
 fun GattWriteDialog(
     characteristic: GattCharacteristicInfo,
@@ -527,6 +532,7 @@ fun GattWriteDialog(
     )
 }
 
+/** Maps standard or custom echo [uuid] values to a human-readable name, falling back to the first 8 hex characters. */
 fun formatUuidToCommonName(uuid: UUID): String {
     val hex = uuid.toString().lowercase()
     return when {

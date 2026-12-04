@@ -67,6 +67,9 @@ import com.example.droidsample.calling.VoipCallManager
 import com.example.droidsample.calling.VoipState
 import kotlinx.coroutines.delay
 
+/**
+ * Self-managed VoIP call simulator displaying Telecom account registration, active call controls, and recording audit.
+ */
 @Composable
 fun VoipCallSimulatorView(
     modifier: Modifier = Modifier
@@ -243,6 +246,9 @@ fun VoipCallSimulatorView(
     }
 }
 
+/**
+ * In-call UI card for an [ActiveVoipCall] with answer/reject, hold, speakerphone, DTMF, and disconnect controls.
+ */
 @Composable
 private fun ActiveCallInterface(
     call: ActiveVoipCall,
@@ -416,6 +422,9 @@ private fun ActiveCallInterface(
     }
 }
 
+/**
+ * Card presenting the [CallRecordingAuditReport] on cellular call recording capabilities and recommended architecture.
+ */
 @Composable
 private fun CallRecordingAuditorCard(audit: CallRecordingAuditReport) {
     Card(

@@ -51,6 +51,9 @@ import com.example.droidsample.sensors.SamplingDelay
 import com.example.droidsample.sensors.SensorInventoryManager
 import kotlinx.coroutines.flow.collectLatest
 
+/**
+ * Top-level navigation tabs available in [SensorsScreen].
+ */
 enum class SensorTab(val title: String, val icon: ImageVector) {
     CATALOG("Catalog", Icons.Default.Category),
     MOTION("Motion", Icons.Default.Timeline),
@@ -59,6 +62,10 @@ enum class SensorTab(val title: String, val icon: ImageVector) {
     PEDOMETER("Steps", Icons.AutoMirrored.Filled.DirectionsWalk)
 }
 
+/**
+ * Main sensors diagnostics screen hosting the sampling rate selector, foldable hinge angle
+ * status, and tabbed views for catalog, motion, environment, compass, and step tracking.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SensorsScreen(

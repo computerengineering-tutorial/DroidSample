@@ -199,6 +199,9 @@ fun SystemEventLogView(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Expandable card displaying a [SystemBroadcastEvent] with its category badge, timestamp, and action.
+ */
 @Composable
 private fun EventCardItem(event: SystemBroadcastEvent) {
     var expanded by remember { mutableStateOf(false) }

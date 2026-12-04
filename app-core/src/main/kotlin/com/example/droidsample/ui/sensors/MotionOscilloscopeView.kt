@@ -65,12 +65,19 @@ import kotlin.math.max
 
 private const val MAX_HISTORY_POINTS = 120
 
+/**
+ * Configuration option for a selectable motion sensor in [MotionOscilloscopeView].
+ */
 data class MotionSensorOption(
     val type: Int,
     val name: String,
     val defaultMaxY: Float
 )
 
+/**
+ * Displays a real-time 3-axis oscilloscope waveform and numeric readouts for selectable motion
+ * sensors with optional signal filtering and pause controls.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MotionOscilloscopeView(
@@ -320,6 +327,9 @@ fun MotionOscilloscopeView(
     }
 }
 
+/**
+ * Displays a labeled numeric value card for a single motion sensor axis (X, Y, or Z).
+ */
 @Composable
 private fun AxisValueCard(
     label: String,
@@ -355,6 +365,9 @@ private fun AxisValueCard(
     }
 }
 
+/**
+ * Renders a color swatch and label representing one axis in the oscilloscope legend.
+ */
 @Composable
 private fun LegendItem(label: String, color: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {

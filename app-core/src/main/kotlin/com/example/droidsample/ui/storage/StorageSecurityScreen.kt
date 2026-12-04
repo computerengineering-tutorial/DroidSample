@@ -10,6 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 
+/**
+ * Represents the navigation tabs available in [StorageSecurityScreen].
+ */
 sealed class StorageSecurityTab(val title: String, val icon: ImageVector) {
     data object Storage : StorageSecurityTab("Storage", Icons.Default.Folder)
     data object MediaStore : StorageSecurityTab("MediaStore", Icons.Default.PhotoLibrary)
@@ -18,6 +21,10 @@ sealed class StorageSecurityTab(val title: String, val icon: ImageVector) {
     data object TestRunner : StorageSecurityTab("Test Runner", Icons.Default.CheckCircle)
 }
 
+/**
+ * Displays the top-level Storage, Security & Diagnostics screen with a scrollable tab bar
+ * switching between storage, MediaStore, device info, permissions, and API test runner views.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StorageSecurityScreen(

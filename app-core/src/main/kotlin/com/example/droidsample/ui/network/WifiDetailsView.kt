@@ -119,6 +119,9 @@ fun WifiDetailsView(
     }
 }
 
+/**
+ * Error-styled card shown when Wi-Fi is switched off on the device.
+ */
 @Composable
 private fun WifiDisabledCard() {
     Card(
@@ -155,6 +158,9 @@ private fun WifiDisabledCard() {
     }
 }
 
+/**
+ * Informational card shown when Wi-Fi is enabled but not connected to any access point.
+ */
 @Composable
 private fun WifiDisconnectedCard() {
     Card(
@@ -190,6 +196,9 @@ private fun WifiDisconnectedCard() {
     }
 }
 
+/**
+ * Header card displaying the connected Wi-Fi SSID, BSSID, Wi-Fi generation/standard chips, and frequency band.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WifiHeaderCard(wifiDetails: WifiDetails) {
@@ -266,6 +275,9 @@ private fun WifiHeaderCard(wifiDetails: WifiDetails) {
     }
 }
 
+/**
+ * Card displaying the Wi-Fi RSSI in dBm, signal strength progress bar, bar level, and qualitative rating.
+ */
 @Composable
 private fun SignalQualityCard(wifiDetails: WifiDetails) {
     Card(
@@ -333,6 +345,9 @@ private fun SignalQualityCard(wifiDetails: WifiDetails) {
     }
 }
 
+/**
+ * Card displaying Wi-Fi radio and channel parameters including operating frequency, band, channel width, and hidden SSID status.
+ */
 @Composable
 private fun RadioParametersCard(wifiDetails: WifiDetails) {
     Card(
@@ -366,6 +381,9 @@ private fun RadioParametersCard(wifiDetails: WifiDetails) {
     }
 }
 
+/**
+ * Card displaying negotiated, TX, and RX Wi-Fi link speeds.
+ */
 @Composable
 private fun LinkSpeedsCard(wifiDetails: WifiDetails) {
     Card(
@@ -400,6 +418,9 @@ private fun LinkSpeedsCard(wifiDetails: WifiDetails) {
     }
 }
 
+/**
+ * Displays a labeled Wi-Fi link speed in Mbps (or `"N/A"` if unavailable).
+ */
 @Composable
 private fun SpeedColumn(label: String, speedMbps: Int) {
     Column {
@@ -413,6 +434,9 @@ private fun SpeedColumn(label: String, speedMbps: Int) {
     }
 }
 
+/**
+ * Card displaying the assigned IP address and interface MAC address for the Wi-Fi connection.
+ */
 @Composable
 private fun HardwareAddressCard(wifiDetails: WifiDetails) {
     Card(
@@ -437,6 +461,9 @@ private fun HardwareAddressCard(wifiDetails: WifiDetails) {
     }
 }
 
+/**
+ * Displays a key-value row for Wi-Fi details with optional monospace formatting.
+ */
 @Composable
 private fun WifiInfoRow(label: String, value: String, isMonospace: Boolean = false) {
     Row(
@@ -458,6 +485,9 @@ private fun WifiInfoRow(label: String, value: String, isMonospace: Boolean = fal
     }
 }
 
+/**
+ * Returns a semantic color representing the signal strength for the given [rssi] value in dBm.
+ */
 private fun getRssiColor(rssi: Int): Color {
     return when {
         rssi >= -60 -> Color(0xFF2E7D32) // Excellent green
@@ -467,6 +497,9 @@ private fun getRssiColor(rssi: Int): Color {
     }
 }
 
+/**
+ * Returns a qualitative signal strength description for the given [rssi] value in dBm.
+ */
 private fun getRssiRating(rssi: Int): String {
     return when {
         rssi >= -55 -> "Excellent Signal"

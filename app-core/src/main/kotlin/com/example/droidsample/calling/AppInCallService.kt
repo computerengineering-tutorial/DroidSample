@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/**
+ * Simplified call states exposed to the in-call UI.
+ */
 enum class InCallSessionState {
     IDLE,
     CONNECTING,
@@ -23,6 +26,9 @@ enum class InCallSessionState {
     DISCONNECTED
 }
 
+/**
+ * UI state model describing the active or incoming call managed by [InCallManager].
+ */
 data class CurrentInCallInfo(
     val callId: String,
     val number: String,
@@ -35,10 +41,10 @@ data class CurrentInCallInfo(
     val disconnectCause: String? = null
 )
 
+@Suppress("DEPRECATION")
 /**
  * Singleton state holder connecting [AppInCallService] to the Compose in-call UI.
  */
-@Suppress("DEPRECATION")
 object InCallManager {
     private const val TAG = "InCallManager"
     private var activeCall: Call? = null

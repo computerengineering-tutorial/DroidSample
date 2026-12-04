@@ -43,6 +43,10 @@ import com.example.droidsample.audio.AudioRoutingManager
 import com.example.droidsample.audio.MediaAudioRecorder
 import com.example.droidsample.audio.PcmAudioRecorder
 
+/**
+ * Main audio playground screen that requests audio permissions and hosts tabbed views for
+ * MediaRecorder, live PCM streaming, audio effects, and routing diagnostics.
+ */
 @Composable
 fun AudioScreen(
     modifier: Modifier = Modifier

@@ -12,6 +12,9 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/**
+ * Classification of a call log entry mapped from [CallLog.Calls] types.
+ */
 enum class CallType(val displayName: String) {
     INCOMING("Incoming"),
     OUTGOING("Outgoing"),
@@ -34,6 +37,9 @@ enum class CallType(val displayName: String) {
     }
 }
 
+/**
+ * Represents a single entry queried from the device call log.
+ */
 data class CallLogEntry(
     val id: Long,
     val number: String,
@@ -49,6 +55,9 @@ data class CallLogEntry(
         get() = if (!cachedName.isNullOrBlank()) cachedName else number.ifBlank { "Unknown" }
 }
 
+/**
+ * Repository for querying and formatting entries from the Android call log.
+ */
 object CallLogRepository {
 
     val PROJECTION = arrayOf(

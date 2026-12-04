@@ -85,6 +85,9 @@ data class CellularSignalInfo(
  * data connection status, and real-time dBm signal strength.
  */
 @Suppress("DEPRECATION")
+/**
+ * Monitors cellular radio state, network generation, data connection status, and signal strength in dBm.
+ */
 class CellularNetworkManager(private val context: Context) {
 
     private val telephonyManager: TelephonyManager? by lazy {

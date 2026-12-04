@@ -49,6 +49,9 @@ import com.example.droidsample.telephony.CellularServiceState
 import com.example.droidsample.telephony.CellularSignalInfo
 import com.example.droidsample.telephony.NetworkGeneration
 
+/**
+ * Displays real-time cellular signal strength, radio connection parameters, and a scannable list of visible cell towers.
+ */
 @Composable
 fun CellularSignalView(
     signalInfo: CellularSignalInfo,
@@ -222,6 +225,9 @@ fun CellularSignalView(
     }
 }
 
+/**
+ * Card displaying the operator name, network type, generation badge, and a signal level progress bar.
+ */
 @Composable
 private fun SignalStrengthHeaderCard(signalInfo: CellularSignalInfo) {
     Card(
@@ -300,6 +306,9 @@ private fun SignalStrengthHeaderCard(signalInfo: CellularSignalInfo) {
     }
 }
 
+/**
+ * Card showing cellular service/data states, roaming status, operator PLMN, and ASU signal level.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CellularParametersCard(signalInfo: CellularSignalInfo) {
@@ -376,6 +385,9 @@ private fun CellularParametersCard(signalInfo: CellularSignalInfo) {
     }
 }
 
+/**
+ * Card presenting a single cell tower's registration status, RSRP, identifiers (PCI, TAC/LAC, CI/NCI), and radio metrics.
+ */
 @Composable
 private fun CellTowerCard(tower: CellTowerData) {
     Card(
@@ -472,6 +484,9 @@ private fun CellTowerCard(tower: CellTowerData) {
     }
 }
 
+/**
+ * Color-coded pill badge indicating the cellular [NetworkGeneration] (e.g., 5G, 4G, 3G, 2G).
+ */
 @Composable
 private fun GenerationBadge(gen: NetworkGeneration) {
     val bgColor = when (gen) {
@@ -496,6 +511,9 @@ private fun GenerationBadge(gen: NetworkGeneration) {
     }
 }
 
+/**
+ * Compact badge displaying a key-value status pair styled according to whether the state [isPositive].
+ */
 @Composable
 private fun StatusBadge(label: String, value: String, isPositive: Boolean) {
     Surface(
@@ -521,6 +539,9 @@ private fun StatusBadge(label: String, value: String, isPositive: Boolean) {
     }
 }
 
+/**
+ * Maps a 0–4 cellular signal [level] to a semantic indicator [Color].
+ */
 private fun getSignalColor(level: Int): Color = when (level) {
     4 -> Color(0xFF2E7D32)
     3 -> Color(0xFF689F38)

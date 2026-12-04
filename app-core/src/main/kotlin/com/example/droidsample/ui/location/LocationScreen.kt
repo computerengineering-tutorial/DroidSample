@@ -58,11 +58,17 @@ import com.example.droidsample.location.GeofenceManager
 import com.example.droidsample.location.GnssStatusManager
 import com.example.droidsample.location.NativeLocationManager
 
+/**
+ * Represents a navigation tab in [LocationScreen] with a title and icon.
+ */
 data class LocationTab(
     val title: String,
     val icon: ImageVector
 )
 
+/**
+ * Main location feature screen hosting permission handling and tabs for GPS, GNSS, Geocoding, and Geofencing.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocationScreen(

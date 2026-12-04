@@ -25,6 +25,9 @@ import com.example.droidsample.sms.SmsDatabaseRepository
 import com.example.droidsample.sms.SmsRetrieverHelper
 import com.example.droidsample.sms.SmsSenderHelper
 
+/**
+ * Tabs available in [SmsScreen], each corresponding to a messaging feature view.
+ */
 enum class SmsTab(val title: String) {
     COMPOSER("Composer"),
     INBOX("Inbox & Threads"),
@@ -33,6 +36,10 @@ enum class SmsTab(val title: String) {
     ROLE("Default Role")
 }
 
+/**
+ * Top-level SMS, MMS, and Messaging screen hosting a scrollable tab bar for composer, inbox,
+ * live monitor, OTP verification lab, and default SMS role management.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmsScreen(
@@ -179,6 +186,10 @@ fun SmsScreen(
     }
 }
 
+/**
+ * Composable view showing whether this app holds `Role.ROLE_SMS`, controls to request or refresh
+ * the default SMS role, and the Android Default SMS App privilege matrix.
+ */
 @Composable
 fun SmsRoleDetailsView(
     roleManager: DefaultSmsRoleManager,

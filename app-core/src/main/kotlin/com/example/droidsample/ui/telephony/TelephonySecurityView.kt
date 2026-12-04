@@ -41,6 +41,9 @@ import com.example.droidsample.telephony.IdentifierAuditResult
 import com.example.droidsample.telephony.RestrictionSeverity
 import com.example.droidsample.telephony.TelephonySecurityReport
 
+/**
+ * Displays the platform telephony security audit header, summary chips, and per-identifier audit cards with a re-run action.
+ */
 @Composable
 fun TelephonySecurityView(
     securityReport: TelephonySecurityReport,
@@ -206,6 +209,9 @@ fun TelephonySecurityView(
     }
 }
 
+/**
+ * Card detailing an individual restricted telephony identifier's accessibility, masked value, required permission, and restriction reason.
+ */
 @Composable
 private fun IdentifierAuditCard(result: IdentifierAuditResult) {
     Card(
@@ -300,6 +306,9 @@ private fun IdentifierAuditCard(result: IdentifierAuditResult) {
     }
 }
 
+/**
+ * Compact chip displaying a security audit summary label and status styled by whether the state [isPositive].
+ */
 @Composable
 private fun StatusChip(label: String, status: String, isPositive: Boolean) {
     Surface(

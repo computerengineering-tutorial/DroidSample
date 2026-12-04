@@ -16,6 +16,9 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.storage.DeviceInfoProvider
 import com.example.droidsample.storage.DeviceSpecSheet
 
+/**
+ * Displays device hardware, RAM, storage, battery, and build specifications with a refresh action.
+ */
 @Composable
 fun DeviceInfoView(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -205,6 +208,10 @@ fun DeviceInfoView(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Displays an elevated card with an [icon], [title], [status] chip (highlighted on [isWarning]),
+ * and custom [content] for a hardware metric section.
+ */
 @Composable
 private fun HardwareMetricCard(
     icon: ImageVector,
@@ -241,6 +248,9 @@ private fun HardwareMetricCard(
     }
 }
 
+/**
+ * Displays a single key-value specification row with a [label] and [value].
+ */
 @Composable
 private fun SpecRow(label: String, value: String) {
     Row(

@@ -76,6 +76,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Displays the live GPS dashboard including mock-location alerts, coordinates, speed, and provider controls.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GpsDashboardView(
@@ -516,6 +519,9 @@ fun GpsDashboardView(
     }
 }
 
+/**
+ * Renders a labeled coordinate value in monospace typography.
+ */
 @Composable
 private fun CoordinateValueDisplay(label: String, value: String) {
     Column {
@@ -534,6 +540,9 @@ private fun CoordinateValueDisplay(label: String, value: String) {
     }
 }
 
+/**
+ * Draws a circular compass dial with a north indicator tick.
+ */
 @Composable
 private fun CompassDial() {
     Canvas(modifier = Modifier.size(56.dp)) {

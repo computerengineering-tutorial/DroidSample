@@ -60,6 +60,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Configuration and testing screen for `CallScreeningService` rules, blacklist management, and screened call history.
+ */
 @Composable
 fun CallScreeningConfigView(
     modifier: Modifier = Modifier
@@ -367,6 +370,9 @@ fun CallScreeningConfigView(
     }
 }
 
+/**
+ * Row displaying a screening rule's title, description, and toggle [Switch].
+ */
 @Composable
 private fun RuleToggleRow(
     title: String,
@@ -389,6 +395,9 @@ private fun RuleToggleRow(
     }
 }
 
+/**
+ * Banner summarizing the simulated [ScreeningDecision] with status icon, reason, and action flags.
+ */
 @Composable
 private fun DecisionResultBanner(decision: ScreeningDecision) {
     val bgColor = when {
@@ -435,6 +444,9 @@ private fun DecisionResultBanner(decision: ScreeningDecision) {
     }
 }
 
+/**
+ * Card displaying a past [ScreenedCallLogEntry] with its outcome icon, caller info, reason, and timestamp.
+ */
 @Composable
 private fun ScreenedHistoryItemCard(entry: ScreenedCallLogEntry) {
     val dateFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }

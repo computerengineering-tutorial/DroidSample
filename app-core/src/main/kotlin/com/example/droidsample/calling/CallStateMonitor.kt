@@ -24,6 +24,9 @@ sealed interface CallState {
     data object Offhook : CallState
 }
 
+/**
+ * Timestamped telephony call state update emitted by [CallStateMonitor].
+ */
 data class CallStateInfo(
     val state: CallState,
     val rawStateInt: Int,

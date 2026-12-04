@@ -57,6 +57,7 @@ import com.example.droidsample.connectivity.BluetoothClassicManager
 import com.example.droidsample.connectivity.ClassicDeviceInfo
 import com.example.droidsample.connectivity.DeviceBondStatus
 
+/** Displays the Classic Bluetooth management view with adapter status, discovery controls, and paired/discovered device lists. */
 @Composable
 fun BluetoothClassicView(
     classicManager: BluetoothClassicManager,
@@ -250,6 +251,7 @@ fun BluetoothClassicView(
     }
 }
 
+/** Renders a card for a Classic Bluetooth device showing its name, address, class, bond state, optional RSSI, and pair/info actions. */
 @Composable
 fun ClassicDeviceCard(
     device: ClassicDeviceInfo,
@@ -343,6 +345,7 @@ fun ClassicDeviceCard(
     }
 }
 
+/** Shows a modal dialog with technical details for the selected Classic Bluetooth [device]. */
 @Composable
 fun ClassicDeviceDetailsDialog(
     device: ClassicDeviceInfo,
@@ -369,6 +372,7 @@ fun ClassicDeviceDetailsDialog(
     )
 }
 
+/** Displays a single label-value row inside [ClassicDeviceDetailsDialog]. */
 @Composable
 private fun DetailRow(label: String, value: String) {
     Row(

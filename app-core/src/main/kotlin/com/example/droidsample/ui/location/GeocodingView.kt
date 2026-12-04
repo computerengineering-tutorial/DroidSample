@@ -57,6 +57,9 @@ import com.example.droidsample.location.GeocodingHelper
 import com.example.droidsample.location.NativeLocationManager
 import kotlinx.coroutines.launch
 
+/**
+ * Displays forward and reverse geocoding controls and resulting address cards.
+ */
 @Composable
 fun GeocodingView(
     geocodingHelper: GeocodingHelper,
@@ -307,6 +310,9 @@ fun GeocodingView(
     }
 }
 
+/**
+ * Displays a formatted address result card with coordinates, copy action, and address breakdown.
+ */
 @Composable
 private fun AddressResultCard(address: AddressInfo) {
     val context = LocalContext.current
@@ -363,6 +369,9 @@ private fun AddressResultCard(address: AddressInfo) {
     }
 }
 
+/**
+ * Renders a labeled key-value row for an individual address component.
+ */
 @Composable
 private fun AddressDetailRow(label: String, value: String) {
     Row {

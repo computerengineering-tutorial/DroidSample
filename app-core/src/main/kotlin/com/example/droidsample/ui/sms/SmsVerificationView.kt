@@ -27,6 +27,10 @@ import com.example.droidsample.sms.OtpParser
 import com.example.droidsample.sms.SmsRetrieverHelper
 import kotlinx.coroutines.flow.collectLatest
 
+/**
+ * Composable lab for testing zero-permission OTP verification via the SMS Retriever API, User
+ * Consent flow, and an interactive OTP message parsing sandbox.
+ */
 @Suppress("DEPRECATION")
 @Composable
 fun SmsVerificationView(
@@ -377,6 +381,9 @@ fun SmsVerificationView(
     }
 }
 
+/**
+ * Animated single-digit box used to display one character of a verification OTP code.
+ */
 @Composable
 fun OtpDigitBox(digit: String) {
     val borderColor by animateColorAsState(

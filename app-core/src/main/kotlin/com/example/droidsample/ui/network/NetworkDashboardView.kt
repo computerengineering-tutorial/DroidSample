@@ -83,6 +83,9 @@ fun NetworkDashboardView(
     }
 }
 
+/**
+ * Hero card displaying the overall network connectivity status, active transport type, and internet validation state.
+ */
 @Composable
 private fun StatusHeroCard(state: NetworkState) {
     val isConnected = state.isConnected
@@ -165,6 +168,9 @@ private fun StatusHeroCard(state: NetworkState) {
     }
 }
 
+/**
+ * Card displaying network capabilities (metered status, VPN status) and active transport types as chips.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CapabilitiesCard(state: NetworkState) {
@@ -224,6 +230,9 @@ private fun CapabilitiesCard(state: NetworkState) {
     }
 }
 
+/**
+ * Card displaying IP and routing parameters including interface name, IPv4/IPv6 addresses, default gateway, and DNS servers.
+ */
 @Composable
 private fun IpRoutingCard(state: NetworkState) {
     Card(
@@ -286,6 +295,9 @@ private fun IpRoutingCard(state: NetworkState) {
     }
 }
 
+/**
+ * Card displaying downstream/upstream link bandwidth estimates and MTU size.
+ */
 @Composable
 private fun BandwidthCard(state: NetworkState) {
     Card(
@@ -329,6 +341,9 @@ private fun BandwidthCard(state: NetworkState) {
     }
 }
 
+/**
+ * Displays a single labeled bandwidth or MTU metric in a vertical column.
+ */
 @Composable
 private fun BandwidthStat(label: String, value: String) {
     Column {
@@ -338,6 +353,9 @@ private fun BandwidthStat(label: String, value: String) {
     }
 }
 
+/**
+ * Displays a key-value row with optional monospace formatting for network identifiers or addresses.
+ */
 @Composable
 private fun InfoRow(label: String, value: String, isMonospace: Boolean = false) {
     Row(
@@ -359,6 +377,9 @@ private fun InfoRow(label: String, value: String, isMonospace: Boolean = false) 
     }
 }
 
+/**
+ * Returns the Material icon representing the given [transport], or a cancel icon when disconnected.
+ */
 private fun getTransportIcon(transport: TransportType, isConnected: Boolean): ImageVector {
     if (!isConnected) return Icons.Default.Cancel
     return when (transport) {
@@ -370,6 +391,9 @@ private fun getTransportIcon(transport: TransportType, isConnected: Boolean): Im
     }
 }
 
+/**
+ * Returns a human-readable connection title for the given [transport] type.
+ */
 private fun getTransportTitle(transport: TransportType): String {
     return when (transport) {
         TransportType.WIFI -> "Connected via Wi-Fi"
@@ -382,6 +406,9 @@ private fun getTransportTitle(transport: TransportType): String {
     }
 }
 
+/**
+ * Formats a bandwidth value in Kbps into a human-readable string (Kbps, Mbps, or Gbps), or `"Unknown"` if non-positive.
+ */
 private fun formatBandwidth(kbps: Int): String {
     return when {
         kbps <= 0 -> "Unknown"

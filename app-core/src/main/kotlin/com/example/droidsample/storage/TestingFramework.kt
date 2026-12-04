@@ -27,6 +27,9 @@ import androidx.biometric.BiometricManager
 import androidx.core.content.ContextCompat
 import java.security.KeyStore
 
+/**
+ * Outcome status of a diagnostic feature test (`PASS`, `FAIL`, `BLOCKED`, or `UNSUPPORTED`).
+ */
 enum class TestStatus {
     PASS,
     FAIL,
@@ -34,6 +37,9 @@ enum class TestStatus {
     UNSUPPORTED
 }
 
+/**
+ * Result record for an individual API diagnostic check, including requirements, status, output, and error details.
+ */
 data class FeatureTestResult(
     val featureId: String,
     val apiName: String,
@@ -49,6 +55,9 @@ data class FeatureTestResult(
     val timestamp: Long = System.currentTimeMillis()
 )
 
+/**
+ * Summary report aggregating all feature test results, status counts, pass rate, and device context.
+ */
 data class TestSuiteReport(
     val results: List<FeatureTestResult>,
     val totalTests: Int,

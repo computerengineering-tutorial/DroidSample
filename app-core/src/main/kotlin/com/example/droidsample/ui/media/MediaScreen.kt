@@ -30,6 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 
+/**
+ * Tab descriptor pairing a display [title] with an [icon] for [MediaScreen].
+ */
 data class MediaTabItem(
     val title: String,
     val icon: ImageVector
@@ -42,6 +45,9 @@ val mediaTabs = listOf(
     MediaTabItem("Media Inspector", Icons.Default.Info)
 )
 
+/**
+ * Top-level media studio screen with tabs for Camera Studio, Screen Recorder, Codec Explorer, and Media Inspector.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaScreen(

@@ -20,6 +20,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
 
+/** Structured representation of fields decoded from a BLE advertisement scan record. */
 data class BleParsedScanRecord(
     val advertiseFlags: Int = -1,
     val serviceUuids: List<UUID> = emptyList(),
@@ -29,6 +30,7 @@ data class BleParsedScanRecord(
     val deviceName: String? = null
 )
 
+/** Parses raw BLE advertisement payload bytes into a [BleParsedScanRecord]. */
 object BleScanRecordParser {
     private const val BASE_UUID_FORMAT = "%08x-0000-1000-8000-00805f9b34fb"
 
@@ -144,6 +146,7 @@ object BleScanRecordParser {
     }
 }
 
+/** Represents a BLE device discovered during scanning along with its RSSI, timestamp, and parsed scan record. */
 data class BleDiscoveredDevice(
     val device: BluetoothDevice,
     val name: String,
@@ -153,12 +156,14 @@ data class BleDiscoveredDevice(
     val parsedRecord: BleParsedScanRecord
 )
 
+/** BLE scan power/latency modes mapped to Android [ScanSettings] constants. */
 enum class BleScanMode(val androidMode: Int) {
     LOW_LATENCY(ScanSettings.SCAN_MODE_LOW_LATENCY),
     BALANCED(ScanSettings.SCAN_MODE_BALANCED),
     LOW_POWER(ScanSettings.SCAN_MODE_LOW_POWER)
 }
 
+/** Manages BLE device scanning via [BluetoothLeScanner] and exposes discovered devices and scan state as [StateFlow]s. */
 class BleScannerManager(context: Context) {
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager

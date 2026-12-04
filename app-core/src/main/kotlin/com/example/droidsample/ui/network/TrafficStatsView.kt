@@ -74,6 +74,9 @@ fun TrafficStatsView(
     }
 }
 
+/**
+ * Side-by-side cards displaying the real-time system download (RX) and upload (TX) transfer rates.
+ */
 @Composable
 private fun RealTimeSpeedCards(rate: RealTimeTrafficRate) {
     Row(
@@ -174,6 +177,9 @@ private fun RealTimeSpeedCards(rate: RealTimeTrafficRate) {
     }
 }
 
+/**
+ * Card displaying network traffic statistics (live rate, RX/TX bytes, and packet counts) for the current application UID.
+ */
 @Composable
 private fun AppTrafficCard(snapshot: TrafficSnapshot, rate: RealTimeTrafficRate) {
     Card(
@@ -225,6 +231,9 @@ private fun AppTrafficCard(snapshot: TrafficSnapshot, rate: RealTimeTrafficRate)
     }
 }
 
+/**
+ * Card displaying cumulative cellular/mobile network RX/TX bytes and packet counts.
+ */
 @Composable
 private fun MobileTrafficCard(snapshot: TrafficSnapshot) {
     Card(
@@ -270,6 +279,9 @@ private fun MobileTrafficCard(snapshot: TrafficSnapshot) {
     }
 }
 
+/**
+ * Card displaying total system-wide inbound/outbound bytes and packet counts since boot.
+ */
 @Composable
 private fun TotalSystemTrafficCard(snapshot: TrafficSnapshot) {
     Card(
@@ -315,6 +327,9 @@ private fun TotalSystemTrafficCard(snapshot: TrafficSnapshot) {
     }
 }
 
+/**
+ * Displays a label and monospace-formatted traffic value in a single row.
+ */
 @Composable
 private fun TrafficDataRow(label: String, value: String) {
     Row(

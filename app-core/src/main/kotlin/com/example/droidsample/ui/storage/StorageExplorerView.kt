@@ -23,6 +23,10 @@ import com.example.droidsample.storage.SafHelper
 import com.example.droidsample.storage.StorageHelper
 import com.example.droidsample.storage.StorageLocationInfo
 
+/**
+ * Displays storage locations, internal files, and interactive SAF, Photo Picker, and FileProvider
+ * actions.
+ */
 @Composable
 fun StorageExplorerView(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -299,6 +303,10 @@ fun StorageExplorerView(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Displays an outlined card summarizing a [StorageLocationInfo] including its type, path,
+ * file count, and usage progress bar.
+ */
 @Composable
 private fun StorageLocationCard(location: StorageLocationInfo) {
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {

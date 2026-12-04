@@ -25,6 +25,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.droidsample.camera.*
 import java.io.File
 
+/**
+ * Camera2 API viewfinder and pro capture UI supporting manual controls, face detection, and video recording.
+ */
 @Composable
 fun Camera2View(
     modifier: Modifier = Modifier
@@ -389,6 +392,9 @@ fun Camera2View(
     }
 }
 
+/**
+ * Configures the [TextureView] transformation matrix to match the preview size and display rotation.
+ */
 private fun configureTransform(
     textureView: TextureView,
     viewWidth: Int,

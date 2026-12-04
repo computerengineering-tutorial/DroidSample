@@ -12,6 +12,9 @@ import androidx.navigation3.runtime.NavKey
 import com.example.droidsample.data.DefaultDataRepository
 import com.example.droidsample.theme.DroidSampleTheme
 
+/**
+ * Stateful main screen that observes [MainScreenViewModel] and renders loading, error, or data states.
+ */
 @Composable
 fun MainScreen(
   onItemClick: (NavKey) -> Unit,
@@ -32,22 +35,34 @@ fun MainScreen(
   }
 }
 
+/**
+ * Stateless main screen rendering a vertical list of [Greeting] items from [data].
+ */
 @Composable
 internal fun MainScreen(data: List<String>, modifier: Modifier = Modifier) {
   Column(modifier) { data.forEach { Greeting(it) } }
 }
 
+/**
+ * Displays a greeting text for the given [name].
+ */
 @Composable
 fun Greeting(name: String, modifier: Modifier = Modifier) {
   Text(text = "Hello $name!", modifier = modifier)
 }
 
+/**
+ * Design-time preview of [MainScreen] with sample data.
+ */
 @Preview(showBackground = true)
 @Composable
 fun MainScreenPreview() {
   DroidSampleTheme { MainScreen(listOf("Android")) }
 }
 
+/**
+ * Narrow portrait design-time preview of [MainScreen] with sample data.
+ */
 @Preview(showBackground = true, widthDp = 340)
 @Composable
 fun MainScreenPortraitPreview() {

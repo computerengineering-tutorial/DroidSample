@@ -411,6 +411,9 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Labeled switch row for toggling a background work scheduling constraint.
+ */
 @Composable
 private fun ConstraintSwitchRow(
     label: String,

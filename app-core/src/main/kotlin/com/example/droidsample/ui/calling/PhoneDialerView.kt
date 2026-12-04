@@ -70,6 +70,9 @@ import com.example.droidsample.calling.InCallManager
 import com.example.droidsample.calling.TelecomManagerHelper
 import kotlinx.coroutines.flow.flowOf
 
+/**
+ * Interactive phone dialer with DTMF tone playback, live call-state monitoring, and dial/direct-call actions.
+ */
 @Composable
 fun PhoneDialerView(
     modifier: Modifier = Modifier
@@ -405,6 +408,9 @@ fun PhoneDialerView(
     }
 }
 
+/**
+ * Circular dialpad key showing a digit and optional sub-letters with click and long-click support.
+ */
 @Composable
 private fun DialpadButton(
     digit: String,

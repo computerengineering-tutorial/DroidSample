@@ -17,6 +17,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.example.droidsample.camera.*
 import java.io.File
 
+/**
+ * Legacy Camera1 API viewfinder and capture UI with face detection, live histogram, and pro controls.
+ */
 @Composable
 fun Camera1View(
     modifier: Modifier = Modifier

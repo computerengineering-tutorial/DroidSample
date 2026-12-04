@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.droidsample.camera.CameraIntentsHelper
 
+/**
+ * Navigation tabs available in the [CameraScreen] imaging suite.
+ */
 enum class CameraDashboardTab(val label: String, val icon: ImageVector) {
     CAMERAX("CameraX", Icons.Default.CameraAlt),
     CAMERA2("Camera2 Pro", Icons.Default.Tune),
@@ -31,6 +34,9 @@ enum class CameraDashboardTab(val label: String, val icon: ImageVector) {
     INTENTS("System Intents", Icons.Default.PhotoLibrary)
 }
 
+/**
+ * Top-level camera and imaging suite screen with tab navigation and runtime permission handling.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CameraScreen(
@@ -113,6 +119,9 @@ fun CameraScreen(
     }
 }
 
+/**
+ * Rationale view prompting the user to grant camera and microphone permissions.
+ */
 @Composable
 fun CameraPermissionRationale(
     onRequestPermissions: () -> Unit
@@ -148,6 +157,9 @@ fun CameraPermissionRationale(
     }
 }
 
+/**
+ * UI demonstrating system camera capture intents and the Android Photo Picker.
+ */
 @Composable
 fun CameraIntentsView() {
     val context = LocalContext.current

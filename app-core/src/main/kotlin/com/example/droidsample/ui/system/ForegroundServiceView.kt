@@ -282,6 +282,9 @@ fun ForegroundServiceView(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Checkbox row with an icon and label for selecting a foreground service type.
+ */
 @Composable
 private fun TypeCheckboxRow(
     label: String,

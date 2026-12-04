@@ -15,12 +15,18 @@ import android.os.Environment
 import android.provider.MediaStore
 import java.io.IOException
 
+/**
+ * Supported MediaStore media categories: images, videos, and audio files.
+ */
 enum class MediaType {
     IMAGE,
     VIDEO,
     AUDIO
 }
 
+/**
+ * Metadata for a single MediaStore entry, including URI, MIME type, size, and optional media-specific attributes.
+ */
 data class MediaItem(
     val id: Long,
     val uri: Uri,

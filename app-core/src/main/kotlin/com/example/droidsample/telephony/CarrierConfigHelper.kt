@@ -25,6 +25,9 @@ data class CarrierConfigSummary(
  * for carrier-specific telephony features (VoLTE, VoWiFi / Wi-Fi calling, 5G SA/NSA, MMS limits).
  */
 @Suppress("DEPRECATION")
+/**
+ * Inspects [CarrierConfigManager] bundles for carrier-specific telephony capabilities and MMS limits.
+ */
 object CarrierConfigHelper {
 
     /**

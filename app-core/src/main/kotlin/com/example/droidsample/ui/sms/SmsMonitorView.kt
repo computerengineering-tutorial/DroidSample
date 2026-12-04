@@ -31,6 +31,10 @@ import com.example.droidsample.sms.SmsBroadcastReceiver
 import java.text.SimpleDateFormat
 import java.util.*
 
+/**
+ * Composable view that monitors incoming SMS broadcasts and WAP Push MMS notifications in real
+ * time, with runtime permission handling and tabbed switching between SMS and MMS lists.
+ */
 @Composable
 fun SmsMonitorView(
     mmsHelper: MmsMetadataHelper,
@@ -299,6 +303,10 @@ fun SmsMonitorView(
     }
 }
 
+/**
+ * Card displaying a received SMS message with sender, format/PDU badge, body, timestamp,
+ * subscription ID, optional SMSC address, and an expandable raw PDU hex viewer.
+ */
 @Composable
 fun ReceivedSmsCard(sms: ReceivedSms) {
     var expandedPdu by remember { mutableStateOf(false) }
@@ -435,6 +443,10 @@ fun ReceivedSmsCard(sms: ReceivedSms) {
     }
 }
 
+/**
+ * Card displaying metadata for an incoming WAP Push MMS notification, including version, sender,
+ * optional subject, content location URL, size, and transaction ID.
+ */
 @Composable
 fun MmsNotificationCard(mms: MmsNotification) {
     Card(

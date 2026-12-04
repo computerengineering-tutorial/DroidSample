@@ -34,6 +34,10 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
+/**
+ * Composable view for browsing SMS conversation threads, viewing and replying within a thread,
+ * toggling read status, and deleting messages or threads, with mock-data fallback when needed.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmsInboxView(
@@ -542,6 +546,10 @@ fun SmsInboxView(
     }
 }
 
+/**
+ * Loads SMS conversations from [repository], falling back to mock conversations when [forceMock]
+ * is true, the repository returns an empty list, or loading fails.
+ */
 private suspend fun loadConversations(
     repository: SmsDatabaseRepository,
     forceMock: Boolean,
@@ -565,6 +573,10 @@ private suspend fun loadConversations(
     }
 }
 
+/**
+ * Card representing an SMS conversation thread with sender avatar, snippet, timestamp, unread
+ * badge, and quick actions for toggling read status or deleting the thread.
+ */
 @Composable
 fun ConversationItemCard(
     conversation: SmsConversation,
@@ -676,6 +688,10 @@ fun ConversationItemCard(
     }
 }
 
+/**
+ * Formats an epoch timestamp in milliseconds as time (`hh:mm a`) if it falls on today's date,
+ * or as month and day (`MMM dd`) otherwise.
+ */
 private fun formatTime(millis: Long): String {
     val date = Date(millis)
     val now = Calendar.getInstance()

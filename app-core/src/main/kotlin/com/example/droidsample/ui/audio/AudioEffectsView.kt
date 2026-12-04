@@ -37,6 +37,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.audio.AudioEffectsManager
 
+/**
+ * Displays controls for attaching to an audio session and configuring hardware preprocessing
+ * effects (AEC, NS, AGC), equalizer presets and bands, acoustic enhancements, and inspecting
+ * available system DSP effects.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioEffectsView(

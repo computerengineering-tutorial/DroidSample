@@ -252,6 +252,9 @@ fun BatteryHealthView(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Pill-shaped badge displaying a short battery status [label] and [value].
+ */
 @Composable
 private fun StatusPill(label: String, value: String, isHighlight: Boolean = false) {
     Surface(
@@ -274,6 +277,9 @@ private fun StatusPill(label: String, value: String, isHighlight: Boolean = fals
     }
 }
 
+/**
+ * Card displaying a battery telemetry metric with an icon, primary [value], and [subtitle].
+ */
 @Composable
 private fun TelemetryMetricCard(
     title: String,
@@ -307,6 +313,9 @@ private fun TelemetryMetricCard(
     }
 }
 
+/**
+ * Compact badge indicating whether a power mode is currently active or off.
+ */
 @Composable
 private fun ModeStatusBadge(active: Boolean) {
     Surface(

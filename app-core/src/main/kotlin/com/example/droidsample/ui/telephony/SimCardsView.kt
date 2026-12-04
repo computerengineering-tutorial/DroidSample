@@ -46,6 +46,9 @@ import com.example.droidsample.telephony.CarrierConfigSummary
 import com.example.droidsample.telephony.SimSubscriptionData
 import com.example.droidsample.telephony.SubscriptionsState
 
+/**
+ * Displays a multi-SIM status summary and a list of active SIM subscription cards with carrier configuration details.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SimCardsView(
@@ -207,6 +210,9 @@ fun SimCardsView(
     }
 }
 
+/**
+ * Card displaying a SIM subscription's slot, carrier info, default roles, identifiers, and IMS/carrier features.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SimSubscriptionCard(
@@ -332,6 +338,9 @@ fun SimSubscriptionCard(
     }
 }
 
+/**
+ * Tinted pill chip displaying a SIM role or status label such as default calls, SMS, data, or roaming.
+ */
 @Composable
 private fun BadgeChip(text: String, color: Color) {
     Surface(
@@ -348,6 +357,9 @@ private fun BadgeChip(text: String, color: Color) {
     }
 }
 
+/**
+ * Key-value row displaying a single SIM subscription property.
+ */
 @Composable
 private fun SimDetailRow(label: String, value: String) {
     Row(
@@ -367,6 +379,9 @@ private fun SimDetailRow(label: String, value: String) {
     }
 }
 
+/**
+ * Chip with a status dot indicating whether a carrier or IMS feature is enabled.
+ */
 @Composable
 private fun FeatureIndicator(label: String, enabled: Boolean) {
     Surface(

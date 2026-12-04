@@ -26,6 +26,10 @@ import com.example.droidsample.storage.TestStatus
 import com.example.droidsample.storage.TestSuiteReport
 import com.example.droidsample.storage.TestSuiteRunner
 
+/**
+ * Displays the API diagnostic test runner view, allowing users to run, filter by category,
+ * inspect, and export or share [TestSuiteReport] results.
+ */
 @Composable
 fun ApiTestRunnerView(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -241,6 +245,9 @@ fun ApiTestRunnerView(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Displays a compact colored badge showing a [label] and integer [count].
+ */
 @Composable
 private fun MetricPill(label: String, count: Int, color: androidx.compose.ui.graphics.Color) {
     Surface(
@@ -257,6 +264,10 @@ private fun MetricPill(label: String, count: Int, color: androidx.compose.ui.gra
     }
 }
 
+/**
+ * Displays an expandable card for a single [FeatureTestResult] showing its status chip
+ * and detailed output when expanded.
+ */
 @Composable
 private fun TestResultCard(test: FeatureTestResult) {
     var expanded by remember { mutableStateOf(false) }

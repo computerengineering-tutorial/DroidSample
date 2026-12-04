@@ -23,6 +23,9 @@ data class CallScreeningRules(
     val customBlacklist: Set<String> = setOf("+10000000000", "1234567890")
 )
 
+/**
+ * Log entry recording the outcome of screening an incoming call.
+ */
 data class ScreenedCallLogEntry(
     val id: String = java.util.UUID.randomUUID().toString(),
     val handle: String,
@@ -157,6 +160,9 @@ object CallScreeningRepository {
     }
 }
 
+/**
+ * Result of evaluating an incoming call against [CallScreeningRules].
+ */
 data class ScreeningDecision(
     val disallow: Boolean,
     val reject: Boolean,

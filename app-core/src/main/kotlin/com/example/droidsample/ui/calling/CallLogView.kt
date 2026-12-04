@@ -72,6 +72,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Displays the device call log with search, call-type filtering, permission handling, and direct calling.
+ */
 @Composable
 fun CallLogView(
     modifier: Modifier = Modifier
@@ -313,6 +316,9 @@ fun CallLogView(
     }
 }
 
+/**
+ * Card displaying a single call log entry's type icon, caller name/number, timestamp, duration, and call button.
+ */
 @Composable
 private fun CallLogItemCard(
     log: CallLogEntry,
@@ -402,6 +408,9 @@ private fun CallLogItemCard(
     }
 }
 
+/**
+ * Returns the [ImageVector] icon and tint [Color] corresponding to the given [CallType].
+ */
 @Composable
 private fun getCallTypeIconAndColor(type: CallType): Pair<ImageVector, Color> {
     return when (type) {

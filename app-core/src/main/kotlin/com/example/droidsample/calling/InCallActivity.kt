@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.sp
 import com.example.droidsample.theme.DroidSampleTheme
 import kotlinx.coroutines.delay
 
+/**
+ * Full-screen activity hosting the in-call UI, including lock-screen display support.
+ */
 class InCallActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,6 +63,9 @@ class InCallActivity : ComponentActivity() {
     }
 }
 
+/**
+ * Compose screen rendering caller info, call controls, and an optional DTMF keypad.
+ */
 @Composable
 fun InCallScreen(
     onFinish: () -> Unit
@@ -341,6 +347,9 @@ fun InCallScreen(
     }
 }
 
+/**
+ * Circular toggleable action button used for in-call controls such as mute and speaker.
+ */
 @Composable
 private fun InCallActionButton(
     icon: ImageVector,

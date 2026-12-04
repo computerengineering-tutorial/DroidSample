@@ -16,6 +16,9 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import java.util.concurrent.Executor
 
+/**
+ * Runtime permission entry with SDK bounds, user-facing metadata, and current grant status.
+ */
 data class PermissionItem(
     val permission: String,
     val title: String,
@@ -25,6 +28,9 @@ data class PermissionItem(
     val isGranted: Boolean
 )
 
+/**
+ * Special app access permission entry with its grant state and target system settings action.
+ */
 data class SpecialAccessItem(
     val title: String,
     val description: String,
@@ -33,6 +39,9 @@ data class SpecialAccessItem(
     val settingsUri: Uri? = null
 )
 
+/**
+ * System role entry indicating whether the role is available on the device and currently held by the app.
+ */
 data class RoleItem(
     val roleName: String,
     val displayName: String,
@@ -40,6 +49,9 @@ data class RoleItem(
     val isHeld: Boolean
 )
 
+/**
+ * Biometric authentication availability status code, descriptive message, and boolean flag.
+ */
 data class BiometricStatus(
     val canAuthenticateCode: Int,
     val message: String,

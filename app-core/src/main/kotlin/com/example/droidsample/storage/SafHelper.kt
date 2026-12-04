@@ -12,6 +12,9 @@ import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
 
+/**
+ * Metadata for a Storage Access Framework document or directory, including URI, display name, size, and MIME type.
+ */
 data class DocumentMetadata(
     val uri: Uri,
     val displayName: String,

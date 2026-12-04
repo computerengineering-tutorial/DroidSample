@@ -10,6 +10,9 @@ static void OnDeviceDisconnectedForwarder(void* context, ACameraDevice* device) 
     }
 }
 
+/**
+ * @brief NDK camera device error callback forwarder that dispatches to CameraEngine::OnDeviceError.
+ */
 static void OnDeviceErrorForwarder(void* context, ACameraDevice* device, int error) {
     if (context) {
         reinterpret_cast<CameraEngine*>(context)->OnDeviceError(device, error);
@@ -23,12 +26,18 @@ static void OnSessionClosedForwarder(void* context, ACameraCaptureSession* sessi
     }
 }
 
+/**
+ * @brief NDK capture session ready callback forwarder that dispatches to CameraEngine::OnSessionReady.
+ */
 static void OnSessionReadyForwarder(void* context, ACameraCaptureSession* session) {
     if (context) {
         reinterpret_cast<CameraEngine*>(context)->OnSessionReady(session);
     }
 }
 
+/**
+ * @brief NDK capture session active callback forwarder that dispatches to CameraEngine::OnSessionActive.
+ */
 static void OnSessionActiveForwarder(void* context, ACameraCaptureSession* session) {
     if (context) {
         reinterpret_cast<CameraEngine*>(context)->OnSessionActive(session);
@@ -42,12 +51,18 @@ static void OnCaptureStartedForwarder(void* context, ACameraCaptureSession* sess
     }
 }
 
+/**
+ * @brief NDK capture completed callback forwarder that dispatches to CameraEngine::OnCaptureCompleted.
+ */
 static void OnCaptureCompletedForwarder(void* context, ACameraCaptureSession* session, ACaptureRequest* request, const ACameraMetadata* result) {
     if (context) {
         reinterpret_cast<CameraEngine*>(context)->OnCaptureCompleted(session, request, result);
     }
 }
 
+/**
+ * @brief NDK capture failed callback forwarder that dispatches to CameraEngine::OnCaptureFailed.
+ */
 static void OnCaptureFailedForwarder(void* context, ACameraCaptureSession* session, ACaptureRequest* request, ACameraCaptureFailure* failure) {
     if (context) {
         reinterpret_cast<CameraEngine*>(context)->OnCaptureFailed(session, request, failure);
@@ -68,12 +83,18 @@ static void OnCameraAvailableForwarder(void* context, const char* cameraId) {
     }
 }
 
+/**
+ * @brief NDK camera availability callback forwarder that dispatches to CameraEngine::OnCameraUnavailable.
+ */
 static void OnCameraUnavailableForwarder(void* context, const char* cameraId) {
     if (context) {
         reinterpret_cast<CameraEngine*>(context)->OnCameraUnavailable(cameraId);
     }
 }
 
+/**
+ * @brief Constructs a CameraEngine instance and initializes stats and availability callbacks.
+ */
 CameraEngine::CameraEngine() {
     mLastFpsCalcTime = std::chrono::steady_clock::now();
     mStats.luminanceHistogram.resize(64, 0.0f);
@@ -82,20 +103,35 @@ CameraEngine::CameraEngine() {
     mAvailabilityCallbacks.onCameraUnavailable = OnCameraUnavailableForwarder;
 }
 
+/**
+ * @brief Destroys the CameraEngine instance and shuts down active camera resources.
+ */
 CameraEngine::~CameraEngine() {
     Shutdown();
 }
 
+/**
+ * @brief Registers a callback invoked when camera device availability changes.
+ * @param callback Function receiving the camera ID and availability state.
+ */
 void CameraEngine::SetAvailabilityCallback(std::function<void(const std::string&, bool)> callback) {
     std::lock_guard<std::mutex> lock(mMutex);
     mAvailabilityCallback = callback;
 }
 
+/**
+ * @brief Returns a snapshot map of known camera IDs to their availability status.
+ * @return Map from camera ID string to boolean availability.
+ */
 std::map<std::string, bool> CameraEngine::GetCameraAvailability() {
     std::lock_guard<std::mutex> lock(mMutex);
     return mCameraAvailability;
 }
 
+/**
+ * @brief Handles NDK camera available events, updating availability state and notifying the registered callback.
+ * @param cameraId Identifier of the camera that became available.
+ */
 void CameraEngine::OnCameraAvailable(const char* cameraId) {
     if (!cameraId) return;
     LOGI("Camera device available: %s", cameraId);
@@ -110,6 +146,10 @@ void CameraEngine::OnCameraAvailable(const char* cameraId) {
     }
 }
 
+/**
+ * @brief Handles NDK camera unavailable events, updating availability state and notifying the registered callback.
+ * @param cameraId Identifier of the camera that became unavailable.
+ */
 void CameraEngine::OnCameraUnavailable(const char* cameraId) {
     if (!cameraId) return;
     LOGI("Camera device unavailable: %s", cameraId);
@@ -124,6 +164,10 @@ void CameraEngine::OnCameraUnavailable(const char* cameraId) {
     }
 }
 
+/**
+ * @brief Creates the NDK ACameraManager and registers availability callbacks.
+ * @return True if the manager is initialized, false on creation failure.
+ */
 bool CameraEngine::Initialize() {
     std::lock_guard<std::mutex> lock(mMutex);
     if (!mCameraManager) {
@@ -149,6 +193,9 @@ bool CameraEngine::Initialize() {
     return true;
 }
 
+/**
+ * @brief Closes any open camera, unregisters availability callbacks, and deletes the ACameraManager.
+ */
 void CameraEngine::Shutdown() {
     CloseCamera();
     std::lock_guard<std::mutex> lock(mMutex);
@@ -160,6 +207,10 @@ void CameraEngine::Shutdown() {
     mAvailabilityCallback = nullptr;
 }
 
+/**
+ * @brief Queries the list of available camera device IDs from the NDK camera manager.
+ * @return Vector of camera ID strings.
+ */
 std::vector<std::string> CameraEngine::GetCameraIdList() {
     std::lock_guard<std::mutex> lock(mMutex);
     std::vector<std::string> idList;
@@ -182,6 +233,12 @@ std::vector<std::string> CameraEngine::GetCameraIdList() {
     return idList;
 }
 
+/**
+ * @brief Reads static camera characteristics and extended sensor/lens metadata for a camera ID.
+ * @param cameraId Target camera device identifier.
+ * @param outInfo Output structure populated with camera capabilities and stream sizes.
+ * @return True if characteristics were retrieved successfully, false otherwise.
+ */
 bool CameraEngine::GetCameraCharacteristics(const std::string& cameraId, NativeCameraMetadataInfo& outInfo) {
     std::lock_guard<std::mutex> lock(mMutex);
     if (!mCameraManager) return false;
@@ -335,6 +392,11 @@ bool CameraEngine::GetCameraCharacteristics(const std::string& cameraId, NativeC
     return true;
 }
 
+/**
+ * @brief Opens the specified camera device via ACameraManager and resets capture statistics.
+ * @param cameraId Identifier of the camera device to open.
+ * @return True if the camera device opened successfully, false otherwise.
+ */
 bool CameraEngine::OpenCamera(const std::string& cameraId) {
     std::lock_guard<std::mutex> lock(mMutex);
     if (!mCameraManager) return false;
@@ -361,6 +423,13 @@ bool CameraEngine::OpenCamera(const std::string& cameraId) {
     return true;
 }
 
+/**
+ * @brief Configures the ANativeWindow used as the camera preview surface.
+ * @param window Native window handle for preview rendering.
+ * @param width Requested preview width in pixels.
+ * @param height Requested preview height in pixels.
+ * @return True if a valid window was set, false otherwise.
+ */
 bool CameraEngine::SetPreviewSurface(ANativeWindow* window, int32_t width, int32_t height) {
     std::lock_guard<std::mutex> lock(mMutex);
     if (mPreviewWindow && mPreviewWindow != window) {
@@ -376,6 +445,14 @@ bool CameraEngine::SetPreviewSurface(ANativeWindow* window, int32_t width, int32
     return false;
 }
 
+/**
+ * @brief Creates an ACameraCaptureSession with preview, YUV analysis, and JPEG still image outputs, falling back if needed.
+ * @param previewWidth Desired preview stream width.
+ * @param previewHeight Desired preview stream height.
+ * @param captureWidth Desired still JPEG capture width.
+ * @param captureHeight Desired still JPEG capture height.
+ * @return True if a capture session was created, false on failure.
+ */
 bool CameraEngine::CreateCaptureSession(int32_t previewWidth, int32_t previewHeight, int32_t captureWidth, int32_t captureHeight) {
     std::lock_guard<std::mutex> lock(mMutex);
     if (!mCameraDevice || !mPreviewWindow) {
@@ -535,6 +612,10 @@ bool CameraEngine::CreateCaptureSession(int32_t previewWidth, int32_t previewHei
     return true;
 }
 
+/**
+ * @brief Builds a repeating TEMPLATE_PREVIEW capture request and starts streaming frames.
+ * @return True if the repeating request was submitted successfully, false otherwise.
+ */
 bool CameraEngine::StartStreaming() {
     std::lock_guard<std::mutex> lock(mMutex);
     if (!mCameraDevice || !mCaptureSession || !mPreviewTarget) {
@@ -589,6 +670,10 @@ bool CameraEngine::StartStreaming() {
     return true;
 }
 
+/**
+ * @brief Stops repeating preview requests and aborts pending captures on the active session.
+ * @return Always returns true.
+ */
 bool CameraEngine::StopStreaming() {
     ACameraCaptureSession* session = nullptr;
     {
@@ -604,6 +689,11 @@ bool CameraEngine::StopStreaming() {
     return true;
 }
 
+/**
+ * @brief Updates the stored capture control settings and reapplies them to the repeating preview request if streaming.
+ * @param settings New control settings (AE, AF, AWB, flash, zoom, OIS, and ISP modes).
+ * @return True if settings were saved and (when streaming) applied successfully.
+ */
 bool CameraEngine::UpdateControls(const NativeControlSettings& settings) {
     std::lock_guard<std::mutex> lock(mMutex);
     mCurrentSettings = settings;
@@ -630,6 +720,11 @@ bool CameraEngine::UpdateControls(const NativeControlSettings& settings) {
     return (status == ACAMERA_OK);
 }
 
+/**
+ * @brief Writes AE, AF, AWB, flash, zoom/crop, OIS, and ISP control tags onto an ACaptureRequest.
+ * @param request Target capture request to mutate.
+ * @param settings Control settings to apply.
+ */
 void CameraEngine::ApplySettingsToRequest(ACaptureRequest* request, const NativeControlSettings& settings) {
     if (!request) return;
 
@@ -709,6 +804,11 @@ void CameraEngine::ApplySettingsToRequest(ACaptureRequest* request, const Native
     ACaptureRequest_setEntry_u8(request, ACAMERA_STATISTICS_FACE_DETECT_MODE, 1, &faceDetect);
 }
 
+/**
+ * @brief Triggers or cancels an autofocus scan on the active capture session.
+ * @param cancel True to cancel AF, false to start AF trigger.
+ * @return True if the trigger capture request succeeded, false otherwise.
+ */
 bool CameraEngine::TriggerAf(bool cancel) {
     std::lock_guard<std::mutex> lock(mMutex);
     if (!mCaptureSession || !mPreviewRequest) return false;
@@ -725,6 +825,10 @@ bool CameraEngine::TriggerAf(bool cancel) {
     return (status == ACAMERA_OK);
 }
 
+/**
+ * @brief Submits a single TEMPLATE_STILL_CAPTURE request targeting the JPEG or fallback YUV image reader.
+ * @return True if the still capture request was submitted, false otherwise.
+ */
 bool CameraEngine::CaptureStill() {
     std::lock_guard<std::mutex> lock(mMutex);
     if (!mCameraDevice || !mCaptureSession) {
@@ -763,6 +867,12 @@ bool CameraEngine::CaptureStill() {
     return true;
 }
 
+/**
+ * @brief Enables or disables torch mode via ACameraManager_setTorchMode or active session flash fallback.
+ * @param cameraId Target camera identifier.
+ * @param enabled True to enable torch, false to turn it off.
+ * @return True if torch state was updated, false if the repeating request update failed.
+ */
 bool CameraEngine::SetTorchMode(const std::string& cameraId, bool enabled) {
     std::lock_guard<std::mutex> lock(mMutex);
 
@@ -808,27 +918,46 @@ bool CameraEngine::SetTorchMode(const std::string& cameraId, bool enabled) {
     return true;
 }
 
+/**
+ * @brief Returns the most recently captured JPEG byte buffer and clears the new-image flag.
+ * @return Vector containing the latest JPEG bytes, or empty if none captured.
+ */
 std::vector<uint8_t> CameraEngine::GetLatestCapturedImage() {
     std::lock_guard<std::mutex> lock(mMutex);
     mHasNewCapturedImage = false;
     return mLatestJpegBytes;
 }
 
+/**
+ * @brief Returns a thread-safe snapshot of current capture statistics, histogram, and face rectangles.
+ * @return Copy of NativeCameraStats.
+ */
 NativeCameraStats CameraEngine::GetCaptureStats() {
     std::lock_guard<std::mutex> lock(mMutex);
     return mStats;
 }
 
+/**
+ * @brief Returns the latest 64-bin normalized luminance histogram computed from YUV frames.
+ * @return Vector of 64 normalized bin frequencies.
+ */
 std::vector<float> CameraEngine::GetLuminanceHistogram() {
     std::lock_guard<std::mutex> lock(mMutex);
     return mStats.luminanceHistogram;
 }
 
+/**
+ * @brief Returns the bounding boxes and confidence scores of faces detected in the latest frame.
+ * @return Vector of NativeFaceRect entries.
+ */
 std::vector<NativeFaceRect> CameraEngine::GetFaceRectangles() {
     std::lock_guard<std::mutex> lock(mMutex);
     return mStats.faceRectangles;
 }
 
+/**
+ * @brief Detaches listeners, stops captures, and releases all NDK camera, session, request, and window resources outside the mutex.
+ */
 void CameraEngine::CloseCamera() {
     ACameraCaptureSession* sessionToClose = nullptr;
     ACaptureRequest* previewReq = nullptr;
@@ -959,6 +1088,9 @@ void CameraEngine::CloseCamera() {
     LOGI("CameraEngine closed safely without mutex deadlock");
 }
 
+/**
+ * @brief Resets frame statistics, FPS counters, and the 64-bin luminance histogram.
+ */
 void CameraEngine::ResetStats() {
     mStats = NativeCameraStats();
     mStats.luminanceHistogram.resize(64, 0.0f);
@@ -971,27 +1103,56 @@ void CameraEngine::OnDeviceDisconnected(ACameraDevice* device) {
     LOGW("Camera device disconnected");
 }
 
+/**
+ * @brief Logs an error reported by the NDK camera device.
+ * @param device Camera device that encountered the error.
+ * @param error NDK camera device error code.
+ */
 void CameraEngine::OnDeviceError(ACameraDevice* device, int error) {
     LOGE("Camera device error: %d", error);
 }
 
+/**
+ * @brief Logs when the NDK capture session is closed.
+ * @param session Capture session that closed.
+ */
 void CameraEngine::OnSessionClosed(ACameraCaptureSession* session) {
     LOGI("Capture session closed");
 }
 
+/**
+ * @brief Logs when the NDK capture session becomes ready.
+ * @param session Capture session that is ready.
+ */
 void CameraEngine::OnSessionReady(ACameraCaptureSession* session) {
     LOGI("Capture session ready");
 }
 
+/**
+ * @brief Logs when the NDK capture session becomes active.
+ * @param session Capture session that is active.
+ */
 void CameraEngine::OnSessionActive(ACameraCaptureSession* session) {
     LOGI("Capture session active");
 }
 
+/**
+ * @brief Records the timestamp of the latest started capture frame.
+ * @param session Active capture session.
+ * @param request Capture request that started.
+ * @param timestamp Sensor timestamp in nanoseconds.
+ */
 void CameraEngine::OnCaptureStarted(ACameraCaptureSession* session, const ACaptureRequest* request, int64_t timestamp) {
     std::lock_guard<std::mutex> lock(mMutex);
     mStats.lastTimestampNs = timestamp;
 }
 
+/**
+ * @brief Updates FPS, frame count, exposure/ISO stats, and detected face rectangles from capture result metadata.
+ * @param session Active capture session.
+ * @param request Completed capture request.
+ * @param result Capture result metadata.
+ */
 void CameraEngine::OnCaptureCompleted(ACameraCaptureSession* session, ACaptureRequest* request, const ACameraMetadata* result) {
     std::lock_guard<std::mutex> lock(mMutex);
     mStats.frameCount++;
@@ -1043,12 +1204,22 @@ void CameraEngine::OnCaptureCompleted(ACameraCaptureSession* session, ACaptureRe
     }
 }
 
+/**
+ * @brief Increments the dropped frame counter and logs a warning when a capture request fails.
+ * @param session Active capture session.
+ * @param request Failed capture request.
+ * @param failure Failure details from the NDK.
+ */
 void CameraEngine::OnCaptureFailed(ACameraCaptureSession* session, ACaptureRequest* request, ACameraCaptureFailure* failure) {
     std::lock_guard<std::mutex> lock(mMutex);
     mStats.droppedFrames++;
     LOGW("Capture request failed");
 }
 
+/**
+ * @brief Acquires the latest YUV_420_888 or JPEG image from AImageReader, computing the luminance histogram or storing JPEG bytes.
+ * @param reader Image reader that signaled a new available image.
+ */
 void CameraEngine::OnImageAvailable(AImageReader* reader) {
     std::lock_guard<std::mutex> lock(mMutex);
     if (!reader) return;

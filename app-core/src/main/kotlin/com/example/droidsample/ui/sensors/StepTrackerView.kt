@@ -71,6 +71,10 @@ import kotlinx.coroutines.flow.collectLatest
 
 private const val DAILY_GOAL_STEPS = 10_000f
 
+/**
+ * Displays step counter progress toward the daily goal, live step detector pulse events,
+ * and a one-shot significant motion trigger card using [HealthSensorManager].
+ */
 @Composable
 fun StepTrackerView(
     samplingDelay: SamplingDelay,
@@ -406,6 +410,9 @@ fun StepTrackerView(
     }
 }
 
+/**
+ * Card displaying a single step-tracking metric with a title, monospace value, and icon.
+ */
 @Composable
 private fun MetricCard(
     title: String,

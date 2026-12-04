@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/**
+ * Lifecycle states for a self-managed VoIP call.
+ */
 enum class VoipState {
     INITIALIZING,
     RINGING,
@@ -25,6 +28,9 @@ enum class VoipState {
     DISCONNECTED
 }
 
+/**
+ * Snapshot of the currently active VoIP call's state, audio routing, and duration.
+ */
 data class ActiveVoipCall(
     val callId: String,
     val phoneNumber: String,
@@ -39,10 +45,10 @@ data class ActiveVoipCall(
     val disconnectReason: String? = null
 )
 
+@Suppress("DEPRECATION")
 /**
  * Singleton state holder connecting AppConnectionService to the Compose UI.
  */
-@Suppress("DEPRECATION")
 object VoipCallManager {
     private val _currentCall = MutableStateFlow<ActiveVoipCall?>(null)
     val currentCall: StateFlow<ActiveVoipCall?> = _currentCall.asStateFlow()

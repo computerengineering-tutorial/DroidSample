@@ -210,6 +210,9 @@ fun CapabilitySummaryCard(
     }
 }
 
+/**
+ * Compact rounded tile displaying a hardware capability icon, metric value, and label.
+ */
 @Composable
 private fun MetricTile(
     title: String,

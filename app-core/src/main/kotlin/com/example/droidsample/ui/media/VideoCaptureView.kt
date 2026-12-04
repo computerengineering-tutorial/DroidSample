@@ -77,6 +77,9 @@ import com.example.droidsample.media.CameraVideoRecorder.RecordingStatus
 import com.example.droidsample.media.CameraVideoRecorder.TargetQuality
 import java.util.Locale
 
+/**
+ * CameraX video recording studio with permission handling, quality/lens selection, audio toggle, and live preview.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VideoCaptureView(

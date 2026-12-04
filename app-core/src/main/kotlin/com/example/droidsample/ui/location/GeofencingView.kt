@@ -60,6 +60,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Displays proximity-alert geofence creation controls, active geofences, and transition events.
+ */
 @Composable
 fun GeofencingView(
     geofenceManager: GeofenceManager,
@@ -280,6 +283,9 @@ fun GeofencingView(
     }
 }
 
+/**
+ * Displays an active geofence card with live distance status, deletion, and enter/exit simulation actions.
+ */
 @Composable
 private fun ActiveGeofenceCard(
     fence: GeofenceItem,
@@ -397,6 +403,9 @@ private fun ActiveGeofenceCard(
     }
 }
 
+/**
+ * Displays a single geofence enter or exit transition event row with timestamp.
+ */
 @Composable
 private fun GeofenceEventCard(event: GeofenceEvent) {
     val isEnter = event.transition == GeofenceTransition.ENTER
