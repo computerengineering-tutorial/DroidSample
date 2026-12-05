@@ -386,7 +386,10 @@ fun CameraNdkView(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) { Text("Cancel AF", color = Color.White) }
                         OutlinedButton(
-                            onClick = { bridge.onNativeCameraAvailability(activeCameraId, true) },
+                            onClick = {
+                                bridge.refreshCameraAvailability()
+                                bridge.onNativeCameraAvailability(activeCameraId, true)
+                            },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) { Text("Ping", color = Color.White) }
                     }

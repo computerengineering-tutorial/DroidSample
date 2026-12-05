@@ -97,21 +97,68 @@ object NativeAudioBridge {
     }
 
     /**
-     * Stubs for native JNI methods (when native C++ engine is linked).
+     * Opens an AAudio stream using the supplied [StreamConfig] via JNI when available.
      */
     fun openStream(config: StreamConfig): Boolean {
-        return isNativeLibLoaded
+        if (!isNativeLibLoaded) return false
+        return nativeOpenStream(
+            direction = config.direction,
+            sampleRate = config.sampleRate,
+            channelCount = config.channelCount,
+            format = config.format,
+            sharingMode = config.sharingMode,
+            performanceMode = config.performanceMode
+        )
     }
 
-    fun startStream(): Boolean {
-        return isNativeLibLoaded
+    /**
+     * Starts the currently opened AAudio stream.
+     */
+    fun startStream(): Boolean = isNativeLibLoaded && nativeStartStream()
+
+    /**
+     * Stops the currently running AAudio stream.
+     */
+    fun stopStream(): Boolean = isNativeLibLoaded && nativeStopStream()
+
+    /**
+     * Closes and releases the active AAudio stream.
+     */
+    fun closeStream(): Boolean = isNativeLibLoaded && nativeCloseStream()
+
+    /**
+     * Queries live [StreamStats] from the native AAudio stream, or default stats when unloaded.
+     */
+    fun getStreamStats(): StreamStats {
+        if (!isNativeLibLoaded) return StreamStats()
+        val raw = nativeGetStreamStats()
+        if (raw.size < 8) return StreamStats()
+        val sampleRate = raw[7].toInt().coerceAtLeast(1)
+        val bufferFrames = raw[5].toInt()
+        val latencyMs = (bufferFrames * 1000f) / sampleRate
+        return StreamStats(
+            state = raw[0].toInt(),
+            xRunCount = raw[1].toInt(),
+            framesRead = raw[2],
+            framesWritten = raw[3],
+            bufferCapacityInFrames = raw[4].toInt(),
+            bufferSizeInFrames = bufferFrames,
+            isMMapUsed = bufferFrames > 0,
+            estimatedLatencyMs = latencyMs
+        )
     }
 
-    fun stopStream(): Boolean {
-        return isNativeLibLoaded
-    }
+    private external fun nativeOpenStream(
+        direction: Int,
+        sampleRate: Int,
+        channelCount: Int,
+        format: Int,
+        sharingMode: Int,
+        performanceMode: Int
+    ): Boolean
 
-    fun closeStream(): Boolean {
-        return isNativeLibLoaded
-    }
+    private external fun nativeStartStream(): Boolean
+    private external fun nativeStopStream(): Boolean
+    private external fun nativeCloseStream(): Boolean
+    private external fun nativeGetStreamStats(): LongArray
 }

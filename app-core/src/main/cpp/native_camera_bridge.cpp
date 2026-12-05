@@ -553,6 +553,32 @@ Java_com_example_droidsample_camera_CameraNdkBridge_nativeGetFaceRectangles(
 }
 
 /**
+ * @brief Returns cached camera availability pairs formatted as "cameraId=true|false".
+ * @param handle Native CameraEngine pointer handle.
+ * @return Java String array of availability entries.
+ */
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_droidsample_camera_CameraNdkBridge_nativeGetCameraAvailability(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    auto* engine = reinterpret_cast<CameraEngine*>(handle);
+    jclass stringClass = env->FindClass("java/lang/String");
+    if (!engine) {
+        return env->NewObjectArray(0, stringClass, nullptr);
+    }
+
+    std::map<std::string, bool> avail = engine->GetCameraAvailability();
+    jobjectArray array = env->NewObjectArray(avail.size(), stringClass, nullptr);
+    jsize idx = 0;
+    for (const auto& kv : avail) {
+        std::string entry = kv.first + "=" + (kv.second ? "true" : "false");
+        jstring str = env->NewStringUTF(entry.c_str());
+        env->SetObjectArrayElement(array, idx++, str);
+        env->DeleteLocalRef(str);
+    }
+    return array;
+}
+
+/**
  * @brief Closes the active camera device and releases session resources on the native CameraEngine.
  * @param handle Native CameraEngine pointer handle.
  */

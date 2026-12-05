@@ -359,6 +359,56 @@ fun Camera2View(
                                 },
                                 label = { Text("Faces") }
                             )
+                            FilterChip(
+                                selected = settings.isPreviewStabilizationEnabled,
+                                onClick = {
+                                    manager.updateControls {
+                                        it.copy(isPreviewStabilizationEnabled = !it.isPreviewStabilizationEnabled)
+                                    }
+                                },
+                                label = { Text("PrevStab") }
+                            )
+                            FilterChip(
+                                selected = settings.edgeMode == android.hardware.camera2.CameraMetadata.EDGE_MODE_HIGH_QUALITY,
+                                onClick = {
+                                    val next = if (settings.edgeMode == android.hardware.camera2.CameraMetadata.EDGE_MODE_HIGH_QUALITY) {
+                                        android.hardware.camera2.CameraMetadata.EDGE_MODE_FAST
+                                    } else {
+                                        android.hardware.camera2.CameraMetadata.EDGE_MODE_HIGH_QUALITY
+                                    }
+                                    manager.updateControls { it.copy(edgeMode = next) }
+                                },
+                                label = { Text("Edge") }
+                            )
+                            FilterChip(
+                                selected = settings.distortionCorrectionMode == android.hardware.camera2.CameraMetadata.DISTORTION_CORRECTION_MODE_HIGH_QUALITY,
+                                onClick = {
+                                    val next = if (settings.distortionCorrectionMode == android.hardware.camera2.CameraMetadata.DISTORTION_CORRECTION_MODE_HIGH_QUALITY) {
+                                        android.hardware.camera2.CameraMetadata.DISTORTION_CORRECTION_MODE_OFF
+                                    } else {
+                                        android.hardware.camera2.CameraMetadata.DISTORTION_CORRECTION_MODE_HIGH_QUALITY
+                                    }
+                                    manager.updateControls { it.copy(distortionCorrectionMode = next) }
+                                },
+                                label = { Text("Distort") }
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilterChip(
+                                selected = settings.antibandingMode == CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO,
+                                onClick = {
+                                    manager.updateControls {
+                                        it.copy(
+                                            antibandingMode = if (it.antibandingMode == CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO) {
+                                                CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_OFF
+                                            } else {
+                                                CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO
+                                            }
+                                        )
+                                    }
+                                },
+                                label = { Text("AntiBand") }
+                            )
                             OutlinedButton(
                                 onClick = {
                                     manager.refreshCameraList()

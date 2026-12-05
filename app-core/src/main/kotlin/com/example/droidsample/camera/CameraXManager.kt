@@ -115,7 +115,8 @@ class CameraXManager(private val context: Context) {
         enableAnalysis: Boolean = true,
         enableVideo: Boolean = false,
         videoQuality: Quality = Quality.HIGHEST,
-        customAnalyzer: ImageAnalysis.Analyzer? = null
+        customAnalyzer: ImageAnalysis.Analyzer? = null,
+        effects: List<CameraEffect> = emptyList()
     ) {
         val provider = cameraProvider ?: return
 
@@ -168,11 +169,22 @@ class CameraXManager(private val context: Context) {
         }
 
         try {
-            camera = provider.bindToLifecycle(
-                lifecycleOwner,
-                cameraSelector,
-                *useCasesToBind.toTypedArray()
-            )
+            camera = if (effects.isNotEmpty()) {
+                val groupBuilder = UseCaseGroup.Builder()
+                useCasesToBind.forEach { groupBuilder.addUseCase(it) }
+                effects.forEach { groupBuilder.addEffect(it) }
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    cameraSelector,
+                    groupBuilder.build()
+                )
+            } else {
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    cameraSelector,
+                    *useCasesToBind.toTypedArray()
+                )
+            }
 
             // Observe zoom and torch state
             camera?.cameraInfo?.zoomState?.observe(lifecycleOwner) { zoom ->

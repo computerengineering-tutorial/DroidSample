@@ -28,20 +28,16 @@ import com.example.droidsample.storage.StorageCapacityInfo
 fun DeviceInfoView(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val provider = remember { DeviceInfoProvider(context) }
-    var buildInfo by remember { mutableStateOf<BuildInfo>(provider.getBuildInfo()) }
-    var cpuInfo by remember { mutableStateOf<CpuInfo>(provider.getCpuInfo()) }
-    var ramInfo by remember { mutableStateOf<RamInfo>(provider.getRamInfo()) }
-    var storageInfo by remember { mutableStateOf<StorageCapacityInfo>(provider.getStorageInfo()) }
-    var displayInfo by remember { mutableStateOf<DisplayInfo>(provider.getDisplayInfo()) }
-    var batteryInfo by remember { mutableStateOf<BatteryInfo>(provider.getBatteryInfo()) }
+    var specSheet by remember { mutableStateOf(provider.getDeviceSpecSheet()) }
+    val buildInfo = specSheet.buildInfo
+    val cpuInfo = specSheet.cpuInfo
+    val ramInfo = specSheet.ramInfo
+    val storageInfo = specSheet.storageInfo
+    val displayInfo = specSheet.displayInfo
+    val batteryInfo = specSheet.batteryInfo
 
     val refreshAll = {
-        buildInfo = provider.getBuildInfo()
-        cpuInfo = provider.getCpuInfo()
-        ramInfo = provider.getRamInfo()
-        storageInfo = provider.getStorageInfo()
-        displayInfo = provider.getDisplayInfo()
-        batteryInfo = provider.getBatteryInfo()
+        specSheet = provider.getDeviceSpecSheet()
     }
 
     LazyColumn(

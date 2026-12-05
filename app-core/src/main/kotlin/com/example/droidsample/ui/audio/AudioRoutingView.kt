@@ -485,6 +485,11 @@ fun AudioRoutingView(
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold
                 )
+                val streamStats = remember(nativeStreamStatus) { NativeAudioBridge.getStreamStats() }
+                Text(
+                    text = "AAudio Stats: state=${streamStats.state} | xRuns=${streamStats.xRunCount} | buf=${streamStats.bufferSizeInFrames}/${streamStats.bufferCapacityInFrames} | latency=${String.format(Locale.US, "%.2f", streamStats.estimatedLatencyMs)} ms",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)

@@ -386,6 +386,12 @@ fun CameraIntentsView() {
                     }) {
                         Text("Pick Videos (5)")
                     }
+
+                    OutlinedButton(onClick = {
+                        pickSingleMediaLauncher.launch(CameraIntentsHelper.buildVisualMediaPickRequest())
+                    }) {
+                        Text("Pick Any")
+                    }
                 }
                 if (selectedMediaUris.isNotEmpty()) {
                     Text("Picked ${selectedMediaUris.size} URIs:", style = MaterialTheme.typography.labelMedium)

@@ -15,3 +15,13 @@ target_link_libraries(camera2ndk_sample
     android
     log
 )
+
+add_library(droidsample_native_audio SHARED
+    native_audio_bridge.cpp
+)
+
+target_link_libraries(droidsample_native_audio
+    dl
+    android
+    log
+)

@@ -62,10 +62,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.audio.AudioAnalyzer
 import com.example.droidsample.audio.AudioRoutingManager
+import com.example.droidsample.audio.MicrophoneCharacteristicsManager
 import com.example.droidsample.audio.PcmAudioRecorder
 import java.util.Locale
 
@@ -82,6 +84,8 @@ fun PcmRecorderView(
     routingManager: AudioRoutingManager? = null,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val micManager = remember { MicrophoneCharacteristicsManager(context) }
     val stats by pcmRecorder.stats.collectAsState()
     val state by pcmRecorder.state.collectAsState()
     val metrics by pcmRecorder.audioMetricsFlow.collectAsState(
@@ -102,6 +106,8 @@ fun PcmRecorderView(
     var formatDetails by remember { mutableStateOf<PcmAudioRecorder.FormatDetails?>(null) }
     var timestamp by remember { mutableStateOf<AudioTimestamp?>(null) }
     var activeConfigText by remember { mutableStateOf<String?>(null) }
+    var activeMicsSummary by remember { mutableStateOf<String?>(null) }
+    var pcmDecodeSummary by remember { mutableStateOf<String?>(null) }
     var micDirection by remember { mutableIntStateOf(MicrophoneDirection.MIC_DIRECTION_UNSPECIFIED) }
     var micZoom by remember { mutableFloatStateOf(0f) }
 
@@ -360,6 +366,7 @@ fun PcmRecorderView(
                                 onClick = {
                                     micDirection = dir
                                     pcmRecorder.setPreferredMicrophoneDirection(dir)
+                                    micManager.setDirection(pcmRecorder.getActiveAudioRecord(), dir)
                                 },
                                 label = { Text(label) }
                             )
@@ -375,6 +382,7 @@ fun PcmRecorderView(
                         onValueChange = {
                             micZoom = it
                             pcmRecorder.setPreferredMicrophoneFieldDimension(it)
+                            micManager.setFieldDimension(pcmRecorder.getActiveAudioRecord(), it)
                         },
                         valueRange = -1f..1f
                     )
@@ -406,10 +414,26 @@ fun PcmRecorderView(
                         } else {
                             "No active recording configuration"
                         }
+                        val activeMics = micManager.queryActiveMicrophones(pcmRecorder.getActiveAudioRecord())
+                        activeMicsSummary = if (activeMics.isNotEmpty()) {
+                            "Active Mics (${activeMics.size}): " + activeMics.joinToString { "${it.typeName} (#${it.id})" }
+                        } else {
+                            "Active Mics: Start recording on API 28+ to query active microphones"
+                        }
+                        val sampleBytes = byteArrayOf(0x00, 0x10, 0x00, 0x20, 0x00, 0x30, 0x00, 0x40)
+                        val shorts = AudioAnalyzer.byteArrayToShortArray(sampleBytes)
+                        pcmDecodeSummary = "PCM16 LE Probe: ${shorts.joinToString(", ")}"
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Inspect Active Recording Config")
+                    Text("Inspect Active Recording Config & Mics")
+                }
+
+                activeMicsSummary?.let {
+                    Text(text = it, style = MaterialTheme.typography.bodySmall)
+                }
+                pcmDecodeSummary?.let {
+                    Text(text = it, style = MaterialTheme.typography.bodySmall)
                 }
 
                 formatDetails?.let { details ->

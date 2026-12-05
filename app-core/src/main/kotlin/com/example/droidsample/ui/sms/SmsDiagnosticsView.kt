@@ -1,7 +1,9 @@
 package com.example.droidsample.ui.sms
 
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
@@ -53,6 +55,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.droidsample.sms.MmsArchitectureDocumentation
+import com.example.droidsample.sms.MmsAttachmentMetadata
+import com.example.droidsample.sms.MmsWapPushReceiver
+import com.example.droidsample.sms.RespondViaMessageService
 import com.example.droidsample.sms.SmsCarrierConfig
 import com.example.droidsample.sms.SmsDiagnosticsHelper
 import com.example.droidsample.sms.SmsManagerDiagnostics
@@ -633,6 +639,79 @@ fun SmsDiagnosticsView(
                         ) {
                             Text(
                                 text = summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // MMS Architecture & Manifest Services
+        item {
+            var showMmsArch by remember { mutableStateOf(false) }
+            val sampleAttachment = remember {
+                MmsAttachmentMetadata(
+                    contentType = "image/jpeg",
+                    fileName = "capture_01.jpg",
+                    sizeBytes = 245_760L,
+                    contentId = "<cid:img01>",
+                    contentLocation = "capture_01.jpg"
+                )
+            }
+            val wapPushRegistered = remember(context) {
+                try {
+                    context.packageManager.getReceiverInfo(
+                        ComponentName(context, MmsWapPushReceiver::class.java),
+                        0
+                    ).enabled
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            val respondServiceRegistered = remember(context) {
+                try {
+                    context.packageManager.getServiceInfo(
+                        ComponentName(context, RespondViaMessageService::class.java),
+                        0
+                    ).enabled
+                } catch (_: Exception) {
+                    false
+                }
+            }
+
+            OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "MMS Architecture & Default SMS Role Components",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    DiagnosticRow("MmsWapPushReceiver", if (wapPushRegistered) "Registered" else "Not found")
+                    DiagnosticRow("RespondViaMessageService", if (respondServiceRegistered) "Registered" else "Not found")
+                    DiagnosticRow(
+                        "Sample MmsAttachmentMetadata",
+                        "${sampleAttachment.fileName} (${sampleAttachment.contentType}, ${sampleAttachment.sizeBytes / 1024} KB)"
+                    )
+                    OutlinedButton(
+                        onClick = { showMmsArch = !showMmsArch },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (showMmsArch) "Hide MMS Architecture Spec" else "Show MMS Architecture Spec")
+                    }
+                    if (showMmsArch) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = MmsArchitectureDocumentation.SPECIFICATION_OVERVIEW.trim(),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace,
                                 modifier = Modifier.padding(10.dp)

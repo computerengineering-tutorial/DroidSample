@@ -8,6 +8,7 @@ import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.camera.core.CameraEffect
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
@@ -67,6 +68,8 @@ fun CameraXView(
     var frontPreviewView by remember { mutableStateOf<PreviewView?>(null) }
     var interopSummary by remember { mutableStateOf<String?>(null) }
     var videoQualityOptions by remember { mutableStateOf<List<VideoResolutionOption>>(emptyList()) }
+    var selectedQualityResolution by remember { mutableStateOf<String?>(null) }
+    var selectedEffectMode by remember { mutableStateOf("NONE") } // NONE, SHADER, WATERMARK
 
     var primaryPreviewView by remember { mutableStateOf<PreviewView?>(null) }
     var showProDrawer by remember { mutableStateOf(false) }
@@ -128,14 +131,35 @@ fun CameraXView(
         }
     }
 
+    val activeEffects = remember(selectedEffectMode) {
+        when (selectedEffectMode) {
+            "SHADER" -> listOf<CameraEffect>(GlShaderEffect(shaderType = ShaderType.SEPIA))
+            "WATERMARK" -> listOf<CameraEffect>(
+                TimestampWatermarkEffect(
+                    watermarkConfig = WatermarkConfig(
+                        customText = "DroidSample",
+                        showTimestamp = true
+                    )
+                )
+            )
+            else -> emptyList()
+        }
+    }
+
     // React to mode changes
-    LaunchedEffect(currentMode, selectedExtension, selectedVideoQuality) {
+    LaunchedEffect(currentMode, selectedExtension, selectedVideoQuality, selectedEffectMode) {
         when (currentMode) {
             UnifiedCameraMode.PHOTO -> {
                 concurrentManager.stopConcurrentStream()
                 extensionsManager.unbindAll()
                 primaryPreviewView?.surfaceProvider?.let {
-                    cameraXManager.bindUseCases(lifecycleOwner, it, enableAnalysis = false, enableVideo = false)
+                    cameraXManager.bindUseCases(
+                        lifecycleOwner,
+                        it,
+                        enableAnalysis = false,
+                        enableVideo = false,
+                        effects = activeEffects
+                    )
                 }
             }
             UnifiedCameraMode.VIDEO -> {
@@ -147,7 +171,8 @@ fun CameraXView(
                         it,
                         enableAnalysis = false,
                         enableVideo = true,
-                        videoQuality = selectedVideoQuality
+                        videoQuality = selectedVideoQuality,
+                        effects = activeEffects
                     )
                 }
             }
@@ -160,7 +185,8 @@ fun CameraXView(
                         it,
                         enableAnalysis = true,
                         enableVideo = false,
-                        customAnalyzer = visionAnalyzer
+                        customAnalyzer = visionAnalyzer,
+                        effects = activeEffects
                     )
                 }
             }
@@ -173,6 +199,22 @@ fun CameraXView(
                         provider,
                         if (lensFacing == CameraSelector.LENS_FACING_FRONT) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA,
                         selectedExtension
+                    )
+                }
+            }
+            UnifiedCameraMode.CONCURRENT -> {
+                extensionsManager.unbindAll()
+                cameraXManager.unbindAll()
+                val backP = primaryPreviewView?.surfaceProvider
+                val frontP = frontPreviewView?.surfaceProvider
+                if (backP != null && frontP != null) {
+                    concurrentManager.startConcurrentStream(
+                        lifecycleOwner = lifecycleOwner,
+                        backSurfaceProvider = backP,
+                        frontSurfaceProvider = frontP,
+                        onError = { err ->
+                            Toast.makeText(context, "Concurrent: ${err.message}", Toast.LENGTH_SHORT).show()
+                        }
                     )
                 }
             }
@@ -212,7 +254,8 @@ fun CameraXView(
             UnifiedCameraMode.PHOTO,
             UnifiedCameraMode.VIDEO,
             UnifiedCameraMode.PRO,
-            UnifiedCameraMode.EXTENSIONS
+            UnifiedCameraMode.EXTENSIONS,
+            UnifiedCameraMode.CONCURRENT
         ),
         flashMode = when (flashMode) {
             ImageCapture.FLASH_MODE_ON -> "ON"
@@ -340,9 +383,13 @@ fun CameraXView(
         extraOverlayContent = {
             // Video Quality Selector Chips in VIDEO mode
             if (currentMode == UnifiedCameraMode.VIDEO) {
-                LaunchedEffect(cameraXManager.getCameraInfo()) {
+                LaunchedEffect(cameraXManager.getCameraInfo(), selectedVideoQuality) {
                     cameraXManager.getCameraInfo()?.let { info ->
                         videoQualityOptions = CameraXVideoQualityHelper.getSupportedVideoQualities(info)
+                        val bestQ = CameraXVideoQualityHelper.selectHighestSupportedQuality(info)
+                        val res = CameraXVideoQualityHelper.getResolutionForQuality(info, selectedVideoQuality)
+                            ?: CameraXVideoQualityHelper.getResolutionForQuality(info, bestQ)
+                        selectedQualityResolution = res?.let { "${it.width}x${it.height}" }
                     }
                 }
                 Surface(
@@ -371,9 +418,9 @@ fun CameraXView(
                                 )
                             }
                         }
-                        if (videoQualityOptions.isNotEmpty()) {
+                        if (videoQualityOptions.isNotEmpty() || selectedQualityResolution != null) {
                             Text(
-                                text = videoQualityOptions.filter { it.isSupported }.joinToString(" | ") {
+                                text = "Selected=${selectedQualityResolution ?: "Auto"} | " + videoQualityOptions.filter { it.isSupported }.joinToString(" | ") {
                                     "${it.name.substringBefore(" ")}:${it.resolution?.let { r -> "${r.width}x${r.height}" } ?: "?"}"
                                 },
                                 color = Color.White,
@@ -381,6 +428,48 @@ fun CameraXView(
                             )
                         }
                     }
+                }
+            }
+
+            // CameraEffect (GL Shader & Timestamp Watermark) selector in PHOTO mode
+            if (currentMode == UnifiedCameraMode.PHOTO) {
+                Surface(
+                    modifier = Modifier.padding(top = 64.dp),
+                    color = Color.Black.copy(alpha = 0.70f),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("NONE" to "No FX", "SHADER" to "GL Sepia", "WATERMARK" to "Watermark").forEach { (key, label) ->
+                            FilterChip(
+                                selected = selectedEffectMode == key,
+                                onClick = { selectedEffectMode = key },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Dual Concurrent Camera status banner
+            if (currentMode == UnifiedCameraMode.CONCURRENT) {
+                Surface(
+                    modifier = Modifier.padding(top = 64.dp),
+                    color = Color.Black.copy(alpha = 0.75f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = when (val cs = concurrentState) {
+                            is ConcurrentCameraState.Supported -> "Dual Concurrent Supported (${cs.concurrentCombinationsCount} combos)"
+                            is ConcurrentCameraState.CheckingSupport -> "Checking Dual Camera support..."
+                            is ConcurrentCameraState.Streaming -> "Dual Front + Back Streaming Active"
+                            is ConcurrentCameraState.Unsupported -> "Dual Unsupported: ${cs.reason}"
+                            is ConcurrentCameraState.Error -> "Dual Error: ${cs.message}"
+                            ConcurrentCameraState.Idle -> "Initializing Dual Camera..."
+                        },
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
                 }
             }
 
@@ -420,11 +509,27 @@ fun CameraXView(
                                         CameraXCamera2InteropHelper.setOpticalStabilization(ctrl, true)
                                         CameraXCamera2InteropHelper.setEdgeEnhancementMode(ctrl, CameraMetadata.EDGE_MODE_FAST)
                                         CameraXCamera2InteropHelper.setNoiseReductionMode(ctrl, CameraMetadata.NOISE_REDUCTION_MODE_FAST)
+                                        CameraXCamera2InteropHelper.applyCamera2Settings(ctrl) {
+                                            setCaptureRequestOption(
+                                                CaptureRequest.CONTROL_AWB_MODE,
+                                                CameraMetadata.CONTROL_AWB_MODE_AUTO
+                                            )
+                                        }
                                         interopSummary = "ID=$camId HW=$hw Rot=${orient}° ISO=$iso Exp=$exp"
                                     }
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                             ) { Text("Interop", color = Color.White) }
+                            OutlinedButton(
+                                onClick = {
+                                    cameraXManager.getCameraControl()?.let { ctrl ->
+                                        CameraXCamera2InteropHelper.setManualExposure(ctrl, 10_000_000L, 400)
+                                        CameraXCamera2InteropHelper.setManualFocusDistance(ctrl, 2.0f)
+                                        interopSummary = "Manual Exp=10ms ISO=400 Focus=2.0D"
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            ) { Text("Manual", color = Color.White) }
                             OutlinedButton(
                                 onClick = {
                                     cameraXManager.getCameraControl()?.let { ctrl ->
@@ -509,31 +614,56 @@ fun CameraXView(
             }
         },
         previewContent = {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    PreviewView(ctx).apply {
-                        layoutParams = FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                    }.also {
-                        primaryPreviewView = it
-                        when (currentMode) {
-                            UnifiedCameraMode.PHOTO -> cameraXManager.bindUseCases(lifecycleOwner, it.surfaceProvider, enableAnalysis = false, enableVideo = false)
-                            UnifiedCameraMode.VIDEO -> cameraXManager.bindUseCases(lifecycleOwner, it.surfaceProvider, enableAnalysis = false, enableVideo = true)
-                            UnifiedCameraMode.PRO -> cameraXManager.bindUseCases(lifecycleOwner, it.surfaceProvider, enableAnalysis = true, enableVideo = false)
-                            UnifiedCameraMode.EXTENSIONS -> extensionsManager.bindExtensionUseCase(
-                                lifecycleOwner,
-                                it.surfaceProvider,
-                                if (lensFacing == CameraSelector.LENS_FACING_FRONT) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA,
-                                selectedExtension
+            Box(modifier = Modifier.fillMaxSize()) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        PreviewView(ctx).apply {
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
                             )
+                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                        }.also {
+                            primaryPreviewView = it
+                            when (currentMode) {
+                                UnifiedCameraMode.PHOTO -> cameraXManager.bindUseCases(lifecycleOwner, it.surfaceProvider, enableAnalysis = false, enableVideo = false, effects = activeEffects)
+                                UnifiedCameraMode.VIDEO -> cameraXManager.bindUseCases(lifecycleOwner, it.surfaceProvider, enableAnalysis = false, enableVideo = true, effects = activeEffects)
+                                UnifiedCameraMode.PRO -> cameraXManager.bindUseCases(lifecycleOwner, it.surfaceProvider, enableAnalysis = true, enableVideo = false, effects = activeEffects)
+                                UnifiedCameraMode.EXTENSIONS -> extensionsManager.bindExtensionUseCase(
+                                    lifecycleOwner,
+                                    it.surfaceProvider,
+                                    if (lensFacing == CameraSelector.LENS_FACING_FRONT) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA,
+                                    selectedExtension
+                                )
+                                UnifiedCameraMode.CONCURRENT -> {
+                                    frontPreviewView?.surfaceProvider?.let { fp ->
+                                        concurrentManager.startConcurrentStream(lifecycleOwner, it.surfaceProvider, fp)
+                                    }
+                                }
+                            }
                         }
                     }
+                )
+                if (currentMode == UnifiedCameraMode.CONCURRENT) {
+                    AndroidView(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 16.dp, bottom = 140.dp)
+                            .size(width = 130.dp, height = 180.dp),
+                        factory = { ctx ->
+                            PreviewView(ctx).apply {
+                                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                            }.also { fpv ->
+                                frontPreviewView = fpv
+                                primaryPreviewView?.surfaceProvider?.let { bp ->
+                                    concurrentManager.startConcurrentStream(lifecycleOwner, bp, fpv.surfaceProvider)
+                                }
+                            }
+                        }
+                    )
                 }
-            )
+            }
         }
     )
 

@@ -485,7 +485,29 @@ class CameraNdkBridge {
             }
         }
         _state.value = NdkCameraState.Idle
+        refreshCameraAvailability()
         return true
+    }
+
+    /**
+     * Queries cached camera availability states from the native CameraEngine.
+     */
+    fun refreshCameraAvailability(): Map<String, Boolean> {
+        if (!isNativeLoaded || nativeEngineHandle == 0L) {
+            return _cameraAvailability.value
+        }
+        val entries = nativeGetCameraAvailability(nativeEngineHandle)
+        val parsed = mutableMapOf<String, Boolean>()
+        for (item in entries) {
+            val parts = item.split("=", limit = 2)
+            if (parts.size == 2) {
+                parsed[parts[0]] = parts[1].toBoolean()
+            }
+        }
+        if (parsed.isNotEmpty()) {
+            _cameraAvailability.value = parsed
+        }
+        return _cameraAvailability.value
     }
 
     /**
@@ -973,5 +995,6 @@ class CameraNdkBridge {
     private external fun nativeGetCaptureStats(handle: Long): DoubleArray?
     private external fun nativeGetLuminanceHistogram(handle: Long): FloatArray?
     private external fun nativeGetFaceRectangles(handle: Long): IntArray?
+    private external fun nativeGetCameraAvailability(handle: Long): Array<String>
     private external fun nativeCloseCamera(handle: Long)
 }

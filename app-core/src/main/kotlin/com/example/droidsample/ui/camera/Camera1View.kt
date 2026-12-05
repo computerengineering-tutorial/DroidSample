@@ -2,10 +2,12 @@
 
 package com.example.droidsample.ui.camera
 
+import android.graphics.SurfaceTexture
 import android.hardware.Camera
 import android.net.Uri
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.TextureView
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -58,6 +60,7 @@ fun Camera1View(
     var awbLocked by remember { mutableStateOf(false) }
     var shutterDisabled by remember { mutableStateOf(false) }
     var faceDetectActive by remember { mutableStateOf(true) }
+    var useTexturePreview by remember { mutableStateOf(false) }
     val availableDevices: List<Camera1DeviceInfo> = remember { manager.getAvailableCameras() }
     val activeDeviceInfo: Camera1DeviceInfo? = availableDevices.firstOrNull { it.id == activeCameraId }
     val canDisableShutter = remember(activeCameraId) {
@@ -369,33 +372,62 @@ fun Camera1View(
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) { Text("Snap") }
+                        FilterChip(
+                            selected = useTexturePreview,
+                            onClick = { useTexturePreview = !useTexturePreview },
+                            label = { Text(if (useTexturePreview) "TextureView" else "SurfaceView") }
+                        )
                     }
                 }
             }
         },
         previewContent = {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    SurfaceView(ctx).apply {
-                        holder.addCallback(object : SurfaceHolder.Callback {
-                            override fun surfaceCreated(holder: SurfaceHolder) {
-                                surfaceHolder = holder
-                                manager.startPreviewWithHolder(holder)
-                            }
+            if (useTexturePreview) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        TextureView(ctx).apply {
+                            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                                    manager.startPreviewWithTexture(st)
+                                }
 
-                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                                surfaceHolder = holder
-                            }
+                                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
 
-                            override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                surfaceHolder = null
-                                manager.stopPreview()
+                                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                    manager.stopPreview()
+                                    return true
+                                }
+
+                                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
                             }
-                        })
+                        }
                     }
-                }
-            )
+                )
+            } else {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        SurfaceView(ctx).apply {
+                            holder.addCallback(object : SurfaceHolder.Callback {
+                                override fun surfaceCreated(holder: SurfaceHolder) {
+                                    surfaceHolder = holder
+                                    manager.startPreviewWithHolder(holder)
+                                }
+
+                                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                                    surfaceHolder = holder
+                                }
+
+                                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                    surfaceHolder = null
+                                    manager.stopPreview()
+                                }
+                            })
+                        }
+                    }
+                )
+            }
         }
     )
 

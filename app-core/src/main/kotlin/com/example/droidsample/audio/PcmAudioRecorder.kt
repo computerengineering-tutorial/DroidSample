@@ -116,6 +116,11 @@ class PcmAudioRecorder(
     val audioSessionId: Int
         get() = audioRecord?.audioSessionId ?: 0
 
+    /**
+     * Exposes the underlying [AudioRecord] instance while recording is active for mic diagnostics.
+     */
+    fun getActiveAudioRecord(): AudioRecord? = audioRecord
+
     val routedDevice: AudioDeviceInfo?
         get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             audioRecord?.routedDevice

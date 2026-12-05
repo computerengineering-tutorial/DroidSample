@@ -44,7 +44,8 @@ enum class UnifiedCameraMode(val label: String) {
     PHOTO("PHOTO"),
     VIDEO("VIDEO"),
     PRO("PRO"),
-    EXTENSIONS("OEM FX")
+    EXTENSIONS("OEM FX"),
+    CONCURRENT("DUAL")
 }
 
 /**

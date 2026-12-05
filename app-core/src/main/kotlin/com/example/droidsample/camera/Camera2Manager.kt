@@ -66,6 +66,10 @@ data class Camera2ControlSettings(
     val colorEffect: Int = CaptureRequest.CONTROL_EFFECT_MODE_OFF,
     val isEisStabilizationEnabled: Boolean = false,
     val isOisStabilizationEnabled: Boolean = false,
+    val isPreviewStabilizationEnabled: Boolean = false,
+    val edgeMode: Int? = null,
+    val distortionCorrectionMode: Int? = null,
+    val antibandingMode: Int? = null,
     val isFaceDetectionEnabled: Boolean = true,
     val isRawCaptureEnabled: Boolean = false
 )
@@ -97,6 +101,9 @@ class Camera2Manager(private val context: Context) {
     private var captureSession: CameraCaptureSession? = null
     private var previewRequestBuilder: CaptureRequest.Builder? = null
     private var imageReaderJpeg: ImageReader? = null
+    private var imageReaderRaw: ImageReader? = null
+    private var latestRawImage: android.media.Image? = null
+    private var latestRawCaptureResult: TotalCaptureResult? = null
     private var previewSurface: Surface? = null
     private var pendingSurface: Surface? = null
     private var pendingCaptureWidth: Int = 1920
@@ -389,8 +396,40 @@ class Camera2Manager(private val context: Context) {
         }, handler)
         imageReaderJpeg = reader
 
+        imageReaderRaw?.close()
+        imageReaderRaw = activeCharacteristics?.let { chars ->
+            if (Camera2DngHelper.isRawSupported(chars)) {
+                Camera2DngHelper.createRawImageReader(chars)?.apply {
+                    setOnImageAvailableListener({ rawReader ->
+                        val rawImg = rawReader.acquireLatestImage() ?: return@setOnImageAvailableListener
+                        latestRawImage?.close()
+                        latestRawImage = rawImg
+                        val capRes = latestRawCaptureResult
+                        if (capRes != null && _settings.value.isRawCaptureEnabled) {
+                            val dngFile = File(context.cacheDir, "RAW_${System.currentTimeMillis()}.dng")
+                            Camera2DngHelper.saveRawDng(
+                                characteristics = chars,
+                                captureResult = capRes,
+                                rawImage = rawImg,
+                                outputFile = dngFile,
+                                orientation = getJpegOrientation()
+                            )
+                            latestRawImage = null
+                            latestRawCaptureResult = null
+                        }
+                    }, handler)
+                }
+            } else {
+                null
+            }
+        }
+
         try {
-            val targets = listOf(surface, reader.surface)
+            val targets = buildList {
+                add(surface)
+                add(reader.surface)
+                imageReaderRaw?.surface?.let { add(it) }
+            }
             @Suppress("DEPRECATION")
             device.createCaptureSession(targets, object : CameraCaptureSession.StateCallback() {
                 override fun onConfigured(session: CameraCaptureSession) {
@@ -509,6 +548,18 @@ class Camera2Manager(private val context: Context) {
             }
             if (Camera2IspModesHelper.isOisSupported(chars)) {
                 Camera2IspModesHelper.setOpticalStabilization(builder, settings.isOisStabilizationEnabled)
+            }
+            if (Camera2IspModesHelper.isPreviewStabilizationSupported(chars)) {
+                Camera2IspModesHelper.setPreviewStabilization(builder, settings.isPreviewStabilizationEnabled)
+            }
+            settings.edgeMode?.let { mode ->
+                Camera2IspModesHelper.setEdgeMode(builder, mode)
+            }
+            settings.distortionCorrectionMode?.let { mode ->
+                Camera2IspModesHelper.setDistortionCorrectionMode(builder, mode)
+            }
+            settings.antibandingMode?.let { mode ->
+                Camera2IspModesHelper.setAntibandingMode(builder, mode)
             }
         }
 
@@ -890,11 +941,40 @@ class Camera2Manager(private val context: Context) {
             try {
                 val stillBuilder = device.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                     addTarget(reader.surface)
+                    if (_settings.value.isRawCaptureEnabled) {
+                        imageReaderRaw?.surface?.let { addTarget(it) }
+                    }
                 }
                 applyControlSettings(stillBuilder, _settings.value)
                 stillBuilder.set(CaptureRequest.JPEG_ORIENTATION, getJpegOrientation())
 
-                session.capture(stillBuilder.build(), null, handler)
+                session.capture(
+                    stillBuilder.build(),
+                    object : CameraCaptureSession.CaptureCallback() {
+                        override fun onCaptureCompleted(
+                            session: CameraCaptureSession,
+                            request: CaptureRequest,
+                            result: TotalCaptureResult
+                        ) {
+                            latestRawCaptureResult = result
+                            val rawImg = latestRawImage
+                            val chars = activeCharacteristics
+                            if (rawImg != null && chars != null && _settings.value.isRawCaptureEnabled) {
+                                val dngFile = File(context.cacheDir, "RAW_${System.currentTimeMillis()}.dng")
+                                Camera2DngHelper.saveRawDng(
+                                    characteristics = chars,
+                                    captureResult = result,
+                                    rawImage = rawImg,
+                                    outputFile = dngFile,
+                                    orientation = getJpegOrientation()
+                                )
+                                latestRawImage = null
+                                latestRawCaptureResult = null
+                            }
+                        }
+                    },
+                    handler
+                )
             } catch (e: Exception) {
                 Log.e(tag, "Failed to capture still image", e)
             }
@@ -963,6 +1043,11 @@ class Camera2Manager(private val context: Context) {
 
         imageReaderJpeg?.close()
         imageReaderJpeg = null
+        latestRawImage?.close()
+        latestRawImage = null
+        latestRawCaptureResult = null
+        imageReaderRaw?.close()
+        imageReaderRaw = null
         previewSurface = null
         previewRequestBuilder = null
     }

@@ -6,10 +6,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraExtensionCharacteristics
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureRequest
 import android.media.ExifInterface
 import android.os.Build
+import android.view.Surface
+import android.graphics.SurfaceTexture
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -183,6 +187,8 @@ private fun Camera2AdvancedLabTab() {
     }
 
     var dngReaderCheck by remember { mutableStateOf<String?>(null) }
+    var highSpeedStatus by remember { mutableStateOf<String?>(null) }
+    var multiCamProbeStatus by remember { mutableStateOf<String?>(null) }
     var codecPipelineStatus by remember { mutableStateOf("Idle") }
 
     LazyColumn(
@@ -282,6 +288,62 @@ private fun Camera2AdvancedLabTab() {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                     Text("High-Speed Supported: $isHighSpeed | Configs: ${hsConfigs.size} | Sizes: ${hsSizes.size} | First FPS Ranges: ${firstHsFps.size}")
                     Text("Optimal HS: ${optimalHs?.let { "${it.size.width}x${it.size.height} @ ${it.fpsRange}" } ?: "None"}")
+                    OutlinedButton(
+                        onClick = {
+                            if (!isHighSpeed || optimalHs == null) {
+                                highSpeedStatus = "High-speed not supported on Cam $selectedId"
+                                return@OutlinedButton
+                            }
+                            try {
+                                cameraManager.openCamera(
+                                    selectedId,
+                                    ContextCompat.getMainExecutor(context),
+                                    object : CameraDevice.StateCallback() {
+                                        override fun onOpened(device: CameraDevice) {
+                                            val st = SurfaceTexture(0).apply {
+                                                setDefaultBufferSize(optimalHs.size.width, optimalHs.size.height)
+                                            }
+                                            val surf = Surface(st)
+                                            Camera2HighSpeedManager.startHighSpeedSession(
+                                                device = device,
+                                                surfaces = listOf(surf),
+                                                targetFpsRange = optimalHs.fpsRange,
+                                                onSessionReady = { session, reqList ->
+                                                    highSpeedStatus = "HS Session Ready (${reqList.size} burst requests)"
+                                                    session.close()
+                                                    device.close()
+                                                    surf.release()
+                                                    st.release()
+                                                },
+                                                onError = { err ->
+                                                    highSpeedStatus = "HS Error: ${err.message}"
+                                                    device.close()
+                                                    surf.release()
+                                                    st.release()
+                                                }
+                                            )
+                                        }
+                                        override fun onDisconnected(device: CameraDevice) {
+                                            device.close()
+                                            highSpeedStatus = "Device disconnected"
+                                        }
+                                        override fun onError(device: CameraDevice, error: Int) {
+                                            device.close()
+                                            highSpeedStatus = "Open error=$error"
+                                        }
+                                    }
+                                )
+                            } catch (e: SecurityException) {
+                                highSpeedStatus = "Camera permission needed: ${e.message}"
+                            } catch (e: Exception) {
+                                highSpeedStatus = "Probe failed: ${e.message}"
+                            }
+                        },
+                        enabled = isHighSpeed && optimalHs != null
+                    ) {
+                        Text("Probe High-Speed Session")
+                    }
+                    highSpeedStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Text("Face Detection: ${Camera2FaceDetectionHelper.isFaceDetectionSupported(chars)} (max=${Camera2FaceDetectionHelper.getMaxFaceCount(chars)})")
                 }
             }
@@ -301,6 +363,68 @@ private fun Camera2AdvancedLabTab() {
                     physicals.forEach { phys ->
                         Text("  • ID ${phys.id}: focal=${phys.focalLengths}, f/${phys.aperture}")
                     }
+                    OutlinedButton(
+                        onClick = {
+                            val targetPhys = physicals.firstOrNull()?.id ?: selectedId
+                            val st = SurfaceTexture(0).apply { setDefaultBufferSize(640, 480) }
+                            val surf = Surface(st)
+                            var createdSurfaceValid = false
+                            try {
+                                val outCfg = Camera2MultiCameraHelper.createPhysicalOutputConfiguration(surf, targetPhys)
+                                createdSurfaceValid = outCfg.surface?.isValid == true
+                                cameraManager.openCamera(
+                                    selectedId,
+                                    ContextCompat.getMainExecutor(context),
+                                    object : CameraDevice.StateCallback() {
+                                        override fun onOpened(device: CameraDevice) {
+                                            try {
+                                                val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                                    device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW, setOf(targetPhys))
+                                                } else {
+                                                    device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                                                }
+                                                Camera2MultiCameraHelper.setPhysicalCameraCaptureKey(
+                                                    builder = builder,
+                                                    physicalCameraId = targetPhys,
+                                                    key = CaptureRequest.CONTROL_AE_MODE,
+                                                    value = CaptureRequest.CONTROL_AE_MODE_ON
+                                                )
+                                                multiCamProbeStatus = "Physical OutputConfig ($outCfg) + Key set for cam $targetPhys"
+                                            } catch (e: Exception) {
+                                                multiCamProbeStatus = "Physical key probe: ${e.message}"
+                                            } finally {
+                                                device.close()
+                                                surf.release()
+                                                st.release()
+                                            }
+                                        }
+                                        override fun onDisconnected(device: CameraDevice) {
+                                            device.close()
+                                            surf.release()
+                                            st.release()
+                                        }
+                                        override fun onError(device: CameraDevice, error: Int) {
+                                            device.close()
+                                            surf.release()
+                                            st.release()
+                                            multiCamProbeStatus = "Physical probe error=$error"
+                                        }
+                                    }
+                                )
+                            } catch (e: SecurityException) {
+                                surf.release()
+                                st.release()
+                                multiCamProbeStatus = "Camera permission needed (OutputConfig valid=$createdSurfaceValid)"
+                            } catch (e: Exception) {
+                                surf.release()
+                                st.release()
+                                multiCamProbeStatus = "Physical config created (surfaceValid=$createdSurfaceValid): ${e.message}"
+                            }
+                        }
+                    ) {
+                        Text("Probe Physical Multi-Cam Config")
+                    }
+                    multiCamProbeStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                     Text("Framework Extensions (API 31+): ${fwExtensions.joinToString { Camera2FrameworkExtensions.getExtensionName(it) }.ifEmpty { "None" }}")
                     Text("HDR Supported: $hdrSupported | Diag Summary: ${extSummary.entries.joinToString { "${Camera2FrameworkExtensions.getExtensionName(it.key)}=${it.value}" }.ifEmpty { "N/A" }}")
