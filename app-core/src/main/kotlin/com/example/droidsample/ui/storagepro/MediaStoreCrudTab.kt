@@ -311,7 +311,8 @@ fun MediaStoreCrudTab(
                         onEdit = { editingItem = item },
                         onDelete = {
                             scope.launch {
-                                when (val res = engine.deleteOrRecoverMedia(item.contentUri)) {
+                                val resolvedUri = engine.buildItemUri(engine.collectionUri(selectedCollection), item.id)
+                                when (val res = engine.deleteOrRecoverMedia(resolvedUri)) {
                                     is MediaMutationResult.Success -> {
                                         selectedUris = selectedUris - item.contentUri
                                         onShowMessage("Deleted ${item.displayName}")

@@ -39,19 +39,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.security.AndroidKeystoreEngine
 import com.example.droidsample.security.AttestationCertificateInfo
+import com.example.droidsample.security.SecureDigestAndCipherLab
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.security.MessageDigest
-import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import javax.crypto.Mac
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
 import kotlin.math.roundToInt
 
 private const val KEY_ATTESTATION_OID = "1.3.6.1.4.1.11129.2.1.17"
@@ -126,11 +121,17 @@ internal fun DigestAttestationTab(
                 Button(
                     onClick = {
                         scope.launch {
-                            val bytes = withContext(Dispatchers.Default) {
-                                MessageDigest.getInstance(digestAlgorithm)
-                                    .digest(digestInput.toByteArray(Charsets.UTF_8))
+                            val (hex, bytes) = withContext(Dispatchers.Default) {
+                                val inputBytes = digestInput.toByteArray(Charsets.UTF_8)
+                                if (digestAlgorithm == "SHA-256") {
+                                    SecureDigestAndCipherLab.sha256Hex(inputBytes) to
+                                        SecureDigestAndCipherLab.sha256(inputBytes)
+                                } else {
+                                    SecureDigestAndCipherLab.sha512Hex(inputBytes) to
+                                        SecureDigestAndCipherLab.sha512(inputBytes)
+                                }
                             }
-                            digestHex = bytes.toHexString()
+                            digestHex = hex
                             digestBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                         }
                     },
@@ -175,17 +176,18 @@ internal fun DigestAttestationTab(
                 Button(
                     onClick = {
                         scope.launch {
-                            val bytes = withContext(Dispatchers.Default) {
-                                val mac = Mac.getInstance("HmacSHA256")
-                                val keySpec = SecretKeySpec(
-                                    hmacKey.toByteArray(Charsets.UTF_8),
-                                    "HmacSHA256",
-                                )
-                                mac.init(keySpec)
-                                mac.doFinal(hmacMessage.toByteArray(Charsets.UTF_8))
+                            val (hex, b64) = withContext(Dispatchers.Default) {
+                                val keyBytes = hmacKey.toByteArray(Charsets.UTF_8)
+                                val dataBytes = hmacMessage.toByteArray(Charsets.UTF_8)
+                                val rawHex = SecureDigestAndCipherLab.hmacSha256(keyBytes, dataBytes)
+                                    .getOrDefault(ByteArray(0))
+                                    .toHexString()
+                                val base64 = SecureDigestAndCipherLab.hmacSha256Base64(keyBytes, dataBytes)
+                                    .getOrDefault("")
+                                rawHex to base64
                             }
-                            hmacHex = bytes.toHexString()
-                            hmacBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                            hmacHex = hex
+                            hmacBase64 = b64
                         }
                     },
                     enabled = hmacKey.isNotEmpty(),
@@ -233,7 +235,7 @@ internal fun DigestAttestationTab(
                     )
                     OutlinedButton(
                         onClick = {
-                            val randomBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+                            val randomBytes = SecureDigestAndCipherLab.generateSalt(16)
                             pbkdfSalt = Base64.encodeToString(randomBytes, Base64.NO_WRAP)
                         },
                     ) {
@@ -272,10 +274,12 @@ internal fun DigestAttestationTab(
                         scope.launch {
                             val (hex, elapsed) = withContext(Dispatchers.Default) {
                                 val start = System.currentTimeMillis()
-                                val spec = PBEKeySpec(passwordChars, saltBytes, iterations, keyBits)
-                                val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                                val derived = factory.generateSecret(spec).encoded
-                                spec.clearPassword()
+                                val derived = SecureDigestAndCipherLab.deriveKeyPbkdf2(
+                                    password = passwordChars,
+                                    salt = saltBytes,
+                                    iterations = iterations,
+                                    keyLengthBits = keyBits,
+                                ).getOrDefault(ByteArray(0))
                                 derived.toHexString() to (System.currentTimeMillis() - start)
                             }
                             pbkdfOutputHex = hex
@@ -348,10 +352,13 @@ internal fun DigestAttestationTab(
                         chainError = null
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                keystoreEngine.getCertificateChain(alias).map { certs ->
-                                    certs.mapNotNull { cert ->
-                                        (cert as? X509Certificate)?.toAttestationInfo()
+                                keystoreEngine.getCertificateChain(alias).mapCatching { certs ->
+                                    val inspected = SecureDigestAndCipherLab.inspectCertificateChain(certs).getOrThrow()
+                                    if (inspected.isNotEmpty() && certs.isNotEmpty()) {
+                                        // Also validate DER re-parsing of leaf certificate
+                                        SecureDigestAndCipherLab.parseX509CertificateChain(certs.first().encoded).getOrThrow()
                                     }
+                                    inspected
                                 }
                             }
                             result.onSuccess { list ->

@@ -410,11 +410,12 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
                                 if (host.isNotEmpty()) {
                                     scope.launch {
                                         val payload = "DroidSample P2P note @ ${System.currentTimeMillis()}".encodeToByteArray()
-                                        val res = manager.sendStream(
+                                        val tempFile = java.io.File(context.cacheDir, "p2p_note.txt").apply {
+                                            writeBytes(payload)
+                                        }
+                                        val res = manager.sendFile(
                                             hostAddress = host,
-                                            fileName = "p2p_note.txt",
-                                            byteCount = payload.size.toLong(),
-                                            inputStream = ByteArrayInputStream(payload),
+                                            file = tempFile,
                                             port = port
                                         )
                                         actionFeedback = res.fold(

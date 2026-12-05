@@ -92,6 +92,7 @@ internal fun BiometricCryptoTab(
     var signatureVerified by rememberSaveable { mutableStateOf<Boolean?>(null) }
 
     var isAuthenticating by remember { mutableStateOf(false) }
+    var useSuspendOneShot by rememberSaveable { mutableStateOf(false) }
     val outcomeLog = remember { mutableStateListOf<String>() }
 
     fun appendLog(entry: String) {
@@ -169,6 +170,19 @@ internal fun BiometricCryptoTab(
                         selected = allowDeviceCredential,
                         onClick = { allowDeviceCredential = true },
                         label = { Text("STRONG + CREDENTIAL") },
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !useSuspendOneShot,
+                        onClick = { useSuspendOneShot = false },
+                        label = { Text("Flow API") },
+                    )
+                    FilterChip(
+                        selected = useSuspendOneShot,
+                        onClick = { useSuspendOneShot = true },
+                        label = { Text("Suspend One-Shot") },
                     )
                 }
 
@@ -359,13 +373,7 @@ internal fun BiometricCryptoTab(
                                     return@launch
                                 }
                                 isAuthenticating = true
-                                biometricEngine.authenticateWithCipherFlow(
-                                    activity = activity,
-                                    cipher = cipher,
-                                    title = "Encrypt with Biometric Key",
-                                    subtitle = "Alias: ${aesAlias.trim()}",
-                                    allowedAuthenticators = selectedAuthenticators,
-                                ).collect { outcome ->
+                                val handleOutcome: (BiometricAuthOutcome) -> Unit = { outcome ->
                                     when (outcome) {
                                         is BiometricAuthOutcome.Success -> {
                                             isAuthenticating = false
@@ -397,6 +405,25 @@ internal fun BiometricCryptoTab(
                                             appendLog("Hardware unavailable (${outcome.statusCode}): ${outcome.reason}")
                                         }
                                     }
+                                }
+                                if (useSuspendOneShot) {
+                                    handleOutcome(
+                                        biometricEngine.authenticateWithCipher(
+                                            activity = activity,
+                                            cipher = cipher,
+                                            title = "Encrypt with Biometric Key",
+                                            subtitle = "Alias: ${aesAlias.trim()}",
+                                            allowedAuthenticators = selectedAuthenticators,
+                                        )
+                                    )
+                                } else {
+                                    biometricEngine.authenticateWithCipherFlow(
+                                        activity = activity,
+                                        cipher = cipher,
+                                        title = "Encrypt with Biometric Key",
+                                        subtitle = "Alias: ${aesAlias.trim()}",
+                                        allowedAuthenticators = selectedAuthenticators,
+                                    ).collect { handleOutcome(it) }
                                 }
                             }
                         },
@@ -515,13 +542,7 @@ internal fun BiometricCryptoTab(
                                 return@launch
                             }
                             isAuthenticating = true
-                            biometricEngine.authenticateWithSignatureFlow(
-                                activity = activity,
-                                signature = signature,
-                                title = "Sign with Biometric ECDSA Key",
-                                subtitle = "Alias: ${ecdsaAlias.trim()}",
-                                allowedAuthenticators = selectedAuthenticators,
-                            ).collect { outcome ->
+                            val handleSigOutcome: (BiometricAuthOutcome) -> Unit = { outcome ->
                                 when (outcome) {
                                     is BiometricAuthOutcome.Success -> {
                                         isAuthenticating = false
@@ -558,6 +579,25 @@ internal fun BiometricCryptoTab(
                                         appendLog("Hardware unavailable (${outcome.statusCode}): ${outcome.reason}")
                                     }
                                 }
+                            }
+                            if (useSuspendOneShot) {
+                                handleSigOutcome(
+                                    biometricEngine.authenticateWithSignature(
+                                        activity = activity,
+                                        signature = signature,
+                                        title = "Sign with Biometric ECDSA Key",
+                                        subtitle = "Alias: ${ecdsaAlias.trim()}",
+                                        allowedAuthenticators = selectedAuthenticators,
+                                    )
+                                )
+                            } else {
+                                biometricEngine.authenticateWithSignatureFlow(
+                                    activity = activity,
+                                    signature = signature,
+                                    title = "Sign with Biometric ECDSA Key",
+                                    subtitle = "Alias: ${ecdsaAlias.trim()}",
+                                    allowedAuthenticators = selectedAuthenticators,
+                                ).collect { handleSigOutcome(it) }
                             }
                         }
                     },

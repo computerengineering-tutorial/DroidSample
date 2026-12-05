@@ -3,8 +3,11 @@ package com.example.droidsample.ui.camerapro
 import android.graphics.ColorSpace
 import android.graphics.ImageFormat
 import android.graphics.SurfaceTexture
+import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.params.DynamicRangeProfiles
 import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.SessionConfiguration
 import android.os.Build
 import android.view.Surface
 import androidx.annotation.RequiresApi
@@ -305,6 +308,43 @@ private fun HdrAndColorSpaceTabApi33(
                             "$selectedColorSpaceName (not inspected/reported)"
                         }
                     )
+                    var applyColorSpaceStatus by remember { mutableStateOf<String?>(null) }
+                    OutlinedButton(
+                        onClick = {
+                            val chosen = colorSpaceChoices.first { it.name == selectedColorSpaceName }
+                            val texture = SurfaceTexture(0)
+                            texture.setDefaultBufferSize(1280, 720)
+                            val surface = Surface(texture)
+                            try {
+                                val outConfig = OutputConfiguration(surface)
+                                val sessionConfig = SessionConfiguration(
+                                    SessionConfiguration.SESSION_REGULAR,
+                                    listOf(outConfig),
+                                    Runnable::run,
+                                    object : CameraCaptureSession.StateCallback() {
+                                        override fun onConfigured(session: CameraCaptureSession) {}
+                                        override fun onConfigureFailed(session: CameraCaptureSession) {}
+                                    }
+                                )
+                                hdrEngine.applyColorSpaceApi34(sessionConfig, chosen)
+                                applyColorSpaceStatus = "Applied ${chosen.name} to SessionConfiguration"
+                            } catch (t: Throwable) {
+                                applyColorSpaceStatus = "Apply failed: ${t.message}"
+                            } finally {
+                                surface.release()
+                                texture.release()
+                            }
+                        }
+                    ) {
+                        Text("Apply ColorSpace to SessionConfig")
+                    }
+                    applyColorSpaceStatus?.let { status ->
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }
