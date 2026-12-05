@@ -886,7 +886,7 @@ private fun DistanceAndBearingCard(
             val radius = radiusInput.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 500.0
             val validTarget = tLat != null && tLon != null && DistanceCalculator.isValidCoordinate(tLat, tLon)
 
-            if (currentLocation != null && validTarget && tLat != null && tLon != null) {
+            if (currentLocation != null && validTarget) {
                 val initialBrg = DistanceCalculator.initialBearing(
                     currentLocation.latitude,
                     currentLocation.longitude,
