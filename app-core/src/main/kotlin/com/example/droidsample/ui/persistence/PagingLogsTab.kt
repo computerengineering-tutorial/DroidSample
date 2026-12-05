@@ -69,6 +69,12 @@ internal fun PagingLogsTab(
 ) {
     val scope = rememberCoroutineScope()
     val repository = remember(dao) { TelemetryPagingRepository(dao) }
+
+    var mode by rememberSaveable { mutableStateOf(PagingSourceMode.SYNTHETIC_LOGS) }
+    var selectedDomainFilter by rememberSaveable { mutableStateOf("All") }
+    var pageSize by rememberSaveable { mutableIntStateOf(TelemetryPagingRepository.DEFAULT_PAGE_SIZE) }
+    var syntheticTotal by rememberSaveable { mutableIntStateOf(TelemetryPagingRepository.DEFAULT_SYNTHETIC_TOTAL) }
+
     val activePagerFlow = remember(repository, mode, selectedDomainFilter, pageSize, syntheticTotal) {
         when (mode) {
             PagingSourceMode.ROOM_EVENTS -> repository.pagedEventsByDomain(
@@ -81,11 +87,6 @@ internal fun PagingLogsTab(
             )
         }
     }
-
-    var mode by rememberSaveable { mutableStateOf(PagingSourceMode.SYNTHETIC_LOGS) }
-    var selectedDomainFilter by rememberSaveable { mutableStateOf("All") }
-    var pageSize by rememberSaveable { mutableIntStateOf(TelemetryPagingRepository.DEFAULT_PAGE_SIZE) }
-    var syntheticTotal by rememberSaveable { mutableIntStateOf(TelemetryPagingRepository.DEFAULT_SYNTHETIC_TOTAL) }
 
     var roomItems by remember { mutableStateOf<List<DeviceEventEntity>>(emptyList()) }
     var syntheticItems by remember { mutableStateOf<List<String>>(emptyList()) }
