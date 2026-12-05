@@ -8,8 +8,38 @@ import android.os.Build
 import android.telephony.PhoneNumberUtils
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
+import android.text.SpannableStringBuilder
 import androidx.core.content.ContextCompat
 import java.util.Locale
+
+/**
+ * Extended [PhoneNumberUtils] diagnostics covering keypad conversion, BCD encoding/decoding,
+ * TTS spans, RFC 3966 formatting, locale format types, and dialable character checks.
+ */
+data class PhoneNumberExtendedDiagnostics(
+    val keypadConverted: String,
+    val networkPortion: String,
+    val postDialPortion: String,
+    val rfc3966Uri: String?,
+    val formatTypeForLocale: Int,
+    val formatTypeLabel: String,
+    val strippedReversed: String?,
+    val callerIdMinMatch: String?,
+    val unicodeDigitsReplaced: String,
+    val bcdRoundTrip: String,
+    val bcdFragmentRoundTrip: String,
+    val ttsSpanSummary: String,
+    val isWellFormedSmsAddress: Boolean,
+    val isWpsCallNumber: Boolean,
+    val isFirstCharDialable: Boolean,
+    val isFirstChar12Key: Boolean,
+    val isFirstCharIsoDigit: Boolean,
+    val isFirstCharReallyDialable: Boolean,
+    val isFirstCharNonSeparator: Boolean,
+    val isFirstCharStartsPostDial: Boolean,
+    val areSameNumberApi31: Boolean?,
+    val dialConstantsSummary: String
+)
 
 /**
  * Encapsulates parsed and formatted representations of a telephone number.
@@ -259,5 +289,126 @@ object PhoneNumberHelper {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Compares two phone numbers using [PhoneNumberUtils.areSamePhoneNumber] on API 31+,
+     * or returns null on older API levels.
+     */
+    fun areSamePhoneNumber(number1: String, number2: String, countryIso: String): Boolean? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PhoneNumberUtils.areSamePhoneNumber(number1, number2, countryIso.uppercase(Locale.ROOT))
+        } else {
+            null
+        }
+    }
+
+    /**
+     * Inspects extended [PhoneNumberUtils] operations including keypad conversion, network/post-dial
+     * extraction, BCD round-trip, TTS spans, RFC 3966, and character/format constants.
+     */
+    @Suppress("DEPRECATION")
+    fun inspectExtendedPhoneNumberUtils(
+        rawNumber: String,
+        compareWith: String,
+        countryIso: String
+    ): PhoneNumberExtendedDiagnostics {
+        val iso = countryIso.uppercase(Locale.ROOT)
+        val keypadConverted = PhoneNumberUtils.convertKeypadLettersToDigits(rawNumber)
+        val networkPortion = PhoneNumberUtils.extractNetworkPortion(keypadConverted)
+        val postDialPortion = PhoneNumberUtils.extractPostDialPortion(keypadConverted)
+        val rfc3966 = PhoneNumberUtils.formatNumberToRFC3966(keypadConverted, iso)
+
+        val locale = Locale("", iso)
+        val formatType = PhoneNumberUtils.getFormatTypeForLocale(locale)
+        val formatLabel = when (formatType) {
+            PhoneNumberUtils.FORMAT_NANP -> "FORMAT_NANP (${PhoneNumberUtils.FORMAT_NANP})"
+            PhoneNumberUtils.FORMAT_JAPAN -> "FORMAT_JAPAN (${PhoneNumberUtils.FORMAT_JAPAN})"
+            PhoneNumberUtils.FORMAT_UNKNOWN -> "FORMAT_UNKNOWN (${PhoneNumberUtils.FORMAT_UNKNOWN})"
+            else -> "FORMAT_$formatType"
+        }
+
+        val bcdRoundTrip = try {
+            val bytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PhoneNumberUtils.numberToCalledPartyBCD(
+                    networkPortion.ifBlank { "6502530000" },
+                    PhoneNumberUtils.BCD_EXTENDED_TYPE_CALLED_PARTY
+                )
+            } else {
+                PhoneNumberUtils.networkPortionToCalledPartyBCD(networkPortion.ifBlank { "6502530000" })
+            }
+            if (bytes != null && bytes.isNotEmpty()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    PhoneNumberUtils.calledPartyBCDToString(
+                        bytes,
+                        0,
+                        bytes.size,
+                        PhoneNumberUtils.BCD_EXTENDED_TYPE_CALLED_PARTY
+                    )
+                } else {
+                    PhoneNumberUtils.calledPartyBCDToString(bytes, 0, bytes.size)
+                }
+            } else {
+                "N/A"
+            }
+        } catch (_: Exception) {
+            "N/A"
+        }
+
+        val bcdFragmentRoundTrip = try {
+            val fragBytes = PhoneNumberUtils.networkPortionToCalledPartyBCDWithLength(
+                networkPortion.ifBlank { "6502530000" }
+            )
+            if (fragBytes != null && fragBytes.size > 1) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    PhoneNumberUtils.calledPartyBCDFragmentToString(
+                        fragBytes,
+                        1,
+                        fragBytes.size - 1,
+                        PhoneNumberUtils.BCD_EXTENDED_TYPE_EF_ADN
+                    )
+                } else {
+                    PhoneNumberUtils.calledPartyBCDFragmentToString(fragBytes, 1, fragBytes.size - 1)
+                }
+            } else {
+                "N/A"
+            }
+        } catch (_: Exception) {
+            "N/A"
+        }
+
+        val ttsBuilder = SpannableStringBuilder(rawNumber.ifBlank { "6502530000" })
+        PhoneNumberUtils.addTtsSpan(ttsBuilder, 0, ttsBuilder.length)
+        val ttsSpan = PhoneNumberUtils.createTtsSpan(rawNumber.ifBlank { "6502530000" })
+        val ttsSpannable = PhoneNumberUtils.createTtsSpannable(rawNumber.ifBlank { "6502530000" })
+        val ttsSummary = "span=${ttsSpan != null}, spannableLen=${ttsSpannable?.length ?: 0}, builderLen=${ttsBuilder.length}"
+
+        val firstChar = rawNumber.firstOrNull() ?: '0'
+        val dialConstants = "PAUSE='${PhoneNumberUtils.PAUSE}', WAIT='${PhoneNumberUtils.WAIT}', WILD='${PhoneNumberUtils.WILD}'"
+
+        return PhoneNumberExtendedDiagnostics(
+            keypadConverted = keypadConverted,
+            networkPortion = networkPortion,
+            postDialPortion = postDialPortion,
+            rfc3966Uri = rfc3966,
+            formatTypeForLocale = formatType,
+            formatTypeLabel = formatLabel,
+            strippedReversed = PhoneNumberUtils.getStrippedReversed(keypadConverted),
+            callerIdMinMatch = PhoneNumberUtils.toCallerIDMinMatch(networkPortion),
+            unicodeDigitsReplaced = PhoneNumberUtils.replaceUnicodeDigits(rawNumber),
+            bcdRoundTrip = bcdRoundTrip,
+            bcdFragmentRoundTrip = bcdFragmentRoundTrip,
+            ttsSpanSummary = ttsSummary,
+            isWellFormedSmsAddress = PhoneNumberUtils.isWellFormedSmsAddress(networkPortion),
+            isWpsCallNumber = PhoneNumberUtils.isWpsCallNumber(rawNumber),
+            isFirstCharDialable = PhoneNumberUtils.isDialable(firstChar),
+            isFirstChar12Key = PhoneNumberUtils.is12Key(firstChar),
+            isFirstCharIsoDigit = PhoneNumberUtils.isISODigit(firstChar),
+            isFirstCharReallyDialable = PhoneNumberUtils.isReallyDialable(firstChar),
+            isFirstCharNonSeparator = PhoneNumberUtils.isNonSeparator(firstChar),
+            isFirstCharStartsPostDial = PhoneNumberUtils.isStartsPostDial(firstChar),
+            areSameNumberApi31 = areSamePhoneNumber(rawNumber, compareWith, iso),
+            dialConstantsSummary = dialConstants
+        )
     }
 }

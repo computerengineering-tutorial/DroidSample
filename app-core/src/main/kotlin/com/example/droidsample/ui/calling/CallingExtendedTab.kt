@@ -61,8 +61,10 @@ import com.example.droidsample.calling.AppConnectionService
 import com.example.droidsample.calling.CallRedirectionDecision
 import com.example.droidsample.calling.CallRedirectionRepository
 import com.example.droidsample.calling.CallingProControls
+import com.example.droidsample.calling.InCallManager
 import com.example.droidsample.calling.PhoneAccountInfo
 import com.example.droidsample.calling.TransactionalVoipLab
+import com.example.droidsample.calling.VoipCallManager
 
 /**
  * Extended Telecom & Calling API inspector tab covering TelecomManager state, TTY/Presentation
@@ -100,6 +102,9 @@ fun CallingExtendedTab(
 
     var suggestionsResult by remember { mutableStateOf(proControls.inspectPhoneAccountSuggestions()) }
     var gatewayConferenceSummary by remember { mutableStateOf(proControls.inspectGatewayAndConferenceMetadata()) }
+    val inCallDiag by InCallManager.diagnostics.collectAsState()
+    var remoteConfStatus by remember { mutableStateOf(proControls.controlRemoteConference(null, "STATUS")) }
+    val audioCodecs = remember { VoipCallManager.getAudioCodecReferenceNames() }
 
     val refreshAll = {
         telecomState = proControls.getTelecomStateSnapshot()
@@ -758,6 +763,75 @@ fun CallingExtendedTab(
                     CallingKeyValueRow("Conference Caps", gatewayConferenceSummary.conferenceCapabilitiesSummary)
                     CallingKeyValueRow("Conferenceable", gatewayConferenceSummary.conferenceableTypeSummary)
                     CallingKeyValueRow("RemoteConference", gatewayConferenceSummary.remoteConferenceContract)
+                }
+            }
+        }
+
+        // 8. InCallService, Call Conference & RemoteConference Controls
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "InCallService, Conference & Audio Codecs",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    CallingKeyValueRow("ConnectionService IF", AppConnectionService.TELECOM_SERVICE_INTERFACE)
+                    CallingKeyValueRow("InCallService IF", inCallDiag.serviceInterface)
+                    CallingKeyValueRow("canAddCall()", inCallDiag.canAddCall.toString())
+                    CallingKeyValueRow("InCallService Calls", inCallDiag.totalCallsCount.toString())
+                    CallingKeyValueRow("Current CallEndpoint", inCallDiag.currentEndpointName ?: "API 34+ / None")
+                    CallingKeyValueRow("Children / Confable", "${inCallDiag.childrenCount} / ${inCallDiag.conferenceableCount}")
+                    CallingKeyValueRow("Has Parent Conf", inCallDiag.hasParentConference.toString())
+                    CallingKeyValueRow("PostDial Remaining", inCallDiag.remainingPostDialSequence ?: "None")
+                    CallingKeyValueRow("RemoteConference", remoteConfStatus)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AssistChip(
+                            onClick = {
+                                InCallManager.refreshDiagnostics()
+                                remoteConfStatus = proControls.controlRemoteConference(null, "MERGE")
+                                onShowMessage("Refreshed InCallService & RemoteConference diagnostics")
+                            },
+                            label = { Text("Refresh InCall Diag") }
+                        )
+                        AssistChip(
+                            onClick = {
+                                InCallManager.performConferenceAction("MERGE")
+                                onShowMessage("Dispatched Call.mergeConference()")
+                            },
+                            label = { Text("Merge Conference") }
+                        )
+                        AssistChip(
+                            onClick = {
+                                InCallManager.performConferenceAction("SWAP")
+                                onShowMessage("Dispatched Call.swapConference()")
+                            },
+                            label = { Text("Swap Conference") }
+                        )
+                        AssistChip(
+                            onClick = {
+                                InCallManager.performConferenceAction("SPLIT")
+                                onShowMessage("Dispatched Call.splitFromConference()")
+                            },
+                            label = { Text("Split From Conf") }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Connection.AUDIO_CODEC_* (${audioCodecs.size}): ${audioCodecs.take(8).joinToString()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

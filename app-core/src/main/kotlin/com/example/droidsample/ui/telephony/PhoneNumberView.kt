@@ -101,6 +101,9 @@ fun PhoneNumberView(
     val isStrictMatch = remember(compareNum1, compareNum2) {
         PhoneNumberHelper.compareNumbers(compareNum1, compareNum2, useStrict = true)
     }
+    val extendedDiag = remember(inputNumber, compareNum2, selectedIso) {
+        PhoneNumberHelper.inspectExtendedPhoneNumberUtils(inputNumber, compareNum2, selectedIso)
+    }
 
     LazyColumn(
         modifier = modifier
@@ -335,6 +338,44 @@ fun PhoneNumberView(
                         )
                         MatchBadge(isMatch = isStrictMatch)
                     }
+                }
+            }
+        }
+
+        // Extended PhoneNumberUtils Diagnostics Card
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Extended PhoneNumberUtils & BCD / TTS",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    NumberFormatRow("convertKeypadLettersToDigits", extendedDiag.keypadConverted)
+                    NumberFormatRow("extractNetworkPortion", extendedDiag.networkPortion)
+                    NumberFormatRow("extractPostDialPortion", extendedDiag.postDialPortion.ifBlank { "(none)" })
+                    NumberFormatRow("formatNumberToRFC3966", extendedDiag.rfc3966Uri ?: "N/A")
+                    NumberFormatRow("getFormatTypeForLocale", extendedDiag.formatTypeLabel)
+                    NumberFormatRow("calledPartyBCDToString", extendedDiag.bcdRoundTrip)
+                    NumberFormatRow("calledPartyBCDFragmentToString", extendedDiag.bcdFragmentRoundTrip)
+                    NumberFormatRow("TTS Span / Spannable", extendedDiag.ttsSpanSummary)
+                    NumberFormatRow("toCallerIDMinMatch", extendedDiag.callerIdMinMatch ?: "N/A")
+                    NumberFormatRow("getStrippedReversed", extendedDiag.strippedReversed ?: "N/A")
+                    NumberFormatRow("areSamePhoneNumber (API 31+)", extendedDiag.areSameNumberApi31?.toString() ?: "Requires API 31+")
+                    NumberFormatRow("Dial Constants", extendedDiag.dialConstantsSummary)
+                    NumberFormatRow(
+                        "Char & Address Checks",
+                        "sms=${extendedDiag.isWellFormedSmsAddress}, wps=${extendedDiag.isWpsCallNumber}, dialable=${extendedDiag.isFirstCharDialable}, 12Key=${extendedDiag.isFirstChar12Key}, isoDigit=${extendedDiag.isFirstCharIsoDigit}"
+                    )
                 }
             }
         }

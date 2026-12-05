@@ -28,6 +28,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.ext.SdkExtensions
 import androidx.annotation.RequiresApi
 import java.net.HttpURLConnection
@@ -83,6 +84,12 @@ data class HttpEngineProbeResult(
     val requestStatusCode: Int = -1,
     val requestDone: Boolean = false,
     val uploadBytesSent: Long = 0L,
+    val httpMethod: String = "",
+    val priority: Int = -1,
+    val trafficStatsTag: Int? = null,
+    val trafficStatsUid: Int? = null,
+    val cacheDisabled: Boolean = false,
+    val directExecutorAllowed: Boolean = false,
     val responseHeaders: Map<String, List<String>> = emptyMap(),
     val error: String? = null
 )
@@ -97,6 +104,12 @@ data class BidirectionalStreamProbeResult(
     val receivedByteCount: Long = 0L,
     val trailersCount: Int = 0,
     val streamDone: Boolean = false,
+    val httpMethod: String = "",
+    val priority: Int = -1,
+    val trafficStatsTag: Int? = null,
+    val trafficStatsUid: Int? = null,
+    val delayRequestHeadersUntilFirstFlush: Boolean = false,
+    val writeInvoked: Boolean = false,
     val error: String? = null
 )
 
@@ -321,6 +334,9 @@ class HttpDnsDiagnosticsLab(context: Context) {
     fun runHttpEngineProbe(
         url: String = "https://www.google.com/generate_204",
         uploadPayload: String? = null,
+        priorityIndex: Int = 3,
+        trafficStatsTag: Int? = 0x4854,
+        directExecutorAllowed: Boolean = false,
         onComplete: (HttpEngineProbeResult) -> Unit
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -332,7 +348,7 @@ class HttpDnsDiagnosticsLab(context: Context) {
             )
             return
         }
-        runHttpEngineProbeApi34(url, uploadPayload, onComplete)
+        runHttpEngineProbeApi34(url, uploadPayload, priorityIndex, trafficStatsTag, directExecutorAllowed, onComplete)
     }
 
     /**
@@ -352,9 +368,30 @@ class HttpDnsDiagnosticsLab(context: Context) {
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun resolveUrlRequestPriority(index: Int): Int = when (index) {
+        0 -> UrlRequest.REQUEST_PRIORITY_IDLE
+        1 -> UrlRequest.REQUEST_PRIORITY_LOWEST
+        2 -> UrlRequest.REQUEST_PRIORITY_LOW
+        4 -> UrlRequest.REQUEST_PRIORITY_HIGHEST
+        else -> UrlRequest.REQUEST_PRIORITY_MEDIUM
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun resolveStreamPriority(index: Int): Int = when (index) {
+        0 -> BidirectionalStream.STREAM_PRIORITY_IDLE
+        1 -> BidirectionalStream.STREAM_PRIORITY_LOWEST
+        2 -> BidirectionalStream.STREAM_PRIORITY_LOW
+        4 -> BidirectionalStream.STREAM_PRIORITY_HIGHEST
+        else -> BidirectionalStream.STREAM_PRIORITY_MEDIUM
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun runHttpEngineProbeApi34(
         url: String,
         uploadPayload: String?,
+        priorityIndex: Int,
+        trafficStatsTag: Int?,
+        directExecutorAllowed: Boolean,
         onComplete: (HttpEngineProbeResult) -> Unit
     ) {
         try {
@@ -405,6 +442,12 @@ class HttpDnsDiagnosticsLab(context: Context) {
                             requestStatusCode = lastStatusCode,
                             requestDone = request.isDone,
                             uploadBytesSent = uploadBytes?.size?.toLong() ?: 0L,
+                            httpMethod = request.httpMethod,
+                            priority = request.priority,
+                            trafficStatsTag = if (request.hasTrafficStatsTag()) request.trafficStatsTag else null,
+                            trafficStatsUid = if (request.hasTrafficStatsUid()) request.trafficStatsUid else null,
+                            cacheDisabled = request.isCacheDisabled,
+                            directExecutorAllowed = request.isDirectExecutorAllowed,
                             responseHeaders = headerBlock.asMap
                         )
                         mainHandler.post { onComplete(result) }
@@ -442,6 +485,14 @@ class HttpDnsDiagnosticsLab(context: Context) {
                     }
                 }
             ).setCacheDisabled(true)
+                .setPriority(resolveUrlRequestPriority(priorityIndex))
+                .setDirectExecutorAllowed(directExecutorAllowed)
+                .setTrafficStatsUid(Process.myUid())
+                .apply {
+                    if (trafficStatsTag != null) {
+                        setTrafficStatsTag(trafficStatsTag)
+                    }
+                }
                 .addHeader("X-DroidSample-Probe", "HttpEngine")
 
             if (uploadBytes != null) {
@@ -472,6 +523,9 @@ class HttpDnsDiagnosticsLab(context: Context) {
      */
     fun runBidirectionalStreamProbe(
         url: String = "https://www.google.com/generate_204",
+        priorityIndex: Int = 3,
+        writePayload: String? = null,
+        trafficStatsTag: Int? = 0x4244,
         onComplete: (BidirectionalStreamProbeResult) -> Unit
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -483,12 +537,15 @@ class HttpDnsDiagnosticsLab(context: Context) {
             )
             return
         }
-        runBidirectionalStreamProbeApi34(url, onComplete)
+        runBidirectionalStreamProbeApi34(url, priorityIndex, writePayload, trafficStatsTag, onComplete)
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun runBidirectionalStreamProbeApi34(
         url: String,
+        priorityIndex: Int,
+        writePayload: String?,
+        trafficStatsTag: Int?,
         onComplete: (BidirectionalStreamProbeResult) -> Unit
     ) {
         try {
@@ -499,11 +556,17 @@ class HttpDnsDiagnosticsLab(context: Context) {
                 .also { activeHttpEngine = it }
 
             var trailersCount = 0
+            var writeInvoked = false
+            val payloadBytes = writePayload?.takeIf { it.isNotBlank() }?.toByteArray(Charsets.UTF_8)
             val stream = engine.newBidirectionalStreamBuilder(
                 url,
                 ioExecutor,
                 object : BidirectionalStream.Callback {
                     override fun onStreamReady(stream: BidirectionalStream) {
+                        if (payloadBytes != null) {
+                            stream.write(ByteBuffer.wrap(payloadBytes), true)
+                            writeInvoked = true
+                        }
                         stream.flush()
                     }
 
@@ -552,7 +615,13 @@ class HttpDnsDiagnosticsLab(context: Context) {
                                     negotiatedProtocol = info.negotiatedProtocol,
                                     receivedByteCount = info.receivedByteCount,
                                     trailersCount = trailersCount,
-                                    streamDone = stream.isDone
+                                    streamDone = stream.isDone,
+                                    httpMethod = stream.httpMethod,
+                                    priority = stream.priority,
+                                    trafficStatsTag = if (stream.hasTrafficStatsTag()) stream.trafficStatsTag else null,
+                                    trafficStatsUid = if (stream.hasTrafficStatsUid()) stream.trafficStatsUid else null,
+                                    delayRequestHeadersUntilFirstFlush = stream.isDelayRequestHeadersUntilFirstFlushEnabled,
+                                    writeInvoked = writeInvoked
                                 )
                             )
                         }
@@ -588,9 +657,15 @@ class HttpDnsDiagnosticsLab(context: Context) {
                     }
                 }
             )
-                .setHttpMethod("GET")
-                .setPriority(BidirectionalStream.STREAM_PRIORITY_MEDIUM)
+                .setHttpMethod(if (payloadBytes != null) "POST" else "GET")
+                .setPriority(resolveStreamPriority(priorityIndex))
                 .setDelayRequestHeadersUntilFirstFlushEnabled(false)
+                .setTrafficStatsUid(Process.myUid())
+                .apply {
+                    if (trafficStatsTag != null) {
+                        setTrafficStatsTag(trafficStatsTag)
+                    }
+                }
                 .addHeader("X-DroidSample-Stream", "Bidirectional")
                 .build()
 

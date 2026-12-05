@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.telephonypro.EmergencyNumberInspectionResult
 import com.example.droidsample.telephonypro.MbmsAndEmergencyLab
 import com.example.droidsample.telephonypro.MbmsConfigSnapshot
+import com.example.droidsample.telephonypro.MbmsDownloadLifecycleSummary
 import com.example.droidsample.telephonypro.MbmsDownloadRequestPreview
 import com.example.droidsample.telephonypro.MbmsGroupCallSnapshot
 
@@ -48,6 +49,7 @@ internal fun MbmsEmergencyTab(
     var sourceUriInput by rememberSaveable { mutableStateOf("https://example.com/mbms/content.bin") }
     var destUriInput by rememberSaveable { mutableStateOf("file:///data/local/tmp/mbms_out.bin") }
     var requestPreview by remember { mutableStateOf<MbmsDownloadRequestPreview?>(null) }
+    var downloadLifecycle by remember { mutableStateOf<MbmsDownloadLifecycleSummary?>(null) }
 
     LaunchedEffect(Unit) {
         if (emergencyResult == null) {
@@ -144,6 +146,22 @@ internal fun MbmsEmergencyTab(
                         KeyValueRow("Subscription ID", preview.subscriptionId.toString(), monospace = true)
                         KeyValueRow("Serialized Size", "${preview.serializedByteCount} bytes", monospace = true)
                     }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        downloadLifecycle = lab.probeDownloadSessionLifecycle(sourceUriInput, destUriInput)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Probe DownloadSession Lifecycle & Constants")
+                }
+
+                downloadLifecycle?.let { dl ->
+                    KeyValueRow("Default Temp Dir", dl.defaultTempDirName, monospace = true)
+                    KeyValueRow("Lifecycle Status", dl.lifecycleStatus)
+                    KeyValueRow("EXTRA_MBMS_*", dl.extrasSummary, monospace = true)
+                    KeyValueRow("RESULT_* Codes", dl.resultCodesSummary, monospace = true)
                 }
             }
         }

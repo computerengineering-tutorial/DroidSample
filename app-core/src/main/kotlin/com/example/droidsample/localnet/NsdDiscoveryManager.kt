@@ -1,6 +1,9 @@
 package com.example.droidsample.localnet
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.nsd.AdvertisingRequest
 import android.net.nsd.DiscoveryRequest
 import android.net.nsd.NsdManager
@@ -31,13 +34,49 @@ class NsdDiscoveryManager(
 
     private var registrationListener: NsdManager.RegistrationListener? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
+    @Suppress("DEPRECATION")
+    private var activeResolveListener: NsdManager.ResolveListener? = null
     private val activeServiceInfoCallbacks = CopyOnWriteArrayList<NsdManager.ServiceInfoCallback>()
+    private var stateReceiverRegistered = false
+
+    private val _nsdEnabled = MutableStateFlow(true)
+
+    /** Whether the platform NSD daemon is enabled according to [NsdManager.ACTION_NSD_STATE_CHANGED]. */
+    val nsdEnabled: StateFlow<Boolean> = _nsdEnabled.asStateFlow()
 
     private val _discoveryState = MutableStateFlow<NsdDiscoveryState>(NsdDiscoveryState.Idle)
     val discoveryState: StateFlow<NsdDiscoveryState> = _discoveryState.asStateFlow()
 
     private val _discoveredServices = MutableStateFlow<List<NsdServiceRecord>>(emptyList())
     val discoveredServices: StateFlow<List<NsdServiceRecord>> = _discoveredServices.asStateFlow()
+
+    private val nsdStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            if (intent.action == NsdManager.ACTION_NSD_STATE_CHANGED) {
+                val state = intent.getIntExtra(
+                    NsdManager.EXTRA_NSD_STATE,
+                    NsdManager.NSD_STATE_ENABLED
+                )
+                _nsdEnabled.value = when (state) {
+                    NsdManager.NSD_STATE_ENABLED -> true
+                    NsdManager.NSD_STATE_DISABLED -> false
+                    else -> _nsdEnabled.value
+                }
+            }
+        }
+    }
+
+    init {
+        if (nsdManager != null) {
+            ContextCompat.registerReceiver(
+                appContext,
+                nsdStateReceiver,
+                IntentFilter(NsdManager.ACTION_NSD_STATE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            stateReceiverRegistered = true
+        }
+    }
 
     /**
      * Builds an [AdvertisingRequest] for mDNS service advertisement on API 35+.
@@ -282,8 +321,57 @@ class NsdDiscoveryManager(
     }
 
     override fun close() {
+        stopActiveResolution()
         stopDiscovery()
         unregisterService()
+        if (stateReceiverRegistered) {
+            runCatching { appContext.unregisterReceiver(nsdStateReceiver) }
+            stateReceiverRegistered = false
+        }
+    }
+
+    /**
+     * Stops any in-flight legacy NSD service resolution via [NsdManager.stopServiceResolution] (API 29+).
+     */
+    fun stopActiveResolution(): Result<Unit> {
+        val manager = nsdManager
+            ?: return Result.failure(UnsupportedOperationException("NsdManager unavailable"))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return Result.failure(UnsupportedOperationException("stopServiceResolution requires API 29+"))
+        }
+        val listener = activeResolveListener
+            ?: return Result.success(Unit)
+        activeResolveListener = null
+        return runCatching {
+            manager.stopServiceResolution(listener)
+        }
+    }
+
+    /**
+     * Removes a TXT attribute key from [info] via [NsdServiceInfo.removeAttribute] and returns
+     * the updated [NsdServiceRecord].
+     */
+    fun removeServiceAttribute(info: NsdServiceInfo, key: String): NsdServiceRecord {
+        info.removeAttribute(key)
+        return info.toRecord()
+    }
+
+    /**
+     * Returns a human-readable label for an [NsdManager] failure code.
+     */
+    fun describeNsdFailure(errorCode: Int): String = when (errorCode) {
+        NsdManager.FAILURE_INTERNAL_ERROR -> "INTERNAL_ERROR"
+        NsdManager.FAILURE_ALREADY_ACTIVE -> "ALREADY_ACTIVE"
+        NsdManager.FAILURE_MAX_LIMIT -> "MAX_LIMIT"
+        else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            when (errorCode) {
+                NsdManager.FAILURE_OPERATION_NOT_RUNNING -> "OPERATION_NOT_RUNNING"
+                NsdManager.FAILURE_BAD_PARAMETERS -> "BAD_PARAMETERS"
+                else -> "ERR_$errorCode"
+            }
+        } else {
+            "ERR_$errorCode"
+        }
     }
 
     private fun resolveServiceInternal(serviceInfo: NsdServiceInfo) {
@@ -362,22 +450,28 @@ class NsdDiscoveryManager(
         serviceInfo: NsdServiceInfo,
         onResolved: ((Result<NsdServiceRecord>) -> Unit)?
     ) {
-        manager.resolveService(
-            serviceInfo,
-            object : NsdManager.ResolveListener {
-                override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
-                    onResolved?.invoke(
-                        Result.failure(IllegalStateException("NSD resolve failed ($errorCode)"))
-                    )
+        val listener = object : NsdManager.ResolveListener {
+            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                if (activeResolveListener === this) {
+                    activeResolveListener = null
                 }
-
-                override fun onServiceResolved(resolvedInfo: NsdServiceInfo) {
-                    val record = resolvedInfo.toRecord()
-                    upsertServiceRecord(record)
-                    onResolved?.invoke(Result.success(record))
-                }
+                val label = describeNsdFailure(errorCode)
+                onResolved?.invoke(
+                    Result.failure(IllegalStateException("NSD resolve failed: $label ($errorCode)"))
+                )
             }
-        )
+
+            override fun onServiceResolved(resolvedInfo: NsdServiceInfo) {
+                if (activeResolveListener === this) {
+                    activeResolveListener = null
+                }
+                val record = resolvedInfo.toRecord()
+                upsertServiceRecord(record)
+                onResolved?.invoke(Result.success(record))
+            }
+        }
+        activeResolveListener = listener
+        manager.resolveService(serviceInfo, listener)
     }
 
     private fun clearServiceInfoCallbacks() {

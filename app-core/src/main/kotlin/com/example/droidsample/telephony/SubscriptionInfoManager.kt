@@ -5,10 +5,12 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.ParcelUuid
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.telephony.SubscriptionPlan
 import android.telephony.TelephonyManager
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -479,5 +481,119 @@ class SubscriptionInfoManager(private val context: Context) {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Returns all subscription info records including inactive ones on API 33+ ([SubscriptionManager.getAllSubscriptionInfoList]).
+     */
+    @SuppressLint("MissingPermission")
+    fun getAllSubscriptionInfoListSafe(): List<SimSubscriptionData> {
+        val subManager = subscriptionManager ?: return emptyList()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !hasReadPhoneStatePermission()) {
+            return emptyList()
+        }
+        return try {
+            val defaultVoiceId = SubscriptionManager.getDefaultVoiceSubscriptionId()
+            val defaultSmsId = SubscriptionManager.getDefaultSmsSubscriptionId()
+            val defaultDataId = SubscriptionManager.getDefaultDataSubscriptionId()
+            subManager.allSubscriptionInfoList.map { info ->
+                mapSubscriptionInfo(info, defaultVoiceId, defaultSmsId, defaultDataId)
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Returns the complete active subscription info list on API 30+ ([SubscriptionManager.getCompleteActiveSubscriptionInfoList]).
+     */
+    @SuppressLint("MissingPermission")
+    fun getCompleteActiveSubscriptionInfoListSafe(): List<SimSubscriptionData> {
+        val subManager = subscriptionManager ?: return emptyList()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !hasReadPhoneStatePermission()) {
+            return emptyList()
+        }
+        return try {
+            val defaultVoiceId = SubscriptionManager.getDefaultVoiceSubscriptionId()
+            val defaultSmsId = SubscriptionManager.getDefaultSmsSubscriptionId()
+            val defaultDataId = SubscriptionManager.getDefaultDataSubscriptionId()
+            subManager.completeActiveSubscriptionInfoList.map { info ->
+                mapSubscriptionInfo(info, defaultVoiceId, defaultSmsId, defaultDataId)
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Inspects [SubscriptionManager] group operations (`addSubscriptionsIntoGroup`,
+     * `getSubscriptionsInGroup`, `removeSubscriptionsFromGroup`), intent action constants,
+     * D2D sharing preferences (API 31+), and service capabilities (API 35+).
+     */
+    @SuppressLint("MissingPermission")
+    fun inspectExtendedSubscriptionManager(subId: Int, groupUuid: ParcelUuid): String {
+        val subManager = subscriptionManager ?: return "SubscriptionManager unavailable"
+        val sb = StringBuilder()
+
+        val allCount = getAllSubscriptionInfoListSafe().size
+        val completeActiveCount = getCompleteActiveSubscriptionInfoListSafe().size
+        sb.append("allSubs=$allCount, completeActive=$completeActiveCount\n")
+
+        sb.append(
+            "Actions: ${SubscriptionManager.ACTION_DEFAULT_SMS_SUBSCRIPTION_CHANGED}, " +
+                "${SubscriptionManager.ACTION_DEFAULT_SUBSCRIPTION_CHANGED}, " +
+                "${SubscriptionManager.ACTION_MANAGE_SUBSCRIPTION_PLANS}, " +
+                "${SubscriptionManager.ACTION_REFRESH_SUBSCRIPTION_PLANS}\n"
+        )
+        sb.append(
+            "Extras: ${SubscriptionManager.EXTRA_SLOT_INDEX}, ${SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX}\n"
+        )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+            try {
+                subManager.addSubscriptionsIntoGroup(listOf(subId), groupUuid)
+                val inGroup = subManager.getSubscriptionsInGroup(groupUuid).size
+                subManager.removeSubscriptionsFromGroup(listOf(subId), groupUuid)
+                sb.append("Group ops OK (inGroup=$inGroup)\n")
+            } catch (e: Exception) {
+                sb.append("Group ops restricted: ${e.javaClass.simpleName}\n")
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+            try {
+                val pref = subManager.getDeviceToDeviceStatusSharingPreference(subId)
+                val contacts = subManager.getDeviceToDeviceStatusSharingContacts(subId).size
+                val prefLabel = when (pref) {
+                    SubscriptionManager.D2D_SHARING_ALL -> "D2D_SHARING_ALL"
+                    SubscriptionManager.D2D_SHARING_ALL_CONTACTS -> "D2D_SHARING_ALL_CONTACTS"
+                    SubscriptionManager.D2D_SHARING_SELECTED_CONTACTS -> "D2D_SHARING_SELECTED_CONTACTS"
+                    else -> "D2D_SHARING_DISABLED"
+                }
+                sb.append(
+                    "D2D: $prefLabel, contacts=$contacts " +
+                        "(keys: ${SubscriptionManager.D2D_STATUS_SHARING}, ${SubscriptionManager.D2D_STATUS_SHARING_SELECTED_CONTACTS})\n"
+                )
+            } catch (e: Exception) {
+                sb.append("D2D restricted: ${e.javaClass.simpleName}\n")
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            sb.append(
+                "NumberSources: CARRIER=${SubscriptionManager.PHONE_NUMBER_SOURCE_CARRIER}, " +
+                    "IMS=${SubscriptionManager.PHONE_NUMBER_SOURCE_IMS}, " +
+                    "UICC=${SubscriptionManager.PHONE_NUMBER_SOURCE_UICC}\n"
+            )
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            sb.append(
+                "ServiceCaps: VOICE=${SubscriptionManager.SERVICE_CAPABILITY_VOICE}, " +
+                    "SMS=${SubscriptionManager.SERVICE_CAPABILITY_SMS}, " +
+                    "DATA=${SubscriptionManager.SERVICE_CAPABILITY_DATA}"
+            )
+        }
+        return sb.toString().trim()
     }
 }

@@ -77,13 +77,23 @@ fun BleAudioProfileTab(
                         text = "Inspects A2DP, LE Audio (API 33+), CSIP Set Coordinator (API 33+), and BluetoothCodecType / BluetoothCodecStatus.",
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    Button(
-                        onClick = {
-                            inspector.refreshProfiles()
-                            onFeedback("Refreshed BluetoothProfile proxies")
-                        },
-                    ) {
-                        Text("Refresh Profiles")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                inspector.refreshProfiles()
+                                onFeedback("Refreshed BluetoothProfile proxies")
+                            },
+                        ) {
+                            Text("Refresh Profiles")
+                        }
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                inspector.releaseProxies()
+                                onFeedback("Released BluetoothProfile & CSIP proxies")
+                            },
+                        ) {
+                            Text("Release Proxies")
+                        }
                     }
                 }
             }

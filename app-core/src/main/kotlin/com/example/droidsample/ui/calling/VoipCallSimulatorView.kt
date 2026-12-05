@@ -300,7 +300,21 @@ private fun VoipConnectionDiagnosticsCard(activeCall: ActiveVoipCall?) {
                 )
                 diag.callerDisplayName?.let {
                     Text(
-                        text = "Caller Display: $it",
+                        text = "Caller Display: $it (AddrPres=${diag.addressPresentation}, NamePres=${diag.callerDisplayNamePresentation})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                diag.statusHintsLabel?.let { hint ->
+                    Text(
+                        text = "StatusHints: $hint",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (diag.supportedAudioCodecs.isNotEmpty()) {
+                    Text(
+                        text = "Codecs (API 30+): ${diag.supportedAudioCodecs.take(6).joinToString()}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -378,6 +392,7 @@ private fun VoipConnectionDiagnosticsCard(activeCall: ActiveVoipCall?) {
                     onClick = {
                         val conn = VoipConnection().apply {
                             updateCallerDisplayName("Sandbox VoIP Peer", TelecomManager.PRESENTATION_ALLOWED)
+                            applyStatusHintsAndExtras("HD VoIP Session", Bundle().apply { putString("codec", "EVS_WB") })
                         }
                         VoipCallManager.registerConnection(conn, incoming = false, number = "1001", name = "Sandbox VoIP Peer")
                         VoipCallManager.updateCallState(VoipState.ACTIVE, null)
@@ -387,6 +402,12 @@ private fun VoipConnectionDiagnosticsCard(activeCall: ActiveVoipCall?) {
                         VoipCallManager.unregisterConnection()
                     },
                     label = { Text("Inspect Local Connection") }
+                )
+                AssistChip(
+                    onClick = {
+                        localSummary = VoipCallManager.createCanceledConnectionSample()
+                    },
+                    label = { Text("Test Canceled Connection") }
                 )
             }
         }

@@ -12,7 +12,10 @@ import android.bluetooth.BluetoothCsipSetCoordinator
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -155,18 +158,87 @@ class BleProfileCodecInspector(
     }
 
     /**
-     * Closes all bound [BluetoothProfile] proxies via [BluetoothAdapter.closeProfileProxy].
+     * Closes all bound [BluetoothProfile] proxies via [BluetoothAdapter.closeProfileProxy]
+     * and closes any [BluetoothCsipSetCoordinator] instance on API 33+.
      */
     fun releaseProxies() {
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = manager?.adapter ?: return
         activeProxies.forEach { (profileId, proxy) ->
             try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    proxy is BluetoothCsipSetCoordinator
+                ) {
+                    proxy.close()
+                }
                 adapter.closeProfileProxy(profileId, proxy)
             } catch (_: Throwable) {
             }
         }
         activeProxies.clear()
+    }
+
+    /**
+     * Decodes A2DP, CSIP, and codec-status broadcast [Intent] updates from
+     * [BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED],
+     * [BluetoothA2dp.ACTION_PLAYING_STATE_CHANGED],
+     * [BluetoothCsipSetCoordinator.ACTION_CSIS_CONNECTION_STATE_CHANGED], and
+     * [BluetoothCodecStatus.EXTRA_CODEC_STATUS].
+     */
+    fun handleProfileBroadcastIntent(intent: Intent): String {
+        val action = intent.action ?: return "No action"
+        val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
+        val prevState = intent.getIntExtra(BluetoothProfile.EXTRA_PREVIOUS_STATE, -1)
+        return when (action) {
+            BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED ->
+                "A2DP connection: $prevState -> $state"
+            BluetoothA2dp.ACTION_PLAYING_STATE_CHANGED -> {
+                val playLabel = when (state) {
+                    BluetoothA2dp.STATE_PLAYING -> "PLAYING"
+                    BluetoothA2dp.STATE_NOT_PLAYING -> "NOT_PLAYING"
+                    else -> "STATE($state)"
+                }
+                "A2DP playing state: $playLabel"
+            }
+            else -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    action == BluetoothCsipSetCoordinator.ACTION_CSIS_CONNECTION_STATE_CHANGED
+                ) {
+                    "CSIP connection: $prevState -> $state"
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    intent.hasExtra(BluetoothCodecStatus.EXTRA_CODEC_STATUS)
+                ) {
+                    val codecStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent.getParcelableExtra(
+                            BluetoothCodecStatus.EXTRA_CODEC_STATUS,
+                            BluetoothCodecStatus::class.java,
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent.getParcelableExtra(BluetoothCodecStatus.EXTRA_CODEC_STATUS)
+                    }
+                    if (codecStatus != null) {
+                        inspectCodecStatus(codecStatus)
+                        "CodecStatus updated"
+                    } else {
+                        "CodecStatus extra null"
+                    }
+                } else {
+                    "Unhandled action: $action"
+                }
+            }
+        }
+    }
+
+    /**
+     * Builds an [IntentFilter] covering A2DP connection/playing state and API 33+ CSIP state actions.
+     */
+    fun buildProfileBroadcastFilter(): IntentFilter = IntentFilter().apply {
+        addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+        addAction(BluetoothA2dp.ACTION_PLAYING_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            addAction(BluetoothCsipSetCoordinator.ACTION_CSIS_CONNECTION_STATE_CHANGED)
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -362,6 +434,7 @@ class BleProfileCodecInspector(
             BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC -> "LDAC"
             BluetoothCodecConfig.SOURCE_CODEC_TYPE_LC3 -> "LC3"
             BluetoothCodecConfig.SOURCE_CODEC_TYPE_OPUS -> "Opus"
+            BluetoothCodecConfig.SOURCE_CODEC_TYPE_INVALID -> "Invalid"
             else -> "Codec(${config.codecType})"
         }
         val sampleRate = when (config.sampleRate) {
@@ -371,23 +444,38 @@ class BleProfileCodecInspector(
             BluetoothCodecConfig.SAMPLE_RATE_96000 -> "96 kHz"
             BluetoothCodecConfig.SAMPLE_RATE_176400 -> "176.4 kHz"
             BluetoothCodecConfig.SAMPLE_RATE_192000 -> "192 kHz"
+            BluetoothCodecConfig.SAMPLE_RATE_NONE -> "None"
             else -> "None"
         }
         val bits = when (config.bitsPerSample) {
             BluetoothCodecConfig.BITS_PER_SAMPLE_16 -> "16-bit"
             BluetoothCodecConfig.BITS_PER_SAMPLE_24 -> "24-bit"
             BluetoothCodecConfig.BITS_PER_SAMPLE_32 -> "32-bit"
+            BluetoothCodecConfig.BITS_PER_SAMPLE_NONE -> "None"
             else -> "None"
         }
         val channel = when (config.channelMode) {
             BluetoothCodecConfig.CHANNEL_MODE_MONO -> "Mono"
             BluetoothCodecConfig.CHANNEL_MODE_STEREO -> "Stereo"
+            BluetoothCodecConfig.CHANNEL_MODE_NONE -> "None"
             else -> "None"
         }
         val priority = when (config.codecPriority) {
             BluetoothCodecConfig.CODEC_PRIORITY_HIGHEST -> "Highest"
             BluetoothCodecConfig.CODEC_PRIORITY_DISABLED -> "Disabled"
+            BluetoothCodecConfig.CODEC_PRIORITY_DEFAULT -> "Default"
             else -> "Default"
+        }
+        val extendedTypeLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            config.extendedCodecType?.codecName
+        } else {
+            null
+        }
+        val specific = buildString {
+            append("s1=${config.codecSpecific1}, s2=${config.codecSpecific2}, s3=${config.codecSpecific3}, s4=${config.codecSpecific4}")
+            if (!extendedTypeLabel.isNullOrBlank()) {
+                append(", ext=$extendedTypeLabel")
+            }
         }
         return CodecConfigSummary(
             codecName = codecName,
@@ -396,7 +484,7 @@ class BleProfileCodecInspector(
             channelModeLabel = channel,
             priorityLabel = priority,
             isMandatory = config.isMandatoryCodec,
-            codecSpecificSummary = "s1=${config.codecSpecific1}, s2=${config.codecSpecific2}, s3=${config.codecSpecific3}, s4=${config.codecSpecific4}",
+            codecSpecificSummary = specific,
         )
     }
 

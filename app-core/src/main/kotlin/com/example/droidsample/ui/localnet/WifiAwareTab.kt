@@ -372,6 +372,40 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
                             onSuccess = { spec -> "Data-path NetworkSpecifier ready: ${spec.javaClass.simpleName}" },
                             onFailure = { it.message ?: "Specifier creation failed" }
                         )
+                    },
+                    onBootstrap = {
+                        actionFeedback = manager.initiateBootstrappingRequest(service.peerId).fold(
+                            onSuccess = { "Bootstrapping requested for peer #${service.peerId}" },
+                            onFailure = { it.message ?: "Bootstrapping failed" }
+                        )
+                    },
+                    onInitiatePairing = {
+                        actionFeedback = manager.initiatePairingRequest(
+                            peerId = service.peerId,
+                            peerDeviceAlias = "peer-${service.peerId}"
+                        ).fold(
+                            onSuccess = { "Pairing requested for peer #${service.peerId}" },
+                            onFailure = { it.message ?: "Pairing request failed" }
+                        )
+                    },
+                    onAcceptPairing = {
+                        actionFeedback = manager.acceptPairingRequest(
+                            pairingId = 1,
+                            peerId = service.peerId,
+                            peerDeviceAlias = "peer-${service.peerId}"
+                        ).fold(
+                            onSuccess = { "Accepted pairing for peer #${service.peerId}" },
+                            onFailure = { it.message ?: "Accept pairing failed" }
+                        )
+                    },
+                    onRejectPairing = {
+                        actionFeedback = manager.rejectPairingRequest(
+                            pairingId = 1,
+                            peerId = service.peerId
+                        ).fold(
+                            onSuccess = { "Rejected pairing for peer #${service.peerId}" },
+                            onFailure = { it.message ?: "Reject pairing failed" }
+                        )
                     }
                 )
             }
@@ -553,6 +587,58 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
                         ) {
                             Text("Paired Devices (API 34+)")
                         }
+                        if (pairedDevices.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = {
+                                    actionFeedback = manager.removePairedDevice(pairedDevices.first()).fold(
+                                        onSuccess = { "Removed paired device" },
+                                        onFailure = { it.message ?: "Remove paired failed" }
+                                    )
+                                },
+                                enabled = isSupported
+                            ) {
+                                Text("Remove First Paired")
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                actionFeedback = manager.resetPairedDevices().fold(
+                                    onSuccess = { "Reset all paired NAN devices" },
+                                    onFailure = { it.message ?: "Reset paired failed" }
+                                )
+                            },
+                            enabled = isSupported
+                        ) {
+                            Text("Reset Paired")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                actionFeedback = manager.updateActivePublish(
+                                    serviceName = serviceNameInput.trim(),
+                                    ttlSec = 60
+                                ).fold(
+                                    onSuccess = { "Updated publish session" },
+                                    onFailure = { it.message ?: "Update publish failed" }
+                                )
+                            },
+                            enabled = isSupported
+                        ) {
+                            Text("Update Pub")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                actionFeedback = manager.updateActiveSubscribe(
+                                    serviceName = serviceNameInput.trim(),
+                                    ttlSec = 60
+                                ).fold(
+                                    onSuccess = { "Updated subscribe session" },
+                                    onFailure = { it.message ?: "Update subscribe failed" }
+                                )
+                            },
+                            enabled = isSupported
+                        ) {
+                            Text("Update Sub")
+                        }
                     }
 
                     characteristicsSummary?.let { c ->
@@ -600,12 +686,17 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
     }
 }
 
-/** Card presenting a discovered Wi-Fi Aware service with peer selection and data-path actions. */
+/** Card presenting a discovered Wi-Fi Aware service with peer selection, pairing, and data-path actions. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WifiAwareServiceCard(
     service: WifiAwareDiscoveredService,
     onSelectPeer: () -> Unit,
-    onBuildDataPath: () -> Unit
+    onBuildDataPath: () -> Unit,
+    onBootstrap: () -> Unit,
+    onInitiatePairing: () -> Unit,
+    onAcceptPairing: () -> Unit,
+    onRejectPairing: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -649,12 +740,27 @@ private fun WifiAwareServiceCard(
             service.pairingSummary?.let { pairing ->
                 KeyValueRow("Pairing Config", pairing)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 FilledTonalButton(onClick = onSelectPeer) {
                     Text("Select Peer")
                 }
                 OutlinedButton(onClick = onBuildDataPath) {
                     Text("Data-Path Specifier")
+                }
+                OutlinedButton(onClick = onBootstrap) {
+                    Text("Bootstrap")
+                }
+                OutlinedButton(onClick = onInitiatePairing) {
+                    Text("Pair")
+                }
+                OutlinedButton(onClick = onAcceptPairing) {
+                    Text("Accept Pair")
+                }
+                OutlinedButton(onClick = onRejectPairing) {
+                    Text("Reject Pair")
                 }
             }
         }

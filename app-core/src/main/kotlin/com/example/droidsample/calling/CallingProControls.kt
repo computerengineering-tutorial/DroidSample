@@ -471,26 +471,17 @@ class CallingProControls(private val context: Context) {
         val extras = Bundle().apply { putBoolean("droidsample_conference_probe", true) }
         val request = ConnectionRequest(handle, origUri, extras, VideoProfile.STATE_AUDIO_ONLY)
 
-        val conference = object : Conference(handle) {
-            init {
-                setActive()
-                setConnectionCapabilities(
-                    Connection.CAPABILITY_HOLD or
-                        Connection.CAPABILITY_SUPPORT_HOLD or
-                        Connection.CAPABILITY_MERGE_CONFERENCE or
-                        Connection.CAPABILITY_SWAP_CONFERENCE
-                )
-            }
+        val conference = AppConference(handle).apply {
+            setActive()
+            configureMetadata("Active VoIP Conference", extras, ringback = false)
         }
+        val confDiag = conference.toDiagnostics()
+        val failedSample = AppConference.createFailedSample("Probe failed conference")
         val asConferenceable: Conferenceable = conference
         val confStateLabel = Connection.stateToString(conference.state)
         val confCaps = Connection.capabilitiesToString(conference.connectionCapabilities)
-        val callStateSample = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            "Call.STATE_ACTIVE=${Call.STATE_ACTIVE}"
-        } else {
-            "Call.STATE_ACTIVE=${Call.STATE_ACTIVE}"
-        }
-        val remoteContract = "${RemoteConference::class.java.simpleName} (state/capabilities/connections/disconnect/hold/merge)"
+        val callStateSample = "Call.STATE_ACTIVE=${Call.STATE_ACTIVE}"
+        val remoteContract = describeRemoteConferenceContract(null)
 
         return GatewayAndConferenceSummary(
             gatewayPackageName = gatewayInfo.gatewayPackageName ?: "N/A",
@@ -499,11 +490,65 @@ class CallingProControls(private val context: Context) {
             isGatewayEmpty = gatewayInfo.isEmpty,
             connectionRequestAddress = request.address?.toString() ?: "N/A",
             connectionRequestVideoState = VideoProfile.videoStateToString(request.videoState),
-            conferenceStateLabel = "$confStateLabel ($callStateSample)",
+            conferenceStateLabel = "$confStateLabel ($callStateSample, elapsed=${confDiag.startElapsedRealtimeMillis}, failedSample=${failedSample != null})",
             conferenceCapabilitiesSummary = confCaps,
-            conferenceableTypeSummary = "${asConferenceable::class.java.superclass?.simpleName ?: "Conference"} : Conferenceable",
+            conferenceableTypeSummary = "${asConferenceable::class.java.superclass?.simpleName ?: "Conference"} : Conferenceable (props=${confDiag.connectionProperties})",
             remoteConferenceContract = remoteContract
         )
+    }
+
+    /**
+     * Executes a control action or callback probe on a [RemoteConference] if active, or returns
+     * a contract summary of available [RemoteConference] operations.
+     */
+    fun controlRemoteConference(
+        remoteConference: RemoteConference?,
+        action: String,
+        dtmfDigit: Char = '1'
+    ): String {
+        if (remoteConference == null) {
+            return describeRemoteConferenceContract(null)
+        }
+        val callback = object : RemoteConference.Callback() {
+            override fun onStateChanged(conference: RemoteConference, oldState: Int, newState: Int) {}
+        }
+        remoteConference.registerCallback(callback)
+        when (action.uppercase()) {
+            "HOLD" -> remoteConference.hold()
+            "UNHOLD" -> remoteConference.unhold()
+            "MERGE" -> remoteConference.merge()
+            "SWAP" -> remoteConference.swap()
+            "DISCONNECT" -> remoteConference.disconnect()
+            "DTMF" -> {
+                remoteConference.playDtmfTone(dtmfDigit)
+                remoteConference.stopDtmfTone()
+            }
+            "SEPARATE" -> remoteConference.conferenceableConnections.firstOrNull()?.let {
+                remoteConference.separate(it)
+            }
+        }
+        val summary = describeRemoteConferenceContract(remoteConference)
+        remoteConference.unregisterCallback(callback)
+        return summary
+    }
+
+    /**
+     * Describes the live state or API contract of a [RemoteConference].
+     */
+    fun describeRemoteConferenceContract(remoteConference: RemoteConference?): String {
+        if (remoteConference == null) {
+            return "${RemoteConference::class.java.simpleName} (disconnect/hold/unhold/merge/swap/separate/playDtmfTone/registerCallback)"
+        }
+        val props = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+            remoteConference.connectionProperties
+        } else {
+            0
+        }
+        val count = remoteConference.connections.size
+        val confCount = remoteConference.conferenceableConnections.size
+        val cause = remoteConference.disconnectCause?.description?.toString() ?: "none"
+        val extrasCount = remoteConference.extras?.size() ?: 0
+        return "RemoteConference(conns=$count, confable=$confCount, props=$props, cause=$cause, extras=$extrasCount)"
     }
 
     /**

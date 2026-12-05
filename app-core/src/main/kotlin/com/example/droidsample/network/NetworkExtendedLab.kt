@@ -3,9 +3,11 @@ package com.example.droidsample.network
 import android.content.Context
 import android.net.ConnectivityDiagnosticsManager
 import android.net.ConnectivityManager
+import android.net.IpSecManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.SocketKeepalive
 import android.net.TrafficStats
 import android.net.VpnManager
 import android.net.wifi.MloLink
@@ -13,8 +15,14 @@ import android.net.wifi.ScanResult
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.system.OsConstants
 import androidx.annotation.RequiresApi
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.Executor
 
 /**
@@ -33,11 +41,15 @@ data class ConnectivityBindingSnapshot(
     val dnsServers: List<String> = emptyList(),
     val linkDownstreamKbps: Int? = null,
     val linkUpstreamKbps: Int? = null,
+    val backgroundDataSetting: Boolean = true,
+    val networkPreference: Int = -1,
+    val connectionOwnerUidProbe: String? = null,
     val error: String? = null
 )
 
 /**
- * Snapshot of [TrafficStats] totals, mobile counters, current app UID stats, and thread tag.
+ * Snapshot of [TrafficStats] totals, mobile counters, current app UID stats (including TCP/UDP),
+ * interface counters (API 31+), and thread tag/UID state.
  */
 data class ExtendedTrafficSnapshot(
     val uid: Int,
@@ -49,7 +61,21 @@ data class ExtendedTrafficSnapshot(
     val uidTxBytes: Long,
     val uidRxPackets: Long,
     val uidTxPackets: Long,
-    val threadStatsTag: Int
+    val uidTcpRxBytes: Long = TrafficStats.UNSUPPORTED.toLong(),
+    val uidTcpTxBytes: Long = TrafficStats.UNSUPPORTED.toLong(),
+    val uidTcpRxSegments: Long = TrafficStats.UNSUPPORTED.toLong(),
+    val uidTcpTxSegments: Long = TrafficStats.UNSUPPORTED.toLong(),
+    val uidUdpRxBytes: Long = TrafficStats.UNSUPPORTED.toLong(),
+    val uidUdpTxBytes: Long = TrafficStats.UNSUPPORTED.toLong(),
+    val uidUdpRxPackets: Long = TrafficStats.UNSUPPORTED.toLong(),
+    val uidUdpTxPackets: Long = TrafficStats.UNSUPPORTED.toLong(),
+    val ifaceName: String? = null,
+    val ifaceRxBytes: Long = TrafficStats.UNSUPPORTED.toLong(),
+    val ifaceTxBytes: Long = TrafficStats.UNSUPPORTED.toLong(),
+    val ifaceRxPackets: Long = TrafficStats.UNSUPPORTED.toLong(),
+    val ifaceTxPackets: Long = TrafficStats.UNSUPPORTED.toLong(),
+    val threadStatsTag: Int,
+    val threadStatsUid: Int = -1
 )
 
 /**
@@ -73,6 +99,18 @@ data class WifiMloSnapshot(
     val maxSupportedTxMbps: Int? = null,
     val maxSupportedRxMbps: Int? = null,
     val apMldMacAddress: String? = null,
+    val apMloLinkId: Int? = null,
+    val applicableRedactions: Long? = null,
+    val associatedMloLinksCount: Int = 0,
+    val informationElementsCount: Int = 0,
+    val passpointFqdn: String? = null,
+    val passpointProviderFriendlyName: String? = null,
+    val passpointUniqueId: String? = null,
+    val subscriptionId: Int? = null,
+    val supplicantStateLabel: String? = null,
+    val isRestricted: Boolean? = null,
+    val frequencyUnits: String = WifiInfo.FREQUENCY_UNITS,
+    val linkSpeedUnits: String = WifiInfo.LINK_SPEED_UNITS,
     val affiliatedMloLinks: List<MloLinkSummary> = emptyList(),
     val isAvailable: Boolean = false,
     val note: String? = null
@@ -139,6 +177,20 @@ class NetworkExtendedLab(private val context: Context) {
                 null
             }
 
+            @Suppress("DEPRECATION")
+            val bgData = cm.backgroundDataSetting
+            @Suppress("DEPRECATION")
+            val netPref = cm.networkPreference
+            val ownerUidProbe = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching {
+                    val local = InetSocketAddress(InetAddress.getLoopbackAddress(), 12345)
+                    val remote = InetSocketAddress(InetAddress.getLoopbackAddress(), 443)
+                    "uid=${cm.getConnectionOwnerUid(OsConstants.IPPROTO_TCP, local, remote)}"
+                }.getOrElse { it.javaClass.simpleName }
+            } else {
+                "API 29+ required"
+            }
+
             ConnectivityBindingSnapshot(
                 activeNetworkSummary = activeNetwork?.toString() ?: "None",
                 boundNetworkSummary = boundNetwork?.toString() ?: "Unbound (System Default)",
@@ -151,11 +203,73 @@ class NetworkExtendedLab(private val context: Context) {
                 interfaceName = linkProps?.interfaceName,
                 dnsServers = linkProps?.dnsServers?.mapNotNull { it.hostAddress } ?: emptyList(),
                 linkDownstreamKbps = caps?.linkDownstreamBandwidthKbps,
-                linkUpstreamKbps = caps?.linkUpstreamBandwidthKbps
+                linkUpstreamKbps = caps?.linkUpstreamBandwidthKbps,
+                backgroundDataSetting = bgData,
+                networkPreference = netPref,
+                connectionOwnerUidProbe = ownerUidProbe
             )
         } catch (se: SecurityException) {
             ConnectivityBindingSnapshot(error = se.message ?: "Missing ACCESS_NETWORK_STATE")
         }
+    }
+
+    /**
+     * Attempts to create a [SocketKeepalive] on the active network (API 29+) using
+     * [ConnectivityManager.createSocketKeepalive] with an [IpSecManager.UdpEncapsulationSocket].
+     */
+    fun tryCreateSocketKeepaliveProbe(executor: Executor): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return "createSocketKeepalive requires API 29+"
+        }
+        val cm = connectivityManager ?: return "ConnectivityManager unavailable"
+        val activeNetwork = cm.activeNetwork ?: return "No active network"
+        val ipSec = context.getSystemService(Context.IPSEC_SERVICE) as? IpSecManager
+            ?: return "IpSecManager unavailable"
+        return runCatching {
+            ipSec.openUdpEncapsulationSocket().use { encapSocket ->
+                val src = InetAddress.getLoopbackAddress()
+                val dst = InetAddress.getLoopbackAddress()
+                val callback = object : SocketKeepalive.Callback() {}
+                val keepalive = cm.createSocketKeepalive(activeNetwork, encapSocket, src, dst, executor, callback)
+                keepalive.close()
+                "createSocketKeepalive: created & closed"
+            }
+        }.getOrElse { "createSocketKeepalive: ${it.javaClass.simpleName} (${it.message})" }
+    }
+
+    /**
+     * Returns a reference catalog of [ConnectivityManager] `ACTION_*` and `EXTRA_*` constants.
+     */
+    @Suppress("DEPRECATION")
+    fun getConnectivityActionCatalog(): List<Pair<String, String>> = listOf(
+        "ACTION_RESTRICT_BACKGROUND_CHANGED" to ConnectivityManager.ACTION_RESTRICT_BACKGROUND_CHANGED,
+        "ACTION_CAPTIVE_PORTAL_SIGN_IN" to ConnectivityManager.ACTION_CAPTIVE_PORTAL_SIGN_IN,
+        "ACTION_BACKGROUND_DATA_SETTING_CHANGED" to ConnectivityManager.ACTION_BACKGROUND_DATA_SETTING_CHANGED,
+        "CONNECTIVITY_ACTION" to ConnectivityManager.CONNECTIVITY_ACTION
+    )
+
+    /**
+     * Builds and copies a synthetic [WifiInfo] via [WifiInfo.Builder] and [WifiInfo.makeCopy] (API 31+).
+     */
+    fun buildSampleWifiInfo(
+        ssid: String = "DroidSample-WiFi7",
+        bssid: String = "02:00:00:00:01:02"
+    ): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return "WifiInfo.Builder requires API 31+"
+        }
+        return runCatching {
+            val info = WifiInfo.Builder()
+                .setSsid(ssid.toByteArray())
+                .setBssid(bssid)
+                .setRssi(-52)
+                .setNetworkId(1)
+                .setSubscriptionId(1)
+                .setCurrentSecurityType(WifiInfo.SECURITY_TYPE_SAE)
+                .build()
+            val copy = info.makeCopy(0L)
+            "Built WifiInfo: ssid=${copy.ssid}, bssid=${copy.bssid}, subId=${copy.subscriptionId}"
+        }.getOrElse { "WifiInfo.Builder failed: ${it.message}" }
     }
 
     /**
@@ -176,10 +290,41 @@ class NetworkExtendedLab(private val context: Context) {
     }
 
     /**
-     * Captures [TrafficStats] counters for total, mobile, current app UID, and current thread tag.
+     * Captures [TrafficStats] counters for total, mobile, current app UID (including TCP/UDP),
+     * active interface (API 31+), and current thread tag/UID.
      */
+    @Suppress("DEPRECATION")
     fun getTrafficStatsSnapshot(): ExtendedTrafficSnapshot {
         val uid = Process.myUid()
+        val cm = connectivityManager
+        val activeIface = try {
+            cm?.getLinkProperties(cm.activeNetwork)?.interfaceName
+        } catch (_: SecurityException) {
+            null
+        } ?: "wlan0"
+
+        val (ifaceRxB, ifaceTxB, ifaceRxP, ifaceTxP) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(
+                TrafficStats.getRxBytes(activeIface),
+                TrafficStats.getTxBytes(activeIface),
+                TrafficStats.getRxPackets(activeIface),
+                TrafficStats.getTxPackets(activeIface)
+            )
+        } else {
+            listOf(
+                TrafficStats.UNSUPPORTED.toLong(),
+                TrafficStats.UNSUPPORTED.toLong(),
+                TrafficStats.UNSUPPORTED.toLong(),
+                TrafficStats.UNSUPPORTED.toLong()
+            )
+        }
+
+        val threadUid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            TrafficStats.getThreadStatsUid()
+        } else {
+            -1
+        }
+
         return ExtendedTrafficSnapshot(
             uid = uid,
             totalRxBytes = TrafficStats.getTotalRxBytes(),
@@ -190,7 +335,21 @@ class NetworkExtendedLab(private val context: Context) {
             uidTxBytes = TrafficStats.getUidTxBytes(uid),
             uidRxPackets = TrafficStats.getUidRxPackets(uid),
             uidTxPackets = TrafficStats.getUidTxPackets(uid),
-            threadStatsTag = TrafficStats.getThreadStatsTag()
+            uidTcpRxBytes = TrafficStats.getUidTcpRxBytes(uid),
+            uidTcpTxBytes = TrafficStats.getUidTcpTxBytes(uid),
+            uidTcpRxSegments = TrafficStats.getUidTcpRxSegments(uid),
+            uidTcpTxSegments = TrafficStats.getUidTcpTxSegments(uid),
+            uidUdpRxBytes = TrafficStats.getUidUdpRxBytes(uid),
+            uidUdpTxBytes = TrafficStats.getUidUdpTxBytes(uid),
+            uidUdpRxPackets = TrafficStats.getUidUdpRxPackets(uid),
+            uidUdpTxPackets = TrafficStats.getUidUdpTxPackets(uid),
+            ifaceName = activeIface,
+            ifaceRxBytes = ifaceRxB,
+            ifaceTxBytes = ifaceTxB,
+            ifaceRxPackets = ifaceRxP,
+            ifaceTxPackets = ifaceTxP,
+            threadStatsTag = TrafficStats.getThreadStatsTag(),
+            threadStatsUid = threadUid
         )
     }
 
@@ -203,11 +362,108 @@ class NetworkExtendedLab(private val context: Context) {
     }
 
     /**
+     * Atomically sets [TrafficStats] tag via [TrafficStats.getAndSetThreadStatsTag] (API 28+)
+     * and returns the previous tag.
+     */
+    fun getAndSetThreadStatsTag(newTag: Int): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            TrafficStats.getAndSetThreadStatsTag(newTag)
+        } else {
+            val prev = TrafficStats.getThreadStatsTag()
+            TrafficStats.setThreadStatsTag(newTag)
+            prev
+        }
+    }
+
+    /**
      * Clears the [TrafficStats] tag for the current thread.
      */
     fun clearThreadStatsTag(): Int {
         TrafficStats.clearThreadStatsTag()
         return TrafficStats.getThreadStatsTag()
+    }
+
+    /**
+     * Sets the [TrafficStats] UID for the current thread (API 28+).
+     */
+    fun setThreadStatsUid(uid: Int): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            TrafficStats.setThreadStatsUid(uid)
+            return TrafficStats.getThreadStatsUid()
+        }
+        return -1
+    }
+
+    /**
+     * Clears the [TrafficStats] UID for the current thread (API 28+).
+     */
+    fun clearThreadStatsUid(): Int {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            TrafficStats.clearThreadStatsUid()
+            return TrafficStats.getThreadStatsUid()
+        }
+        return -1
+    }
+
+    /**
+     * Increments [TrafficStats] operation count for the current thread tag or an explicit [tag].
+     */
+    fun incrementOperationCount(operationCount: Int, tag: Int? = null) {
+        if (tag != null) {
+            TrafficStats.incrementOperationCount(tag, operationCount)
+        } else {
+            TrafficStats.incrementOperationCount(operationCount)
+        }
+    }
+
+    /**
+     * Runs diagnostics for [TrafficStats.tagSocket], [TrafficStats.untagSocket],
+     * [TrafficStats.tagDatagramSocket], [TrafficStats.untagDatagramSocket], and
+     * [TrafficStats.tagFileDescriptor] / [TrafficStats.untagFileDescriptor] (API 26+).
+     */
+    fun runSocketTaggingDiagnostics(): String {
+        val results = mutableListOf<String>()
+        val prevTag = TrafficStats.getThreadStatsTag()
+        TrafficStats.setThreadStatsTag(0x5441)
+        try {
+            val socketResult = runCatching {
+                Socket().use { sock ->
+                    TrafficStats.tagSocket(sock)
+                    TrafficStats.untagSocket(sock)
+                }
+                "Socket tag/untag: OK"
+            }.getOrElse { "Socket tag/untag: ${it.javaClass.simpleName} (${it.message})" }
+            results.add(socketResult)
+
+            val dgramResult = runCatching {
+                DatagramSocket().use { dgram ->
+                    TrafficStats.tagDatagramSocket(dgram)
+                    TrafficStats.untagDatagramSocket(dgram)
+                }
+                "DatagramSocket tag/untag: OK"
+            }.getOrElse { "DatagramSocket tag/untag: ${it.javaClass.simpleName} (${it.message})" }
+            results.add(dgramResult)
+
+            val fdResult = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching {
+                    val pipe = ParcelFileDescriptor.createPipe()
+                    try {
+                        TrafficStats.tagFileDescriptor(pipe[0].fileDescriptor)
+                        TrafficStats.untagFileDescriptor(pipe[0].fileDescriptor)
+                        "FileDescriptor tag/untag: OK"
+                    } finally {
+                        pipe[0].close()
+                        pipe[1].close()
+                    }
+                }.getOrElse { "FileDescriptor tag/untag: ${it.javaClass.simpleName} (${it.message})" }
+            } else {
+                "FileDescriptor tag/untag: API 26+ required"
+            }
+            results.add(fdResult)
+        } finally {
+            TrafficStats.setThreadStatsTag(prevTag)
+        }
+        return results.joinToString("\n")
     }
 
     /**
@@ -246,11 +502,54 @@ class NetworkExtendedLab(private val context: Context) {
         }
 
         var apMldMac: String? = null
+        var apMloLinkId: Int? = null
         var mloLinks: List<MloLinkSummary> = emptyList()
+        var associatedMloCount = 0
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             apMldMac = wifiInfo.apMldMacAddress?.toString()
+            apMloLinkId = wifiInfo.apMloLinkId
             mloLinks = wifiInfo.affiliatedMloLinks.map { link -> summarizeMloLink(link) }
+            associatedMloCount = wifiInfo.associatedMloLinks.size
         }
+
+        val applicableRedactions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            wifiInfo.applicableRedactions
+        } else {
+            null
+        }
+        val infoElementsCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { wifiInfo.informationElements?.size ?: 0 }.getOrDefault(0)
+        } else {
+            0
+        }
+        val passpointFqdn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            wifiInfo.passpointFqdn
+        } else {
+            null
+        }
+        val passpointFriendly = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            wifiInfo.passpointProviderFriendlyName
+        } else {
+            null
+        }
+        val passpointUniqueId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wifiInfo.passpointUniqueId
+        } else {
+            null
+        }
+        val subscriptionId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            wifiInfo.subscriptionId
+        } else {
+            null
+        }
+        val isRestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            wifiInfo.isRestricted
+        } else {
+            null
+        }
+        val supplicant = wifiInfo.supplicantState
+        val detailed = supplicant?.let { WifiInfo.getDetailedStateOf(it) }
+        val supplicantLabel = if (supplicant != null) "${supplicant.name} / ${detailed?.name}" else null
 
         return WifiMloSnapshot(
             wifiStandardLabel = standardLabel,
@@ -258,6 +557,18 @@ class NetworkExtendedLab(private val context: Context) {
             maxSupportedTxMbps = maxTx,
             maxSupportedRxMbps = maxRx,
             apMldMacAddress = apMldMac,
+            apMloLinkId = apMloLinkId,
+            applicableRedactions = applicableRedactions,
+            associatedMloLinksCount = associatedMloCount,
+            informationElementsCount = infoElementsCount,
+            passpointFqdn = passpointFqdn,
+            passpointProviderFriendlyName = passpointFriendly,
+            passpointUniqueId = passpointUniqueId,
+            subscriptionId = subscriptionId,
+            supplicantStateLabel = supplicantLabel,
+            isRestricted = isRestricted,
+            frequencyUnits = WifiInfo.FREQUENCY_UNITS,
+            linkSpeedUnits = WifiInfo.LINK_SPEED_UNITS,
             affiliatedMloLinks = mloLinks,
             isAvailable = true,
             note = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -393,6 +704,8 @@ class NetworkExtendedLab(private val context: Context) {
         WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE_192_BIT -> "WPA3-Enterprise 192-bit"
         WifiInfo.SECURITY_TYPE_PASSPOINT_R1_R2 -> "Passpoint R1/R2"
         WifiInfo.SECURITY_TYPE_PASSPOINT_R3 -> "Passpoint R3"
+        WifiInfo.SECURITY_TYPE_OSEN -> "OSEN"
+        WifiInfo.SECURITY_TYPE_UNKNOWN -> "Unknown"
         else -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 type == WifiInfo.SECURITY_TYPE_DPP

@@ -51,6 +51,10 @@ class BleExtendedAdvertiser(
     /** Inspection summary of the most recently built [AdvertiseData] and [TransportDiscoveryData]. */
     val lastAdvertiseDataSummary: StateFlow<String?> = _lastAdvertiseDataSummary.asStateFlow()
 
+    private val _lastParametersSummary = MutableStateFlow<String?>(null)
+    /** Inspection summary of the most recently built [AdvertisingSetParameters]. */
+    val lastParametersSummary: StateFlow<String?> = _lastParametersSummary.asStateFlow()
+
     @Volatile
     private var legacyCallback: AdvertiseCallback? = null
 
@@ -571,7 +575,7 @@ class BleExtendedAdvertiser(
     }
 
     /**
-     * Builds BLE 5.0 [AdvertisingSetParameters] on API 26+.
+     * Builds BLE 5.0 [AdvertisingSetParameters] on API 26+ and records its inspected properties.
      */
     @RequiresApi(Build.VERSION_CODES.O)
     fun buildAdvertisingSetParameters(config: BleAdvertisingConfig): AdvertisingSetParameters {
@@ -580,7 +584,7 @@ class BleExtendedAdvertiser(
             BleTxPowerLevel.LOW -> AdvertisingSetParameters.TX_POWER_LOW
             BleTxPowerLevel.MEDIUM -> AdvertisingSetParameters.TX_POWER_MEDIUM
             BleTxPowerLevel.HIGH -> AdvertisingSetParameters.TX_POWER_HIGH
-        }
+        }.coerceIn(AdvertisingSetParameters.TX_POWER_MIN, AdvertisingSetParameters.TX_POWER_MAX)
 
         // BLE 5.0 spec forbids LE 2M as primary advertising PHY; fallback to LE 1M if selected.
         val primaryPhy = when (config.primaryPhy) {
@@ -596,10 +600,12 @@ class BleExtendedAdvertiser(
         // Extended non-legacy connectable sets cannot simultaneously be scannable.
         val scannable = if (config.isLegacyMode) true else !config.isConnectable
 
-        return AdvertisingSetParameters.Builder()
+        val builder = AdvertisingSetParameters.Builder()
             .setLegacyMode(config.isLegacyMode)
             .setConnectable(config.isConnectable)
             .setScannable(scannable)
+            .setAnonymous(config.isAnonymous)
+            .setIncludeTxPower(config.includeTxPowerLevel)
             .setInterval(
                 config.interval.coerceIn(
                     AdvertisingSetParameters.INTERVAL_MIN,
@@ -609,8 +615,51 @@ class BleExtendedAdvertiser(
             .setTxPowerLevel(txPower)
             .setPrimaryPhy(primaryPhy)
             .setSecondaryPhy(secondaryPhy)
-            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            builder.setDiscoverable(config.isDiscoverable)
+        }
+
+        val params = builder.build()
+        _lastParametersSummary.value = describeAdvertisingSetParameters(params)
+        return params
     }
+
+    /**
+     * Inspects an [AdvertisingSetParameters] instance and formats its flags, interval, and TX power.
+     */
+    @RequiresApi(Build.VERSION_CODES.O)
+    fun describeAdvertisingSetParameters(params: AdvertisingSetParameters): String {
+        val intervalLabel = when (params.interval) {
+            AdvertisingSetParameters.INTERVAL_LOW -> "INTERVAL_LOW"
+            AdvertisingSetParameters.INTERVAL_MEDIUM -> "INTERVAL_MEDIUM"
+            AdvertisingSetParameters.INTERVAL_HIGH -> "INTERVAL_HIGH"
+            else -> "${params.interval}"
+        }
+        val discoverableLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            params.isDiscoverable.toString()
+        } else {
+            "n/a(API<34)"
+        }
+        return "legacy=${params.isLegacy}, scannable=${params.isScannable}, " +
+            "anonymous=${params.isAnonymous}, includeTxPower=${params.includeTxPower()}, " +
+            "discoverable=$discoverableLabel, interval=$intervalLabel, " +
+            "txPower=${params.txPowerLevel} [${AdvertisingSetParameters.TX_POWER_MIN}..${AdvertisingSetParameters.TX_POWER_MAX}]"
+    }
+
+    /**
+     * Returns standard [AdvertisingSetParameters] interval preset pairs (label to value).
+     */
+    fun getExtendedIntervalPresets(): List<Pair<String, Int>> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            listOf(
+                "Low (${AdvertisingSetParameters.INTERVAL_LOW})" to AdvertisingSetParameters.INTERVAL_LOW,
+                "Med (${AdvertisingSetParameters.INTERVAL_MEDIUM})" to AdvertisingSetParameters.INTERVAL_MEDIUM,
+                "High (${AdvertisingSetParameters.INTERVAL_HIGH})" to AdvertisingSetParameters.INTERVAL_HIGH,
+            )
+        } else {
+            emptyList()
+        }
 
     private fun queryCapabilities(): BleAdvertisingCapabilities {
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager

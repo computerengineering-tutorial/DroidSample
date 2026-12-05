@@ -248,6 +248,17 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
                     Spacer(Modifier.width(6.dp))
                     Text("Start Ranging")
                 }
+
+                FilledTonalButton(
+                    onClick = {
+                        actionFeedback = manager.readRttCharacteristics().fold(
+                            onSuccess = { it },
+                            onFailure = { it.message ?: "Read characteristics failed" }
+                        )
+                    }
+                ) {
+                    Text("RTT Characteristics")
+                }
             }
         }
 
@@ -350,6 +361,9 @@ private fun RttAccessPointCard(ap: RttAccessPoint) {
             }
             KeyValueRow("BSSID", ap.bssid)
             KeyValueRow("Frequency", "${ap.frequencyMhz} MHz (width ${ap.channelWidth})")
+            ap.scanDetails?.let { details ->
+                KeyValueRow("Scan Details", details)
+            }
         }
     }
 }

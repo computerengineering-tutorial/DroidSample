@@ -501,6 +501,104 @@ class UsbHostManager(private val context: Context) {
         }
     }
 
+    /**
+     * Opens a [UsbDeviceConnection] to inspect its native file descriptor ([UsbDeviceConnection.getFileDescriptor])
+     * and raw USB descriptor bytes ([UsbDeviceConnection.getRawDescriptors]).
+     */
+    fun inspectConnectionDescriptors(device: UsbDevice): Result<String> {
+        val manager = usbManager ?: return Result.failure(IllegalStateException("UsbManager unavailable"))
+        if (!manager.hasPermission(device)) {
+            return Result.failure(SecurityException("USB Permission not granted for ${device.deviceName}"))
+        }
+        val connection = manager.openDevice(device)
+            ?: return Result.failure(IllegalStateException("Could not open UsbDeviceConnection"))
+        return try {
+            val fd = connection.fileDescriptor
+            val raw = connection.rawDescriptors ?: ByteArray(0)
+            val summary = "fd=$fd, rawDescriptors=${raw.size} B"
+            log("Inspected connection for ${device.deviceName}: $summary")
+            Result.success(summary)
+        } finally {
+            connection.close()
+        }
+    }
+
+    /**
+     * Executes a USB EP0 control transfer via [UsbDeviceConnection.controlTransfer]
+     * (defaulting to a standard 18-byte `GET_DESCRIPTOR` device descriptor read).
+     */
+    fun performControlTransfer(
+        device: UsbDevice,
+        requestType: Int = 0x80,
+        request: Int = 0x06,
+        value: Int = 0x0100,
+        index: Int = 0,
+        length: Int = 18,
+        timeoutMs: Int = 2000,
+    ): Result<ByteArray> {
+        val manager = usbManager ?: return Result.failure(IllegalStateException("UsbManager unavailable"))
+        if (!manager.hasPermission(device)) {
+            return Result.failure(SecurityException("USB Permission not granted for ${device.deviceName}"))
+        }
+        val connection = manager.openDevice(device)
+            ?: return Result.failure(IllegalStateException("Could not open UsbDeviceConnection"))
+        return try {
+            val buffer = ByteArray(length)
+            val transferred = connection.controlTransfer(requestType, request, value, index, buffer, length, timeoutMs)
+            if (transferred >= 0) {
+                log("controlTransfer(req=0x%02X) -> %d B".format(request, transferred))
+                Result.success(buffer.copyOf(transferred))
+            } else {
+                Result.failure(IllegalStateException("controlTransfer failed (code=$transferred)"))
+            }
+        } finally {
+            connection.close()
+        }
+    }
+
+    /**
+     * Applies a [UsbConfiguration] and [UsbInterface] alternate setting on [device] via
+     * [UsbDeviceConnection.setConfiguration] and [UsbDeviceConnection.setInterface].
+     */
+    fun applyConfigurationAndInterface(
+        device: UsbDevice,
+        configurationIndex: Int = 0,
+        interfaceIndex: Int = 0,
+    ): Result<String> {
+        val manager = usbManager ?: return Result.failure(IllegalStateException("UsbManager unavailable"))
+        if (!manager.hasPermission(device)) {
+            return Result.failure(SecurityException("USB Permission not granted for ${device.deviceName}"))
+        }
+        if (configurationIndex !in 0 until device.configurationCount) {
+            return Result.failure(IllegalArgumentException("Configuration index $configurationIndex out of bounds"))
+        }
+        if (interfaceIndex !in 0 until device.interfaceCount) {
+            return Result.failure(IllegalArgumentException("Interface index $interfaceIndex out of bounds"))
+        }
+        val connection = manager.openDevice(device)
+            ?: return Result.failure(IllegalStateException("Could not open UsbDeviceConnection"))
+        return try {
+            val cfg = device.getConfiguration(configurationIndex)
+            val iface = device.getInterface(interfaceIndex)
+            val cfgOk = connection.setConfiguration(cfg)
+            val claimed = connection.claimInterface(iface, true)
+            val ifaceOk = if (claimed) {
+                try {
+                    connection.setInterface(iface)
+                } finally {
+                    connection.releaseInterface(iface)
+                }
+            } else {
+                false
+            }
+            val summary = "setConfiguration(${cfg.id})=$cfgOk, setInterface(${iface.id})=$ifaceOk"
+            log(summary)
+            Result.success(summary)
+        } finally {
+            connection.close()
+        }
+    }
+
     private fun mapToDeviceItem(manager: UsbManager, device: UsbDevice): UsbDeviceItem {
         val hasPerm = manager.hasPermission(device)
         val configurations = mutableListOf<UsbConfigurationSpec>()

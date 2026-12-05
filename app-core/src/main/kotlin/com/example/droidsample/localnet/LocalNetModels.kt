@@ -104,6 +104,10 @@ enum class WifiP2pIpProvisioningMode {
  * @property controlPort RTSP control port.
  * @property maxThroughput Maximum throughput in Mbps.
  * @property isSessionAvailable Whether a WFD session is currently available.
+ * @property isContentProtectionSupported Whether HDCP content protection is supported.
+ * @property isCoupledSinkSupportedAtSink Whether coupled sink operation is supported at the sink.
+ * @property isCoupledSinkSupportedAtSource Whether coupled sink operation is supported at the source.
+ * @property decodedCapabilities Human-readable breakdown of [deviceInfo] bitmask flags.
  */
 data class WifiP2pWfdSummary(
     val isEnabled: Boolean,
@@ -114,7 +118,11 @@ data class WifiP2pWfdSummary(
     val isR2Supported: Boolean,
     val controlPort: Int,
     val maxThroughput: Int,
-    val isSessionAvailable: Boolean
+    val isSessionAvailable: Boolean,
+    val isContentProtectionSupported: Boolean = false,
+    val isCoupledSinkSupportedAtSink: Boolean = false,
+    val isCoupledSinkSupportedAtSource: Boolean = false,
+    val decodedCapabilities: String = ""
 )
 
 /**
@@ -244,13 +252,21 @@ data class WifiAwareMessage(
 
 /**
  * Summary of an 802.11mc RTT-capable Wi-Fi Access Point found in scan results.
+ *
+ * @property ssid Network SSID.
+ * @property bssid Access Point BSSID.
+ * @property frequencyMhz Primary channel frequency in MHz.
+ * @property channelWidth Channel width constant from `ScanResult`.
+ * @property rssi Signal strength in dBm.
+ * @property scanDetails Optional decoded `ScanResult` capabilities (Wi-Fi standard, security, MLO, IEs).
  */
 data class RttAccessPoint(
     val ssid: String,
     val bssid: String,
     val frequencyMhz: Int,
     val channelWidth: Int,
-    val rssi: Int
+    val rssi: Int,
+    val scanDetails: String? = null
 )
 
 /**

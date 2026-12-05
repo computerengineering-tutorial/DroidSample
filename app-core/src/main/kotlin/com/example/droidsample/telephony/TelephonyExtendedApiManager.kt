@@ -1539,6 +1539,15 @@ class TelephonyExtendedApiManager(private val context: Context) {
         }
     }
 
+    /**
+     * Inspects extended [SubscriptionManager] APIs (grouping, all/complete lists, D2D, actions, and
+     * service capabilities) via [SubscriptionInfoManager].
+     */
+    fun inspectSubscriptionManagerExtended(subId: Int): String {
+        val groupUuid = ParcelUuid(java.util.UUID.randomUUID())
+        return SubscriptionInfoManager(context).inspectExtendedSubscriptionManager(subId, groupUuid)
+    }
+
     private fun hasLocationPermission(): Boolean =
         ContextCompat.checkSelfPermission(
             context,

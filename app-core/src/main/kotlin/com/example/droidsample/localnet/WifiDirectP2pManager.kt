@@ -282,7 +282,9 @@ class WifiDirectP2pManager(
 
     /**
      * Parses a 6-byte MAC address using [MacAddress.fromBytes] (API 28+) and reports
-     * whether it matches [MacAddress.BROADCAST_ADDRESS] or its address type.
+     * its address type, OUI string ([MacAddress.toOuiString]), local-assignment bit
+     * ([MacAddress.isLocallyAssigned]), and on API 30+ its link-local IPv6 address
+     * ([MacAddress.getLinkLocalIpv6FromEui48Mac]) and mask match ([MacAddress.matches]).
      */
     fun inspectMacAddress(rawBytes: ByteArray): Result<String> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
@@ -298,7 +300,16 @@ class WifiDirectP2pManager(
                 MacAddress.TYPE_BROADCAST -> "BROADCAST"
                 else -> "UNKNOWN"
             }
-            "MAC=$mac type=$typeLabel broadcast=$isBroadcast"
+            val oui = mac.toOuiString()
+            val local = mac.isLocallyAssigned
+            val rDetails = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val llv6 = mac.getLinkLocalIpv6FromEui48Mac()?.hostAddress ?: "none"
+                val selfMatch = mac.matches(mac, MacAddress.BROADCAST_ADDRESS)
+                " llv6=$llv6 matchesExact=$selfMatch"
+            } else {
+                ""
+            }
+            "MAC=$mac oui=$oui type=$typeLabel local=$local broadcast=$isBroadcast$rDetails"
         }
     }
 
@@ -1151,13 +1162,17 @@ class WifiDirectP2pManager(
     }
 
     /**
-     * Configures Wi-Fi Display (WFD) info on API 34+.
+     * Configures Wi-Fi Display (WFD) info on API 34+, including device type, content protection,
+     * and coupled-sink capabilities, and decodes the resulting [WifiP2pWfdInfo.getDeviceInfo] flags.
      */
     suspend fun setWfdInfo(
         enabled: Boolean,
         deviceType: Int = WifiP2pWfdInfo.DEVICE_TYPE_WFD_SOURCE,
         controlPort: Int = DEFAULT_PORT,
-        maxThroughput: Int = 50
+        maxThroughput: Int = 50,
+        contentProtectionSupported: Boolean = false,
+        coupledSinkAtSource: Boolean = false,
+        coupledSinkAtSink: Boolean = false
     ): Result<Unit> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             return Result.failure(UnsupportedOperationException("Requires API 34+"))
@@ -1171,7 +1186,11 @@ class WifiDirectP2pManager(
             this.controlPort = controlPort
             this.maxThroughput = maxThroughput
             isSessionAvailable = enabled
+            isContentProtectionSupported = contentProtectionSupported
+            setCoupledSinkSupportAtSource(coupledSinkAtSource)
+            setCoupledSinkSupportAtSink(coupledSinkAtSink)
         }
+        val decoded = decodeWfdDeviceInfo(wfdInfo.deviceInfo, wfdInfo.deviceType)
         _wfdSummary.value = WifiP2pWfdSummary(
             isEnabled = wfdInfo.isEnabled,
             deviceInfo = wfdInfo.deviceInfo,
@@ -1181,11 +1200,50 @@ class WifiDirectP2pManager(
             isR2Supported = wfdInfo.isR2Supported,
             controlPort = wfdInfo.controlPort,
             maxThroughput = wfdInfo.maxThroughput,
-            isSessionAvailable = wfdInfo.isSessionAvailable
+            isSessionAvailable = wfdInfo.isSessionAvailable,
+            isContentProtectionSupported = wfdInfo.isContentProtectionSupported,
+            isCoupledSinkSupportedAtSink = wfdInfo.isCoupledSinkSupportedAtSink,
+            isCoupledSinkSupportedAtSource = wfdInfo.isCoupledSinkSupportedAtSource,
+            decodedCapabilities = decoded
         )
         return awaitP2pAction("setWfdInfo") { listener ->
             manager.setWfdInfo(ch, wfdInfo, listener)
         }
+    }
+
+    /**
+     * Decodes a [WifiP2pWfdInfo] `deviceInfo` bitmask and `deviceType` into a human-readable
+     * summary of device role, preferred connectivity, and capability flags (API 34+).
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun decodeWfdDeviceInfo(deviceInfo: Int, deviceType: Int): String {
+        val maskedType = deviceInfo and WifiP2pWfdInfo.DEVICE_INFO_DEVICE_TYPE_MASK
+        val typeLabel = when (deviceType) {
+            WifiP2pWfdInfo.DEVICE_TYPE_WFD_SOURCE -> "SOURCE"
+            WifiP2pWfdInfo.DEVICE_TYPE_PRIMARY_SINK -> "PRIMARY_SINK"
+            WifiP2pWfdInfo.DEVICE_TYPE_SECONDARY_SINK -> "SECONDARY_SINK"
+            WifiP2pWfdInfo.DEVICE_TYPE_SOURCE_OR_PRIMARY_SINK -> "SOURCE_OR_PRIMARY_SINK"
+            else -> "TYPE($maskedType)"
+        }
+        val connectivityBit = deviceInfo and WifiP2pWfdInfo.DEVICE_INFO_PREFERRED_CONNECTIVITY_MASK
+        val connectivityLabel = if (connectivityBit != 0) {
+            "TDLS(${WifiP2pWfdInfo.PREFERRED_CONNECTIVITY_TDLS})"
+        } else {
+            "P2P(${WifiP2pWfdInfo.PREFERRED_CONNECTIVITY_P2P})"
+        }
+        val flags = buildList {
+            if ((deviceInfo and WifiP2pWfdInfo.DEVICE_INFO_SESSION_AVAILABLE_MASK) != 0) add("SessionAvail")
+            if ((deviceInfo and WifiP2pWfdInfo.DEVICE_INFO_COUPLED_SINK_SUPPORT_AT_SOURCE) != 0) add("CoupledSrc")
+            if ((deviceInfo and WifiP2pWfdInfo.DEVICE_INFO_COUPLED_SINK_SUPPORT_AT_SINK) != 0) add("CoupledSink")
+            if ((deviceInfo and WifiP2pWfdInfo.DEVICE_INFO_CONTENT_PROTECTION_SUPPORT) != 0) add("HDCP")
+            if ((deviceInfo and WifiP2pWfdInfo.DEVICE_INFO_TIME_SYNCHRONIZATION_SUPPORT) != 0) add("TimeSync")
+            if ((deviceInfo and WifiP2pWfdInfo.DEVICE_INFO_AUDIO_UNSUPPORTED_AT_PRIMARY_SINK) != 0) add("NoAudioAtPrimarySink")
+            if ((deviceInfo and WifiP2pWfdInfo.DEVICE_INFO_AUDIO_ONLY_SUPPORT_AT_SOURCE) != 0) add("AudioOnlyAtSource")
+            if ((deviceInfo and WifiP2pWfdInfo.DEVICE_INFO_TDLS_PERSISTENT_GROUP) != 0) add("TdlsPersistent")
+            if ((deviceInfo and WifiP2pWfdInfo.DEVICE_INFO_TDLS_PERSISTENT_GROUP_REINVOKE) != 0) add("TdlsReinvoke")
+            if ((deviceInfo and WifiP2pWfdInfo.DEVICE_INFO_WFD_SERVICE_DISCOVERY_SUPPORT) != 0) add("WfdServiceDisc")
+        }
+        return "$typeLabel | Conn=$connectivityLabel | Flags=${flags.ifEmpty { listOf("None") }.joinToString(",")}"
     }
 
     /**
@@ -1618,8 +1676,14 @@ class WifiDirectP2pManager(
         } else {
             null
         }
-        val wfdText = wfdInfo?.takeIf { it.isEnabled }?.let { wfd ->
-            "WFD(type=${wfd.deviceType}, port=${wfd.controlPort}, max=${wfd.maxThroughput}Mbps)"
+        val wfdText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            wfdInfo?.takeIf { it.isEnabled }?.let { wfd ->
+                "WFD(${decodeWfdDeviceInfo(wfd.deviceInfo, wfd.deviceType)}, port=${wfd.controlPort}, max=${wfd.maxThroughput}Mbps)"
+            }
+        } else {
+            wfdInfo?.takeIf { it.isEnabled }?.let { wfd ->
+                "WFD(type=${wfd.deviceType}, port=${wfd.controlPort}, max=${wfd.maxThroughput}Mbps)"
+            }
         }
         return WifiP2pPeer(
             deviceName = deviceName.orEmpty(),

@@ -882,6 +882,8 @@ class BleGattClientEngine(
                     propertiesBitmask = char.properties,
                     permissionsBitmask = char.permissions,
                     rawValue = raw,
+                    instanceId = char.instanceId,
+                    decodedFormats = if (raw.isNotEmpty()) decodeCharacteristicFormats(char) else emptyMap(),
                     isNotifying = notifyingCharacteristics.contains(key),
                     descriptors = descriptors,
                 )
@@ -916,6 +918,62 @@ class BleGattClientEngine(
 
             else -> Unit
         }
+    }
+
+    /**
+     * Decodes a characteristic's current value at [offset] across all standard
+     * [BluetoothGattCharacteristic] integer, float, and string formats.
+     */
+    fun decodeCharacteristic(
+        serviceUuid: UUID,
+        characteristicUuid: UUID,
+        offset: Int = 0,
+    ): Result<Map<String, String>> {
+        val gatt = bluetoothGatt ?: return Result.failure(IllegalStateException("Not connected"))
+        val characteristic = findCharacteristic(gatt, serviceUuid, characteristicUuid)
+            ?: return Result.failure(NoSuchElementException("Characteristic $characteristicUuid not found"))
+        val decoded = decodeCharacteristicFormats(characteristic, offset)
+        log("CLIENT", "Decoded $characteristicUuid (instance=${characteristic.instanceId}): $decoded")
+        return Result.success(decoded)
+    }
+
+    /**
+     * Decodes all supported [BluetoothGattCharacteristic] typed formats (`FORMAT_UINT8/16/32`,
+     * `FORMAT_SINT8/16/32`, `FORMAT_FLOAT/SFLOAT`, and `getStringValue`) at [offset].
+     */
+    fun decodeCharacteristicFormats(
+        characteristic: BluetoothGattCharacteristic,
+        offset: Int = 0,
+    ): Map<String, String> {
+        val result = linkedMapOf<String, String>()
+        characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, offset)?.let {
+            result["UINT8"] = it.toString()
+        }
+        characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT16, offset)?.let {
+            result["UINT16"] = it.toString()
+        }
+        characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT32, offset)?.let {
+            result["UINT32"] = it.toString()
+        }
+        characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_SINT8, offset)?.let {
+            result["SINT8"] = it.toString()
+        }
+        characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_SINT16, offset)?.let {
+            result["SINT16"] = it.toString()
+        }
+        characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_SINT32, offset)?.let {
+            result["SINT32"] = it.toString()
+        }
+        characteristic.getFloatValue(BluetoothGattCharacteristic.FORMAT_FLOAT, offset)?.let {
+            result["FLOAT"] = it.toString()
+        }
+        characteristic.getFloatValue(BluetoothGattCharacteristic.FORMAT_SFLOAT, offset)?.let {
+            result["SFLOAT"] = it.toString()
+        }
+        characteristic.getStringValue(offset)?.takeIf { it.isNotEmpty() }?.let {
+            result["STRING"] = it
+        }
+        return result
     }
 
     private fun findCharacteristic(

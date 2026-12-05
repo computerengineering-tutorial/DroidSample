@@ -385,6 +385,12 @@ fun WifiExtendedToolsView(
                         lastStatus = manager.addEnterpriseNetworkSuggestion(ssidInput)
                     }) { Text("Add Enterprise Sugg") }
                     OutlinedButton(onClick = {
+                        lastStatus = manager.inspectWifiEnterpriseConfigFull(domainSuffixMatch = fqdnInput)
+                    }) { Text("Inspect EAP Config") }
+                    OutlinedButton(onClick = {
+                        lastStatus = manager.inspectNetworkSuggestionsFull(ssidInput)
+                    }) { Text("Inspect Sugg Builders") }
+                    OutlinedButton(onClick = {
                         lastStatus = "removeNetworkSuggestions=${manager.removeNetworkSuggestions(ssidInput)}"
                     }) { Text("Rm Sugg") }
                     OutlinedButton(onClick = {
@@ -433,6 +439,9 @@ fun WifiExtendedToolsView(
                     OutlinedButton(onClick = {
                         lastStatus = manager.suggestPasspointNetwork(fqdnInput)
                     }) { Text("Suggest Passpoint") }
+                    OutlinedButton(onClick = {
+                        lastStatus = manager.inspectPasspointCredentialFull(fqdnInput)
+                    }) { Text("Inspect Credential") }
                     OutlinedButton(onClick = {
                         lastStatus = "removePasspoint=${manager.removePasspointConfiguration(fqdnInput)}"
                     }) { Text("Rm Passpoint") }

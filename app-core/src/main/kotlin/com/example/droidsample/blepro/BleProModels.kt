@@ -109,6 +109,8 @@ data class BleGattCharacteristicNode(
     val rawValue: ByteArray = ByteArray(0),
     val valueHex: String = rawValue.toHexString(),
     val valueUtf8: String = rawValue.toPrintableUtf8(),
+    val instanceId: Int = 0,
+    val decodedFormats: Map<String, String> = emptyMap(),
     val isNotifying: Boolean = false,
     val descriptors: List<BleGattDescriptorNode> = emptyList(),
 ) {
@@ -139,6 +141,8 @@ data class BleGattCharacteristicNode(
             rawValue.contentEquals(other.rawValue) &&
             valueHex == other.valueHex &&
             valueUtf8 == other.valueUtf8 &&
+            instanceId == other.instanceId &&
+            decodedFormats == other.decodedFormats &&
             isNotifying == other.isNotifying &&
             descriptors == other.descriptors
     }
@@ -153,6 +157,8 @@ data class BleGattCharacteristicNode(
         result = 31 * result + rawValue.contentHashCode()
         result = 31 * result + valueHex.hashCode()
         result = 31 * result + valueUtf8.hashCode()
+        result = 31 * result + instanceId
+        result = 31 * result + decodedFormats.hashCode()
         result = 31 * result + isNotifying.hashCode()
         result = 31 * result + descriptors.hashCode()
         return result
@@ -324,6 +330,8 @@ data class BleAdvertisingConfig(
     val includeTransportDiscoveryData: Boolean = false,
     val transportOrgId: Int = 0x01,
     val transportDataHex: String = "0102",
+    val isAnonymous: Boolean = false,
+    val isDiscoverable: Boolean = true,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -348,7 +356,9 @@ data class BleAdvertisingConfig(
             serviceSolicitationUuid == other.serviceSolicitationUuid &&
             includeTransportDiscoveryData == other.includeTransportDiscoveryData &&
             transportOrgId == other.transportOrgId &&
-            transportDataHex == other.transportDataHex
+            transportDataHex == other.transportDataHex &&
+            isAnonymous == other.isAnonymous &&
+            isDiscoverable == other.isDiscoverable
     }
 
     override fun hashCode(): Int {
@@ -373,6 +383,8 @@ data class BleAdvertisingConfig(
         result = 31 * result + includeTransportDiscoveryData.hashCode()
         result = 31 * result + transportOrgId
         result = 31 * result + transportDataHex.hashCode()
+        result = 31 * result + isAnonymous.hashCode()
+        result = 31 * result + isDiscoverable.hashCode()
         return result
     }
 }

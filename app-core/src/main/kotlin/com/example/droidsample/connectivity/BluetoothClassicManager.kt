@@ -7,7 +7,9 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
+import android.bluetooth.BluetoothSocketSettings
 import android.bluetooth.BluetoothStatusCodes
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -151,6 +153,10 @@ class BluetoothClassicManager(private val context: Context) {
 
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+    private val _lastPairingEvent = MutableStateFlow<String?>(null)
+    /** Latest pairing request, key-missing, or socket exchange diagnostic message. */
+    val lastPairingEvent: StateFlow<String?> = _lastPairingEvent.asStateFlow()
 
     private val _scanMode = MutableStateFlow(resolveScanMode())
     val scanMode: StateFlow<BluetoothScanMode> = _scanMode.asStateFlow()
@@ -297,12 +303,30 @@ class BluetoothClassicManager(private val context: Context) {
                     device?.let { updateDiscoveredDeviceInfo(it) }
                 }
 
+                BluetoothDevice.ACTION_PAIRING_REQUEST -> {
+                    val device: BluetoothDevice? = getBluetoothDeviceExtra(intent)
+                    val variant = intent.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT, -1)
+                    val key = intent.getIntExtra(BluetoothDevice.EXTRA_PAIRING_KEY, -1)
+                    val variantLabel = when (variant) {
+                        BluetoothDevice.PAIRING_VARIANT_PASSKEY_CONFIRMATION -> "PASSKEY_CONFIRMATION"
+                        BluetoothDevice.PAIRING_VARIANT_PIN -> "PIN"
+                        else -> "VARIANT($variant)"
+                    }
+                    _lastPairingEvent.value =
+                        "Pairing request from ${device?.address ?: "unknown"}: $variantLabel (key=$key)"
+                }
+
                 else -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
                         intent.action == BluetoothDevice.ACTION_ALIAS_CHANGED
                     ) {
                         val device: BluetoothDevice? = getBluetoothDeviceExtra(intent)
                         device?.let { updateDiscoveredDeviceInfo(it) }
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+                        intent.action == BluetoothDevice.ACTION_KEY_MISSING
+                    ) {
+                        val device: BluetoothDevice? = getBluetoothDeviceExtra(intent)
+                        _lastPairingEvent.value = "Key missing for ${device?.address ?: "unknown"}"
                     }
                 }
             }
@@ -336,6 +360,10 @@ class BluetoothClassicManager(private val context: Context) {
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECT_REQUESTED)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 addAction(BluetoothDevice.ACTION_ALIAS_CHANGED)
+            }
+            addAction(BluetoothDevice.ACTION_PAIRING_REQUEST)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                addAction(BluetoothDevice.ACTION_KEY_MISSING)
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -650,6 +678,209 @@ class BluetoothClassicManager(private val context: Context) {
         } catch (e: IOException) {
             _lastError.value = "Failed to create L2CAP channel: ${e.message}"
             null
+        }
+    }
+
+    /**
+     * Opens a listening RFCOMM [BluetoothServerSocket] via [BluetoothAdapter.listenUsingRfcommWithServiceRecord].
+     */
+    @SuppressLint("MissingPermission")
+    fun listenRfcommServer(serviceName: String, serviceUuid: UUID): BluetoothServerSocket? {
+        val adapter = bluetoothAdapter ?: return null
+        return try {
+            adapter.listenUsingRfcommWithServiceRecord(serviceName, serviceUuid)
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
+            null
+        } catch (e: IOException) {
+            _lastError.value = "listenUsingRfcommWithServiceRecord failed: ${e.message}"
+            null
+        }
+    }
+
+    /**
+     * Opens a listening L2CAP CoC [BluetoothServerSocket] on API 29+
+     * (`listenUsingL2capChannel` / `listenUsingInsecureL2capChannel`).
+     */
+    @SuppressLint("MissingPermission")
+    fun listenL2capServer(secure: Boolean = true): BluetoothServerSocket? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            _lastError.value = "L2CAP server channels require Android 10 (API 29)+"
+            return null
+        }
+        val adapter = bluetoothAdapter ?: return null
+        return try {
+            if (secure) {
+                adapter.listenUsingL2capChannel()
+            } else {
+                adapter.listenUsingInsecureL2capChannel()
+            }
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
+            null
+        } catch (e: IOException) {
+            _lastError.value = "listenL2capServer failed: ${e.message}"
+            null
+        }
+    }
+
+    /**
+     * Resolves a remote BLE [BluetoothDevice] with explicit [addressType] on API 33+
+     * (`BluetoothAdapter.getRemoteLeDevice`).
+     */
+    @SuppressLint("MissingPermission")
+    fun getRemoteLeDevice(address: String, addressType: Int): BluetoothDevice? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            _lastError.value = "getRemoteLeDevice requires Android 13 (API 33)+"
+            return null
+        }
+        val adapter = bluetoothAdapter ?: return null
+        return try {
+            adapter.getRemoteLeDevice(address.trim().uppercase(), addressType)
+        } catch (e: IllegalArgumentException) {
+            _lastError.value = "Invalid LE address or type: ${e.message}"
+            null
+        }
+    }
+
+    /**
+     * Creates a [BluetoothSocket] using [BluetoothSocketSettings] on API 36+
+     * (`BluetoothDevice.createUsingSocketSettings`).
+     */
+    @SuppressLint("MissingPermission")
+    fun createSocketUsingSettings(
+        device: BluetoothDevice,
+        useL2cap: Boolean = false,
+        serviceUuid: UUID? = null,
+        psm: Int = 0,
+    ): BluetoothSocket? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            _lastError.value = "createUsingSocketSettings requires Android 16 (API 36)+"
+            return null
+        }
+        return try {
+            val builder = BluetoothSocketSettings.Builder()
+                .setSocketType(if (useL2cap) BluetoothSocket.TYPE_L2CAP else BluetoothSocket.TYPE_RFCOMM)
+                .setAuthenticationRequired(true)
+                .setEncryptionRequired(true)
+            if (useL2cap && psm > 0) {
+                builder.setL2capPsm(psm)
+            } else if (serviceUuid != null) {
+                builder.setRfcommUuid(serviceUuid)
+                builder.setRfcommServiceName("DroidSampleSocket")
+            }
+            device.createUsingSocketSettings(builder.build())
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
+            null
+        } catch (e: IOException) {
+            _lastError.value = "createUsingSocketSettings failed: ${e.message}"
+            null
+        }
+    }
+
+    /**
+     * Returns the device's identity address and decoded `ADDRESS_TYPE_*` on API 36+
+     * (`BluetoothDevice.getIdentityAddressWithType`).
+     */
+    @SuppressLint("MissingPermission")
+    fun getIdentityAddressSummary(device: BluetoothDevice): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            return "Requires API 36+"
+        }
+        return try {
+            val identity = device.identityAddressWithType
+            val typeLabel = decodeAddressType(identity.addressType)
+            "${identity.address} ($typeLabel)"
+        } catch (e: SecurityException) {
+            "Permission denied: ${e.message}"
+        } catch (e: Throwable) {
+            "Unavailable: ${e.message}"
+        }
+    }
+
+    /**
+     * Decodes a [BluetoothDevice] address type constant (`ADDRESS_TYPE_*`).
+     */
+    fun decodeAddressType(addressType: Int): String = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            addressType == BluetoothDevice.ADDRESS_TYPE_PUBLIC -> "PUBLIC"
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            addressType == BluetoothDevice.ADDRESS_TYPE_RANDOM -> "RANDOM"
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+            addressType == BluetoothDevice.ADDRESS_TYPE_ANONYMOUS -> "ANONYMOUS"
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            addressType == BluetoothDevice.ADDRESS_TYPE_UNKNOWN -> "UNKNOWN"
+        else -> "TYPE($addressType)"
+    }
+
+    /**
+     * Confirms or rejects a passkey pairing request via [BluetoothDevice.setPairingConfirmation].
+     */
+    @SuppressLint("MissingPermission")
+    fun confirmPairing(device: BluetoothDevice, confirm: Boolean): Boolean {
+        return try {
+            val result = device.setPairingConfirmation(confirm)
+            _lastPairingEvent.value = "setPairingConfirmation($confirm) -> $result"
+            result
+        } catch (e: SecurityException) {
+            _lastError.value = "setPairingConfirmation permission denied: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Submits a UTF-8 PIN for legacy pairing via [BluetoothDevice.setPin].
+     */
+    @SuppressLint("MissingPermission")
+    fun submitPairingPin(device: BluetoothDevice, pin: String): Boolean {
+        return try {
+            val result = device.setPin(pin.toByteArray(Charsets.UTF_8))
+            _lastPairingEvent.value = "setPin -> $result"
+            result
+        } catch (e: SecurityException) {
+            _lastError.value = "setPin permission denied: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Connects a [BluetoothSocket], optionally writes [outboundPayload] to its [BluetoothSocket.getOutputStream],
+     * reads available bytes from [BluetoothSocket.getInputStream], and closes it via [BluetoothSocket.close].
+     */
+    @SuppressLint("MissingPermission")
+    fun connectAndExchangeSocket(
+        socket: BluetoothSocket,
+        outboundPayload: ByteArray? = null,
+    ): Result<String> {
+        return try {
+            socket.connect()
+            if (outboundPayload != null && outboundPayload.isNotEmpty()) {
+                val outStream = socket.outputStream
+                outStream.write(outboundPayload)
+                outStream.flush()
+            }
+            val inStream = socket.inputStream
+            val available = inStream.available()
+            val responseText = if (available > 0) {
+                val buffer = ByteArray(available.coerceAtMost(256))
+                val read = inStream.read(buffer)
+                if (read > 0) String(buffer, 0, read, Charsets.UTF_8) else ""
+            } else {
+                ""
+            }
+            val summary = "Connected (rx=${responseText.length} chars)"
+            _lastPairingEvent.value = summary
+            Result.success(summary)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        } catch (e: IOException) {
+            Result.failure(e)
+        } finally {
+            try {
+                socket.close()
+            } catch (_: IOException) {
+            }
         }
     }
 

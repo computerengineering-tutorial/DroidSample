@@ -2,13 +2,18 @@ package com.example.droidsample.connectivity
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.companion.AssociationInfo
 import android.companion.AssociationRequest
 import android.companion.BluetoothDeviceFilter
 import android.companion.BluetoothLeDeviceFilter
 import android.companion.CompanionDeviceManager
+import android.companion.CompanionException
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.IntentSender
 import android.os.Build
+import android.os.OutcomeReceiver
 import android.os.ParcelUuid
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
@@ -297,49 +302,6 @@ class CompanionDeviceHelper(private val context: Context) {
     }
 
     /**
-     * Starts observing device presence for [deviceAddress] via [CompanionDeviceManager.startObservingDevicePresence]
-     * on API 31+, routing callbacks to [AppCompanionDeviceService].
-     */
-    @SuppressLint("NewApi")
-    fun startObservingPresence(deviceAddress: String): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            _statusMessage.value = "Presence observation requires Android 12 (API 31)+"
-            return false
-        }
-        val cdm = companionManager ?: return false
-        return try {
-            cdm.startObservingDevicePresence(deviceAddress)
-            _statusMessage.value = "Observing presence for $deviceAddress"
-            true
-        } catch (e: Exception) {
-            _statusMessage.value = "startObservingDevicePresence failed: ${e.message}"
-            false
-        }
-    }
-
-    /**
-     * Stops observing device presence for [deviceAddress] on API 31+.
-     */
-    @SuppressLint("NewApi")
-    fun stopObservingPresence(deviceAddress: String): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
-        val cdm = companionManager ?: return false
-        return try {
-            cdm.stopObservingDevicePresence(deviceAddress)
-            _statusMessage.value = "Stopped observing presence for $deviceAddress"
-            true
-        } catch (e: Exception) {
-            _statusMessage.value = "stopObservingDevicePresence failed: ${e.message}"
-            false
-        }
-    }
-
-    /** Clears recorded [AppCompanionDeviceService] presence events. */
-    fun clearPresenceEvents() {
-        CompanionDeviceServiceState.clear()
-    }
-
-    /**
      * Attaches a piped system data transport to [associationId] on API 34+
      * (`CompanionDeviceManager.attachSystemDataTransport`).
      */
@@ -461,5 +423,181 @@ class CompanionDeviceHelper(private val context: Context) {
             _statusMessage.value = "Disassociate failed: ${e.message}"
             false
         }
+    }
+
+    /**
+     * Builds an [IntentSender] to cancel an in-flight association on API 34+
+     * (`CompanionDeviceManager.buildAssociationCancellationIntent`).
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun buildCancellationIntentSender(): IntentSender? {
+        val cdm = companionManager ?: return null
+        return try {
+            cdm.buildAssociationCancellationIntent().also {
+                _statusMessage.value = "Built association cancellation IntentSender"
+            }
+        } catch (e: Exception) {
+            _statusMessage.value = "buildAssociationCancellationIntent failed: ${e.message}"
+            null
+        }
+    }
+
+    /**
+     * Detaches a previously attached system data transport on API 34+
+     * (`CompanionDeviceManager.detachSystemDataTransport`).
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun detachSystemDataTransport(associationId: Int): Boolean {
+        val cdm = companionManager ?: return false
+        return try {
+            cdm.detachSystemDataTransport(associationId)
+            _statusMessage.value = "Detached system data transport for association $associationId"
+            true
+        } catch (e: Exception) {
+            _statusMessage.value = "detachSystemDataTransport failed: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Enables or disables call metadata system data sync for [associationId] on API 34+
+     * (`enableSystemDataSyncForTypes` / `disableSystemDataSyncForTypes` with `FLAG_CALL_METADATA`).
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun setCallMetadataSyncEnabled(associationId: Int, enabled: Boolean): Boolean {
+        val cdm = companionManager ?: return false
+        return try {
+            if (enabled) {
+                cdm.enableSystemDataSyncForTypes(associationId, CompanionDeviceManager.FLAG_CALL_METADATA)
+            } else {
+                cdm.disableSystemDataSyncForTypes(associationId, CompanionDeviceManager.FLAG_CALL_METADATA)
+            }
+            _statusMessage.value = "Call metadata sync ${if (enabled) "enabled" else "disabled"} for $associationId"
+            true
+        } catch (e: Exception) {
+            _statusMessage.value = "System data sync update failed: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Checks whether notification listener access is granted for [componentName] on API 26+
+     * (`CompanionDeviceManager.hasNotificationAccess`).
+     */
+    fun hasNotificationAccess(componentName: ComponentName): Boolean {
+        if (!isSupported()) return false
+        val cdm = companionManager ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                @Suppress("DEPRECATION")
+                cdm.hasNotificationAccess(componentName)
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            _statusMessage.value = "hasNotificationAccess failed: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Requests notification listener access for [componentName] on API 26+
+     * (`CompanionDeviceManager.requestNotificationAccess`).
+     */
+    fun requestNotificationAccess(componentName: ComponentName): Boolean {
+        if (!isSupported()) return false
+        val cdm = companionManager ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                cdm.requestNotificationAccess(componentName)
+                _statusMessage.value = "Requested notification access for ${componentName.shortClassName}"
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            _statusMessage.value = "requestNotificationAccess failed: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Removes the Bluetooth bond for [associationId] on API 36+
+     * (`CompanionDeviceManager.removeBond`).
+     */
+    fun removeBond(associationId: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            _statusMessage.value = "removeBond requires Android 16 (API 36)+"
+            return false
+        }
+        val cdm = companionManager ?: return false
+        return try {
+            val removed = cdm.removeBond(associationId)
+            _statusMessage.value = "removeBond($associationId) -> $removed"
+            removed
+        } catch (e: Exception) {
+            _statusMessage.value = "removeBond failed: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Starts a system data transfer for [associationId] on API 33+
+     * (`CompanionDeviceManager.startSystemDataTransfer`).
+     */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun startSystemDataTransfer(associationId: Int) {
+        val cdm = companionManager ?: return
+        try {
+            cdm.startSystemDataTransfer(
+                associationId,
+                context.mainExecutor,
+                object : OutcomeReceiver<Void, CompanionException> {
+                    override fun onResult(result: Void?) {
+                        _statusMessage.value = "System data transfer completed for $associationId"
+                    }
+
+                    override fun onError(error: CompanionException) {
+                        _statusMessage.value = "System data transfer error: ${error.message}"
+                    }
+                },
+            )
+        } catch (e: Exception) {
+            _statusMessage.value = "startSystemDataTransfer failed: ${e.message}"
+        }
+    }
+
+    /**
+     * Decodes a [CompanionDeviceManager] association activity result code and extras
+     * (`RESULT_*`, `EXTRA_ASSOCIATION`, `EXTRA_DEVICE`).
+     */
+    fun decodeAssociationActivityResult(resultCode: Int, data: Intent?): String {
+        val codeLabel = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                resultCode == CompanionDeviceManager.RESULT_OK -> "RESULT_OK"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                resultCode == CompanionDeviceManager.RESULT_CANCELED -> "RESULT_CANCELED"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                resultCode == CompanionDeviceManager.RESULT_USER_REJECTED -> "RESULT_USER_REJECTED"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                resultCode == CompanionDeviceManager.RESULT_DISCOVERY_TIMEOUT -> "RESULT_DISCOVERY_TIMEOUT"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                resultCode == CompanionDeviceManager.RESULT_INTERNAL_ERROR -> "RESULT_INTERNAL_ERROR"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+                resultCode == CompanionDeviceManager.RESULT_SECURITY_ERROR -> "RESULT_SECURITY_ERROR"
+            resultCode == Activity.RESULT_OK -> "RESULT_OK"
+            resultCode == Activity.RESULT_CANCELED -> "RESULT_CANCELED"
+            else -> "RESULT($resultCode)"
+        }
+        val extraSummary = if (data != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val assoc = data.getParcelableExtra(CompanionDeviceManager.EXTRA_ASSOCIATION, AssociationInfo::class.java)
+            @Suppress("DEPRECATION")
+            val hasDevice = data.hasExtra(CompanionDeviceManager.EXTRA_DEVICE)
+            "assoc=${assoc?.id}, hasDevice=$hasDevice"
+        } else {
+            @Suppress("DEPRECATION")
+            "hasDevice=${data?.hasExtra(CompanionDeviceManager.EXTRA_DEVICE) == true}"
+        }
+        return "$codeLabel ($extraSummary)".also { _statusMessage.value = it }
     }
 }

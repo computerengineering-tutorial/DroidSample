@@ -817,6 +817,11 @@ private fun GattServiceCard(
 
                         if (char.rawValue.isNotEmpty()) {
                             Text(
+                                text = "Instance ID: ${char.instanceId}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
                                 text = "HEX: ${char.valueHex}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
@@ -826,6 +831,27 @@ private fun GattServiceCard(
                                 text = "UTF-8: ${char.valueUtf8}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
+                            if (char.decodedFormats.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    char.decodedFormats.forEach { (fmt, valStr) ->
+                                        Surface(
+                                            shape = MaterialTheme.shapes.extraSmall,
+                                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                                        ) {
+                                            Text(
+                                                text = "$fmt=$valStr",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         if (char.descriptors.isNotEmpty()) {
@@ -983,9 +1009,13 @@ private fun WriteCharacteristicDialog(
 ) {
     var payloadText by remember { mutableStateOf("") }
     var isHexMode by remember { mutableStateOf(false) }
-    var writeNoResponse by remember {
+    var selectedWriteType by remember {
         mutableStateOf(
-            (characteristic.propertiesBitmask and BluetoothGattCharacteristic.PROPERTY_WRITE) == 0,
+            if ((characteristic.propertiesBitmask and BluetoothGattCharacteristic.PROPERTY_WRITE) == 0) {
+                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            } else {
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            },
         )
     }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -1019,15 +1049,25 @@ private fun WriteCharacteristicDialog(
                     singleLine = false,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Text("Write Type", style = MaterialTheme.typography.labelMedium)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text("Write Without Response", style = MaterialTheme.typography.bodySmall)
-                    Switch(
-                        checked = writeNoResponse,
-                        onCheckedChange = { writeNoResponse = it },
+                    FilterChip(
+                        selected = selectedWriteType == BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
+                        onClick = { selectedWriteType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT },
+                        label = { Text("Default") },
+                    )
+                    FilterChip(
+                        selected = selectedWriteType == BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE,
+                        onClick = { selectedWriteType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE },
+                        label = { Text("No Response") },
+                    )
+                    FilterChip(
+                        selected = selectedWriteType == BluetoothGattCharacteristic.WRITE_TYPE_SIGNED,
+                        onClick = { selectedWriteType = BluetoothGattCharacteristic.WRITE_TYPE_SIGNED },
+                        label = { Text("Signed") },
                     )
                 }
                 if (errorMessage != null) {
@@ -1044,12 +1084,7 @@ private fun WriteCharacteristicDialog(
                 onClick = {
                     parsePayloadInput(payloadText, isHexMode)
                         .onSuccess { bytes ->
-                            val type = if (writeNoResponse) {
-                                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-                            } else {
-                                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                            }
-                            onSend(bytes, type)
+                            onSend(bytes, selectedWriteType)
                         }
                         .onFailure { err ->
                             errorMessage = err.message ?: "Invalid payload"

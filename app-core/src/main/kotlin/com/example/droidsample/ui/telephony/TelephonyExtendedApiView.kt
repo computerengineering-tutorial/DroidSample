@@ -466,6 +466,9 @@ fun TelephonyExtendedApiView(
                         ActionChipButton("SubscriptionPlan") {
                             lastActionResult = manager.inspectSubscriptionPlanBuilder(defaultSubId)
                         }
+                        ActionChipButton("SubManager Extended") {
+                            lastActionResult = manager.inspectSubscriptionManagerExtended(defaultSubId)
+                        }
                     }
                 }
             }

@@ -6,10 +6,12 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -259,7 +261,8 @@ fun GattServerAndCompanionTab(
 
     val companionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) {
+    ) { result ->
+        companionHelper.decodeAssociationActivityResult(result.resultCode, result.data)
         companionHelper.refreshAssociations()
     }
 
@@ -587,6 +590,43 @@ fun GattServerAndCompanionTab(
                         }
                     }
 
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(top = 4.dp)
+                    ) {
+                        val listenerComp = remember(context) {
+                            ComponentName(
+                                context.packageName,
+                                "com.example.droidsample.connectivity.AppCompanionDeviceService"
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val has = companionHelper.hasNotificationAccess(listenerComp)
+                                companionHelper.requestNotificationAccess(listenerComp)
+                                if (has) {
+                                    companionHelper.refreshAssociations()
+                                }
+                            },
+                            enabled = isCdmSupported
+                        ) {
+                            Text("Notif Access", fontSize = 11.sp)
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            OutlinedButton(
+                                onClick = {
+                                    companionHelper.buildCancellationIntentSender()?.let { sender ->
+                                        companionLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                                    }
+                                },
+                                enabled = isCdmSupported
+                            ) {
+                                Text("Cancel Assoc (34+)", fontSize = 11.sp)
+                            }
+                        }
+                    }
+
                     bleFilterSummary?.let { summary ->
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -643,6 +683,27 @@ fun GattServerAndCompanionTab(
                                 },
                                 onObservePresence = {
                                     companionHelper.startObservingPresence(assoc.deviceAddress)
+                                },
+                                onStopObservingPresence = {
+                                    companionHelper.stopObservingPresence(assoc.deviceAddress)
+                                },
+                                onDetachTransport = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                        companionHelper.detachSystemDataTransport(assoc.id)
+                                    }
+                                },
+                                onToggleCallSync = { enabled ->
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                        companionHelper.setCallMetadataSyncEnabled(assoc.id, enabled)
+                                    }
+                                },
+                                onStartDataTransfer = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        companionHelper.startSystemDataTransfer(assoc.id)
+                                    }
+                                },
+                                onRemoveBond = {
+                                    companionHelper.removeBond(assoc.id)
                                 }
                             )
                         }
@@ -723,6 +784,7 @@ fun GattServerAndCompanionTab(
 }
 
 /** Renders a single [CompanionAssociation] row with its address, profile, transport/consent actions, and disassociate button. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CompanionAssociationRow(
     association: CompanionAssociation,
@@ -730,6 +792,11 @@ fun CompanionAssociationRow(
     onAttachTransport: () -> Unit = {},
     onPermissionConsent: () -> Unit = {},
     onObservePresence: () -> Unit = {},
+    onStopObservingPresence: () -> Unit = {},
+    onDetachTransport: () -> Unit = {},
+    onToggleCallSync: (Boolean) -> Unit = {},
+    onStartDataTransfer: () -> Unit = {},
+    onRemoveBond: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -757,21 +824,42 @@ fun CompanionAssociationRow(
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(top = 4.dp)
             ) {
                 OutlinedButton(onClick = onPermissionConsent) {
                     Text("Transfer Consent", fontSize = 10.sp)
                 }
+                OutlinedButton(onClick = onStartDataTransfer) {
+                    Text("Start Transfer", fontSize = 10.sp)
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     OutlinedButton(onClick = onAttachTransport) {
                         Text("Attach Transport", fontSize = 10.sp)
+                    }
+                    OutlinedButton(onClick = onDetachTransport) {
+                        Text("Detach Transport", fontSize = 10.sp)
+                    }
+                    OutlinedButton(onClick = { onToggleCallSync(true) }) {
+                        Text("Call Sync On", fontSize = 10.sp)
+                    }
+                    OutlinedButton(onClick = { onToggleCallSync(false) }) {
+                        Text("Call Sync Off", fontSize = 10.sp)
                     }
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     OutlinedButton(onClick = onObservePresence) {
                         Text("Observe Presence", fontSize = 10.sp)
+                    }
+                    OutlinedButton(onClick = onStopObservingPresence) {
+                        Text("Stop Presence", fontSize = 10.sp)
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                    OutlinedButton(onClick = onRemoveBond) {
+                        Text("Remove Bond", fontSize = 10.sp)
                     }
                 }
             }

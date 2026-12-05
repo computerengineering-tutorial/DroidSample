@@ -19,8 +19,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelUuid
 import android.util.SparseIntArray
 import java.net.InetAddress
+import java.security.PrivateKey
+import java.security.cert.X509Certificate
+import java.util.UUID
 import java.util.concurrent.Executor
 import java.util.function.BiConsumer
 import java.util.function.Consumer
@@ -1039,6 +1043,197 @@ class WifiExtendedApiManager(context: Context) {
         val suggestion = builder.build()
         val status = wifiManager?.addNetworkSuggestions(listOf(suggestion)) ?: -1
         "status=$status, ssid=${suggestion.ssid}, metered=${suggestion.isMetered}, priority=${suggestion.priority}"
+    }
+
+    /**
+     * Inspects all [WifiEnterpriseConfig] getters, setters, TLS version constants, and WAPI
+     * certificate constants safely without requiring hardware key material.
+     */
+    @Suppress("DEPRECATION")
+    fun inspectWifiEnterpriseConfigFull(
+        identity: String = "user@example.com",
+        domainSuffixMatch: String = "example.com"
+    ): String = safeCall("WifiEnterpriseConfig inspection failed") {
+        val caCert: X509Certificate? = null
+        val clientCert: X509Certificate? = null
+        val clientChain: Array<X509Certificate>? = null
+        val privateKey: PrivateKey? = null
+
+        val config = WifiEnterpriseConfig().apply {
+            eapMethod = WifiEnterpriseConfig.Eap.PEAP
+            phase2Method = WifiEnterpriseConfig.Phase2.MSCHAPV2
+            this.identity = identity
+            anonymousIdentity = "anon@$domainSuffixMatch"
+            password = "sample-password"
+            this.domainSuffixMatch = domainSuffixMatch
+            setAltSubjectMatch("DNS:$domainSuffixMatch")
+            setSubjectMatch(domainSuffixMatch)
+            setPlmn("310410")
+            setCaCertificate(caCert)
+            setCaCertificates(if (caCert != null) arrayOf(caCert) else null)
+            runCatching { setClientKeyEntry(privateKey, clientCert) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { setClientKeyEntryWithCertificateChain(privateKey, clientChain) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setDecoratedIdentityPrefix("droidsample!")
+                runCatching { setClientKeyPairAlias("droidsample-alias") }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                enableTrustOnFirstUse(true)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val tlsOptions = listOf(
+                    WifiEnterpriseConfig.TLS_V1_0,
+                    WifiEnterpriseConfig.TLS_V1_1,
+                    WifiEnterpriseConfig.TLS_V1_2,
+                    WifiEnterpriseConfig.TLS_V1_3
+                )
+                minimumTlsVersion = tlsOptions.last()
+            }
+        }
+
+        val wapiConstants = listOf(
+            WifiEnterpriseConfig.WAPI_AS_CERTIFICATE,
+            WifiEnterpriseConfig.WAPI_USER_CERTIFICATE,
+            WifiEnterpriseConfig.EXTRA_WAPI_AS_CERTIFICATE_NAME,
+            WifiEnterpriseConfig.EXTRA_WAPI_AS_CERTIFICATE_DATA,
+            WifiEnterpriseConfig.EXTRA_WAPI_USER_CERTIFICATE_NAME,
+            WifiEnterpriseConfig.EXTRA_WAPI_USER_CERTIFICATE_DATA
+        )
+
+        val sb = StringBuilder()
+        sb.appendLine("WifiEnterpriseConfig:")
+        sb.appendLine("  eap=${config.eapMethod}, phase2=${config.phase2Method}, plmn=${config.plmn}")
+        sb.appendLine("  subjectMatch=${config.subjectMatch}, altSubjectMatch=${config.altSubjectMatch}")
+        sb.appendLine("  caCert=${config.caCertificate}, caCerts=${config.caCertificates?.size ?: 0}")
+        sb.appendLine("  clientCert=${config.clientCertificate}, clientKey=${config.clientPrivateKey}")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            sb.appendLine("  clientChain=${config.clientCertificateChain?.size ?: 0}")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            sb.appendLine("  decoratedPrefix=${config.getDecoratedIdentityPrefix()}, keyAlias=${config.getClientKeyPairAlias()}")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            sb.appendLine("  hasCa=${config.hasCaCertificate()}, tofu=${config.isTrustOnFirstUseEnabled}")
+            sb.appendLine("  simBased=${config.isAuthenticationSimBased}, serverCertUsed=${config.isEapMethodServerCertUsed}, certValidation=${config.isServerCertValidationEnabled}")
+        }
+        sb.append("  wapiConsts=${wapiConstants.size}")
+        sb.toString()
+    }
+
+    /**
+     * Builds and inspects [WifiNetworkSuggestion] variants exercising all remaining
+     * [WifiNetworkSuggestion.Builder] setters and [WifiNetworkSuggestion] getters (API 29+..34+).
+     */
+    @Suppress("DEPRECATION")
+    fun inspectNetworkSuggestionsFull(ssid: String): String = safeCall("Suggestion inspection failed") {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return@safeCall "WifiNetworkSuggestion requires API 29+"
+        }
+        val entConfig = WifiEnterpriseConfig().apply {
+            eapMethod = WifiEnterpriseConfig.Eap.TLS
+            identity = "device@$ssid"
+        }
+
+        // Variant A: WPA3-SAE + H2E + Interaction flags + Wi-Fi 7
+        val wpa3Builder = WifiNetworkSuggestion.Builder()
+            .setSsid(ssid)
+            .setWpa3Passphrase("SampleWpa3Pass!")
+            .setIsAppInteractionRequired(true)
+            .setIsUserInteractionRequired(false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wpa3Builder
+                .setCredentialSharedWithUser(true)
+                .setMacRandomizationSetting(WifiNetworkSuggestion.RANDOMIZATION_NON_PERSISTENT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            wpa3Builder
+                .setCarrierMerged(false)
+                .setPriorityGroup(1)
+                .setSubscriptionId(1)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            wpa3Builder
+                .setWifiSsid(WifiSsid.fromBytes(ssid.toByteArray()))
+                .setIsWpa3SaeH2eOnlyModeEnabled(true)
+                .setRestricted(false)
+                .setSubscriptionGroup(ParcelUuid(UUID.randomUUID()))
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            wpa3Builder.setWifi7Enabled(true)
+        }
+        val wpa3Sug = wpa3Builder.build()
+
+        // Variant B: Enhanced Open (OWE)
+        val oweSug = WifiNetworkSuggestion.Builder()
+            .setSsid("${ssid}_OWE")
+            .setIsEnhancedOpen(true)
+            .build()
+
+        // Variant C: WPA3-Enterprise / 192-bit / WAPI builders (API 30+ / 31+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { WifiNetworkSuggestion.Builder().setSsid("${ssid}_W3E").setWpa3EnterpriseConfig(entConfig).build() }
+            runCatching { WifiNetworkSuggestion.Builder().setSsid("${ssid}_WAPI_PSK").setWapiPassphrase("12345678").build() }
+            runCatching { WifiNetworkSuggestion.Builder().setSsid("${ssid}_WAPI_ENT").setWapiEnterpriseConfig(entConfig).build() }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { WifiNetworkSuggestion.Builder().setSsid("${ssid}_W3E192").setWpa3Enterprise192BitModeConfig(entConfig).build() }
+        }
+
+        val sb = StringBuilder()
+        sb.appendLine("Suggestion(${wpa3Sug.ssid}):")
+        sb.appendLine("  appInteract=${wpa3Sug.isAppInteractionRequired}, userInteract=${wpa3Sug.isUserInteractionRequired}, owe=${oweSug.isEnhancedOpen}")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            sb.appendLine("  passphrase=${wpa3Sug.passphrase?.let { "***" }}, entCfg=${wpa3Sug.enterpriseConfig != null}, passpoint=${wpa3Sug.passpointConfig != null}")
+            sb.appendLine("  macRand=${wpa3Sug.macRandomizationSetting}, credShared=${wpa3Sug.isCredentialSharedWithUser}, autojoin=${wpa3Sug.isInitialAutojoinEnabled}, untrusted=${wpa3Sug.isUntrusted}")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            sb.appendLine("  carrierMerged=${wpa3Sug.isCarrierMerged}, priorityGroup=${wpa3Sug.priorityGroup}, subId=${wpa3Sug.subscriptionId}")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            sb.appendLine("  wifiSsid=${wpa3Sug.wifiSsid}, restricted=${wpa3Sug.isRestricted}, subGroup=${wpa3Sug.subscriptionGroup}")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            sb.appendLine("  wifi7=${wpa3Sug.isWifi7Enabled}")
+        }
+        sb.toString().trimEnd()
+    }
+
+    /**
+     * Inspects all [Credential] getters and setters for Passpoint R1/R2/R3 (API 26+).
+     */
+    fun inspectPasspointCredentialFull(realm: String = "example.com"): String = safeCall("Credential inspection failed") {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return@safeCall "Passpoint Credential requires API 26+"
+        }
+        val userCred = Credential().apply {
+            this.realm = realm
+            caCertificate = null
+            clientCertificateChain = null
+            clientPrivateKey = null
+            userCredential = Credential.UserCredential().apply {
+                username = "demo-user"
+                password = "demo-password"
+                eapType = 21 // EAP-TTLS
+                nonEapInnerMethod = "MS-CHAPv2"
+            }
+        }
+        val simCred = Credential().apply {
+            this.realm = realm
+            simCredential = Credential.SimCredential().apply {
+                imsi = "310410*"
+                eapType = 18 // EAP-SIM
+            }
+        }
+        val certCred = Credential().apply {
+            this.realm = realm
+            certCredential = Credential.CertificateCredential().apply {
+                certType = "x509v3"
+                certSha256Fingerprint = ByteArray(32)
+            }
+        }
+        "Credential(realm=${userCred.realm}): ca=${userCred.caCertificate != null}, chain=${userCred.clientCertificateChain?.size ?: 0}, key=${userCred.clientPrivateKey != null}, user=${userCred.userCredential != null}, sim=${simCred.simCredential != null}, cert=${certCred.certCredential != null}"
     }
 
     /** Removes [WifiNetworkSuggestion] entries via [WifiManager.removeNetworkSuggestions] (API 29+ / 33+). */

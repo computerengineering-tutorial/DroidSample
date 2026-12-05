@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.ByteArrayOutputStream
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -414,6 +415,211 @@ class BleGattServerEngine(
 
         log("SERVER", "Broadcasted notification to $sentCount/${targets.size} central(s)", bytes.toHexString())
         return Result.success(sentCount)
+    }
+
+    /**
+     * Initiates an outgoing GATT connection from the local [BluetoothGattServer] to a remote device.
+     */
+    @SuppressLint("MissingPermission")
+    fun connectToDevice(address: String, autoConnect: Boolean = false): Result<Unit> {
+        if (!hasConnectPermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_CONNECT permission"))
+        }
+        val server = gattServer ?: return Result.failure(IllegalStateException("GATT server is not running"))
+        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val device = try {
+            manager?.adapter?.getRemoteDevice(address.trim().uppercase())
+        } catch (e: IllegalArgumentException) {
+            return Result.failure(e)
+        } ?: return Result.failure(IllegalStateException("Bluetooth adapter unavailable"))
+
+        return try {
+            val initiated = server.connect(device, autoConnect)
+            log("SERVER", "Server connect(${device.address}, auto=$autoConnect) -> $initiated")
+            if (initiated) Result.success(Unit) else Result.failure(IllegalStateException("connect() returned false"))
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Cancels an active or pending connection to [address] on the local [BluetoothGattServer].
+     */
+    @SuppressLint("MissingPermission")
+    fun cancelDeviceConnection(address: String): Result<Unit> {
+        if (!hasConnectPermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_CONNECT permission"))
+        }
+        val server = gattServer ?: return Result.failure(IllegalStateException("GATT server is not running"))
+        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val device = try {
+            manager?.adapter?.getRemoteDevice(address.trim().uppercase())
+        } catch (e: IllegalArgumentException) {
+            return Result.failure(e)
+        } ?: return Result.failure(IllegalStateException("Bluetooth adapter unavailable"))
+
+        return try {
+            server.cancelConnection(device)
+            log("SERVER", "Cancelled server connection for ${device.address}")
+            Result.success(Unit)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Queries [BluetoothGattServer] connection state, connected devices, and matching devices
+     * (with safe fallback to [BluetoothManager] if the platform throws [UnsupportedOperationException]).
+     */
+    @SuppressLint("MissingPermission")
+    fun queryServerConnectionSnapshot(address: String? = null): Result<String> {
+        if (!hasConnectPermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_CONNECT permission"))
+        }
+        val server = gattServer ?: return Result.failure(IllegalStateException("GATT server is not running"))
+        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+
+        val connectedCount = try {
+            server.connectedDevices.size
+        } catch (_: UnsupportedOperationException) {
+            manager?.getConnectedDevices(BluetoothProfile.GATT_SERVER)?.size ?: 0
+        } catch (_: SecurityException) {
+            0
+        }
+
+        val matchingCount = try {
+            server.getDevicesMatchingConnectionStates(
+                intArrayOf(BluetoothProfile.STATE_CONNECTED, BluetoothProfile.STATE_CONNECTING),
+            ).size
+        } catch (_: UnsupportedOperationException) {
+            manager?.getDevicesMatchingConnectionStates(
+                BluetoothProfile.GATT_SERVER,
+                intArrayOf(BluetoothProfile.STATE_CONNECTED, BluetoothProfile.STATE_CONNECTING),
+            )?.size ?: 0
+        } catch (_: SecurityException) {
+            0
+        }
+
+        val deviceState = if (!address.isNullOrBlank()) {
+            try {
+                val device = manager?.adapter?.getRemoteDevice(address.trim().uppercase())
+                if (device != null) {
+                    try {
+                        server.getConnectionState(device)
+                    } catch (_: UnsupportedOperationException) {
+                        manager.getConnectionState(device, BluetoothProfile.GATT_SERVER)
+                    }
+                } else {
+                    null
+                }
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+
+        val summary = buildString {
+            append("connected=$connectedCount, matching=$matchingCount")
+            if (deviceState != null) {
+                append(", state(${address?.trim()?.uppercase()})=$deviceState")
+            }
+        }
+        log("SERVER", "Connection snapshot: $summary")
+        return Result.success(summary)
+    }
+
+    /**
+     * Lists the UUIDs of all services currently hosted by [BluetoothGattServer] and checks
+     * whether the primary DroidSample Telemetry Service is registered.
+     */
+    fun listHostedServices(): List<String> {
+        val server = gattServer ?: return emptyList()
+        val telemetryPresent = server.getService(BleProUuids.TELEMETRY_SERVICE_UUID) != null
+        val uuids = server.services.orEmpty().map { it.uuid.toString() }
+        log("SERVER", "Hosted services (${uuids.size}, telemetry=$telemetryPresent): $uuids")
+        return uuids
+    }
+
+    /**
+     * Removes a hosted service by [serviceUuid] from the local [BluetoothGattServer].
+     */
+    @SuppressLint("MissingPermission")
+    fun removeHostedService(serviceUuid: UUID): Result<Boolean> {
+        if (!hasConnectPermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_CONNECT permission"))
+        }
+        val server = gattServer ?: return Result.failure(IllegalStateException("GATT server is not running"))
+        val service = server.getService(serviceUuid)
+            ?: return Result.failure(NoSuchElementException("Service $serviceUuid not hosted"))
+        val removed = try {
+            server.removeService(service)
+        } catch (e: SecurityException) {
+            return Result.failure(e)
+        }
+        log("SERVER", "removeService($serviceUuid) -> $removed")
+        return Result.success(removed)
+    }
+
+    /**
+     * Requests the current TX/RX PHY for a connected central device on API 26+.
+     */
+    @SuppressLint("MissingPermission")
+    fun readClientPhy(address: String): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return Result.failure(UnsupportedOperationException("readPhy requires API 26+"))
+        }
+        if (!hasConnectPermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_CONNECT permission"))
+        }
+        val server = gattServer ?: return Result.failure(IllegalStateException("GATT server is not running"))
+        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val device = try {
+            manager?.adapter?.getRemoteDevice(address.trim().uppercase())
+        } catch (e: IllegalArgumentException) {
+            return Result.failure(e)
+        } ?: return Result.failure(IllegalStateException("Bluetooth adapter unavailable"))
+
+        return try {
+            server.readPhy(device)
+            log("SERVER", "Requested readPhy for ${device.address}")
+            Result.success(Unit)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Requests a preferred TX/RX PHY for a connected central device on API 26+.
+     */
+    @SuppressLint("MissingPermission")
+    fun setClientPreferredPhy(
+        address: String,
+        txPhy: Int = BluetoothDevice.PHY_LE_2M_MASK,
+        rxPhy: Int = BluetoothDevice.PHY_LE_2M_MASK,
+        phyOptions: Int = BluetoothDevice.PHY_OPTION_NO_PREFERRED,
+    ): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return Result.failure(UnsupportedOperationException("setPreferredPhy requires API 26+"))
+        }
+        if (!hasConnectPermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_CONNECT permission"))
+        }
+        val server = gattServer ?: return Result.failure(IllegalStateException("GATT server is not running"))
+        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val device = try {
+            manager?.adapter?.getRemoteDevice(address.trim().uppercase())
+        } catch (e: IllegalArgumentException) {
+            return Result.failure(e)
+        } ?: return Result.failure(IllegalStateException("Bluetooth adapter unavailable"))
+
+        return try {
+            server.setPreferredPhy(device, txPhy, rxPhy, phyOptions)
+            log("SERVER", "Requested setPreferredPhy(tx=$txPhy, rx=$rxPhy) for ${device.address}")
+            Result.success(Unit)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        }
     }
 
     private fun buildTelemetryService(): BluetoothGattService {

@@ -64,6 +64,7 @@ internal fun NsdTab(modifier: Modifier = Modifier) {
 
     val discoveryState by manager.discoveryState.collectAsState()
     val discoveredServices by manager.discoveredServices.collectAsState()
+    val nsdEnabled by manager.nsdEnabled.collectAsState()
 
     var regServiceName by remember { mutableStateOf("DroidSampleService") }
     var regServiceType by remember { mutableStateOf("_http._tcp.") }
@@ -234,6 +235,34 @@ internal fun NsdTab(modifier: Modifier = Modifier) {
                             }
                         ) {
                             Text("Unregister")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val info = NsdServiceInfo().apply {
+                                    serviceName = regServiceName.trim()
+                                    serviceType = regServiceType.trim()
+                                    if (txtKey.isNotBlank()) {
+                                        setAttribute(txtKey.trim(), txtValue.trim())
+                                    }
+                                }
+                                val updated = manager.removeServiceAttribute(info, txtKey.trim())
+                                actionFeedback = "Removed TXT '${txtKey.trim()}' (remaining=${updated.txtAttributes.size}, daemon=$nsdEnabled)"
+                            },
+                            enabled = txtKey.isNotBlank()
+                        ) {
+                            Text("Remove TXT Key")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                actionFeedback = manager.stopActiveResolution().fold(
+                                    onSuccess = { "Stopped active resolution" },
+                                    onFailure = { it.message ?: "Stop resolve failed" }
+                                )
+                            }
+                        ) {
+                            Text("Stop Resolve")
                         }
                     }
                 }

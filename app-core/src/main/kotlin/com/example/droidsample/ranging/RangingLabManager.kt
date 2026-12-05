@@ -853,7 +853,7 @@ class RangingLabManager(private val context: Context) {
                 }
                 when (role) {
                     RangingRole.INITIATOR -> OobInitiatorRangingConfig.Builder()
-                        .addDeviceHandle(deviceHandle)
+                        .addDeviceHandles(listOf(deviceHandle))
                         .setRangingMode(oobMode)
                         .setSecurityLevel(oobSecurity)
                         .setFastestRangingInterval(Duration.ofMillis(state.oobFastestIntervalMs.toLong()))
@@ -866,7 +866,7 @@ class RangingLabManager(private val context: Context) {
                 val rawDevice = buildRawRangingDevice(peerDevice, tech)
                 when (role) {
                     RangingRole.INITIATOR -> RawInitiatorRangingConfig.Builder()
-                        .addRawRangingDevice(rawDevice)
+                        .addRawRangingDevices(listOf(rawDevice))
                         .build()
                     RangingRole.RESPONDER -> RawResponderRangingConfig.Builder()
                         .setRawRangingDevice(rawDevice)
@@ -960,24 +960,31 @@ class RangingLabManager(private val context: Context) {
 
     @RequiresApi(36)
     private fun summarizeRangingConfig(config: RangingConfig): String {
+        val sessionTypeLabel = when (config.rangingSessionType) {
+            RangingConfig.RANGING_SESSION_OOB -> "OOB"
+            RangingConfig.RANGING_SESSION_RAW -> "RAW"
+            else -> "TYPE(${config.rangingSessionType})"
+        }
         return when (config) {
             is RawInitiatorRangingConfig -> {
                 val devs = config.rawRangingDevices
-                "RawInit(${devs.size}): " + devs.joinToString("; ") { summarizeRawRangingDevice(it) }
+                "[$sessionTypeLabel] RawInit(${devs.size}): " + devs.joinToString("; ") { summarizeRawRangingDevice(it) }
             }
             is RawResponderRangingConfig -> {
-                "RawResp: " + summarizeRawRangingDevice(config.rawRangingDevice)
+                "[$sessionTypeLabel] RawResp: " + summarizeRawRangingDevice(config.rawRangingDevice)
             }
             is OobInitiatorRangingConfig -> {
                 val handles = config.deviceHandles
-                "OobInit(mode=${config.rangingMode}, sec=${config.securityLevel}, " +
+                val range = config.getRangingIntervalRange()
+                "[$sessionTypeLabel] OobInit(mode=${config.rangingMode}, sec=${config.securityLevel}, " +
                     "fast=${config.fastestRangingInterval.toMillis()}ms, slow=${config.slowestRangingInterval.toMillis()}ms, " +
-                    "handles=${handles.size}: [${handles.joinToString { h -> "dev=${h.rangingDevice.uuid}" }}])"
+                    "range=$range, handles=${handles.size}: [${handles.joinToString { h -> "dev=${h.rangingDevice.uuid}, tx=${h.getTransportHandle().javaClass.simpleName}" }}])"
             }
             is OobResponderRangingConfig -> {
-                "OobResp(dev=${config.deviceHandle.rangingDevice.uuid})"
+                val h = config.deviceHandle
+                "[$sessionTypeLabel] OobResp(dev=${h.rangingDevice.uuid}, tx=${h.getTransportHandle().javaClass.simpleName})"
             }
-            else -> config.toString()
+            else -> "[$sessionTypeLabel] $config"
         }
     }
 
@@ -1098,7 +1105,7 @@ class RangingLabManager(private val context: Context) {
         azimuthConfidence = azimuth.toConfidence(),
         elevationDegrees = elevation?.measurement,
         elevationConfidence = elevation.toConfidence(),
-        rssiDbm = if (hasRssi()) rssi else null,
+        rssiDbm = if (hasRssi()) getRssi() else null,
         timestampMillis = timestampMillis
     )
 

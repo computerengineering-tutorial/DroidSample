@@ -1,7 +1,9 @@
 package com.example.droidsample.ui.connectivity
 
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,10 +85,13 @@ fun BluetoothClassicView(
     val localName by classicManager.localName.collectAsState()
     val capabilities by classicManager.adapterCapabilities.collectAsState()
     val headsetProfile by classicManager.headsetProfile.collectAsState()
+    val lastPairingEvent by classicManager.lastPairingEvent.collectAsState()
 
     var selectedDeviceForDetails by remember { mutableStateOf<ClassicDeviceInfo?>(null) }
     var showCapabilities by remember { mutableStateOf(false) }
     var localNameInput by remember(localName) { mutableStateOf(localName.orEmpty()) }
+    var serverSocketFeedback by remember { mutableStateOf<String?>(null) }
+    var leLookupAddress by remember { mutableStateOf("00:11:22:33:44:55") }
 
     Column(
         modifier = modifier
@@ -217,6 +222,22 @@ fun BluetoothClassicView(
             }
         }
 
+        lastPairingEvent?.let { evt ->
+            Spacer(modifier = Modifier.height(8.dp))
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = evt,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(10.dp),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.height(14.dp))
 
         // Device Lists (Paired and Discovered)
@@ -287,6 +308,104 @@ fun BluetoothClassicView(
                             }
                         }
                     )
+                }
+            }
+
+            item {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Server Sockets & Remote LE Lookup",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val srv = classicManager.listenRfcommServer(
+                                        "DroidSampleSPP",
+                                        UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+                                    )
+                                    serverSocketFeedback = if (srv != null) {
+                                        runCatching { srv.close() }
+                                        "RFCOMM server socket opened & closed"
+                                    } else {
+                                        "RFCOMM server failed"
+                                    }
+                                },
+                                enabled = adapterStatus == BluetoothAdapterStatus.ON
+                            ) {
+                                Text("RFCOMM Listen", fontSize = 11.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val srv = classicManager.listenL2capServer(secure = true)
+                                    serverSocketFeedback = if (srv != null) {
+                                        val psm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) srv.psm else -1
+                                        runCatching { srv.close() }
+                                        "L2CAP secure server PSM=$psm"
+                                    } else {
+                                        "L2CAP secure listen failed"
+                                    }
+                                },
+                                enabled = adapterStatus == BluetoothAdapterStatus.ON
+                            ) {
+                                Text("L2CAP Listen", fontSize = 11.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val srv = classicManager.listenL2capServer(secure = false)
+                                    serverSocketFeedback = if (srv != null) {
+                                        val psm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) srv.psm else -1
+                                        runCatching { srv.close() }
+                                        "L2CAP insecure server PSM=$psm"
+                                    } else {
+                                        "L2CAP insecure listen failed"
+                                    }
+                                },
+                                enabled = adapterStatus == BluetoothAdapterStatus.ON
+                            ) {
+                                Text("L2CAP Insecure", fontSize = 11.sp)
+                            }
+                        }
+                        OutlinedTextField(
+                            value = leLookupAddress,
+                            onValueChange = { leLookupAddress = it },
+                            label = { Text("LE Address (API 33+)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    BluetoothDevice.ADDRESS_TYPE_RANDOM
+                                } else {
+                                    0
+                                }
+                                val leDev = classicManager.getRemoteLeDevice(leLookupAddress, type)
+                                serverSocketFeedback = if (leDev != null) {
+                                    "Resolved LE device ${leDev.address} (${classicManager.decodeAddressType(type)})"
+                                } else {
+                                    "getRemoteLeDevice failed"
+                                }
+                            }
+                        ) {
+                            Text("Resolve Remote LE Device", fontSize = 11.sp)
+                        }
+                        serverSocketFeedback?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -438,6 +557,7 @@ fun ClassicDeviceDetailsDialog(
 
                 val rawDevice = device.rawDevice
                 if (rawDevice != null) {
+                    DetailRow("Identity Address", classicManager.getIdentityAddressSummary(rawDevice))
                     OutlinedTextField(
                         value = aliasInput,
                         onValueChange = { aliasInput = it },
@@ -495,6 +615,43 @@ fun ClassicDeviceDetailsDialog(
                             }
                         ) {
                             Text("RFCOMM Socket", fontSize = 11.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val sppUuid = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+                                val socket = classicManager.createSocketUsingSettings(
+                                    device = rawDevice,
+                                    useL2cap = false,
+                                    serviceUuid = sppUuid
+                                )
+                                actionFeedback = if (socket != null) {
+                                    val result = classicManager.connectAndExchangeSocket(socket, "PING".toByteArray())
+                                    result.getOrElse { "SocketSettings connect failed: ${it.message}" }
+                                } else {
+                                    "createUsingSocketSettings unavailable/failed"
+                                }
+                            }
+                        ) {
+                            Text("SocketSettings (36+)", fontSize = 11.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val ok = classicManager.confirmPairing(rawDevice, true)
+                                actionFeedback = "setPairingConfirmation(true) -> $ok"
+                            }
+                        ) {
+                            Text("Confirm Pair", fontSize = 11.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val ok = classicManager.submitPairingPin(rawDevice, "0000")
+                                actionFeedback = "setPin(0000) -> $ok"
+                            }
+                        ) {
+                            Text("Set PIN", fontSize = 11.sp)
                         }
                     }
 

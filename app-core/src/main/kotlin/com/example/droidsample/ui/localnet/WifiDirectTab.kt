@@ -113,6 +113,9 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
     var selectedBand by remember { mutableStateOf(WifiP2pOperatingBand.AUTO) }
     var selectedIpMode by remember { mutableStateOf(WifiP2pIpProvisioningMode.IPV4_DHCP) }
     var bootstrappingPassphrase by remember { mutableStateOf("") }
+    var wfdContentProtection by remember { mutableStateOf(false) }
+    var wfdCoupledSrc by remember { mutableStateOf(false) }
+    var wfdCoupledSink by remember { mutableStateOf(false) }
     var messageInput by remember { mutableStateOf("") }
 
     LaunchedEffect(connectionState) {
@@ -825,7 +828,12 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
 
                 OutlinedButton(onClick = {
                     scope.launch {
-                        actionFeedback = manager.setWfdInfo(enabled = true).fold(
+                        actionFeedback = manager.setWfdInfo(
+                            enabled = true,
+                            contentProtectionSupported = wfdContentProtection,
+                            coupledSinkAtSource = wfdCoupledSrc,
+                            coupledSinkAtSink = wfdCoupledSink
+                        ).fold(
                             onSuccess = { "WFD info enabled" },
                             onFailure = { it.message ?: "Set WFD failed" }
                         )
@@ -854,6 +862,28 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
                         )
                     }
                 }) { Text("Set Vendor IEs") }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = wfdContentProtection,
+                    onClick = { wfdContentProtection = !wfdContentProtection },
+                    label = { Text("WFD HDCP") }
+                )
+                FilterChip(
+                    selected = wfdCoupledSrc,
+                    onClick = { wfdCoupledSrc = !wfdCoupledSrc },
+                    label = { Text("Coupled Src") }
+                )
+                FilterChip(
+                    selected = wfdCoupledSink,
+                    onClick = { wfdCoupledSink = !wfdCoupledSink },
+                    label = { Text("Coupled Sink") }
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -937,6 +967,13 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
                         KeyValueRow("WFD Enabled / R2", "${wfd.isEnabled} / ${wfd.isR2Supported}")
                         KeyValueRow("WFD Info / R2 Info", "0x${wfd.deviceInfo.toString(16)} / 0x${wfd.r2DeviceInfo.toString(16)}")
                         KeyValueRow("WFD Port / Max Mbps", "${wfd.controlPort} / ${wfd.maxThroughput}")
+                        KeyValueRow(
+                            "WFD HDCP / Coupled",
+                            "${wfd.isContentProtectionSupported} / src=${wfd.isCoupledSinkSupportedAtSource}, sink=${wfd.isCoupledSinkSupportedAtSink}"
+                        )
+                        if (wfd.decodedCapabilities.isNotBlank()) {
+                            KeyValueRow("WFD Capabilities", wfd.decodedCapabilities)
+                        }
                     }
                 }
             }

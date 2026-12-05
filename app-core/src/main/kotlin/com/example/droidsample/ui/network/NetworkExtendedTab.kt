@@ -72,6 +72,8 @@ fun NetworkExtendedTab(
     var isDiagRegistered by remember { mutableStateOf(false) }
 
     var threadTagInput by remember { mutableStateOf("0x1001") }
+    var threadUidInput by remember { mutableStateOf(trafficSnapshot.uid.toString()) }
+    var socketTagDiagnosticsResult by remember { mutableStateOf<String?>(null) }
 
     // Periodic live TrafficStats refresh
     LaunchedEffect(Unit) {
@@ -153,6 +155,27 @@ fun NetworkExtendedTab(
                     if (bindingSnapshot.dnsServers.isNotEmpty()) {
                         NetworkKeyValueRow("DNS Servers", bindingSnapshot.dnsServers.joinToString())
                     }
+                    NetworkKeyValueRow("Background Data Setting", bindingSnapshot.backgroundDataSetting.toString())
+                    NetworkKeyValueRow("Network Preference", bindingSnapshot.networkPreference.toString())
+                    NetworkKeyValueRow("Connection Owner UID", bindingSnapshot.connectionOwnerUidProbe ?: "-")
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Connectivity ACTION_* Catalog:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        lab.getConnectivityActionCatalog().forEach { (name, action) ->
+                            AssistChip(
+                                onClick = { onShowMessage("$name = $action") },
+                                label = { Text(name, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -201,6 +224,16 @@ fun NetworkExtendedTab(
                             Text("Clear Binding")
                         }
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val res = lab.tryCreateSocketKeepaliveProbe(ContextCompat.getMainExecutor(context))
+                            onShowMessage(res)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Probe SocketKeepalive (API 29+)")
+                    }
                 }
             }
         }
@@ -231,11 +264,27 @@ fun NetworkExtendedTab(
 
                     NetworkKeyValueRow("Total RX / TX", "${formatTrafficBytes(trafficSnapshot.totalRxBytes)} / ${formatTrafficBytes(trafficSnapshot.totalTxBytes)}")
                     NetworkKeyValueRow("Mobile RX / TX", "${formatTrafficBytes(trafficSnapshot.mobileRxBytes)} / ${formatTrafficBytes(trafficSnapshot.mobileTxBytes)}")
+                    NetworkKeyValueRow(
+                        "Interface (${trafficSnapshot.ifaceName ?: "wlan0"}) Bytes",
+                        "${formatTrafficBytes(trafficSnapshot.ifaceRxBytes)} / ${formatTrafficBytes(trafficSnapshot.ifaceTxBytes)}"
+                    )
+                    NetworkKeyValueRow(
+                        "Interface (${trafficSnapshot.ifaceName ?: "wlan0"}) Pkts",
+                        "${formatTrafficCount(trafficSnapshot.ifaceRxPackets)} / ${formatTrafficCount(trafficSnapshot.ifaceTxPackets)}"
+                    )
                     NetworkKeyValueRow("UID RX / TX Bytes", "${formatTrafficBytes(trafficSnapshot.uidRxBytes)} / ${formatTrafficBytes(trafficSnapshot.uidTxBytes)}")
                     NetworkKeyValueRow("UID RX / TX Packets", "${formatTrafficCount(trafficSnapshot.uidRxPackets)} / ${formatTrafficCount(trafficSnapshot.uidTxPackets)}")
+                    NetworkKeyValueRow("UID TCP RX / TX Bytes", "${formatTrafficBytes(trafficSnapshot.uidTcpRxBytes)} / ${formatTrafficBytes(trafficSnapshot.uidTcpTxBytes)}")
+                    NetworkKeyValueRow("UID TCP RX / TX Segs", "${formatTrafficCount(trafficSnapshot.uidTcpRxSegments)} / ${formatTrafficCount(trafficSnapshot.uidTcpTxSegments)}")
+                    NetworkKeyValueRow("UID UDP RX / TX Bytes", "${formatTrafficBytes(trafficSnapshot.uidUdpRxBytes)} / ${formatTrafficBytes(trafficSnapshot.uidUdpTxBytes)}")
+                    NetworkKeyValueRow("UID UDP RX / TX Pkts", "${formatTrafficCount(trafficSnapshot.uidUdpRxPackets)} / ${formatTrafficCount(trafficSnapshot.uidUdpTxPackets)}")
                     NetworkKeyValueRow(
                         "Current ThreadStatsTag",
                         "0x${trafficSnapshot.threadStatsTag.toUInt().toString(16)} (${trafficSnapshot.threadStatsTag})"
+                    )
+                    NetworkKeyValueRow(
+                        "Current ThreadStatsUid",
+                        if (trafficSnapshot.threadStatsUid >= 0) trafficSnapshot.threadStatsUid.toString() else "Unset (${trafficSnapshot.threadStatsUid})"
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
@@ -255,15 +304,15 @@ fun NetworkExtendedTab(
                             onClick = {
                                 val parsed = parseTagInput(threadTagInput)
                                 if (parsed != null) {
-                                    val applied = lab.setThreadStatsTag(parsed)
+                                    val prev = lab.getAndSetThreadStatsTag(parsed)
                                     trafficSnapshot = lab.getTrafficStatsSnapshot()
-                                    onShowMessage("ThreadStatsTag set to 0x${applied.toUInt().toString(16)}")
+                                    onShowMessage("Tag swapped: prev=0x${prev.toUInt().toString(16)}, new=0x${parsed.toUInt().toString(16)}")
                                 } else {
                                     onShowMessage("Invalid integer or hex tag")
                                 }
                             }
                         ) {
-                            Text("Set Tag")
+                            Text("Get&Set")
                         }
                         OutlinedButton(
                             onClick = {
@@ -273,6 +322,84 @@ fun NetworkExtendedTab(
                             }
                         ) {
                             Text("Clear")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = threadUidInput,
+                            onValueChange = { threadUidInput = it },
+                            label = { Text("Thread UID (API 28+)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                val parsed = threadUidInput.trim().toIntOrNull()
+                                if (parsed != null) {
+                                    val applied = lab.setThreadStatsUid(parsed)
+                                    trafficSnapshot = lab.getTrafficStatsSnapshot()
+                                    onShowMessage("ThreadStatsUid set to $applied")
+                                } else {
+                                    onShowMessage("Invalid UID integer")
+                                }
+                            }
+                        ) {
+                            Text("Set UID")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                lab.clearThreadStatsUid()
+                                trafficSnapshot = lab.getTrafficStatsSnapshot()
+                                onShowMessage("ThreadStatsUid cleared")
+                            }
+                        ) {
+                            Text("Clear")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val parsed = parseTagInput(threadTagInput)
+                                lab.incrementOperationCount(1, parsed)
+                                onShowMessage("incrementOperationCount(1) recorded")
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Inc Op Count")
+                        }
+                        Button(
+                            onClick = {
+                                socketTagDiagnosticsResult = lab.runSocketTaggingDiagnostics()
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Tag Socket/FD")
+                        }
+                    }
+                    socketTagDiagnosticsResult?.let { diag ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = diag,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.padding(8.dp)
+                            )
                         }
                     }
                 }
@@ -320,6 +447,38 @@ fun NetworkExtendedTab(
                             "AP MLD MAC (Wi-Fi 7)",
                             wifiMloSnapshot.apMldMacAddress ?: "N/A"
                         )
+                        NetworkKeyValueRow(
+                            "AP MLO Link ID / Assoc",
+                            "${wifiMloSnapshot.apMloLinkId ?: "-"} / ${wifiMloSnapshot.associatedMloLinksCount}"
+                        )
+                        NetworkKeyValueRow(
+                            "Units (Freq / Speed)",
+                            "${wifiMloSnapshot.frequencyUnits} / ${wifiMloSnapshot.linkSpeedUnits}"
+                        )
+                        NetworkKeyValueRow(
+                            "Redactions / IEs",
+                            "${wifiMloSnapshot.applicableRedactions ?: "-"} / ${wifiMloSnapshot.informationElementsCount}"
+                        )
+                        NetworkKeyValueRow(
+                            "Passpoint FQDN / Name",
+                            "${wifiMloSnapshot.passpointFqdn ?: "-"} / ${wifiMloSnapshot.passpointProviderFriendlyName ?: "-"}"
+                        )
+                        NetworkKeyValueRow(
+                            "Passpoint ID / SubId",
+                            "${wifiMloSnapshot.passpointUniqueId ?: "-"} / ${wifiMloSnapshot.subscriptionId ?: "-"}"
+                        )
+                        NetworkKeyValueRow(
+                            "Supplicant / Restricted",
+                            "${wifiMloSnapshot.supplicantStateLabel ?: "-"} / ${wifiMloSnapshot.isRestricted ?: "-"}"
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { onShowMessage(lab.buildSampleWifiInfo()) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Build & Copy Sample WifiInfo (API 31+)")
+                        }
 
                         wifiMloSnapshot.note?.let { note ->
                             Spacer(modifier = Modifier.height(4.dp))

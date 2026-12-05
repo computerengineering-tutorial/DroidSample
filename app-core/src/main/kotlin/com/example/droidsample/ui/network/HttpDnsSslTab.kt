@@ -87,6 +87,8 @@ fun HttpDnsSslTab(
     var streamRunning by remember { mutableStateOf(false) }
     var streamResult by remember { mutableStateOf<BidirectionalStreamProbeResult?>(null) }
     var cancelNote by remember { mutableStateOf<String?>(null) }
+    var selectedPriorityIndex by remember { mutableStateOf(3) }
+    var directExecutorAllowed by remember { mutableStateOf(false) }
 
     var dnsDomainInput by remember { mutableStateOf("example.com") }
     var selectedDnsType by remember { mutableStateOf(DnsRecordType.A) }
@@ -193,9 +195,6 @@ fun HttpDnsSslTab(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     OutlinedTextField(
                         value = uploadBodyInput,
                         onValueChange = { uploadBodyInput = it },
@@ -204,6 +203,23 @@ fun HttpDnsSslTab(
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf("IDLE", "LOWEST", "LOW", "MEDIUM", "HIGHEST").forEachIndexed { idx, label ->
+                            FilterChip(
+                                selected = selectedPriorityIndex == idx,
+                                onClick = { selectedPriorityIndex = idx },
+                                label = { Text(label) }
+                            )
+                        }
+                        FilterChip(
+                            selected = directExecutorAllowed,
+                            onClick = { directExecutorAllowed = !directExecutorAllowed },
+                            label = { Text("DirectExec") }
+                        )
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -227,7 +243,9 @@ fun HttpDnsSslTab(
                                 cancelNote = null
                                 lab.runHttpEngineProbe(
                                     url = probeUrlInput,
-                                    uploadPayload = uploadBodyInput.takeIf { it.isNotBlank() }
+                                    uploadPayload = uploadBodyInput.takeIf { it.isNotBlank() },
+                                    priorityIndex = selectedPriorityIndex,
+                                    directExecutorAllowed = directExecutorAllowed
                                 ) { res ->
                                     probeResult = res
                                     probeRunning = false
@@ -249,7 +267,11 @@ fun HttpDnsSslTab(
                             enabled = !streamRunning,
                             onClick = {
                                 streamRunning = true
-                                lab.runBidirectionalStreamProbe(probeUrlInput) { res ->
+                                lab.runBidirectionalStreamProbe(
+                                    url = probeUrlInput,
+                                    priorityIndex = selectedPriorityIndex,
+                                    writePayload = uploadBodyInput.takeIf { it.isNotBlank() }
+                                ) { res ->
                                     streamResult = res
                                     streamRunning = false
                                 }
@@ -292,9 +314,11 @@ fun HttpDnsSslTab(
                             )
                         } else {
                             HttpDiagRow("HTTP Status", "${res.statusCode} ${res.statusText}")
+                            HttpDiagRow("Method / Priority", "${res.httpMethod} / ${res.priority}")
                             HttpDiagRow("Protocol", res.negotiatedProtocol)
-                            HttpDiagRow("Bytes / Cached", "${res.receivedByteCount}B / ${res.wasCached}")
+                            HttpDiagRow("Bytes / Cached", "${res.receivedByteCount}B / ${res.wasCached} (cacheOff=${res.cacheDisabled})")
                             HttpDiagRow("Req Status / Done", "${res.requestStatusCode} / ${res.requestDone}")
+                            HttpDiagRow("TrafficStats Tag/Uid", "${res.trafficStatsTag ?: "-"} / ${res.trafficStatsUid ?: "-"} (direct=${res.directExecutorAllowed})")
                             if (res.uploadBytesSent > 0L) {
                                 HttpDiagRow("Uploaded Bytes", "${res.uploadBytesSent}B")
                             }
@@ -312,7 +336,10 @@ fun HttpDnsSslTab(
                             )
                         } else {
                             HttpDiagRow("Stream Status", "${sRes.statusCode} (${sRes.negotiatedProtocol})")
+                            HttpDiagRow("Stream Method / Priority", "${sRes.httpMethod} / ${sRes.priority}")
                             HttpDiagRow("Stream Bytes / Done", "${sRes.receivedByteCount}B / ${sRes.streamDone}")
+                            HttpDiagRow("TrafficStats Tag/Uid", "${sRes.trafficStatsTag ?: "-"} / ${sRes.trafficStatsUid ?: "-"}")
+                            HttpDiagRow("DelayHeaders / Write", "${sRes.delayRequestHeadersUntilFirstFlush} / ${sRes.writeInvoked}")
                             HttpDiagRow("Trailers Count", sRes.trailersCount.toString())
                         }
                     }
@@ -573,6 +600,23 @@ fun HttpDnsSslTab(
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf("IDLE", "LOWEST", "LOW", "MEDIUM", "HIGHEST").forEachIndexed { idx, label ->
+                            FilterChip(
+                                selected = selectedPriorityIndex == idx,
+                                onClick = { selectedPriorityIndex = idx },
+                                label = { Text(label) }
+                            )
+                        }
+                        FilterChip(
+                            selected = directExecutorAllowed,
+                            onClick = { directExecutorAllowed = !directExecutorAllowed },
+                            label = { Text("DirectExec") }
+                        )
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)

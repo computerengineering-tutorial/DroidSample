@@ -212,6 +212,15 @@ fun UsbDevicesView(
                                 endpointAddress,
                                 byteArrayOf(0x00, 0x01, 0x02, 0x03)
                             )
+                        },
+                        onInspectDescriptors = {
+                            usbManager.inspectConnectionDescriptors(deviceItem.rawDevice)
+                        },
+                        onControlTransfer = {
+                            usbManager.performControlTransfer(deviceItem.rawDevice)
+                        },
+                        onApplyConfigAndInterface = {
+                            usbManager.applyConfigurationAndInterface(deviceItem.rawDevice)
                         }
                     )
                 }
@@ -376,7 +385,10 @@ fun UsbDeviceCard(
     deviceItem: UsbDeviceItem,
     onRequestPermission: () -> Unit,
     onTestTransfer: (Int) -> Unit,
-    onTestUsbRequest: (Int) -> Unit = {}
+    onTestUsbRequest: (Int) -> Unit = {},
+    onInspectDescriptors: () -> Unit = {},
+    onControlTransfer: () -> Unit = {},
+    onApplyConfigAndInterface: () -> Unit = {},
 ) {
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -463,6 +475,24 @@ fun UsbDeviceCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            if (deviceItem.hasPermission) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(onClick = onInspectDescriptors) {
+                        Text("FD/Raw", fontSize = 10.sp)
+                    }
+                    OutlinedButton(onClick = onControlTransfer) {
+                        Text("EP0 Ctrl", fontSize = 10.sp)
+                    }
+                    OutlinedButton(onClick = onApplyConfigAndInterface) {
+                        Text("Set Cfg/Iface", fontSize = 10.sp)
+                    }
                 }
             }
 

@@ -85,6 +85,17 @@ data class MbmsGroupCallSnapshot(
 )
 
 /**
+ * Snapshot of [MbmsDownloadSession] lifecycle operations, temp directory, pending downloads,
+ * and result/extra constants (API 28+).
+ */
+data class MbmsDownloadLifecycleSummary(
+    val defaultTempDirName: String,
+    val extrasSummary: String,
+    val resultCodesSummary: String,
+    val lifecycleStatus: String
+)
+
+/**
  * Inspects [EmergencyNumber] lists (API 29+) and provides a safe [MbmsDownloadSession],
  * [MbmsStreamingSession], [DownloadRequest], and [FileInfo] capability & config lab (API 28+).
  */
@@ -193,6 +204,7 @@ class MbmsAndEmergencyLab(private val context: Context) {
                 context.mainExecutor,
                 object : MbmsDownloadSessionCallback() {
                     override fun onError(errorCode: Int, message: String?) {}
+                    override fun onFileServicesUpdated(services: MutableList<FileServiceInfo>) {}
                     override fun onMiddlewareReady() {}
                 }
             )
@@ -472,6 +484,113 @@ class MbmsAndEmergencyLab(private val context: Context) {
         EmergencyNumber.EMERGENCY_NUMBER_SOURCE_MODEM_CONFIG -> "MODEM_CONFIG"
         EmergencyNumber.EMERGENCY_NUMBER_SOURCE_DEFAULT -> "DEFAULT"
         else -> "SRC_$source"
+    }
+
+    /**
+     * Probes [MbmsDownloadSession] download lifecycle APIs (`setTempFileRootDirectory`,
+     * `getTempFileRootDirectory`, `requestUpdateFileServices`, `listPendingDownloads`,
+     * `download`, `addProgressListener`, `addStatusListener`, `requestDownloadState`,
+     * `cancelDownload`, `removeProgressListener`, `removeStatusListener`,
+     * `resetDownloadKnowledge`, `addServiceAnnouncement`) and `EXTRA_MBMS_*` / `RESULT_*` constants.
+     */
+    fun probeDownloadSessionLifecycle(
+        sourceUriText: String,
+        destinationUriText: String
+    ): MbmsDownloadLifecycleSummary {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return MbmsDownloadLifecycleSummary(
+                defaultTempDirName = "Requires API 28+",
+                extrasSummary = "Requires API 28+",
+                resultCodesSummary = "Requires API 28+",
+                lifecycleStatus = "MbmsDownloadSession requires Android 9 (API 28+)"
+            )
+        }
+        return probeDownloadSessionLifecycleApi28(sourceUriText, destinationUriText)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun probeDownloadSessionLifecycleApi28(
+        sourceUriText: String,
+        destinationUriText: String
+    ): MbmsDownloadLifecycleSummary {
+        val extrasSummary = listOf(
+            MbmsDownloadSession.EXTRA_MBMS_COMPLETED_FILE_URI,
+            MbmsDownloadSession.EXTRA_MBMS_DOWNLOAD_REQUEST,
+            MbmsDownloadSession.EXTRA_MBMS_DOWNLOAD_RESULT,
+            MbmsDownloadSession.EXTRA_MBMS_FILE_INFO
+        ).joinToString(", ")
+
+        val resultCodes = listOf(
+            MbmsDownloadSession.RESULT_SUCCESSFUL,
+            MbmsDownloadSession.RESULT_CANCELLED,
+            MbmsDownloadSession.RESULT_DOWNLOAD_FAILURE,
+            MbmsDownloadSession.RESULT_EXPIRED,
+            MbmsDownloadSession.RESULT_FILE_ROOT_UNREACHABLE,
+            MbmsDownloadSession.RESULT_IO_ERROR,
+            MbmsDownloadSession.RESULT_OUT_OF_STORAGE,
+            MbmsDownloadSession.RESULT_SERVICE_ID_NOT_DEFINED
+        ).joinToString(", ") { decodeDownloadResult(it) }
+
+        val lifecycleStatus = try {
+            val session = MbmsDownloadSession.create(
+                context,
+                context.mainExecutor,
+                object : MbmsDownloadSessionCallback() {
+                    override fun onError(errorCode: Int, message: String?) {}
+                    override fun onFileServicesUpdated(services: MutableList<FileServiceInfo>) {}
+                    override fun onMiddlewareReady() {}
+                }
+            )
+            val tempDir = java.io.File(context.cacheDir, MbmsDownloadSession.DEFAULT_TOP_LEVEL_TEMP_DIRECTORY)
+            tempDir.mkdirs()
+            session.setTempFileRootDirectory(tempDir)
+            val resolvedRoot = session.tempFileRootDirectory
+            session.requestUpdateFileServices(listOf("sample_service_class"))
+            val pending = session.listPendingDownloads()
+            val req = DownloadRequest.Builder(
+                Uri.parse(sourceUriText.trim()),
+                Uri.parse(destinationUriText.trim())
+            ).setSubscriptionId(SubscriptionManager.getDefaultSubscriptionId()).build()
+            val progressListener = createDownloadProgressListener {}
+            val statusListener = createDownloadStatusListener {}
+            session.download(req)
+            session.addProgressListener(req, context.mainExecutor, progressListener)
+            session.addStatusListener(req, context.mainExecutor, statusListener)
+            session.requestDownloadState(req, FileInfo(Uri.parse(sourceUriText.trim()), "application/octet-stream"))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                session.addServiceAnnouncement(ByteArray(0))
+            }
+            session.cancelDownload(req)
+            session.removeProgressListener(req, progressListener)
+            session.removeStatusListener(req, statusListener)
+            session.resetDownloadKnowledge(req)
+            session.close()
+            "Lifecycle probed (root=${resolvedRoot?.name}, pending=${pending.size})"
+        } catch (ise: IllegalStateException) {
+            "No MBMS download middleware: ${ise.message ?: "unavailable"}"
+        } catch (t: Throwable) {
+            "Probe stopped (${t.javaClass.simpleName}: ${t.message})"
+        }
+
+        return MbmsDownloadLifecycleSummary(
+            defaultTempDirName = MbmsDownloadSession.DEFAULT_TOP_LEVEL_TEMP_DIRECTORY,
+            extrasSummary = extrasSummary,
+            resultCodesSummary = resultCodes,
+            lifecycleStatus = lifecycleStatus
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun decodeDownloadResult(code: Int): String = when (code) {
+        MbmsDownloadSession.RESULT_SUCCESSFUL -> "SUCCESSFUL($code)"
+        MbmsDownloadSession.RESULT_CANCELLED -> "CANCELLED($code)"
+        MbmsDownloadSession.RESULT_DOWNLOAD_FAILURE -> "FAILURE($code)"
+        MbmsDownloadSession.RESULT_EXPIRED -> "EXPIRED($code)"
+        MbmsDownloadSession.RESULT_FILE_ROOT_UNREACHABLE -> "ROOT_UNREACHABLE($code)"
+        MbmsDownloadSession.RESULT_IO_ERROR -> "IO_ERROR($code)"
+        MbmsDownloadSession.RESULT_OUT_OF_STORAGE -> "OUT_OF_STORAGE($code)"
+        MbmsDownloadSession.RESULT_SERVICE_ID_NOT_DEFINED -> "SERVICE_ID_UNDEF($code)"
+        else -> "RESULT_$code"
     }
 
     private fun hasReadPhoneStatePermission(): Boolean =

@@ -100,6 +100,8 @@ fun BleGattServerTab(
 
     var notifyPayloadText by rememberSaveable { mutableStateOf("TEMP=24.5C;BAT=98%") }
     var notifyPayloadIsHex by rememberSaveable { mutableStateOf(false) }
+    var targetAddress by rememberSaveable { mutableStateOf("") }
+    var connectionSnapshotText by rememberSaveable { mutableStateOf<String?>(null) }
 
     val isRunning = serverState is BleServerState.Running
 
@@ -161,6 +163,53 @@ fun BleGattServerTab(
                                 .onFailure { onFeedback(it.message ?: "Broadcast failed") }
                         }
                         .onFailure { onFeedback(it.message ?: "Invalid notification payload") }
+                },
+            )
+        }
+
+        item {
+            ServerOperationsCard(
+                isRunning = isRunning,
+                targetAddress = targetAddress,
+                onTargetAddressChange = { targetAddress = it },
+                snapshotText = connectionSnapshotText,
+                onConnect = {
+                    engine.connectToDevice(targetAddress)
+                        .onSuccess { onFeedback("Server connect initiated for $targetAddress") }
+                        .onFailure { onFeedback(it.message ?: "Server connect failed") }
+                },
+                onCancelConnection = {
+                    engine.cancelDeviceConnection(targetAddress)
+                        .onSuccess { onFeedback("Cancelled server connection for $targetAddress") }
+                        .onFailure { onFeedback(it.message ?: "Cancel connection failed") }
+                },
+                onQuerySnapshot = {
+                    engine.queryServerConnectionSnapshot(targetAddress.takeIf { it.isNotBlank() })
+                        .onSuccess { summary ->
+                            connectionSnapshotText = summary
+                            onFeedback("Snapshot: $summary")
+                        }
+                        .onFailure { onFeedback(it.message ?: "Snapshot query failed") }
+                },
+                onInspectServices = {
+                    val uuids = engine.listHostedServices()
+                    connectionSnapshotText = "Hosted services (${uuids.size}): ${uuids.joinToString()}"
+                    onFeedback("Hosted services: ${uuids.size}")
+                },
+                onRemoveTelemetry = {
+                    engine.removeHostedService(BleProUuids.TELEMETRY_SERVICE_UUID)
+                        .onSuccess { removed -> onFeedback("removeService(Telemetry) -> $removed") }
+                        .onFailure { onFeedback(it.message ?: "Remove service failed") }
+                },
+                onReadPhy = {
+                    engine.readClientPhy(targetAddress)
+                        .onSuccess { onFeedback("Requested readPhy for $targetAddress") }
+                        .onFailure { onFeedback(it.message ?: "readPhy failed") }
+                },
+                onSetPreferredPhy = {
+                    engine.setClientPreferredPhy(targetAddress)
+                        .onSuccess { onFeedback("Requested 2M PHY for $targetAddress") }
+                        .onFailure { onFeedback(it.message ?: "setPreferredPhy failed") }
                 },
             )
         }
@@ -567,6 +616,82 @@ private fun ConnectedCentralCard(client: BleServerClientInfo) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+/**
+ * Controls for server-initiated connections, connection state snapshots, hosted service inspection,
+ * and API 26+ PHY negotiation.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ServerOperationsCard(
+    isRunning: Boolean,
+    targetAddress: String,
+    onTargetAddressChange: (String) -> Unit,
+    snapshotText: String?,
+    onConnect: () -> Unit,
+    onCancelConnection: () -> Unit,
+    onQuerySnapshot: () -> Unit,
+    onInspectServices: () -> Unit,
+    onRemoveTelemetry: () -> Unit,
+    onReadPhy: () -> Unit,
+    onSetPreferredPhy: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Server Connection & Service Controls",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            OutlinedTextField(
+                value = targetAddress,
+                onValueChange = onTargetAddressChange,
+                label = { Text("Central MAC Address (e.g. AA:BB:CC:DD:EE:FF)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                OutlinedButton(onClick = onConnect, enabled = isRunning && targetAddress.isNotBlank()) {
+                    Text("Connect")
+                }
+                OutlinedButton(onClick = onCancelConnection, enabled = isRunning && targetAddress.isNotBlank()) {
+                    Text("Cancel")
+                }
+                OutlinedButton(onClick = onQuerySnapshot, enabled = isRunning) {
+                    Text("Snapshot")
+                }
+                OutlinedButton(onClick = onInspectServices, enabled = isRunning) {
+                    Text("Services")
+                }
+                OutlinedButton(onClick = onRemoveTelemetry, enabled = isRunning) {
+                    Text("Remove Telemetry")
+                }
+                OutlinedButton(onClick = onReadPhy, enabled = isRunning && targetAddress.isNotBlank()) {
+                    Text("Read PHY")
+                }
+                OutlinedButton(onClick = onSetPreferredPhy, enabled = isRunning && targetAddress.isNotBlank()) {
+                    Text("Set 2M PHY")
+                }
+            }
+            if (!snapshotText.isNullOrBlank()) {
+                Text(
+                    text = snapshotText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+            }
         }
     }
 }

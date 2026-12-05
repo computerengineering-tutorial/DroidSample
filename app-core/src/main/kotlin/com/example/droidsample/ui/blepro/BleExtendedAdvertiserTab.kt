@@ -68,11 +68,14 @@ fun BleExtendedAdvertiserTab(
     val capabilities by advertiser.capabilities.collectAsStateWithLifecycle()
     val logs by advertiser.logs.collectAsStateWithLifecycle()
     val lastAdvertiseDataSummary by advertiser.lastAdvertiseDataSummary.collectAsStateWithLifecycle()
+    val lastParametersSummary by advertiser.lastParametersSummary.collectAsStateWithLifecycle()
 
     var useExtendedAdvertising by rememberSaveable {
         mutableStateOf(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && capabilities.isExtendedAdvertisingSupported)
     }
     var isLegacyMode by rememberSaveable { mutableStateOf(false) }
+    var isAnonymous by rememberSaveable { mutableStateOf(false) }
+    var isDiscoverable by rememberSaveable { mutableStateOf(true) }
     var isConnectable by rememberSaveable { mutableStateOf(true) }
     var includeDeviceName by rememberSaveable { mutableStateOf(true) }
     var includeTxPowerLevel by rememberSaveable { mutableStateOf(true) }
@@ -127,6 +130,8 @@ fun BleExtendedAdvertiserTab(
                 serviceSolicitationUuid = solicitationUuidText.trim().ifEmpty { null },
                 includeTransportDiscoveryData = includeTransportDiscovery,
                 transportDataHex = transportDataHex,
+                isAnonymous = isAnonymous,
+                isDiscoverable = isDiscoverable,
             ),
         )
     }
@@ -205,11 +210,15 @@ fun BleExtendedAdvertiserTab(
                 },
                 decodeStatus = advertiser::decodeBluetoothStatusCode,
                 lastAdvertiseDataSummary = lastAdvertiseDataSummary,
+                lastParametersSummary = lastParametersSummary,
                 onInspectPayload = {
                     buildConfig()
                         .onSuccess { cfg ->
                             advertiser.inspectAdvertiseData(cfg)
-                            onFeedback("Inspected AdvertiseData & TransportDiscoveryData")
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                advertiser.buildAdvertisingSetParameters(cfg)
+                            }
+                            onFeedback("Inspected AdvertiseData & AdvertisingSetParameters")
                         }
                         .onFailure { onFeedback(it.message ?: "Invalid configuration") }
                 },
@@ -274,6 +283,29 @@ fun BleExtendedAdvertiserTab(
                                     isLegacyMode = it
                                     if (it) periodicEnabled = false
                                 },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Anonymous (Omit Address)", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = isAnonymous,
+                                onCheckedChange = { isAnonymous = it },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Discoverable (API 34+)", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = isDiscoverable,
+                                enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                                onCheckedChange = { isDiscoverable = it },
                             )
                         }
                     }
@@ -369,6 +401,18 @@ fun BleExtendedAdvertiserTab(
                             onValueChange = { intervalSlider = it },
                             valueRange = 160f..1600f,
                         )
+                        val intervalPresets = remember { advertiser.getExtendedIntervalPresets() }
+                        if (intervalPresets.isNotEmpty()) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                intervalPresets.forEach { (label, presetValue) ->
+                                    FilterChip(
+                                        selected = intervalSlider.roundToInt() == presetValue,
+                                        onClick = { intervalSlider = presetValue.toFloat() },
+                                        label = { Text(label) },
+                                    )
+                                }
+                            }
+                        }
 
                         val periodicAllowed = !isLegacyMode && !isConnectable
                         Row(
@@ -618,6 +662,7 @@ private fun AdvertiserControlCard(
     onToggleSetEnabled: (Boolean) -> Unit,
     decodeStatus: (Int) -> String,
     lastAdvertiseDataSummary: String?,
+    lastParametersSummary: String?,
     onInspectPayload: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -677,6 +722,14 @@ private fun AdvertiserControlCard(
                     text = summary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.secondary,
+                )
+            }
+            lastParametersSummary?.let { paramsSummary ->
+                Text(
+                    text = "AdvertisingSetParameters: $paramsSummary",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.tertiary,
                 )
             }
 
