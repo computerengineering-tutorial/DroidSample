@@ -49,6 +49,7 @@ import com.example.droidsample.audio.AudioRoutingManager
 import com.example.droidsample.audio.MicrophoneCharacteristicsManager
 import com.example.droidsample.audio.NativeAudioBridge
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Displays audio routing controls for communication devices, speakerphone and Bluetooth SCO
@@ -121,6 +122,30 @@ fun AudioRoutingView(
 
     val nativeDiagnostics = remember { NativeAudioBridge.getHardwareDiagnostics() }
     var nativeStreamStatus by remember { mutableStateOf("Idle") }
+    var nativeCallbackStatus by remember { mutableStateOf("No native callbacks received yet") }
+    val nativeCallback = remember {
+        object : NativeAudioBridge.NativeAudioCallback {
+            override fun onAudioData(audioData: FloatArray, numFrames: Int) {
+                var peak = 0f
+                val count = minOf(numFrames, audioData.size)
+                for (i in 0 until count) {
+                    val sampleAbs = abs(audioData[i])
+                    if (sampleAbs > peak) peak = sampleAbs
+                }
+                nativeCallbackStatus = String.format(
+                    Locale.US,
+                    "onAudioData: %d frames (buf=%d, peak=%.3f)",
+                    numFrames,
+                    audioData.size,
+                    peak
+                )
+            }
+
+            override fun onError(errorCode: Int, errorMessage: String) {
+                nativeCallbackStatus = "onError($errorCode): $errorMessage"
+            }
+        }
+    }
 
     val scrollState = rememberScrollState()
 
@@ -485,6 +510,10 @@ fun AudioRoutingView(
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold
                 )
+                Text(
+                    text = "Callback Status: $nativeCallbackStatus",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 val streamStats = remember(nativeStreamStatus) { NativeAudioBridge.getStreamStats() }
                 Text(
                     text = "AAudio Stats: state=${streamStats.state} | xRuns=${streamStats.xRunCount} | buf=${streamStats.bufferSizeInFrames}/${streamStats.bufferCapacityInFrames} | latency=${String.format(Locale.US, "%.2f", streamStats.estimatedLatencyMs)} ms",
@@ -498,6 +527,9 @@ fun AudioRoutingView(
                         onClick = {
                             val ok = NativeAudioBridge.openStream(NativeAudioBridge.StreamConfig())
                             nativeStreamStatus = "openStream -> $ok"
+                            if (!ok) {
+                                nativeCallback.onError(-1, "openStream failed (nativeAvailable=${NativeAudioBridge.isNativeEngineAvailable})")
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     ) {
@@ -507,6 +539,9 @@ fun AudioRoutingView(
                         onClick = {
                             val ok = NativeAudioBridge.startStream()
                             nativeStreamStatus = "startStream -> $ok"
+                            if (!ok) {
+                                nativeCallback.onError(-1, "startStream failed (nativeAvailable=${NativeAudioBridge.isNativeEngineAvailable})")
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     ) {
@@ -516,6 +551,9 @@ fun AudioRoutingView(
                         onClick = {
                             val ok = NativeAudioBridge.stopStream()
                             nativeStreamStatus = "stopStream -> $ok"
+                            if (!ok) {
+                                nativeCallback.onError(-1, "stopStream failed (nativeAvailable=${NativeAudioBridge.isNativeEngineAvailable})")
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     ) {
@@ -525,10 +563,37 @@ fun AudioRoutingView(
                         onClick = {
                             val ok = NativeAudioBridge.closeStream()
                             nativeStreamStatus = "closeStream -> $ok"
+                            if (!ok) {
+                                nativeCallback.onError(-1, "closeStream failed (nativeAvailable=${NativeAudioBridge.isNativeEngineAvailable})")
+                            }
                         },
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Close")
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val probeBuffer = FloatArray(192) { index ->
+                                if (index % 2 == 0) 0.25f else -0.25f
+                            }
+                            nativeCallback.onAudioData(probeBuffer, probeBuffer.size)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Probe Audio Callback")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            nativeCallback.onError(-1, "Simulated AAudio XRun / error")
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Probe Error Callback")
                     }
                 }
             }

@@ -95,6 +95,7 @@ internal fun DynamicsProcessingTab(
     modifier: Modifier = Modifier,
 ) {
     var selectedStage by remember { mutableStateOf(DspStageTab.PRE_EQ) }
+    val isEngineSupported = remember { DynamicsProcessingEngine.isSupported() }
     val isActive = engineState is DynamicsEngineState.Active
     val isEnabled = (engineState as? DynamicsEngineState.Active)?.enabled ?: false
     val activePreset = (engineState as? DynamicsEngineState.Active)?.activePreset
@@ -134,7 +135,7 @@ internal fun DynamicsProcessingTab(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Synth Session ID: ${if (synthSessionId > 0) synthSessionId else "Not prepared"}",
+                            text = "API 28+ Support: ${if (isEngineSupported) "Supported" else "Unsupported"} | Synth Session ID: ${if (synthSessionId > 0) synthSessionId else "Not prepared"}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -179,6 +180,7 @@ internal fun DynamicsProcessingTab(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Button(
+                        enabled = isEngineSupported,
                         onClick = {
                             val targetSession = if (synthSessionId > 0) {
                                 synthSessionId

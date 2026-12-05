@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.droidsample.sensors.MagneticFieldSample
 import com.example.droidsample.sensors.MagneticInclinationSample
+import com.example.droidsample.sensors.MotionSensorManager
 import com.example.droidsample.sensors.OrientationMath
 import com.example.droidsample.sensors.OrientationSample
 import com.example.droidsample.sensors.PositionSensorManager
@@ -89,6 +90,7 @@ fun Compass3DView(
 ) {
     val context = LocalContext.current
     val positionManager = remember(context) { PositionSensorManager(context) }
+    val motionManager = remember(context) { MotionSensorManager(context) }
 
     var orientationSource by remember { mutableStateOf(OrientationSource.FUSED) }
     var selectedRemap by remember { mutableStateOf(ScreenRotationRemap.ROTATION_0) }
@@ -97,6 +99,10 @@ fun Compass3DView(
     var magneticField by remember { mutableStateOf(MagneticFieldSample()) }
     var inclination by remember { mutableStateOf(MagneticInclinationSample()) }
     var proximity by remember { mutableStateOf(ProximitySample()) }
+    var rvOrientation by remember { mutableStateOf<OrientationSample?>(null) }
+    var cameraRemappedOrientation by remember { mutableStateOf<OrientationSample?>(null) }
+    var prevRotationMatrix by remember { mutableStateOf<FloatArray?>(null) }
+    var angleDeltaRad by remember { mutableStateOf(FloatArray(3)) }
 
     val hasMagnetometer = remember(positionManager) { positionManager.hasMagnetometer() }
     val hasFusion = remember(positionManager) { positionManager.hasOrientationFusion() }
@@ -135,6 +141,49 @@ fun Compass3DView(
     LaunchedEffect(samplingDelay) {
         positionManager.observeProximity(samplingDelay).collectLatest { sample ->
             proximity = sample
+        }
+    }
+
+    LaunchedEffect(samplingDelay) {
+        motionManager.observeRotationVector(samplingDelay = samplingDelay).collectLatest { rv ->
+            rvOrientation = PositionSensorManager.computeOrientationFromRotationVector(
+                rotationVector = floatArrayOf(rv.x, rv.y, rv.z, rv.scalar),
+                timestamp = rv.timestamp
+            )
+        }
+    }
+
+    LaunchedEffect(magneticField) {
+        val r = FloatArray(9)
+        val i = FloatArray(9)
+        val ok = OrientationMath.computeRotationMatrix(
+            gravity = floatArrayOf(0f, 0f, SensorManager.GRAVITY_EARTH),
+            geomagnetic = floatArrayOf(magneticField.x, magneticField.y, magneticField.z),
+            outR = r,
+            outI = i
+        )
+        if (ok) {
+            val cameraR = PositionSensorManager.remapForCameraAxes(r)
+            if (cameraR != null) {
+                val camAngles = FloatArray(3)
+                OrientationMath.computeOrientation(cameraR, camAngles)
+                cameraRemappedOrientation = OrientationSample(
+                    azimuthDegrees = OrientationMath.radiansToDegrees360(camAngles[0]),
+                    pitchDegrees = OrientationMath.radiansToDegrees(camAngles[1]),
+                    rollDegrees = OrientationMath.radiansToDegrees(camAngles[2]),
+                    azimuthRad = camAngles[0],
+                    pitchRad = camAngles[1],
+                    rollRad = camAngles[2],
+                    timestamp = magneticField.timestamp
+                )
+            }
+            val prev = prevRotationMatrix
+            angleDeltaRad = if (prev != null) {
+                PositionSensorManager.computeAngleChangeBetween(r, prev)
+            } else {
+                FloatArray(3)
+            }
+            prevRotationMatrix = r.copyOf()
         }
     }
 
@@ -450,6 +499,47 @@ fun Compass3DView(
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.outline
+                )
+            }
+        }
+
+        // Orientation Diagnostics (Rotation Vector, Camera Axis Remap & Matrix Angle Delta)
+        OutlinedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Orientation Diagnostics",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                val rvText = rvOrientation?.let {
+                    "Az=${it.azimuthDegrees.toInt()}° Pitch=${String.format("%+.1f", it.pitchDegrees)}° Roll=${String.format("%+.1f", it.rollDegrees)}°"
+                } ?: "Awaiting rotation vector..."
+                Text(
+                    text = "RotVec Euler: $rvText",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val camText = cameraRemappedOrientation?.let {
+                    "Az=${it.azimuthDegrees.toInt()}° Pitch=${String.format("%+.1f", it.pitchDegrees)}° Roll=${String.format("%+.1f", it.rollDegrees)}°"
+                } ?: "Awaiting field matrix..."
+                Text(
+                    text = "Camera Axes (X/Z): $camText",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Angle Delta: ΔAz=${String.format("%+.3f", angleDeltaRad[0])} ΔP=${String.format("%+.3f", angleDeltaRad[1])} ΔR=${String.format("%+.3f", angleDeltaRad[2])} rad",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }

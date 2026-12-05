@@ -17,7 +17,9 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -373,7 +375,10 @@ fun CameraNdkView(
                     Text("FPS: ${String.format("%.1f", stats.fps)} | Frames: ${stats.frameCount}", color = Color.White, style = MaterialTheme.typography.bodySmall)
                     Text("ISO: ${stats.lastIso} | Exp: ${stats.lastExposureDurationNs / 1_000_000}ms", color = Color.White, style = MaterialTheme.typography.bodySmall)
                     Text("OIS: ${if (settings.oisEnabled) "Enabled" else "Off"}", color = Color.White, style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         OutlinedButton(
                             onClick = {
                                 torchOn = !torchOn
@@ -392,6 +397,32 @@ fun CameraNdkView(
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                         ) { Text("Ping", color = Color.White) }
+                        OutlinedButton(
+                            onClick = {
+                                if (state is NdkCameraState.Idle) {
+                                    bridge.initialize()
+                                    bridge.openCamera(activeCameraId)
+                                    currentPreviewSurface?.let { surface ->
+                                        val optimalPreview = charsInfo?.supportedPreviewSizes?.firstOrNull { it.width in 1280..1920 }
+                                            ?: CameraSize(1920, 1080)
+                                        val optimalJpeg = charsInfo?.supportedJpegSizes?.firstOrNull { it.width in 1920..3840 }
+                                            ?: CameraSize(1920, 1080)
+                                        bridge.setPreviewSurface(
+                                            surface,
+                                            optimalPreview.width,
+                                            optimalPreview.height,
+                                            optimalJpeg.width,
+                                            optimalJpeg.height
+                                        )
+                                        bridge.startStreaming()
+                                    }
+                                } else {
+                                    bridge.stopStreaming()
+                                    bridge.close()
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) { Text(if (state is NdkCameraState.Idle) "Open" else "Close", color = Color.White) }
                     }
                 }
             }

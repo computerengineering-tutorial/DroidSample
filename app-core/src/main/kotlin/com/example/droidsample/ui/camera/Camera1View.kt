@@ -67,29 +67,44 @@ fun Camera1View(
         Camera1LegacyFeaturesHelper.canDisableShutterSound(activeCameraId)
     }
 
-    DisposableEffect(activeCameraId) {
+    DisposableEffect(Unit) {
         manager.openCamera(activeCameraId)
-        manager.enableFaceDetection { faces ->
-            detectedFaces = faces.map { face ->
-                val left = ((face.rect.left + 1000) / 2000f * 1080f).toInt()
-                val top = ((face.rect.top + 1000) / 2000f * 1920f).toInt()
-                val right = ((face.rect.right + 1000) / 2000f * 1080f).toInt()
-                val bottom = ((face.rect.bottom + 1000) / 2000f * 1920f).toInt()
-                UiFaceBox(
-                    id = face.id,
-                    rect = android.graphics.Rect(left, top, right, bottom),
-                    score = face.score,
-                    leftEye = face.leftEye?.let { Offset((it.x + 1000) / 2000f * 1080f, (it.y + 1000) / 2000f * 1920f) },
-                    rightEye = face.rightEye?.let { Offset((it.x + 1000) / 2000f * 1080f, (it.y + 1000) / 2000f * 1920f) },
-                    mouth = face.mouth?.let { Offset((it.x + 1000) / 2000f * 1080f, (it.y + 1000) / 2000f * 1920f) }
-                )
-            }
-        }
-        manager.setupLiveHistogram { hist ->
-            liveHistogram = hist
-        }
         onDispose {
             manager.destroy()
+        }
+    }
+
+    LaunchedEffect(state) {
+        when (val s = state) {
+            is Camera1State.Opened -> activeCameraId = s.cameraId
+            is Camera1State.Previewing -> activeCameraId = s.cameraId
+            else -> {}
+        }
+    }
+
+    LaunchedEffect(activeCameraId, state is Camera1State.Previewing) {
+        if (state is Camera1State.Previewing) {
+            if (faceDetectActive) {
+                manager.enableFaceDetection { faces ->
+                    detectedFaces = faces.map { face ->
+                        val left = ((face.rect.left + 1000) / 2000f * 1080f).toInt()
+                        val top = ((face.rect.top + 1000) / 2000f * 1920f).toInt()
+                        val right = ((face.rect.right + 1000) / 2000f * 1080f).toInt()
+                        val bottom = ((face.rect.bottom + 1000) / 2000f * 1920f).toInt()
+                        UiFaceBox(
+                            id = face.id,
+                            rect = android.graphics.Rect(left, top, right, bottom),
+                            score = face.score,
+                            leftEye = face.leftEye?.let { Offset((it.x + 1000) / 2000f * 1080f, (it.y + 1000) / 2000f * 1920f) },
+                            rightEye = face.rightEye?.let { Offset((it.x + 1000) / 2000f * 1080f, (it.y + 1000) / 2000f * 1920f) },
+                            mouth = face.mouth?.let { Offset((it.x + 1000) / 2000f * 1080f, (it.y + 1000) / 2000f * 1920f) }
+                        )
+                    }
+                }
+            }
+            manager.setupLiveHistogram { hist ->
+                liveHistogram = hist
+            }
         }
     }
 
@@ -128,11 +143,7 @@ fun Camera1View(
             manager.setFlashMode(selectedFlash)
         },
         onFlipCamera = {
-            val cameras = manager.getAvailableCameras()
-            if (cameras.isNotEmpty()) {
-                activeCameraId = (activeCameraId + 1) % cameras.size
-                manager.openCamera(activeCameraId)
-            }
+            manager.toggleCameraFacing()
         },
         recordingState = recordingState,
         onPauseResumeRecording = {

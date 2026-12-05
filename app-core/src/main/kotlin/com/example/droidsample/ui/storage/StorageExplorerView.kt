@@ -380,6 +380,35 @@ fun StorageExplorerView(modifier: Modifier = Modifier) {
                         Text("Pick Visual Media (Photo Picker)")
                     }
 
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                pickMediaLauncher.launch(SafHelper.imageOnlyRequest())
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Image Only")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                pickMediaLauncher.launch(SafHelper.videoOnlyRequest())
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Video Only")
+                        }
+                    }
+
                     selectedDocMetadata?.let { meta ->
                         Spacer(modifier = Modifier.height(12.dp))
                         HorizontalDivider()

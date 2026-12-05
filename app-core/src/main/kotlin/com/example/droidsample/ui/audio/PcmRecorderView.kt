@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
@@ -237,36 +238,66 @@ fun PcmRecorderView(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (state == PcmAudioRecorder.State.RECORDING) {
-                Button(
-                    onClick = { pcmRecorder.stopRecording() },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Icon(Icons.Default.Stop, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Stop PCM Stream")
+            when (state) {
+                PcmAudioRecorder.State.RECORDING -> {
+                    Button(
+                        onClick = { pcmRecorder.pause() },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Pause, contentDescription = null)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Pause")
+                    }
+                    Button(
+                        onClick = { pcmRecorder.stopRecording() },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = null)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Stop PCM Stream")
+                    }
                 }
-            } else {
-                Button(
-                    onClick = {
-                        val config = PcmAudioRecorder.Config(
-                            audioSource = selectedSource,
-                            sampleRate = selectedSampleRate,
-                            channelConfig = selectedChannels,
-                            audioEncoding = selectedEncoding
-                        )
-                        pcmRecorder.startRecording(config)
-                        pcmRecorder.setRoutingChangedCallback { device ->
-                            routedDeviceName = device?.productName?.toString() ?: "Default"
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Icon(Icons.Default.FiberManualRecord, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Start PCM Stream")
+                PcmAudioRecorder.State.PAUSED -> {
+                    Button(
+                        onClick = { pcmRecorder.resume() },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Resume")
+                    }
+                    Button(
+                        onClick = { pcmRecorder.stopRecording() },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Icon(Icons.Default.Stop, contentDescription = null)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Stop PCM Stream")
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = {
+                            val config = PcmAudioRecorder.Config(
+                                audioSource = selectedSource,
+                                sampleRate = selectedSampleRate,
+                                channelConfig = selectedChannels,
+                                audioEncoding = selectedEncoding
+                            )
+                            pcmRecorder.startRecording(config)
+                            pcmRecorder.setRoutingChangedCallback { device ->
+                                routedDeviceName = device?.productName?.toString() ?: "Default"
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Icon(Icons.Default.FiberManualRecord, contentDescription = null)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Start PCM Stream")
+                    }
                 }
             }
         }

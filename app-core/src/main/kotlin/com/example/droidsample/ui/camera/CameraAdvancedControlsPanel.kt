@@ -8,7 +8,9 @@ import android.graphics.Color as AndroidColor
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraExtensionCharacteristics
+import android.hardware.camera2.CameraExtensionSession
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.media.ExifInterface
 import android.os.Build
@@ -16,8 +18,10 @@ import android.view.Surface
 import android.graphics.SurfaceTexture
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -189,7 +193,25 @@ private fun Camera2AdvancedLabTab() {
     var dngReaderCheck by remember { mutableStateOf<String?>(null) }
     var highSpeedStatus by remember { mutableStateOf<String?>(null) }
     var multiCamProbeStatus by remember { mutableStateOf<String?>(null) }
+    var ispAeLock by remember { mutableStateOf(false) }
+    var ispAwbLock by remember { mutableStateOf(false) }
+    var ispNrMode by remember { mutableIntStateOf(CameraMetadata.NOISE_REDUCTION_MODE_FAST) }
+    var ispProbeStatus by remember { mutableStateOf<String?>(null) }
+    var fwExtStatus by remember { mutableStateOf<String?>(null) }
     var codecPipelineStatus by remember { mutableStateOf("Idle") }
+    var activeCodecPipeline by remember { mutableStateOf<Camera2MediaCodecPipeline?>(null) }
+    var codecTempFile by remember { mutableStateOf<File?>(null) }
+    var isCodecRecording by remember { mutableStateOf(false) }
+    var isCodecPaused by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activeCodecPipeline?.release()
+            activeCodecPipeline = null
+            codecTempFile?.delete()
+            codecTempFile = null
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -243,6 +265,15 @@ private fun Camera2AdvancedLabTab() {
 
         if (chars != null && charReport != null) {
             item {
+                val nrModes = remember(selectedId) {
+                    Camera2IspModesHelper.getSupportedNoiseReductionModes(chars)
+                }
+                val aeLockSupported = remember(selectedId) {
+                    Camera2IspModesHelper.isAeLockSupported(chars)
+                }
+                val awbLockSupported = remember(selectedId) {
+                    Camera2IspModesHelper.isAwbLockSupported(chars)
+                }
                 LabCard("Characteristics & ISP Capabilities") {
                     Text("Total Keys: ${charReport.totalCharacteristicsKeys} | Req Keys: ${charReport.availableCaptureRequestKeys.size} | Res Keys: ${charReport.availableCaptureResultKeys.size}")
                     Text("Session Keys: ${charReport.availableSessionKeys.size} | Physical Req Keys: ${charReport.availablePhysicalCameraRequestKeys.size}")
@@ -250,9 +281,81 @@ private fun Camera2AdvancedLabTab() {
                     Text("Zoom Range: ${charReport.zoomRatioRange} | AutoFraming=${charReport.isAutoFramingAvailable} | LowLight=${charReport.lowLightBoostLuminanceRange}")
                     Text("OIS=${Camera2IspModesHelper.isOisSupported(chars)}, EIS=${Camera2IspModesHelper.isVideoStabilizationSupported(chars)}, PreviewStab=${Camera2IspModesHelper.isPreviewStabilizationSupported(chars)}")
                     Text("DistortionCorr=${Camera2IspModesHelper.isDistortionCorrectionSupported(chars)} (${Camera2IspModesHelper.getSupportedDistortionCorrectionModes(chars).size} modes)")
-                    Text("AE Lock=${Camera2IspModesHelper.isAeLockSupported(chars)}, AWB Lock=${Camera2IspModesHelper.isAwbLockSupported(chars)}")
-                    Text("Color Effects=${Camera2IspModesHelper.getSupportedColorEffects(chars).size}, NR=${Camera2IspModesHelper.getSupportedNoiseReductionModes(chars).size}, Edge=${Camera2IspModesHelper.getSupportedEdgeModes(chars).size}, Antibanding=${Camera2IspModesHelper.getSupportedAntibandingModes(chars).size}")
+                    Text("AE Lock=$aeLockSupported, AWB Lock=$awbLockSupported")
+                    Text("Color Effects=${Camera2IspModesHelper.getSupportedColorEffects(chars).size}, NR=${nrModes.size}, Edge=${Camera2IspModesHelper.getSupportedEdgeModes(chars).size}, Antibanding=${Camera2IspModesHelper.getSupportedAntibandingModes(chars).size}")
                     Text("Mono Effect Supported=${Camera2IspModesHelper.isColorEffectSupported(chars, CameraCharacteristics.CONTROL_EFFECT_MODE_MONO)}")
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = ispAeLock,
+                            onClick = { ispAeLock = !ispAeLock },
+                            enabled = aeLockSupported,
+                            label = { Text("AE Lock") }
+                        )
+                        FilterChip(
+                            selected = ispAwbLock,
+                            onClick = { ispAwbLock = !ispAwbLock },
+                            enabled = awbLockSupported,
+                            label = { Text("AWB Lock") }
+                        )
+                        nrModes.forEach { mode ->
+                            val label = when (mode) {
+                                CameraMetadata.NOISE_REDUCTION_MODE_OFF -> "NR:OFF"
+                                CameraMetadata.NOISE_REDUCTION_MODE_FAST -> "NR:FAST"
+                                CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY -> "NR:HQ"
+                                else -> "NR:$mode"
+                            }
+                            FilterChip(
+                                selected = ispNrMode == mode,
+                                onClick = { ispNrMode = mode },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                cameraManager.openCamera(
+                                    selectedId,
+                                    ContextCompat.getMainExecutor(context),
+                                    object : CameraDevice.StateCallback() {
+                                        override fun onOpened(device: CameraDevice) {
+                                            try {
+                                                val builder = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW)
+                                                Camera2IspModesHelper.setNoiseReductionMode(builder, ispNrMode)
+                                                Camera2IspModesHelper.setAeLock(builder, ispAeLock)
+                                                Camera2IspModesHelper.setAwbLock(builder, ispAwbLock)
+                                                val built = builder.build()
+                                                ispProbeStatus = "ISP Request built: NR=${built.get(CaptureRequest.NOISE_REDUCTION_MODE)}, AE_LOCK=${built.get(CaptureRequest.CONTROL_AE_LOCK)}, AWB_LOCK=${built.get(CaptureRequest.CONTROL_AWB_LOCK)}"
+                                            } catch (e: Exception) {
+                                                ispProbeStatus = "ISP request error: ${e.message}"
+                                            } finally {
+                                                device.close()
+                                            }
+                                        }
+                                        override fun onDisconnected(device: CameraDevice) {
+                                            device.close()
+                                            ispProbeStatus = "Device disconnected"
+                                        }
+                                        override fun onError(device: CameraDevice, error: Int) {
+                                            device.close()
+                                            ispProbeStatus = "ISP probe error=$error"
+                                        }
+                                    }
+                                )
+                            } catch (e: SecurityException) {
+                                ispProbeStatus = "Camera permission needed: ${e.message}"
+                            } catch (e: Exception) {
+                                ispProbeStatus = "ISP probe failed: ${e.message}"
+                            }
+                        }
+                    ) {
+                        Text("Apply ISP Modes to CaptureRequest")
+                    }
+                    ispProbeStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
             }
 
@@ -428,26 +531,165 @@ private fun Camera2AdvancedLabTab() {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                     Text("Framework Extensions (API 31+): ${fwExtensions.joinToString { Camera2FrameworkExtensions.getExtensionName(it) }.ifEmpty { "None" }}")
                     Text("HDR Supported: $hdrSupported | Diag Summary: ${extSummary.entries.joinToString { "${Camera2FrameworkExtensions.getExtensionName(it.key)}=${it.value}" }.ifEmpty { "N/A" }}")
+                    OutlinedButton(
+                        onClick = {
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                                fwExtStatus = "Framework extensions require Android 12 (API 31)+"
+                                return@OutlinedButton
+                            }
+                            val mode = fwExtensions.firstOrNull()
+                            if (mode == null) {
+                                fwExtStatus = "No framework extensions supported on Cam $selectedId"
+                                return@OutlinedButton
+                            }
+                            val executor = ContextCompat.getMainExecutor(context)
+                            try {
+                                cameraManager.openCamera(
+                                    selectedId,
+                                    executor,
+                                    object : CameraDevice.StateCallback() {
+                                        override fun onOpened(device: CameraDevice) {
+                                            val st = SurfaceTexture(0).apply { setDefaultBufferSize(640, 480) }
+                                            val surf = Surface(st)
+                                            FrameworkExtensionSessionHelper.createSession(
+                                                device = device,
+                                                extensionMode = mode,
+                                                surfaces = listOf(surf),
+                                                executor = executor,
+                                                onConfigured = { helper ->
+                                                    fwExtStatus = "Configured ${Camera2FrameworkExtensions.getExtensionName(helper.extensionMode)} extension session"
+                                                    helper.close()
+                                                    device.close()
+                                                    surf.release()
+                                                    st.release()
+                                                },
+                                                onConfigureFailed = { _: CameraExtensionSession ->
+                                                    fwExtStatus = "Extension session configure failed"
+                                                    device.close()
+                                                    surf.release()
+                                                    st.release()
+                                                },
+                                                onError = { err ->
+                                                    fwExtStatus = "Extension session error: ${err.message}"
+                                                    device.close()
+                                                    surf.release()
+                                                    st.release()
+                                                }
+                                            )
+                                        }
+                                        override fun onDisconnected(device: CameraDevice) {
+                                            device.close()
+                                            fwExtStatus = "Device disconnected"
+                                        }
+                                        override fun onError(device: CameraDevice, error: Int) {
+                                            device.close()
+                                            fwExtStatus = "Open error=$error"
+                                        }
+                                    }
+                                )
+                            } catch (e: SecurityException) {
+                                fwExtStatus = "Camera permission needed: ${e.message}"
+                            } catch (e: Exception) {
+                                fwExtStatus = "Extension probe failed: ${e.message}"
+                            }
+                        },
+                        enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && fwExtensions.isNotEmpty()
+                    ) {
+                        Text("Probe Framework Extension Session")
+                    }
+                    fwExtStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                 }
             }
 
             item {
                 LabCard("Camera2 MediaCodec Pipeline Probe") {
                     Text("Status: $codecPipelineStatus")
-                    Button(onClick = {
-                        val pipeline = Camera2MediaCodecPipeline(width = 1280, height = 720, enableAudio = false)
-                        try {
-                            val tempFile = File(context.cacheDir, "probe_codec_${System.currentTimeMillis()}.mp4")
-                            val surface = pipeline.prepare(tempFile)
-                            codecPipelineStatus = "Prepared input surface (valid=${surface.isValid})"
-                            pipeline.release()
-                            tempFile.delete()
-                        } catch (e: Exception) {
-                            codecPipelineStatus = "Probe error: ${e.message}"
-                            pipeline.release()
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val pipeline = Camera2MediaCodecPipeline(width = 1280, height = 720, enableAudio = false)
+                                try {
+                                    val tempFile = File(context.cacheDir, "probe_codec_${System.currentTimeMillis()}.mp4")
+                                    codecTempFile?.delete()
+                                    codecTempFile = tempFile
+                                    val surface = pipeline.start(
+                                        outputFile = tempFile,
+                                        onStarted = {
+                                            activeCodecPipeline = pipeline
+                                            isCodecRecording = true
+                                            isCodecPaused = false
+                                            codecPipelineStatus = "Recording (surface valid=${pipeline.isRecording()})"
+                                        },
+                                        onError = { err ->
+                                            codecPipelineStatus = "Start error: ${err.message}"
+                                            pipeline.release()
+                                            tempFile.delete()
+                                        }
+                                    )
+                                    if (!isCodecRecording) {
+                                        codecPipelineStatus = "Prepared input surface (valid=${surface.isValid})"
+                                    }
+                                } catch (e: Exception) {
+                                    codecPipelineStatus = "Probe error: ${e.message}"
+                                    pipeline.release()
+                                }
+                            },
+                            enabled = !isCodecRecording
+                        ) {
+                            Text("Start Codec")
                         }
-                    }) {
-                        Text("Probe MediaCodec Surface")
+                        OutlinedButton(
+                            onClick = {
+                                activeCodecPipeline?.let { pipeline ->
+                                    pipeline.pause()
+                                    isCodecPaused = pipeline.isPaused()
+                                    codecPipelineStatus = if (isCodecPaused) "Paused" else "Pause ignored"
+                                }
+                            },
+                            enabled = isCodecRecording && !isCodecPaused
+                        ) {
+                            Text("Pause")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                activeCodecPipeline?.let { pipeline ->
+                                    pipeline.resume()
+                                    isCodecPaused = pipeline.isPaused()
+                                    codecPipelineStatus = if (!isCodecPaused) "Recording (Resumed)" else "Still paused"
+                                }
+                            },
+                            enabled = isCodecRecording && isCodecPaused
+                        ) {
+                            Text("Resume")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val pipeline = activeCodecPipeline ?: return@OutlinedButton
+                                pipeline.stop(
+                                    onStopped = { saved ->
+                                        saved.delete()
+                                        activeCodecPipeline = null
+                                        isCodecRecording = false
+                                        isCodecPaused = false
+                                        codecPipelineStatus = "Stopped & finalized"
+                                    },
+                                    onError = { err ->
+                                        pipeline.release()
+                                        codecTempFile?.delete()
+                                        activeCodecPipeline = null
+                                        isCodecRecording = false
+                                        isCodecPaused = false
+                                        codecPipelineStatus = "Stopped (${err.message})"
+                                    }
+                                )
+                            },
+                            enabled = isCodecRecording
+                        ) {
+                            Text("Stop")
+                        }
                     }
                 }
             }

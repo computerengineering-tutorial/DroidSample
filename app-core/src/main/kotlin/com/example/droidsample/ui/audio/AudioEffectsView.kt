@@ -1,5 +1,6 @@
 package com.example.droidsample.ui.audio
 
+import android.media.audiofx.AudioEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,6 +83,15 @@ fun AudioEffectsView(
                 )
                 Text(
                     text = "EQ Control: ${state.hasEqualizerControl} | Dynamics Processing: ${if (state.isDynamicsProcessingAvailable) (if (state.isDynamicsProcessingEnabled) "Enabled" else "Ready") else "Unsupported"}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                val sessionStatusCode = when {
+                    state.lastErrorMessage != null -> AudioEffect.ERROR
+                    state.attachedEffectsInfo.isNotEmpty() -> AudioEffect.SUCCESS
+                    else -> AudioEffect.ERROR_NO_INIT
+                }
+                Text(
+                    text = "Effect Status: ${AudioEffectsManager.formatEffectStatus(sessionStatusCode)}",
                     style = MaterialTheme.typography.bodySmall
                 )
                 if (state.lastErrorMessage != null) {
@@ -353,8 +363,13 @@ fun AudioEffectsView(
                                 text = "Category: ${AudioEffectsManager.classifyEffectType(info.descriptor.type)}",
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            val runtimeStatusCode = if (info.hasControl) {
+                                AudioEffect.SUCCESS
+                            } else {
+                                AudioEffect.ERROR_INVALID_OPERATION
+                            }
                             Text(
-                                text = "Enabled: ${info.enabled} | Has Control: ${info.hasControl} | Mode: ${AudioEffectsManager.classifyConnectMode(info.descriptor.connectMode)}",
+                                text = "Status: ${AudioEffectsManager.formatEffectStatus(runtimeStatusCode)} | Enabled: ${info.enabled} | Has Control: ${info.hasControl} | Mode: ${AudioEffectsManager.classifyConnectMode(info.descriptor.connectMode)}",
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Text(

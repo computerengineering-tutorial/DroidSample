@@ -84,10 +84,31 @@ fun Camera2View(
         }
     }
 
+    LaunchedEffect(state) {
+        when (val s = state) {
+            is Camera2State.Configured -> {
+                activeCameraId = s.cameraId
+                charsInfo = s.info
+            }
+            is Camera2State.Previewing -> {
+                activeCameraId = s.cameraId
+            }
+            else -> {}
+        }
+    }
+
     LaunchedEffect(activeCameraId) {
         if (activeCameraId.isNotEmpty()) {
             charsInfo = manager.getCameraCharacteristicsInfo(activeCameraId)
-            manager.openCamera(activeCameraId)
+            val currentStateId = when (val s = state) {
+                is Camera2State.Opening -> s.cameraId
+                is Camera2State.Configured -> s.cameraId
+                is Camera2State.Previewing -> s.cameraId
+                else -> null
+            }
+            if (currentStateId != activeCameraId) {
+                manager.openCamera(activeCameraId)
+            }
         }
     }
 
@@ -135,11 +156,7 @@ fun Camera2View(
             manager.cycleFlashMode()
         },
         onFlipCamera = {
-            if (cameraList.isNotEmpty()) {
-                val currentIndex = cameraList.indexOf(activeCameraId)
-                val nextIndex = (currentIndex + 1) % cameraList.size
-                activeCameraId = cameraList[nextIndex]
-            }
+            manager.toggleCameraFacing()
         },
         recordingState = recordingState,
         onPauseResumeRecording = {

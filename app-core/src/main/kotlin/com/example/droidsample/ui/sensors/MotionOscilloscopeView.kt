@@ -40,12 +40,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,12 +113,29 @@ fun MotionOscilloscopeView(
     var selectedSensor by remember { mutableStateOf(sensorOptions[0]) }
     var isSensorMenuExpanded by remember { mutableStateOf(false) }
     var filterMode by remember { mutableStateOf(FilterMode.NONE) }
+    var cutoffFrequencyHz by remember { mutableFloatStateOf(2.0f) }
     var isPaused by remember { mutableStateOf(false) }
     var useGameRotationVector by remember { mutableStateOf(false) }
     var flushStatus by remember { mutableStateOf<String?>(null) }
 
-    val lowPassFilter = remember { LowPassFilter(0.15f) }
-    val highPassFilter = remember { HighPassFilter(0.8f) }
+    val sampleIntervalSec = remember(samplingDelay) {
+        if (samplingDelay.delayUs > 0) samplingDelay.delayUs / 1_000_000f else 0.005f
+    }
+    val lowPassAlpha = remember(cutoffFrequencyHz, sampleIntervalSec) {
+        LowPassFilter.computeAlpha(
+            cutoffFrequencyHz = cutoffFrequencyHz,
+            sampleIntervalSec = sampleIntervalSec
+        )
+    }
+    val highPassAlpha = remember(cutoffFrequencyHz, sampleIntervalSec) {
+        HighPassFilter.computeAlpha(
+            cutoffFrequencyHz = cutoffFrequencyHz,
+            sampleIntervalSec = sampleIntervalSec
+        )
+    }
+
+    val lowPassFilter = remember { LowPassFilter(lowPassAlpha) }
+    val highPassFilter = remember { HighPassFilter(highPassAlpha) }
     val diagnosticListener = remember {
         object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent?) {}
@@ -139,7 +158,7 @@ fun MotionOscilloscopeView(
             motionManager.hasSensor(Sensor.TYPE_ACCELEROMETER_LIMITED_AXES)
     }
 
-    LaunchedEffect(selectedSensor.type, samplingDelay, filterMode, isPaused) {
+    LaunchedEffect(selectedSensor.type, samplingDelay, filterMode, isPaused, lowPassAlpha, highPassAlpha) {
         if (isPaused) return@LaunchedEffect
 
         xHistory.clear()
@@ -150,7 +169,11 @@ fun MotionOscilloscopeView(
             sensorType = selectedSensor.type,
             samplingDelay = samplingDelay,
             filterMode = filterMode,
-            filterAlpha = if (filterMode == FilterMode.LOW_PASS) 0.15f else 0.8f
+            filterAlpha = when (filterMode) {
+                FilterMode.LOW_PASS -> lowPassAlpha
+                FilterMode.HIGH_PASS -> highPassAlpha
+                FilterMode.NONE -> 0.2f
+            }
         ).collectLatest { sample ->
             currentSample = sample
 
@@ -267,6 +290,38 @@ fun MotionOscilloscopeView(
                 selected = filterMode == FilterMode.HIGH_PASS,
                 onClick = { filterMode = FilterMode.HIGH_PASS },
                 label = { Text("High-Pass") }
+            )
+        }
+
+        // DSP Filter Cutoff & Computed Alpha Readout
+        Column(modifier = Modifier.fillMaxWidth()) {
+            val activeAlpha = when (filterMode) {
+                FilterMode.LOW_PASS -> lowPassAlpha
+                FilterMode.HIGH_PASS -> highPassAlpha
+                FilterMode.NONE -> 1.0f
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Cutoff: ${String.format("%.1f", cutoffFrequencyHz)} Hz (dt=${String.format("%.3f", sampleIntervalSec)}s)",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Active α=${String.format("%.3f", activeAlpha)} | LP=${String.format("%.3f", lowPassAlpha)} HP=${String.format("%.3f", highPassAlpha)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Slider(
+                value = cutoffFrequencyHz,
+                onValueChange = { cutoffFrequencyHz = it },
+                valueRange = 0.5f..10.0f
             )
         }
 
@@ -476,6 +531,24 @@ fun MotionOscilloscopeView(
                     text = "q=(${String.format("%+.3f", rotationSample.x)}, ${String.format("%+.3f", rotationSample.y)}, ${String.format("%+.3f", rotationSample.z)}, w=${String.format("%+.3f", rotationSample.scalar)})  ±${String.format("%.2f", rotationSample.estimatedAccuracyRad)} rad",
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace
+                )
+                val unitQuaternion = remember(rotationSample) {
+                    MotionSensorManager.convertRotationVectorToQuaternion(
+                        rotationVector = floatArrayOf(
+                            rotationSample.x,
+                            rotationSample.y,
+                            rotationSample.z,
+                            rotationSample.scalar
+                        ),
+                        timestamp = rotationSample.timestamp
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Unit quat: (${String.format("%+.3f", unitQuaternion.x)}, ${String.format("%+.3f", unitQuaternion.y)}, ${String.format("%+.3f", unitQuaternion.z)}, w=${String.format("%+.3f", unitQuaternion.scalar)})",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

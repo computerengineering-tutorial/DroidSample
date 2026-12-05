@@ -117,6 +117,8 @@ private fun RamMetricCard(ramInfo: RamInfo) {
         val totalStr = DeviceInfoProvider.formatBytesToGb(ramInfo.totalMemBytes)
         val usedStr = DeviceInfoProvider.formatBytesToGb(ramInfo.usedMemBytes)
         val availStr = DeviceInfoProvider.formatBytesToGb(ramInfo.availableMemBytes)
+        val availMbStr = DeviceInfoProvider.formatBytesToMb(ramInfo.availableMemBytes)
+        val thresholdMbStr = DeviceInfoProvider.formatBytesToMb(ramInfo.thresholdBytes)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -134,7 +136,7 @@ private fun RamMetricCard(ramInfo: RamInfo) {
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "${String.format("%.1f", ramInfo.usedPercentage)}% used",
+            text = "${String.format("%.1f", ramInfo.usedPercentage)}% used • Free: $availMbStr • Low-mem threshold: $thresholdMbStr",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -155,6 +157,8 @@ private fun StorageMetricCard(storageInfo: StorageCapacityInfo) {
         val totalStr = DeviceInfoProvider.formatBytesToGb(storageInfo.totalBytes)
         val usedStr = DeviceInfoProvider.formatBytesToGb(storageInfo.usedBytes)
         val freeStr = DeviceInfoProvider.formatBytesToGb(storageInfo.availableBytes)
+        val usedMbStr = DeviceInfoProvider.formatBytesToMb(storageInfo.usedBytes)
+        val freeMbStr = DeviceInfoProvider.formatBytesToMb(storageInfo.availableBytes)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -169,6 +173,12 @@ private fun StorageMetricCard(storageInfo: StorageCapacityInfo) {
         LinearProgressIndicator(
             progress = { (storageInfo.usedPercentage / 100.0).toFloat().coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Used: $usedMbStr • Free: $freeMbStr",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

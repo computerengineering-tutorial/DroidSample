@@ -117,6 +117,7 @@ internal fun SpatializerTab(
     var selectedEncodingIndex by remember { mutableIntStateOf(0) }
     var selectedUsageIndex by remember { mutableIntStateOf(0) }
     var customProbeResult by remember { mutableStateOf<Boolean?>(null) }
+    val isControllerSupported = remember { SpatialAudioController.isSupported() }
 
     Column(
         modifier = modifier
@@ -165,12 +166,20 @@ internal fun SpatializerTab(
                     }
                     Switch(
                         checked = isListening,
+                        enabled = isControllerSupported,
                         onCheckedChange = onToggleListening,
                     )
                 }
 
+                StatusRow(
+                    label = "Spatializer API (32+)",
+                    value = if (isControllerSupported) "Supported" else "Unsupported",
+                    positive = isControllerSupported,
+                )
+
                 OutlinedButton(
                     onClick = { controller.refreshStatus() },
+                    enabled = isControllerSupported,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Filled.Refresh, contentDescription = null)
