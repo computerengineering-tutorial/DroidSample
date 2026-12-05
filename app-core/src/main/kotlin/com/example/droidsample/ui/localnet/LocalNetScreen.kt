@@ -129,6 +129,7 @@ fun LocalNetScreen(
     }
 }
 
+/** Status banner card showing a title, subtitle, and optional status badge. */
 @Composable
 internal fun StatusBannerCard(
     title: String,
@@ -182,6 +183,7 @@ internal fun StatusBannerCard(
     }
 }
 
+/** Error-styled banner prompting the user to grant a missing runtime permission. */
 @Composable
 internal fun PermissionBanner(
     permissionLabel: String,
@@ -221,6 +223,7 @@ internal fun PermissionBanner(
     }
 }
 
+/** Styled section heading text used within local networking tabs. */
 @Composable
 internal fun SectionHeader(
     title: String,
@@ -235,6 +238,7 @@ internal fun SectionHeader(
     )
 }
 
+/** Horizontal row displaying a label alongside its corresponding value. */
 @Composable
 internal fun KeyValueRow(
     label: String,

@@ -234,6 +234,9 @@ fun HceApduTab(
     }
 }
 
+/**
+ * Card displaying an APDU exchange log [entry], its timestamp, and status word badge.
+ */
 @Composable
 private fun ApduLogCard(
     entry: ApduExchangeLog,

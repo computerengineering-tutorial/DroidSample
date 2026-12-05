@@ -450,6 +450,9 @@ fun BleExtendedAdvertiserTab(
     }
 }
 
+/**
+ * Displays BLE 5.0 advertising hardware capabilities with a refresh action.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CapabilitiesCard(
@@ -503,6 +506,9 @@ private fun CapabilitiesCard(
     }
 }
 
+/**
+ * Renders an assist chip indicating whether a BLE advertising capability is supported.
+ */
 @Composable
 private fun CapabilityChip(label: String, supported: Boolean) {
     AssistChip(
@@ -511,6 +517,9 @@ private fun CapabilityChip(label: String, supported: Boolean) {
     )
 }
 
+/**
+ * Displays the current advertising state and controls to start, update, or stop BLE advertising.
+ */
 @Composable
 private fun AdvertiserControlCard(
     advertisingState: BleAdvertisingState,
@@ -579,6 +588,9 @@ private fun AdvertiserControlCard(
     }
 }
 
+/**
+ * Renders a status badge reflecting the current [BleAdvertisingState].
+ */
 @Composable
 private fun AdvertiserStateBadge(state: BleAdvertisingState) {
     val (label, containerColor, contentColor) = when (state) {

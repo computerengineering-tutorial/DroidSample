@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
+/** Tabs displayed in [GraphicsAgslScreen]. */
 private enum class GraphicsTab(val title: String) {
     AGSL_PLAYGROUND("AGSL Shaders"),
     RENDER_EFFECT_LAB("RenderEffect Lab"),

@@ -62,6 +62,9 @@ import com.example.droidsample.storagepro.MediaMutationResult
 import com.example.droidsample.storagepro.MediaStoreCrudEngine
 import kotlinx.coroutines.launch
 
+/**
+ * Represents a pending MediaStore action waiting to resume after user consent.
+ */
 private sealed interface PendingConsentAction {
     data class RetryUpdate(
         val uri: Uri,
@@ -399,6 +402,9 @@ fun MediaStoreCrudTab(
     }
 }
 
+/**
+ * Card displaying multi-selection counts and API 30+ batch write, trash, and delete actions.
+ */
 @Composable
 private fun BatchConsentCard(
     selectedCount: Int,
@@ -470,6 +476,9 @@ private fun BatchConsentCard(
     }
 }
 
+/**
+ * Card displaying a [MediaItemEntry] with selection toggle, edit, and delete actions.
+ */
 @Composable
 private fun MediaItemCard(
     item: MediaItemEntry,
@@ -537,6 +546,9 @@ private fun MediaItemCard(
     }
 }
 
+/**
+ * Dialog for creating a new pending MediaStore entry in the selected [MediaCollection].
+ */
 @Composable
 private fun CreatePendingMediaDialog(
     collection: MediaCollection,
@@ -617,6 +629,9 @@ private fun CreatePendingMediaDialog(
     )
 }
 
+/**
+ * Dialog for updating the display name and content of an existing [MediaItemEntry].
+ */
 @Composable
 private fun EditMediaItemDialog(
     item: MediaItemEntry,

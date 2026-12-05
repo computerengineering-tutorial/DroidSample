@@ -47,6 +47,9 @@ import com.example.droidsample.identity.ClipboardSecurityManager
 import java.text.DateFormat
 import java.util.Date
 
+/**
+ * Tab for observing clipboard changes and writing standard or sensitive clipboard entries.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ClipboardTab(modifier: Modifier = Modifier) {
@@ -276,6 +279,9 @@ internal fun ClipboardTab(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Card displaying a [ClipboardEntrySnapshot] and an optional manual refresh action.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClipboardSnapshotCard(

@@ -43,6 +43,9 @@ import com.example.droidsample.platform36.EmbeddedPhotoPickerBridge
 import com.example.droidsample.platform36.PhotoAccessGranularity
 import com.example.droidsample.platform36.VisualMediaFilter
 
+/**
+ * Interactive tab for configuring and launching the Photo Picker and inspecting media access granularity.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PhotoPickerTab(
@@ -378,6 +381,9 @@ internal fun PhotoPickerTab(
     }
 }
 
+/**
+ * Renders a badge displaying the current [PhotoAccessGranularity].
+ */
 @Composable
 private fun GranularityBadge(granularity: PhotoAccessGranularity) {
     val (containerColor, contentColor) = when (granularity) {

@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+/** Tab for opening SIM logical channels, transmitting APDUs, and running USSD or cell scan actions. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SimApduUssdScanTab(

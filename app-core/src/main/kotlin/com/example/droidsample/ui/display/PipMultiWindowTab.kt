@@ -50,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.display.PipAndMultiWindowController
 import com.example.droidsample.display.PipConfigState
 
+/**
+ * Named aspect ratio preset for Picture-in-Picture configuration.
+ */
 private data class AspectRatioPreset(
     val label: String,
     val numerator: Int,
@@ -327,6 +330,9 @@ internal fun PipMultiWindowTab(
     }
 }
 
+/**
+ * Card summarizing current Picture-in-Picture support and configuration state.
+ */
 @Composable
 private fun PipStatusCard(
     pipState: PipConfigState,
@@ -379,6 +385,9 @@ private fun PipStatusCard(
     }
 }
 
+/**
+ * Labeled row with a title, subtitle, and toggle [Switch].
+ */
 @Composable
 private fun SwitchRow(
     title: String,
@@ -410,6 +419,9 @@ private fun SwitchRow(
     }
 }
 
+/**
+ * Applies the selected aspect ratio, behavior flags, and optional action to PiP params.
+ */
 private fun applyPipParams(
     controller: PipAndMultiWindowController,
     context: Context,
@@ -441,6 +453,9 @@ private fun applyPipParams(
     }
 }
 
+/**
+ * Enters Picture-in-Picture mode using the configured aspect ratio, flags, and optional action.
+ */
 private fun enterPip(
     controller: PipAndMultiWindowController,
     context: Context,
@@ -472,6 +487,9 @@ private fun enterPip(
     }
 }
 
+/**
+ * Builds a sample play [RemoteAction] backed by a broadcast [PendingIntent] for PiP controls.
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 private fun createSampleRemoteAction(
     controller: PipAndMultiWindowController,

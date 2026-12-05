@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.security.AndroidKeystoreEngine
 import com.example.droidsample.security.BiometricCryptoEngine
 
+/** Navigation tabs within [SecurityKeystoreScreen]. */
 private enum class SecurityTab(val title: String) {
     KEYSTORE("Android Keystore"),
     BIOMETRIC("Biometric CryptoObject"),

@@ -388,6 +388,7 @@ internal fun RichNotificationsTab(
     }
 }
 
+/** Banner displaying the outcome of a [NotificationPostResult] when non-null. */
 @Composable
 private fun NotificationResultBanner(result: NotificationPostResult?) {
     if (result == null) return
@@ -423,6 +424,7 @@ private fun NotificationResultBanner(result: NotificationPostResult?) {
     }
 }
 
+/** Generates a 640x320 gradient [Bitmap] used as a sample BigPicture notification banner. */
 private fun createSampleBannerBitmap(): Bitmap {
     val width = 640
     val height = 320

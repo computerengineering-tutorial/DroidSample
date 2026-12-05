@@ -50,6 +50,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/** Tab displaying accessibility environment diagnostics, recommended timeout calculation, and active services. */
 @Composable
 internal fun AccessibilityDiagnosticsTab(
     diagnostics: AccessibilityDiagnostics,
@@ -150,6 +151,7 @@ internal fun AccessibilityDiagnosticsTab(
     }
 }
 
+/** Card showing the captured [AccessibilityEnvironmentSnapshot] with stream/refresh controls and settings shortcut. */
 @Composable
 private fun EnvironmentSnapshotCard(
     snapshot: AccessibilityEnvironmentSnapshot,
@@ -259,6 +261,7 @@ private fun EnvironmentSnapshotCard(
     }
 }
 
+/** Interactive card for computing and previewing recommended accessibility timeouts from base duration and content flags. */
 @Composable
 private fun RecommendedTimeoutCard(
     originalTimeoutMs: Float,
@@ -323,6 +326,7 @@ private fun RecommendedTimeoutCard(
     }
 }
 
+/** Labeled checkbox row used to toggle a single flag option. */
 @Composable
 private fun FlagCheckboxRow(
     label: String,
@@ -338,6 +342,7 @@ private fun FlagCheckboxRow(
     }
 }
 
+/** Card summarizing an enabled [AccessibilityServiceSummary] entry. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccessibilityServiceCard(

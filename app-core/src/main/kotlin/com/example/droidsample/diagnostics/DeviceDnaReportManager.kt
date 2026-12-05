@@ -243,6 +243,9 @@ data class DeviceDnaReport(
     private fun formatMb(bytes: Long): Long = bytes / (1024L * 1024L)
 }
 
+/**
+ * Device build, OS version, SoC, and supported ABI metadata.
+ */
 data class BuildDna(
     val manufacturer: String,
     val brand: String,
@@ -262,6 +265,9 @@ data class BuildDna(
     val supported32BitAbis: List<String>
 )
 
+/**
+ * CPU core count, RAM availability, and internal storage capacity metrics.
+ */
 data class MemoryStorageDna(
     val cpuCores: Int,
     val totalRamBytes: Long,
@@ -273,6 +279,9 @@ data class MemoryStorageDna(
     val internalStorageAvailableBytes: Long
 )
 
+/**
+ * Display resolution, density, refresh rate, HDR, and wide color gamut capabilities.
+ */
 data class DisplayDna(
     val widthPx: Int,
     val heightPx: Int,
@@ -285,6 +294,9 @@ data class DisplayDna(
     val isWideColorGamut: Boolean
 )
 
+/**
+ * Hardware profile and supported capabilities for a single camera device.
+ */
 data class CameraUnitDna(
     val cameraId: String,
     val lensFacing: String,
@@ -292,6 +304,9 @@ data class CameraUnitDna(
     val capabilities: List<String>
 )
 
+/**
+ * Aggregate camera feature support and enumerated [CameraUnitDna] entries.
+ */
 data class CameraDna(
     val hasCameraFeature: Boolean,
     val hasFrontCamera: Boolean,
@@ -299,6 +314,9 @@ data class CameraDna(
     val cameras: List<CameraUnitDna>
 )
 
+/**
+ * Audio hardware features, MIDI support, I/O device counts, and spatializer status.
+ */
 data class AudioDna(
     val hasMicrophone: Boolean,
     val hasLowLatencyAudio: Boolean,
@@ -312,6 +330,9 @@ data class AudioDna(
     val spatializerHeadTrackerAvailable: Boolean
 )
 
+/**
+ * Available hardware sensor count, common sensor presence flags, and sensor names.
+ */
 data class SensorDna(
     val totalSensors: Int,
     val hasAccelerometer: Boolean,
@@ -325,6 +346,9 @@ data class SensorDna(
     val sensorNames: List<String>
 )
 
+/**
+ * Telephony capability, SIM/network state, eSIM and 5G support, and active transports.
+ */
 data class TelephonyDna(
     val hasTelephonyFeature: Boolean,
     val phoneType: String,
@@ -335,6 +359,9 @@ data class TelephonyDna(
     val activeNetworkTransports: List<String>
 )
 
+/**
+ * NFC, Bluetooth/BLE, Wi-Fi, and UWB hardware and feature support flags.
+ */
 data class ConnectivityDna(
     val hasNfc: Boolean,
     val isNfcEnabled: Boolean,
@@ -350,6 +377,9 @@ data class ConnectivityDna(
     val hasUwb: Boolean
 )
 
+/**
+ * Hardware-backed keystore, lock screen security, and biometric availability statuses.
+ */
 data class SecurityDna(
     val hasStrongBoxKeystore: Boolean,
     val isDeviceSecure: Boolean,
@@ -358,6 +388,9 @@ data class SecurityDna(
     val deviceCredentialStatus: String
 )
 
+/**
+ * Represents the collection lifecycle state of a device DNA report.
+ */
 sealed interface DeviceDnaState {
     data object Idle : DeviceDnaState
     data object Collecting : DeviceDnaState

@@ -267,6 +267,9 @@ object NdefPayloadCodec {
     }
 }
 
+/**
+ * Formats this byte array as an uppercase hexadecimal string joined by [separator].
+ */
 internal fun ByteArray.toHexString(separator: String = ""): String {
     if (isEmpty()) return ""
     return joinToString(separator) { byte -> "%02X".format(byte.toInt() and 0xFF) }

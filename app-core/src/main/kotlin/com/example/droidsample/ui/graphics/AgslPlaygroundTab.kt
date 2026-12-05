@@ -73,6 +73,7 @@ import com.example.droidsample.graphics.AgslUniformValue
 import com.example.droidsample.graphics.RenderEffectFactory
 import java.util.Locale
 
+/** AGSL RuntimeShader playground tab with an API 33+ availability gate. */
 @Composable
 internal fun AgslPlaygroundTab(
     modifier: Modifier = Modifier,
@@ -90,6 +91,7 @@ internal fun AgslPlaygroundTab(
     AgslPlaygroundApi33(modifier = modifier)
 }
 
+/** Interactive AGSL shader playground UI requiring Android 13 (API 33) or higher. */
 @OptIn(ExperimentalLayoutApi::class)
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
@@ -344,6 +346,7 @@ private fun AgslPlaygroundApi33(
     }
 }
 
+/** Renders the live AGSL shader preview card and forwards touch and size updates. */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
 private fun AgslPreviewCard(
@@ -450,6 +453,7 @@ private fun AgslPreviewCard(
     }
 }
 
+/** Sample gradient content used as a render target for shader and effect previews. */
 @Composable
 internal fun SampleShaderTargetContent(
     modifier: Modifier = Modifier,
@@ -509,6 +513,7 @@ internal fun SampleShaderTargetContent(
     }
 }
 
+/** Slider control paired with a descriptive label and formatted value readout. */
 @Composable
 internal fun LabeledSlider(
     label: String,
@@ -543,6 +548,7 @@ internal fun LabeledSlider(
     }
 }
 
+/** Informational card displayed when the device API level does not meet a lab requirement. */
 @Composable
 internal fun ApiRequirementCard(
     title: String,

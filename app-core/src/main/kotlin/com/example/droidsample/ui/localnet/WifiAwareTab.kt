@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
+/** Wi-Fi Aware (NAN) tab gated for Android 8.0 (API 26) and higher. */
 @Composable
 internal fun WifiAwareTab(modifier: Modifier = Modifier) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
@@ -83,6 +84,7 @@ internal fun WifiAwareTab(modifier: Modifier = Modifier) {
     WifiAwareTabApi26(modifier = modifier)
 }
 
+/** Wi-Fi Aware (NAN) publishing, subscription, and data-path UI for API 26+. */
 @OptIn(ExperimentalLayoutApi::class)
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -434,6 +436,7 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
     }
 }
 
+/** Card presenting a discovered Wi-Fi Aware service with peer selection and data-path actions. */
 @Composable
 private fun WifiAwareServiceCard(
     service: WifiAwareDiscoveredService,

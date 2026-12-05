@@ -31,6 +31,9 @@ import com.example.droidsample.platform36.HealthConnectLab
 import com.example.droidsample.platform36.PredictiveBackStateModel
 import kotlinx.coroutines.launch
 
+/**
+ * Tabs hosted within [Platform36HealthScreen].
+ */
 private enum class Platform36Tab(val title: String) {
     HEALTH_CONNECT("Health Connect"),
     PHOTO_PICKER("Photo Picker & Access"),

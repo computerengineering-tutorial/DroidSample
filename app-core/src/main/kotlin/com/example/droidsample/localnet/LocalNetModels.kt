@@ -231,6 +231,7 @@ sealed interface UwbRangingResult {
     data class Error(val message: String) : UwbRangingResult
 }
 
+/** Null-safe equality check comparing two nullable [ByteArray] instances by reference or content. */
 private fun ByteArray?.contentEqualsNullable(other: ByteArray?): Boolean {
     if (this === other) return true
     if (this == null || other == null) return false

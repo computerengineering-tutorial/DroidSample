@@ -210,6 +210,9 @@ fun NfcHceScreen(
     }
 }
 
+/**
+ * Unwraps [ContextWrapper] layers to locate the host [Activity], or `null` if none exists.
+ */
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()

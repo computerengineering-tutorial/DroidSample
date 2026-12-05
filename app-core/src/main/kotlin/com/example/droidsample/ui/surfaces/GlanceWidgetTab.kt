@@ -60,6 +60,9 @@ import com.example.droidsample.surfaces.WidgetTelemetrySnapshot
 import com.example.droidsample.surfaces.requestPinGlanceWidget
 import kotlinx.coroutines.launch
 
+/**
+ * Interactive tab for previewing the Glance widget, inspecting live telemetry, and triggering widget actions.
+ */
 @Composable
 internal fun GlanceWidgetTab(
     onShowMessage: (String) -> Unit,
@@ -183,6 +186,9 @@ internal fun GlanceWidgetTab(
     }
 }
 
+/**
+ * Elevated card showing a live preview of the Glance widget from [snapshot] and [activeWidgetCount].
+ */
 @Composable
 private fun GlanceWidgetPreviewCard(
     snapshot: WidgetTelemetrySnapshot,
@@ -271,6 +277,9 @@ private fun GlanceWidgetPreviewCard(
     }
 }
 
+/**
+ * Card displaying live [WidgetTelemetrySnapshot] metrics and a phone-state permission prompt if needed.
+ */
 @Composable
 private fun LiveTelemetryCard(
     snapshot: WidgetTelemetrySnapshot,
@@ -372,6 +381,9 @@ private fun LiveTelemetryCard(
     }
 }
 
+/**
+ * Card providing controls to refresh active Glance widgets, pin the widget, or test its deep link.
+ */
 @Composable
 private fun WidgetActionsCard(
     isRefreshing: Boolean,

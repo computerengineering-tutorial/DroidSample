@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.graphics.FramePacingMonitor
 import java.util.Locale
 
+/** Tab displaying live Choreographer frame-pacing metrics and ADPF performance hint controls. */
 @Composable
 internal fun FramePacingAdpfTab(
     modifier: Modifier = Modifier,
@@ -307,6 +308,7 @@ internal fun FramePacingAdpfTab(
     }
 }
 
+/** Compact metric tile card displaying a title, primary value, and subtitle with optional error styling. */
 @Composable
 private fun MetricTile(
     title: String,

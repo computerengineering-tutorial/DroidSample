@@ -50,6 +50,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/** Preset MIDI note pairing a display [label] with its MIDI [noteNumber]. */
 private data class MidiQuickNote(val label: String, val noteNumber: Int)
 
 private val MIDI_QUICK_NOTES = listOf(
@@ -63,6 +64,7 @@ private val MIDI_QUICK_NOTES = listOf(
     MidiQuickNote("C5", 72),
 )
 
+/** Tab for discovering MIDI endpoints, sending note/CC/hex packets, and inspecting packet logs. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MidiDeviceLabTab(
@@ -498,6 +500,7 @@ internal fun MidiDeviceLabTab(
     }
 }
 
+/** Row displaying a MIDI [endpoint] with input/output port selectors and open/close actions. */
 @Composable
 private fun EndpointRow(
     endpoint: MidiEndpointInfo,
@@ -571,6 +574,7 @@ private fun EndpointRow(
     }
 }
 
+/** Row formatting a single incoming or outgoing [MidiPacketLog] entry with its timestamp. */
 @Composable
 private fun PacketLogRow(
     entry: MidiPacketLog,
@@ -613,6 +617,7 @@ private fun PacketLogRow(
     }
 }
 
+/** Parses whitespace-separated hex byte tokens into a [ByteArray], or returns null if invalid. */
 private fun parseHexBytes(input: String): ByteArray? {
     val tokens = input.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
     if (tokens.isEmpty()) return null

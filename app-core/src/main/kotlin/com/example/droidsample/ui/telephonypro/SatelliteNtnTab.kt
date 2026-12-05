@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.telephonypro.SatelliteNtnCapabilityChecker
 import kotlinx.coroutines.flow.catch
 
+/** Tab for inspecting satellite NTN capabilities by subscription ID and observing live attachment state. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SatelliteNtnTab(

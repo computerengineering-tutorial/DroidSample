@@ -39,12 +39,14 @@ import com.example.droidsample.camerapro.CameraStreamUseCasePlanner
 import com.example.droidsample.camerapro.StreamUseCaseInfo
 import com.example.droidsample.camerapro.StreamUseCaseSource
 
+/** Filter options for displayed stream use cases in [StreamUseCasesTab]. */
 private enum class StreamSourceFilter(val label: String) {
     ALL("All"),
     RECOMMENDED("Recommended Map (API 29+)"),
     SCALER("Scaler Use Cases (API 33+)")
 }
 
+/** Tab UI for inspecting stream use cases and building configurations via [CameraStreamUseCasePlanner]. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StreamUseCasesTab(

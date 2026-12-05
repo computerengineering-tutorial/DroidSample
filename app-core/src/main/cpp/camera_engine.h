@@ -27,6 +27,7 @@
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
+/** Bounding box coordinates and detection confidence score for a face. */
 struct NativeFaceRect {
     int32_t left = 0;
     int32_t top = 0;
@@ -35,6 +36,7 @@ struct NativeFaceRect {
     int32_t score = 0;
 };
 
+/** Static hardware capabilities and supported configurations for a camera device. */
 struct NativeCameraMetadataInfo {
     std::string cameraId;
     int32_t facing = 0;              // 0: BACK, 1: FRONT, 2: EXTERNAL
@@ -66,6 +68,7 @@ struct NativeCameraMetadataInfo {
     std::vector<std::string> physicalCameraIds;
 };
 
+/** Real-time frame telemetry, exposure stats, luminance histogram, and detected faces. */
 struct NativeCameraStats {
     int64_t frameCount = 0;
     float fps = 0.0f;
@@ -77,6 +80,7 @@ struct NativeCameraStats {
     std::vector<NativeFaceRect> faceRectangles; // Bounding boxes of detected faces
 };
 
+/** Mutable capture and ISP control parameters (AE/AF/AWB, ISO, exposure, zoom, and effects). */
 struct NativeControlSettings {
     int32_t aeMode = ACAMERA_CONTROL_AE_MODE_ON;
     int32_t afMode = ACAMERA_CONTROL_AF_MODE_CONTINUOUS_PICTURE;
@@ -97,6 +101,7 @@ struct NativeControlSettings {
     int32_t faceDetectMode = ACAMERA_STATISTICS_FACE_DETECT_MODE_OFF;
 };
 
+/** NDK Camera2 engine managing camera discovery, capture sessions, streaming, and frame telemetry. */
 class CameraEngine {
 public:
     CameraEngine();

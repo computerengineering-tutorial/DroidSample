@@ -34,6 +34,9 @@ import com.example.droidsample.display.DisplayCapabilitiesEngine
 import com.example.droidsample.display.FoldablePostureTracker
 import com.example.droidsample.display.PipAndMultiWindowController
 
+/**
+ * Tabs available in [DisplayFoldablesScreen].
+ */
 private enum class DisplayTab(val title: String) {
     FOLDABLE_POSTURE("Foldable & Metrics"),
     DISPLAY_CAPABILITIES("Display Capabilities"),
@@ -130,6 +133,9 @@ fun DisplayFoldablesScreen(
     }
 }
 
+/**
+ * Unwraps this [Context] chain to find the hosting [Activity], or returns `null`.
+ */
 internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()

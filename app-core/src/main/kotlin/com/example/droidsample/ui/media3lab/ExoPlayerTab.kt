@@ -53,6 +53,7 @@ import com.example.droidsample.media3lab.PlaybackStateSnapshot
 import com.example.droidsample.media3lab.StreamSourceType
 import java.util.Locale
 
+/** Preset media stream entry with label, title, URI, and source type. */
 private data class SampleStreamPreset(
     val label: String,
     val title: String,
@@ -81,6 +82,7 @@ private val SAMPLE_PRESETS = listOf(
     )
 )
 
+/** Maximum video resolution preset for track selection constraints. */
 private data class ResolutionPreset(
     val label: String,
     val maxWidth: Int,
@@ -94,6 +96,7 @@ private val RESOLUTION_PRESETS = listOf(
     ResolutionPreset("480p", 854, 480)
 )
 
+/** Tab UI for configuring and controlling ExoPlayer playback and telemetry via [Media3PlaybackEngine]. */
 @Composable
 internal fun ExoPlayerTab(
     engine: Media3PlaybackEngine,
@@ -483,6 +486,7 @@ internal fun ExoPlayerTab(
     }
 }
 
+/** Two-column row displaying a playback telemetry label and value. */
 @Composable
 internal fun TelemetryRow(label: String, value: String) {
     Row(
@@ -501,6 +505,7 @@ internal fun TelemetryRow(label: String, value: String) {
     }
 }
 
+/** Returns a human-readable label for a Media3 [Player] playback state integer. */
 private fun playbackStateLabel(state: Int): String = when (state) {
     Player.STATE_IDLE -> "IDLE"
     Player.STATE_BUFFERING -> "BUFFERING"
@@ -509,6 +514,7 @@ private fun playbackStateLabel(state: Int): String = when (state) {
     else -> "UNKNOWN($state)"
 }
 
+/** Formats a duration in milliseconds as `HH:MM:SS` or `MM:SS`. */
 private fun formatDurationMs(ms: Long): String {
     val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
     val hours = totalSeconds / 3600L

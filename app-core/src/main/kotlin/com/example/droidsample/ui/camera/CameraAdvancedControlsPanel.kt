@@ -45,6 +45,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.sin
 
+/** Navigation tabs available inside [CameraAdvancedControlsDialog]. */
 private enum class AdvancedPanelSection(val label: String) {
     CAMERA2("Camera2 Lab"),
     EXIF("EXIF & Media"),
@@ -130,6 +131,7 @@ fun CameraAdvancedControlsPanel(
     }
 }
 
+/** Camera2 lab tab for inspecting camera IDs, availability/torch state, and capabilities. */
 @Composable
 private fun Camera2AdvancedLabTab() {
     val context = LocalContext.current
@@ -697,6 +699,7 @@ private fun Camera2AdvancedLabTab() {
     }
 }
 
+/** EXIF and MediaStore lab tab for inspecting metadata reports, attributes, and thumbnails. */
 @Composable
 private fun ExifAndMediaStoreLabTab() {
     val context = LocalContext.current
@@ -784,6 +787,7 @@ private fun ExifAndMediaStoreLabTab() {
     }
 }
 
+/** CameraX lab tab for testing audio VU metering, audio stream settings, shaders, and watermarks. */
 @Composable
 private fun CameraXAudioAndShaderLabTab() {
     val vuMeter = remember { AudioVuMeter() }
@@ -900,6 +904,7 @@ private fun CameraXAudioAndShaderLabTab() {
     }
 }
 
+/** Legacy Camera1 and NDK utilities lab tab for shutter-sound checks and histogram diagnostics. */
 @Composable
 private fun LegacyAndNdkLabTab() {
     var histogram by remember { mutableStateOf<FloatArray?>(null) }
@@ -970,6 +975,7 @@ private fun LegacyAndNdkLabTab() {
     }
 }
 
+/** Reusable titled card container used across the advanced camera lab tabs. */
 @Composable
 private fun LabCard(
     title: String,

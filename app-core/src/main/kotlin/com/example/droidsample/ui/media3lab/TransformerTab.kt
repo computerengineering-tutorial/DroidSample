@@ -48,6 +48,7 @@ import com.example.droidsample.media3lab.VideoEncoderCapability
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/** Target output video MIME type preset for transcoding. */
 private data class VideoMimePreset(
     val label: String,
     val mimeType: String
@@ -67,6 +68,7 @@ private val TARGET_HEIGHT_PRESETS: List<Pair<String, Int?>> = listOf(
     "360p" to 360
 )
 
+/** Tab UI for configuring and running Media3 Transformer transcoding jobs via [Media3TransformerEngine]. */
 @OptIn(UnstableApi::class)
 @Composable
 internal fun TransformerTab(

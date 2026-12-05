@@ -236,6 +236,7 @@ internal fun ProcessAndExitsTab(
     }
 }
 
+/** Card displaying details for a historical [ProcessExitRecord]. */
 @Composable
 private fun ExitRecordCard(record: ProcessExitRecord) {
     Surface(
@@ -278,6 +279,7 @@ private fun ExitRecordCard(record: ProcessExitRecord) {
     }
 }
 
+/** Card displaying details for a currently running [RunningProcessSummary]. */
 @Composable
 private fun RunningProcessCard(process: RunningProcessSummary) {
     Surface(

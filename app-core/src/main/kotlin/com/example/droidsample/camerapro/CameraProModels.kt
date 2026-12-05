@@ -34,11 +34,13 @@ data class ColorSpaceProfileInfo(
     val supportedDynamicRangeProfiles: Set<Long>
 )
 
+/** Source API from which a camera stream use case was discovered. */
 enum class StreamUseCaseSource {
     RECOMMENDED_MAP,
     SCALER_AVAILABLE_STREAM_USE_CASES
 }
 
+/** Pixel dimensions for a supported stream size. */
 data class SizeInfo(
     val width: Int,
     val height: Int

@@ -40,6 +40,9 @@ import com.example.droidsample.platform36.AppStartupDiagnostics
 import com.example.droidsample.platform36.DeviceConfigAndLocaleLab
 import com.example.droidsample.platform36.GrammaticalGender
 
+/**
+ * Interactive tab for inspecting and updating per-app locales, grammatical gender, and startup diagnostics.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LocaleAndStartInfoTab(
@@ -305,6 +308,9 @@ internal fun LocaleAndStartInfoTab(
     }
 }
 
+/**
+ * Renders an indexed [AppStartupDiagnostics] item displaying the startup reason and details.
+ */
 @Composable
 private fun StartupDiagnosticsItem(
     index: Int,
@@ -353,6 +359,9 @@ private fun StartupDiagnosticsItem(
     }
 }
 
+/**
+ * Renders a badge indicating whether a platform feature is supported.
+ */
 @Composable
 private fun SupportBadge(supported: Boolean) {
     val containerColor = if (supported) {

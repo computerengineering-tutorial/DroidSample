@@ -22,6 +22,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Reusable section card with a title, optional trailing header content, and vertical body column. */
 @Composable
 internal fun SystemProSectionCard(
     title: String,
@@ -61,6 +62,7 @@ internal fun SystemProSectionCard(
     }
 }
 
+/** Horizontal row displaying a label and corresponding value in System Pro screens. */
 @Composable
 internal fun SystemProKeyValueRow(
     label: String,
@@ -88,6 +90,7 @@ internal fun SystemProKeyValueRow(
     }
 }
 
+/** Small rounded status chip with customizable container and content colors. */
 @Composable
 internal fun SystemProStatusChip(
     text: String,
@@ -110,12 +113,14 @@ internal fun SystemProStatusChip(
     }
 }
 
+/** Formats [timestampMs] as `yyyy-MM-dd HH:mm:ss`, or `"N/A"` when non-positive. */
 internal fun formatSystemProTimestamp(timestampMs: Long): String {
     if (timestampMs <= 0L) return "N/A"
     val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
     return formatter.format(Date(timestampMs))
 }
 
+/** Formats a byte count into a human-readable KB, MB, or GB string. */
 internal fun formatSystemProBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 B"
     val kb = bytes / 1024.0

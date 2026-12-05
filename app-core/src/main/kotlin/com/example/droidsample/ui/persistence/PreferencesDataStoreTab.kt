@@ -309,6 +309,9 @@ internal fun PreferencesDataStoreTab(
     }
 }
 
+/**
+ * Displays a summary card showing the current live [AppPreferencesSnapshot].
+ */
 @Composable
 private fun SnapshotSummaryCard(snapshot: AppPreferencesSnapshot) {
     Card(

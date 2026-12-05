@@ -256,6 +256,7 @@ internal fun ExactAlarmsTab(
     }
 }
 
+/** Builds an immutable broadcast [PendingIntent] targeting this package for the given [action] and [requestCode]. */
 private fun buildAlarmBroadcastPendingIntent(
     context: Context,
     requestCode: Int,

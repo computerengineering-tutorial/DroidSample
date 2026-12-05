@@ -76,11 +76,17 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
+/**
+ * Supported serialization formats for exporting a device DNA report.
+ */
 private enum class DnaExportFormat(val label: String, val mimeType: String) {
     MARKDOWN("Markdown", "text/markdown"),
     JSON("JSON", "application/json")
 }
 
+/**
+ * Top-level screen for collecting, viewing, and exporting the device DNA profile.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeviceDnaScreen(
@@ -189,6 +195,9 @@ fun DeviceDnaScreen(
     }
 }
 
+/**
+ * Displays the collection trigger card and categorized device DNA summary sections.
+ */
 @Composable
 private fun DnaOverviewTab(
     state: DeviceDnaState,
@@ -415,6 +424,9 @@ private fun DnaOverviewTab(
     }
 }
 
+/**
+ * Action card showing current DNA collection status and controls to collect or export.
+ */
 @Composable
 private fun CollectActionCard(
     state: DeviceDnaState,
@@ -476,6 +488,9 @@ private fun CollectActionCard(
     }
 }
 
+/**
+ * Reusable card rendering a titled section with an icon and key-value rows.
+ */
 @Composable
 private fun DnaSectionCard(
     title: String,
@@ -530,6 +545,9 @@ private fun DnaSectionCard(
     }
 }
 
+/**
+ * Tab for previewing, copying, and sharing the device DNA report as Markdown or JSON.
+ */
 @Composable
 private fun DnaExportTab(
     state: DeviceDnaState,
@@ -645,4 +663,7 @@ private fun DnaExportTab(
     }
 }
 
+/**
+ * Converts a byte count into whole mebibytes.
+ */
 private fun formatMb(bytes: Long): Long = bytes / (1024L * 1024L)

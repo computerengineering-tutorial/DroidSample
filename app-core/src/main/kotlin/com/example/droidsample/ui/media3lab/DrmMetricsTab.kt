@@ -31,6 +31,7 @@ import com.example.droidsample.media3lab.MediaDrmInspector
 import com.example.droidsample.media3lab.PlaybackSessionMetricsInfo
 import java.util.UUID
 
+/** Tab UI for inspecting playback session metrics and MediaDrm scheme capabilities. */
 @Composable
 internal fun DrmMetricsTab(
     inspector: MediaDrmInspector,
@@ -129,6 +130,7 @@ internal fun DrmMetricsTab(
     }
 }
 
+/** Card displaying capability details and a reinspect action for a [DrmSchemeCapability]. */
 @Composable
 private fun DrmSchemeCard(
     capability: DrmSchemeCapability,

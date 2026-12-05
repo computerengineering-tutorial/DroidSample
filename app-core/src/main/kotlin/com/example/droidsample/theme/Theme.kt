@@ -56,6 +56,7 @@ private val LightColorScheme = lightColorScheme(
     error = ErrorLight
 )
 
+/** Material 3 theme wrapper supporting light, dark, and Android 12+ dynamic color schemes. */
 @Composable
 fun DroidSampleTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

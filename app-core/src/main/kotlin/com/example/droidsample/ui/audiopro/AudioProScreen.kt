@@ -37,6 +37,7 @@ import com.example.droidsample.audiopro.PcmSynthGenerator
 import com.example.droidsample.audiopro.SpatialAudioController
 import kotlinx.coroutines.launch
 
+/** Tabs available in [AudioProScreen], each with a display [title]. */
 private enum class AudioProTab(val title: String) {
     PCM_SYNTH("PCM Synth"),
     DYNAMICS_DSP("Dynamics DSP"),
@@ -44,6 +45,7 @@ private enum class AudioProTab(val title: String) {
     MIDI_LAB("MIDI Lab"),
 }
 
+/** Top-level Audio Pro screen hosting PCM synthesis, dynamics DSP, spatializer, and MIDI lab tabs. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioProScreen(
@@ -159,6 +161,7 @@ fun AudioProScreen(
     }
 }
 
+/** Stateful host that manages a [DynamicsProcessingEngine] lifecycle for [DynamicsProcessingTab]. */
 @RequiresApi(Build.VERSION_CODES.P)
 @Composable
 private fun DynamicsProcessingTabHost(
@@ -186,6 +189,7 @@ private fun DynamicsProcessingTabHost(
     )
 }
 
+/** Stateful host that manages a [SpatialAudioController] lifecycle for [SpatializerTab]. */
 @RequiresApi(Build.VERSION_CODES.S_V2)
 @Composable
 private fun SpatializerTabHost(

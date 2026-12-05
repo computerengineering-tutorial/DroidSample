@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.camerapro.CameraProResult
 
+/** Reusable titled card container for Camera Pro sections. */
 @Composable
 internal fun SectionCard(
     title: String,
@@ -69,6 +70,7 @@ internal fun SectionCard(
     }
 }
 
+/** Two-column row displaying a label and its corresponding value. */
 @Composable
 internal fun KeyValueRow(
     label: String,
@@ -96,6 +98,7 @@ internal fun KeyValueRow(
     }
 }
 
+/** Compact badge pill displaying a highlighted or neutral status label. */
 @Composable
 internal fun StatusBadge(
     text: String,
@@ -124,6 +127,7 @@ internal fun StatusBadge(
     }
 }
 
+/** Displays an outcome banner for a [CameraProResult], with optional permission retry action. */
 @Composable
 internal fun <T> CameraProResultBanner(
     result: CameraProResult<T>?,
@@ -210,6 +214,7 @@ internal fun <T> CameraProResultBanner(
     }
 }
 
+/** Visual styling and text payload for [CameraProResultBanner]. */
 private data class BannerStyle(
     val containerColor: androidx.compose.ui.graphics.Color,
     val contentColor: androidx.compose.ui.graphics.Color,
@@ -218,6 +223,7 @@ private data class BannerStyle(
     val detail: String
 )
 
+/** Returns a human-readable label for an [ImageFormat] constant. */
 internal fun imageFormatLabel(format: Int): String = when (format) {
     ImageFormat.PRIVATE -> "PRIVATE"
     ImageFormat.YUV_420_888 -> "YUV_420_888"
@@ -231,6 +237,7 @@ internal fun imageFormatLabel(format: Int): String = when (format) {
     else -> "FMT_$format"
 }
 
+/** Returns a human-readable label for a [CameraMetadata] tonemap mode value. */
 internal fun tonemapModeLabel(mode: Int?): String = when (mode) {
     null -> "Unset"
     CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE -> "CONTRAST_CURVE"
@@ -241,6 +248,7 @@ internal fun tonemapModeLabel(mode: Int?): String = when (mode) {
     else -> "MODE_$mode"
 }
 
+/** Returns a human-readable label for a [CameraMetadata] color correction mode value. */
 internal fun colorCorrectionModeLabel(mode: Int?): String = when (mode) {
     null -> "Unset"
     CameraMetadata.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX -> "TRANSFORM_MATRIX"
@@ -249,6 +257,7 @@ internal fun colorCorrectionModeLabel(mode: Int?): String = when (mode) {
     else -> "MODE_$mode"
 }
 
+/** Returns a human-readable label for a [CameraMetadata] hot pixel mode value. */
 internal fun hotPixelModeLabel(mode: Int?): String = when (mode) {
     null -> "Unset"
     CameraMetadata.HOT_PIXEL_MODE_OFF -> "OFF"
@@ -257,6 +266,7 @@ internal fun hotPixelModeLabel(mode: Int?): String = when (mode) {
     else -> "MODE_$mode"
 }
 
+/** Returns a human-readable label for a [CameraMetadata] lens shading mode value. */
 internal fun shadingModeLabel(mode: Int?): String = when (mode) {
     null -> "Unset"
     CameraMetadata.SHADING_MODE_OFF -> "OFF"
@@ -265,6 +275,7 @@ internal fun shadingModeLabel(mode: Int?): String = when (mode) {
     else -> "MODE_$mode"
 }
 
+/** Returns a human-readable label for a [CameraMetadata] face detection mode value. */
 internal fun faceDetectModeLabel(mode: Int?): String = when (mode) {
     null -> "Unset"
     CameraMetadata.STATISTICS_FACE_DETECT_MODE_OFF -> "OFF"

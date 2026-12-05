@@ -45,6 +45,7 @@ private val REQUIRED_TELEPHONY_PERMISSIONS = arrayOf(
     Manifest.permission.ACCESS_FINE_LOCATION
 )
 
+/** Top-level Telephony Pro screen managing permissions and hosting carrier config, SIM/APDU, eUICC, and satellite tabs. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TelephonyProScreen(

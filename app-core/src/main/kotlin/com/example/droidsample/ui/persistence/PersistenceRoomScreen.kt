@@ -34,6 +34,9 @@ import com.example.droidsample.persistence.DroidSampleDatabase
 import com.example.droidsample.persistence.TelemetryPagingRepository
 import kotlinx.coroutines.launch
 
+/**
+ * Navigation tabs for the Persistence & Room lab screen.
+ */
 private enum class PersistenceTab(
     val title: String,
     val icon: ImageVector,

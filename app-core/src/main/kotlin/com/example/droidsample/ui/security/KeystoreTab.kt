@@ -61,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Tab UI for generating, inspecting, and exercising keys in [AndroidKeystoreEngine]. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun KeystoreTab(
@@ -697,6 +698,7 @@ internal fun KeystoreTab(
     }
 }
 
+/** Two-column row displaying a key metadata label and monospace value. */
 @Composable
 private fun KeyInfoRow(label: String, value: String) {
     Row(

@@ -280,6 +280,7 @@ fun TelecomDiagnosticsCard(
     }
 }
 
+/** Compact row displaying a diagnostic [label] and [value] pair. */
 @Composable
 private fun DiagnosticRow(label: String, value: String) {
     Row(
@@ -299,6 +300,7 @@ private fun DiagnosticRow(label: String, value: String) {
     }
 }
 
+/** Displays a short-duration [Toast] with [message]. */
 private fun showToast(context: Context, message: String) {
     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 }

@@ -54,6 +54,9 @@ import com.example.droidsample.gnsspro.GnssRawMeasurementAnalyzer
 import com.example.droidsample.gnsspro.GnssStreamState
 import com.example.droidsample.gnsspro.NmeaStreamParser
 
+/**
+ * Navigation tabs within the GNSS Pro screen.
+ */
 private enum class GnssProTab(val title: String) {
     CAPABILITIES("Capabilities & Antenna"),
     NMEA("NMEA Live Stream"),
@@ -172,6 +175,9 @@ fun GnssProScreen(
     }
 }
 
+/**
+ * Prompt card explaining missing location permission with a button to request access.
+ */
 @Composable
 internal fun LocationPermissionCard(
     title: String,
@@ -217,6 +223,9 @@ internal fun LocationPermissionCard(
     }
 }
 
+/**
+ * Status badge reflecting the current [GnssStreamState] with a styled icon and label.
+ */
 @Composable
 internal fun <T> GnssStreamStateBadge(
     state: GnssStreamState<T>,
@@ -288,6 +297,9 @@ internal fun <T> GnssStreamStateBadge(
     }
 }
 
+/**
+ * Two-column row displaying a [label] on the left and its corresponding [value] on the right.
+ */
 @Composable
 internal fun KeyValueRow(
     label: String,
@@ -314,6 +326,9 @@ internal fun KeyValueRow(
     }
 }
 
+/**
+ * Tuple holding four typed values for internal UI state destructuring.
+ */
 private data class Quad<A, B, C, D>(
     val first: A,
     val second: B,
@@ -321,6 +336,9 @@ private data class Quad<A, B, C, D>(
     val fourth: D
 )
 
+/**
+ * Returns `true` if the given Android [permission] is currently granted to [context].
+ */
 private fun hasPermission(context: Context, permission: String): Boolean {
     return ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 }

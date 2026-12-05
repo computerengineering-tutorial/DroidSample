@@ -392,6 +392,7 @@ internal fun WebViewBridgeTab(
     }
 }
 
+/** Displays current WebView telemetry including Safe Browsing status. */
 @Composable
 private fun WebViewTelemetryCard(telemetry: WebViewTelemetryState) {
     val safeBrowsingLabel = when {
@@ -454,6 +455,7 @@ private fun WebViewTelemetryCard(telemetry: WebViewTelemetryState) {
     }
 }
 
+/** Renders a single [WebViewBridgeEvent] entry with a timestamp and direction badge. */
 @Composable
 private fun BridgeEventRow(event: WebViewBridgeEvent) {
     val formatter = remember { SimpleDateFormat("HH:mm:ss.SSS", Locale.US) }

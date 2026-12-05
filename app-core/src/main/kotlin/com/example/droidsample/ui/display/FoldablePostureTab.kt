@@ -259,6 +259,9 @@ internal fun FoldablePostureTab(
     }
 }
 
+/**
+ * Visualizes the current window and hinge geometry from [FoldablePostureState].
+ */
 @Composable
 private fun PostureDiagramCard(state: FoldablePostureState) {
     val outlineColor = MaterialTheme.colorScheme.primary
@@ -343,6 +346,9 @@ private fun PostureDiagramCard(state: FoldablePostureState) {
     }
 }
 
+/**
+ * Constructs a simulated [FoldablePostureState] for previewing the given [posture].
+ */
 private fun buildPreviewState(
     posture: FoldablePosture,
     metrics: WindowMetricsSnapshot?
@@ -403,6 +409,9 @@ private fun buildPreviewState(
     }
 }
 
+/**
+ * Renders a two-column key-value metric row.
+ */
 @Composable
 internal fun MetricRow(label: String, value: String) {
     Row(
@@ -423,6 +432,9 @@ internal fun MetricRow(label: String, value: String) {
     }
 }
 
+/**
+ * Compact pill badge indicating a status label with optional primary highlighting.
+ */
 @Composable
 internal fun StatusBadge(
     text: String,
@@ -449,6 +461,9 @@ internal fun StatusBadge(
     }
 }
 
+/**
+ * Informational banner card displaying an icon alongside [message].
+ */
 @Composable
 internal fun InfoBanner(message: String) {
     Card(

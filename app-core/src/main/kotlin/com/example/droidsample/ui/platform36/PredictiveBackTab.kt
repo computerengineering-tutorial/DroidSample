@@ -45,6 +45,9 @@ import com.example.droidsample.platform36.PredictiveBackStateModel
 import com.example.droidsample.platform36.PredictiveBackSwipeEdge
 import kotlin.math.roundToInt
 
+/**
+ * Interactive tab for intercepting predictive back gestures and simulating back gesture telemetry.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PredictiveBackTab(
@@ -303,6 +306,9 @@ internal fun PredictiveBackTab(
     }
 }
 
+/**
+ * Builds a [BackEventCompat] for simulated back gestures from normalized [progress] and swipe [edge].
+ */
 private fun createBackEvent(
     progress: Float,
     edge: PredictiveBackSwipeEdge
@@ -326,6 +332,9 @@ private fun createBackEvent(
     )
 }
 
+/**
+ * Renders a badge reflecting the current [PredictiveBackPhase].
+ */
 @Composable
 private fun PhaseBadge(phase: PredictiveBackPhase) {
     val (containerColor, contentColor) = when (phase) {
@@ -352,6 +361,9 @@ private fun PhaseBadge(phase: PredictiveBackPhase) {
     }
 }
 
+/**
+ * Row displaying a key-value pair for predictive back telemetry.
+ */
 @Composable
 private fun TelemetryRow(label: String, value: String) {
     Row(

@@ -60,6 +60,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Tabs hosted within [BleProScreen] for GATT client, GATT server, and BLE 5.0 advertiser demos.
+ */
 private enum class BleProTab(val title: String) {
     CLIENT("GATT Client"),
     SERVER("GATT Server"),
@@ -204,6 +207,9 @@ fun BleProScreen(
     }
 }
 
+/**
+ * Error-styled banner prompting the user to grant required Bluetooth permissions.
+ */
 @Composable
 private fun BlePermissionBanner(
     permissions: List<String>,
@@ -248,6 +254,9 @@ private fun BlePermissionBanner(
     }
 }
 
+/**
+ * Card displaying a titled list of [BleGattLogEntry] items.
+ */
 @Composable
 internal fun BleLogSection(
     title: String,
@@ -336,6 +345,9 @@ internal fun BleLogSection(
     }
 }
 
+/**
+ * Parses a UTF-8 or hexadecimal [input] string into a [ByteArray], failing on invalid hex input.
+ */
 internal fun parsePayloadInput(input: String, isHex: Boolean): Result<ByteArray> {
     if (!isHex) {
         return Result.success(input.toByteArray(Charsets.UTF_8))
@@ -357,11 +369,17 @@ internal fun parsePayloadInput(input: String, isHex: Boolean): Result<ByteArray>
     }
 }
 
+/**
+ * Formats [timestampMillis] as `HH:mm:ss.SSS` using [Locale.US].
+ */
 internal fun formatBleTimestamp(timestampMillis: Long): String {
     val formatter = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     return formatter.format(Date(timestampMillis))
 }
 
+/**
+ * Returns the runtime Bluetooth permissions required for the current Android SDK version.
+ */
 private fun requiredBlePermissions(): List<String> {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         listOf(
@@ -376,6 +394,9 @@ private fun requiredBlePermissions(): List<String> {
     }
 }
 
+/**
+ * Returns whether all [permissions] are currently granted for [context].
+ */
 private fun checkPermissionsGranted(context: android.content.Context, permissions: List<String>): Boolean {
     return permissions.all { perm ->
         ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED

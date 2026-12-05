@@ -29,6 +29,7 @@ import com.example.droidsample.media3lab.Media3PlaybackEngine
 import com.example.droidsample.media3lab.Media3TransformerEngine
 import com.example.droidsample.media3lab.MediaDrmInspector
 
+/** Navigation tabs within [Media3LabScreen]. */
 private enum class Media3LabTab(val title: String) {
     EXO_PLAYER("ExoPlayer"),
     TRANSFORMER("Transformer"),

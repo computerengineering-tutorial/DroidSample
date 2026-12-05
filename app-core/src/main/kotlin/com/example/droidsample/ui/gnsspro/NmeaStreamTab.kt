@@ -62,6 +62,9 @@ private val SAMPLE_GGA = "\$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M
 private val SAMPLE_RMC = "\$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A"
 private val SAMPLE_GSA = "\$GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5,1.3,2.1*39"
 
+/**
+ * Tab for streaming live NMEA sentences, filtering by type, and testing manual sentence checksums.
+ */
 @Composable
 internal fun NmeaStreamTab(
     parser: NmeaStreamParser,
@@ -256,6 +259,9 @@ internal fun NmeaStreamTab(
     }
 }
 
+/**
+ * Card allowing users to input an NMEA sentence, validate its checksum, and inspect parsed fields.
+ */
 @Composable
 private fun ManualNmeaTesterCard(
     input: String,
@@ -315,6 +321,9 @@ private fun ManualNmeaTesterCard(
     }
 }
 
+/**
+ * Card displaying a parsed NMEA [sentence], its checksum validity, and sentence-specific fields.
+ */
 @Composable
 private fun ParsedNmeaSentenceCard(sentence: ParsedNmeaSentence) {
     Card(
@@ -352,6 +361,9 @@ private fun ParsedNmeaSentenceCard(sentence: ParsedNmeaSentence) {
     }
 }
 
+/**
+ * Dispatches rendering of parsed GGA, RMC, or GSA payload fields present in [sentence].
+ */
 @Composable
 private fun ParsedPayloadDetails(sentence: ParsedNmeaSentence) {
     sentence.gga?.let { gga -> GgaDetails(gga) }
@@ -359,6 +371,9 @@ private fun ParsedPayloadDetails(sentence: ParsedNmeaSentence) {
     sentence.gsa?.let { gsa -> GsaDetails(gsa) }
 }
 
+/**
+ * Renders parsed NMEA GGA fix data such as UTC time, coordinates, fix quality, and altitude.
+ */
 @Composable
 private fun GgaDetails(gga: NmeaGgaData) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -379,6 +394,9 @@ private fun GgaDetails(gga: NmeaGgaData) {
     }
 }
 
+/**
+ * Renders parsed NMEA RMC minimum specific GNSS data including status, speed, and bearing.
+ */
 @Composable
 private fun RmcDetails(rmc: NmeaRmcData) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -397,6 +415,9 @@ private fun RmcDetails(rmc: NmeaRmcData) {
     }
 }
 
+/**
+ * Renders parsed NMEA GSA DOP and active satellite PRN details.
+ */
 @Composable
 private fun GsaDetails(gsa: NmeaGsaData) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -414,6 +435,9 @@ private fun GsaDetails(gsa: NmeaGsaData) {
     }
 }
 
+/**
+ * Badge indicating whether an NMEA sentence checksum [isValid].
+ */
 @Composable
 private fun ChecksumBadge(isValid: Boolean) {
     val container = if (isValid) {
@@ -451,6 +475,9 @@ private fun ChecksumBadge(isValid: Boolean) {
     }
 }
 
+/**
+ * Formats [lat] and [lon] coordinates to six decimal places, or `"--"` if either is `null`.
+ */
 private fun formatLatLon(lat: Double?, lon: Double?): String {
     if (lat == null || lon == null) return "--"
     return String.format(Locale.US, "%.6f, %.6f", lat, lon)

@@ -179,6 +179,9 @@ internal fun DisplayCapabilitiesTab(
     }
 }
 
+/**
+ * Card presenting metrics and expandable display modes for a single [DisplayInfoSnapshot].
+ */
 @Composable
 private fun DisplaySnapshotCard(snapshot: DisplayInfoSnapshot) {
     var modesExpanded by remember(snapshot.displayId) { mutableStateOf(false) }
@@ -304,12 +307,18 @@ private fun DisplaySnapshotCard(snapshot: DisplayInfoSnapshot) {
     }
 }
 
+/**
+ * Formats [HingeBounds] coordinates and dimensions into a human-readable string.
+ */
 private fun formatBounds(bounds: HingeBounds?): String {
     return bounds?.let {
         "[${it.left}, ${it.top}, ${it.right}, ${it.bottom}] (${it.widthPx} × ${it.heightPx} px)"
     } ?: "Unavailable"
 }
 
+/**
+ * Formats an epoch millisecond timestamp as `HH:mm:ss`, or `"Never"` if non-positive.
+ */
 private fun formatTimestamp(timestampMs: Long): String {
     if (timestampMs <= 0L) return "Never"
     val formatter = SimpleDateFormat("HH:mm:ss", Locale.getDefault())

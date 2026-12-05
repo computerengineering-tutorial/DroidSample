@@ -42,6 +42,7 @@ import com.example.droidsample.audiopro.LimiterConfig
 import com.example.droidsample.audiopro.MbcBandConfig
 import kotlin.math.roundToInt
 
+/** Sub-tabs representing the configurable stages of the dynamics processing pipeline. */
 private enum class DspStageTab(val label: String) {
     PRE_EQ("PreEQ"),
     MBC("MBC"),
@@ -49,6 +50,7 @@ private enum class DspStageTab(val label: String) {
     LIMITER("Limiter"),
 }
 
+/** Fallback tab displayed on devices below Android 9 where DynamicsProcessing is unsupported. */
 @Composable
 internal fun DynamicsUnsupportedTab(modifier: Modifier = Modifier) {
     Column(
@@ -82,6 +84,7 @@ internal fun DynamicsUnsupportedTab(modifier: Modifier = Modifier) {
     }
 }
 
+/** Tab for attaching, enabling, and tuning PreEQ, MBC, PostEQ, and Limiter DSP stages. */
 @RequiresApi(Build.VERSION_CODES.P)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -322,6 +325,7 @@ internal fun DynamicsProcessingTab(
     }
 }
 
+/** Card displaying gain and enable controls for an equalizer stage's [bands]. */
 @Composable
 private fun EqStageSection(
     title: String,
@@ -372,6 +376,7 @@ private fun EqStageSection(
     }
 }
 
+/** Section rendering per-band controls for the multi-band compressor stage. */
 @Composable
 private fun MbcStageSection(
     bands: List<MbcBandConfig>,
@@ -456,6 +461,7 @@ private fun MbcStageSection(
     }
 }
 
+/** Card displaying threshold, ratio, post-gain, and enable controls for the limiter stage. */
 @Composable
 private fun LimiterStageSection(
     limiter: LimiterConfig,

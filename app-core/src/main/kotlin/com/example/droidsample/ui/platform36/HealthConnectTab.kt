@@ -44,6 +44,9 @@ import com.example.droidsample.platform36.HealthConnectLab
 import com.example.droidsample.platform36.HealthConnectSdkStatus
 import kotlinx.coroutines.launch
 
+/**
+ * Interactive Health Connect tab for inspecting SDK status, requesting permissions, and reading or writing steps.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HealthConnectTab(
@@ -353,6 +356,9 @@ internal fun HealthConnectTab(
     }
 }
 
+/**
+ * Renders a status badge for the given [HealthConnectSdkStatus].
+ */
 @Composable
 private fun SdkStatusBadge(sdkStatus: HealthConnectSdkStatus) {
     val (containerColor, contentColor) = when (sdkStatus) {
@@ -378,6 +384,9 @@ private fun SdkStatusBadge(sdkStatus: HealthConnectSdkStatus) {
     }
 }
 
+/**
+ * Row displaying a metric label and value alongside an action button.
+ */
 @Composable
 private fun MetricActionRow(
     label: String,

@@ -48,6 +48,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Paging source modes selectable in the Paging Logs tab.
+ */
 private enum class PagingSourceMode(val label: String) {
     ROOM_EVENTS("Room Events"),
     SYNTHETIC_LOGS("SyntheticLogPagingSource"),

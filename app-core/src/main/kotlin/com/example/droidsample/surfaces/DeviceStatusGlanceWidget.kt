@@ -85,6 +85,9 @@ class DeviceStatusGlanceWidget : GlanceAppWidget() {
     }
 }
 
+/**
+ * Renders the Glance widget layout displaying [snapshot] telemetry and invoking [launchAction] on tap.
+ */
 @Composable
 private fun DeviceStatusWidgetContent(
     snapshot: WidgetTelemetrySnapshot,

@@ -46,6 +46,7 @@ import com.example.droidsample.graphics.HardwareBufferInspector
 import com.example.droidsample.graphics.HardwareBufferProbeResult
 import com.example.droidsample.graphics.HardwareBufferSupportEntry
 
+/** Predefined buffer dimension presets for probing `HardwareBuffer` support. */
 private enum class BufferDimensionPreset(val label: String, val width: Int, val height: Int) {
     SMALL("64 x 64", 64, 64),
     DEFAULT("256 x 256", 256, 256),
@@ -53,6 +54,7 @@ private enum class BufferDimensionPreset(val label: String, val width: Int, val 
     FHD("1920 x 1080", 1920, 1080),
 }
 
+/** Tab displaying a capability matrix of `HardwareBuffer` format and usage support. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HardwareBufferMatrixTab(
@@ -247,6 +249,7 @@ internal fun HardwareBufferMatrixTab(
     }
 }
 
+/** Table cell badge indicating whether a probed `HardwareBuffer` entry is supported. */
 @Composable
 private fun SupportCell(
     entry: HardwareBufferSupportEntry?,
@@ -291,6 +294,7 @@ private fun SupportCell(
     }
 }
 
+/** Card checking combined GPU sampled/color-output `HardwareBuffer` support on API 29+. */
 @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
 @Composable
 private fun CustomHardwareBufferCheckCard(

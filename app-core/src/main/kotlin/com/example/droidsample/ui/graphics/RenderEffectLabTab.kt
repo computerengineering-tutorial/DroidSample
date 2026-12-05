@@ -47,6 +47,7 @@ import com.example.droidsample.graphics.ColorFilterPreset
 import com.example.droidsample.graphics.RenderEffectFactory
 import java.util.Locale
 
+/** Selectable `RenderEffect` preview modes in [RenderEffectLabApi31]. */
 private enum class RenderEffectMode(val label: String) {
     NONE("Original"),
     BLUR("Blur"),
@@ -55,6 +56,7 @@ private enum class RenderEffectMode(val label: String) {
     CHAIN("Chain (Color + Blur)"),
 }
 
+/** RenderEffect lab tab gated for Android 12 (API 31) and higher. */
 @Composable
 internal fun RenderEffectLabTab(
     modifier: Modifier = Modifier,
@@ -72,6 +74,7 @@ internal fun RenderEffectLabTab(
     RenderEffectLabApi31(modifier = modifier)
 }
 
+/** Interactive `RenderEffect` configuration and preview UI for API 31+. */
 @OptIn(ExperimentalLayoutApi::class)
 @RequiresApi(Build.VERSION_CODES.S)
 @Composable

@@ -29,6 +29,9 @@ import com.example.droidsample.storagepro.SafDocumentTreeEngine
 import com.example.droidsample.storagepro.StorageVolumeAnalyzer
 import kotlinx.coroutines.launch
 
+/**
+ * Navigation tabs for the Storage Pro lab screen.
+ */
 private enum class StorageProTab(val title: String) {
     MEDIA_STORE("MediaStore CRUD"),
     SAF_TREE("SAF Document Tree"),

@@ -49,6 +49,7 @@ import com.example.droidsample.localnet.NsdDiscoveryState
 import com.example.droidsample.localnet.NsdServiceRecord
 import kotlinx.coroutines.launch
 
+/** Network Service Discovery (NSD) tab for registering and discovering local network services. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NsdTab(modifier: Modifier = Modifier) {
@@ -321,6 +322,7 @@ internal fun NsdTab(modifier: Modifier = Modifier) {
     }
 }
 
+/** Card displaying a discovered [NsdServiceRecord] with an action to resolve its host and port. */
 @Composable
 private fun NsdServiceCard(
     record: NsdServiceRecord,

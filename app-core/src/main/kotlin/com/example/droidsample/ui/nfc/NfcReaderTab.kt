@@ -98,6 +98,9 @@ fun NfcReaderTab(
     }
 }
 
+/**
+ * Card displaying NFC hardware support, adapter enablement, and reader-mode state with quick actions.
+ */
 @Composable
 private fun HardwareStatusCard(
     status: NfcHardwareStatus,
@@ -196,6 +199,9 @@ private fun HardwareStatusCard(
     }
 }
 
+/**
+ * Card providing NFC reader-mode flag configuration and enable/disable controls.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReaderModeControlsCard(
@@ -345,6 +351,9 @@ private fun ReaderModeControlsCard(
     }
 }
 
+/**
+ * Card inspecting the most recently [scannedTag] metadata and parsed NDEF records.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TagInspectorCard(
@@ -463,6 +472,9 @@ private fun TagInspectorCard(
     }
 }
 
+/**
+ * Card displaying details for a single parsed NDEF [record] at [index].
+ */
 @Composable
 internal fun ParsedNdefRecordItem(
     index: Int,
@@ -516,6 +528,9 @@ internal fun ParsedNdefRecordItem(
     }
 }
 
+/**
+ * Two-column inspector row displaying a [label] and [value], optionally in monospace font.
+ */
 @Composable
 private fun InspectorRow(
     label: String,

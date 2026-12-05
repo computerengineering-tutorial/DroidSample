@@ -38,6 +38,7 @@ import com.example.droidsample.audiopro.SynthState
 import com.example.droidsample.audiopro.SynthWaveform
 import kotlin.math.roundToInt
 
+/** Preset musical note pairing a [label] with its frequency in hertz ([freqHz]). */
 private data class QuickNote(val label: String, val freqHz: Float)
 
 private val QUICK_NOTES = listOf(
@@ -49,6 +50,7 @@ private val QUICK_NOTES = listOf(
     QuickNote("C5", 523.25f),
 )
 
+/** Tab for controlling [PcmSynthGenerator] waveforms, frequencies, notes, and live audio telemetry. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PcmSynthTab(

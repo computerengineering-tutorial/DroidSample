@@ -37,6 +37,7 @@ import com.example.droidsample.telephonypro.CarrierConfigChangeEvent
 import com.example.droidsample.telephonypro.CarrierConfigDeepInspector
 import kotlinx.coroutines.flow.catch
 
+/** Tab for auditing carrier configuration values by subscription ID and observing live config changes. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CarrierConfigAuditTab(

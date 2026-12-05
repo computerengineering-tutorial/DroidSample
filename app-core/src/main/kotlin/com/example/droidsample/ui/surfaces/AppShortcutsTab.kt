@@ -49,6 +49,9 @@ import com.example.droidsample.surfaces.PinnedShortcutSpec
 import com.example.droidsample.surfaces.ShortcutInfoSummary
 import com.example.droidsample.surfaces.ShortcutInventoryState
 
+/**
+ * Interactive tab for inspecting shortcut capabilities, pushing dynamic shortcuts, and pinning shortcuts.
+ */
 @Composable
 internal fun AppShortcutsTab(
     onShowMessage: (String) -> Unit,
@@ -191,6 +194,9 @@ internal fun AppShortcutsTab(
     }
 }
 
+/**
+ * Elevated card displaying launcher shortcut capabilities from [inventory] with a refresh action.
+ */
 @Composable
 private fun ShortcutCapabilitiesCard(
     inventory: ShortcutInventoryState,
@@ -243,6 +249,9 @@ private fun ShortcutCapabilitiesCard(
     }
 }
 
+/**
+ * Card form for configuring shortcut metadata, selecting presets, pushing dynamic shortcuts, and requesting pins.
+ */
 @Composable
 private fun ShortcutBuilderCard(
     shortcutId: String,
@@ -359,6 +368,9 @@ private fun ShortcutBuilderCard(
     }
 }
 
+/**
+ * Card listing [shortcuts] under [title] with optional launch, remove, and header actions.
+ */
 @Composable
 private fun ShortcutListSection(
     title: String,
@@ -407,6 +419,9 @@ private fun ShortcutListSection(
     }
 }
 
+/**
+ * Row displaying a [ShortcutInfoSummary] with launch and optional remove actions.
+ */
 @Composable
 private fun ShortcutRow(
     shortcut: ShortcutInfoSummary,

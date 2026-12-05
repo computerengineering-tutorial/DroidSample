@@ -77,6 +77,9 @@ import kotlin.math.roundToLong
 
 private const val MAX_NAV_MESSAGES = 50
 
+/**
+ * Tab for observing raw GNSS measurements, navigation messages, frequency bands, and location fixes.
+ */
 @Composable
 internal fun GnssMeasurementsTab(
     analyzer: GnssRawMeasurementAnalyzer,
@@ -304,6 +307,9 @@ internal fun GnssMeasurementsTab(
     }
 }
 
+/**
+ * Card providing provider selection, single-shot fix requests, and continuous location tracking controls.
+ */
 @Composable
 private fun LocationFixSectionCard(
     providers: List<String>,
@@ -468,6 +474,9 @@ private fun LocationFixSectionCard(
     }
 }
 
+/**
+ * Card displaying raw GNSS measurement stream status and a start/stop toggle button.
+ */
 @Composable
 private fun RawMeasurementsControlCard(
     measurementState: GnssStreamState<RawGnssMeasurementBatch>,
@@ -508,6 +517,9 @@ private fun RawMeasurementsControlCard(
     }
 }
 
+/**
+ * Card displaying snapshot details from the GNSS hardware [clock].
+ */
 @Composable
 private fun GnssClockCard(clock: GnssClockSnapshot) {
     Card(
@@ -545,6 +557,9 @@ private fun GnssClockCard(clock: GnssClockSnapshot) {
     }
 }
 
+/**
+ * Horizontal chip row for filtering satellite [measurements] by constellation.
+ */
 @Composable
 private fun MeasurementFilterRow(
     measurements: List<RawGnssSatelliteMeasurement>,
@@ -587,6 +602,9 @@ private fun MeasurementFilterRow(
     }
 }
 
+/**
+ * Card displaying signal strength and telemetry details for a single satellite [measurement].
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SatelliteMeasurementCard(measurement: RawGnssSatelliteMeasurement) {
@@ -674,6 +692,9 @@ private fun SatelliteMeasurementCard(measurement: RawGnssSatelliteMeasurement) {
     }
 }
 
+/**
+ * Interactive card for classifying a carrier frequency in MHz and constellation into a GNSS band.
+ */
 @Composable
 private fun FrequencyBandClassifierCard(analyzer: GnssRawMeasurementAnalyzer) {
     var freqMhzInput by rememberSaveable { mutableStateOf("1575.42") }
@@ -723,6 +744,9 @@ private fun FrequencyBandClassifierCard(analyzer: GnssRawMeasurementAnalyzer) {
     }
 }
 
+/**
+ * Card showing navigation message stream status with start/stop and clear actions.
+ */
 @Composable
 private fun NavigationMessagesControlCard(
     navigationState: GnssStreamState<NavigationMessageSnapshot>,
@@ -781,6 +805,9 @@ private fun NavigationMessagesControlCard(
     }
 }
 
+/**
+ * Card rendering a received GNSS navigation message [snapshot].
+ */
 @Composable
 private fun NavigationMessageCard(snapshot: NavigationMessageSnapshot) {
     Card(

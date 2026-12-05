@@ -32,6 +32,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
+/**
+ * Tabs available in [IdentityPasskeysScreen].
+ */
 private enum class IdentityTab(
     val title: String,
     val icon: ImageVector
@@ -103,6 +106,9 @@ fun IdentityPasskeysScreen(
     }
 }
 
+/**
+ * Displays a labeled status row with an optional highlighted value style.
+ */
 @Composable
 internal fun StatusRow(
     label: String,

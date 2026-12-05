@@ -63,6 +63,7 @@ import java.io.ByteArrayInputStream
 import java.text.DateFormat
 import java.util.Date
 
+/** Wi-Fi Direct (P2P) tab for peer discovery, group connection, and socket messaging. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WifiDirectTab(modifier: Modifier = Modifier) {
@@ -445,6 +446,7 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
     }
 }
 
+/** Card displaying a discovered [WifiP2pPeer] and a connect action. */
 @Composable
 private fun WifiP2pPeerCard(
     peer: WifiP2pPeer,
@@ -492,6 +494,7 @@ private fun WifiP2pPeerCard(
     }
 }
 
+/** Chat bubble surface displaying an incoming or outgoing [WifiP2pMessage] with its timestamp. */
 @Composable
 private fun WifiP2pMessageCard(msg: WifiP2pMessage) {
     val timeText = remember(msg.timestampMs) {

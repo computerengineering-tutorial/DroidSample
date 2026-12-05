@@ -44,6 +44,7 @@ import com.example.droidsample.camerapro.CameraProResult
 import com.example.droidsample.camerapro.ColorSpaceProfileInfo
 import com.example.droidsample.camerapro.HdrProfileInfo
 
+/** Tab UI for inspecting 10-bit HDR and color space profiles, gating on Android 13 (API 33+). */
 @Composable
 internal fun HdrAndColorSpaceTab(
     cameraId: String?,
@@ -77,6 +78,7 @@ internal fun HdrAndColorSpaceTab(
     )
 }
 
+/** API 33+ implementation of [HdrAndColorSpaceTab] using [Camera10BitHdrEngine]. */
 @OptIn(ExperimentalLayoutApi::class)
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable

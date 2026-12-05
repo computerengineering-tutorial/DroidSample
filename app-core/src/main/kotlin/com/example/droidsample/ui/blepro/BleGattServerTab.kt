@@ -51,6 +51,9 @@ import com.example.droidsample.blepro.BleServerState
 import com.example.droidsample.blepro.toHexString
 import com.example.droidsample.blepro.toPrintableUtf8
 
+/**
+ * UI representation of an incoming GATT characteristic write event from a central device.
+ */
 private data class IncomingWriteUiEvent(
     val address: String,
     val valueHex: String,
@@ -272,6 +275,9 @@ fun BleGattServerTab(
     }
 }
 
+/**
+ * Card displaying GATT server state, connected/subscribed client counts, and start/stop controls.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ServerControlCard(
@@ -349,6 +355,9 @@ private fun ServerControlCard(
     }
 }
 
+/**
+ * Renders a status badge reflecting the current [BleServerState].
+ */
 @Composable
 private fun ServerStateBadge(state: BleServerState) {
     val (label, containerColor, contentColor) = when (state) {
@@ -393,6 +402,9 @@ private fun ServerStateBadge(state: BleServerState) {
     }
 }
 
+/**
+ * Card for configuring and applying the characteristic value served to central read requests.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReadCharacteristicCard(
@@ -443,6 +455,9 @@ private fun ReadCharacteristicCard(
     }
 }
 
+/**
+ * Card for composing a UTF-8 or hex payload and broadcasting notifications to subscribed centrals.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BroadcastNotificationCard(
@@ -498,6 +513,9 @@ private fun BroadcastNotificationCard(
     }
 }
 
+/**
+ * Card displaying connection and subscription details for a connected BLE central client.
+ */
 @Composable
 private fun ConnectedCentralCard(client: BleServerClientInfo) {
     Card(

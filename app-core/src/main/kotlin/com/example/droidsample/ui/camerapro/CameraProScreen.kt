@@ -46,6 +46,7 @@ import com.example.droidsample.camerapro.CameraIspPipelineLab
 import com.example.droidsample.camerapro.CameraStreamUseCasePlanner
 import com.example.droidsample.camerapro.EglOffscreenRenderer
 
+/** Navigation tabs within [CameraProScreen]. */
 private enum class CameraProTab(val title: String) {
     HDR_AND_COLOR("10-bit HDR & Color"),
     STREAM_USE_CASES("Stream Use Cases"),
@@ -53,11 +54,13 @@ private enum class CameraProTab(val title: String) {
     EGL_OFFSCREEN("EGL14 Offscreen")
 }
 
+/** Camera selector entry pairing a camera ID with its lens facing label. */
 private data class CameraEntry(
     val id: String,
     val facingLabel: String
 )
 
+/** Top-level screen for the Camera Pro showcase covering HDR, stream use cases, ISP, and EGL14. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CameraProScreen(

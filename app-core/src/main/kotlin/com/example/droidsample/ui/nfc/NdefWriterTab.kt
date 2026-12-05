@@ -50,6 +50,9 @@ import com.example.droidsample.nfc.NdefPayloadCodec
 import com.example.droidsample.nfc.NfcHardwareStatus
 import com.example.droidsample.nfc.NfcWriteResult
 
+/**
+ * Supported NDEF record payload types in the NDEF writer form.
+ */
 private enum class NdefRecordInputType(val label: String) {
     TEXT("Text"),
     URI("URI"),
@@ -348,6 +351,9 @@ fun NdefWriterTab(
     }
 }
 
+/**
+ * Banner displaying the outcome of an NDEF tag write [result] with a dismiss action.
+ */
 @Composable
 private fun WriteResultBanner(
     result: NfcWriteResult,

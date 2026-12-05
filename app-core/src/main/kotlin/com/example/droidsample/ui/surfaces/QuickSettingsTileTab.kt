@@ -44,6 +44,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Interactive tab for previewing and controlling the Quick Settings tile service.
+ */
 @Composable
 internal fun QuickSettingsTileTab(
     onShowMessage: (String) -> Unit,
@@ -98,6 +101,9 @@ internal fun QuickSettingsTileTab(
     }
 }
 
+/**
+ * Elevated card rendering a visual preview of the Quick Settings tile from [snapshot].
+ */
 @Composable
 private fun TilePreviewCard(snapshot: QuickSettingsTileSnapshot) {
     val tileContainerColor = if (snapshot.isActive) {
@@ -190,6 +196,9 @@ private fun TilePreviewCard(snapshot: QuickSettingsTileSnapshot) {
     }
 }
 
+/**
+ * Card providing controls to toggle tile state, refresh its snapshot, request listening, or add the tile.
+ */
 @Composable
 private fun TileControlsCard(
     snapshot: QuickSettingsTileSnapshot,
@@ -270,6 +279,9 @@ private fun TileControlsCard(
     }
 }
 
+/**
+ * Maps a `StatusBarManager` add-tile [resultCode] to a human-readable status message.
+ */
 private fun describeAddTileResult(resultCode: Int): String {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         return "Add-tile result code: $resultCode"

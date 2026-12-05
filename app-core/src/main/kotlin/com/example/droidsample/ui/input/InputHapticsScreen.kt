@@ -44,6 +44,7 @@ import com.example.droidsample.input.AccessibilityDiagnostics
 import com.example.droidsample.input.AdvancedHapticsEngine
 import com.example.droidsample.input.InputDeviceControllerLab
 
+/** Tab destinations for the Input & Haptics screen. */
 private enum class InputHapticsTab(
     val title: String,
     val icon: ImageVector,
@@ -170,6 +171,7 @@ fun InputHapticsScreen(
     }
 }
 
+/** Section header displaying a title and optional subtitle. */
 @Composable
 internal fun InputSectionHeader(
     title: String,
@@ -195,6 +197,7 @@ internal fun InputSectionHeader(
     }
 }
 
+/** Horizontal row displaying a label alongside its formatted string value. */
 @Composable
 internal fun InputKeyValueRow(
     label: String,
@@ -220,6 +223,7 @@ internal fun InputKeyValueRow(
     }
 }
 
+/** Compact pill badge indicating an active or inactive status. */
 @Composable
 internal fun InputStatusPill(
     text: String,

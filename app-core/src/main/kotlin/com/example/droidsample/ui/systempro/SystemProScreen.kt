@@ -29,6 +29,7 @@ import com.example.droidsample.systempro.PowerAndThermalLab
 import com.example.droidsample.systempro.ProcessAndExitDiagnostics
 import com.example.droidsample.systempro.RichNotificationEngine
 
+/** Tab destinations for the System Pro diagnostics screen. */
 private enum class SystemProTab(val title: String) {
     PROCESS_EXITS("Process & ExitReasons"),
     POWER_THERMAL("Power & Thermal Lab"),

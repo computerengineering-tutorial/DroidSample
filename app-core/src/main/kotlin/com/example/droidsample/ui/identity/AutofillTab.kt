@@ -41,6 +41,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.identity.AutofillDiagnosticsHelper
 import com.example.droidsample.identity.AutofillStatusReport
 
+/**
+ * Tab for inspecting Autofill framework diagnostics and testing session lifecycle calls.
+ */
 @Composable
 internal fun AutofillTab(modifier: Modifier = Modifier) {
     Column(
@@ -88,6 +91,9 @@ internal fun AutofillTab(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Interactive Autofill diagnostics UI shown on API 26+ devices where Autofill is supported.
+ */
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 private fun AutofillSupportedContent() {

@@ -204,6 +204,9 @@ internal fun RoomFtsTab(
     }
 }
 
+/**
+ * Displays per-domain event counts and lets the user filter by [selectedDomain].
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DomainCountsCard(
@@ -246,6 +249,9 @@ private fun DomainCountsCard(
     }
 }
 
+/**
+ * Card form for composing and inserting single or batched Room device events.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InsertEventCard(
@@ -353,6 +359,9 @@ private fun InsertEventCard(
     }
 }
 
+/**
+ * Card for entering an FTS4 search query, showing [resultCount], and pruning older events.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchAndPruneCard(
@@ -430,6 +439,9 @@ private fun SearchAndPruneCard(
     }
 }
 
+/**
+ * Renders a summary card for a single [DeviceEventEntity] record.
+ */
 @Composable
 internal fun DeviceEventRowCard(
     event: DeviceEventEntity,
@@ -485,6 +497,9 @@ internal fun DeviceEventRowCard(
     }
 }
 
+/**
+ * Color-coded badge displaying the [Severity] level name.
+ */
 @Composable
 private fun SeverityBadge(severity: Severity) {
     val (containerColor, contentColor) = when (severity) {

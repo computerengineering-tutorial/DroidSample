@@ -45,8 +45,11 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.audiopro.SpatialAudioController
 import com.example.droidsample.audiopro.SpatializerState
 
+/** Selectable audio channel configuration pairing a display [label] with an [AudioFormat] channel [mask]. */
 private data class ChannelOption(val label: String, val mask: Int)
+/** Selectable audio encoding pairing a display [label] with an [AudioFormat] [encoding] constant. */
 private data class EncodingOption(val label: String, val encoding: Int)
+/** Selectable audio usage pairing a display [label] with an [AudioAttributes] [usage] constant. */
 private data class UsageOption(val label: String, val usage: Int)
 
 private val SAMPLE_RATES = listOf(44_100, 48_000, 96_000)
@@ -69,6 +72,7 @@ private val USAGE_OPTIONS = listOf(
     UsageOption("Game", AudioAttributes.USAGE_GAME),
 )
 
+/** Fallback tab displayed on devices below Android 12L where Spatializer is unsupported. */
 @Composable
 internal fun SpatializerUnsupportedTab(modifier: Modifier = Modifier) {
     Column(
@@ -102,6 +106,7 @@ internal fun SpatializerUnsupportedTab(modifier: Modifier = Modifier) {
     }
 }
 
+/** Tab for inspecting [SpatialAudioController] state, listener updates, and audio format spatialization probes. */
 @RequiresApi(Build.VERSION_CODES.S_V2)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -413,6 +418,7 @@ internal fun SpatializerTab(
     }
 }
 
+/** Row displaying a [label] and highlighted status [value]. */
 @Composable
 private fun StatusRow(
     label: String,

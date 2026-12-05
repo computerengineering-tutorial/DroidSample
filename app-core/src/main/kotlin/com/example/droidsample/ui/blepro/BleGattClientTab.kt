@@ -289,6 +289,9 @@ fun BleGattClientTab(
     }
 }
 
+/**
+ * Card for configuring target MAC address, auto-connect, GATT connection, and service discovery.
+ */
 @Composable
 private fun ConnectionControlCard(
     connectionState: BleConnectionState,
@@ -384,6 +387,9 @@ private fun ConnectionControlCard(
     }
 }
 
+/**
+ * Renders a status badge reflecting the current [BleConnectionState].
+ */
 @Composable
 private fun ConnectionStateBadge(state: BleConnectionState) {
     val (label, containerColor, contentColor) = when (state) {
@@ -443,6 +449,9 @@ private fun ConnectionStateBadge(state: BleConnectionState) {
     }
 }
 
+/**
+ * Card displaying link metrics and controls for requesting MTU, reading RSSI, and configuring TX/RX PHY.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LinkMetricsAndPhyCard(
@@ -614,6 +623,9 @@ private fun LinkMetricsAndPhyCard(
     }
 }
 
+/**
+ * Card displaying a discovered GATT service and its characteristics with read, write, and notify actions.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GattServiceCard(
@@ -752,6 +764,9 @@ private fun GattServiceCard(
     }
 }
 
+/**
+ * Card displaying a feed of incoming BLE characteristic notification events.
+ */
 @Composable
 private fun NotificationsFeedCard(notifications: List<BleNotificationEvent>) {
     Card(
@@ -822,6 +837,9 @@ private fun NotificationsFeedCard(notifications: List<BleNotificationEvent>) {
     }
 }
 
+/**
+ * Dialog for composing UTF-8 or hex payloads and selecting the write type for a GATT characteristic.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WriteCharacteristicDialog(

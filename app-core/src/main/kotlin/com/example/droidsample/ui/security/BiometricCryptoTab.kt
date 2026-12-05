@@ -54,6 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Tab UI for demonstrating BiometricPrompt CryptoObject authentication with Android Keystore keys. */
 @Composable
 internal fun BiometricCryptoTab(
     keystoreEngine: AndroidKeystoreEngine,
@@ -656,6 +657,7 @@ internal fun BiometricCryptoTab(
     }
 }
 
+/** Recursively unwraps [ContextWrapper] instances to find the hosting [FragmentActivity], if any. */
 private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
     is FragmentActivity -> this
     is ContextWrapper -> baseContext.findFragmentActivity()

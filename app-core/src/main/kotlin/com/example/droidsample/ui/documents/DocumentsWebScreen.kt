@@ -37,6 +37,7 @@ import com.example.droidsample.documents.PrintPipelineAdapter
 import com.example.droidsample.documents.WebViewBridgeEngine
 import java.io.File
 
+/** Tab destinations for the Documents & Web screen. */
 private enum class DocumentsTab(
     val label: String,
     val icon: ImageVector,
@@ -143,6 +144,7 @@ fun DocumentsWebScreen(
     }
 }
 
+/** Walks the [Context] hierarchy to find the hosting [Activity], or null if none exists. */
 internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()

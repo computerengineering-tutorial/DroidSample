@@ -51,6 +51,7 @@ void main() {
     gl_FragColor = vec4(0.1, 0.4, 0.7, 1.0);
 }"""
 
+/** Tab UI for configuring and running offscreen EGL14 rendering via [EglOffscreenRenderer]. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EglOffscreenTab(

@@ -49,6 +49,7 @@ import com.example.droidsample.localnet.WifiRttRangingManager
 import com.example.droidsample.localnet.WifiRttState
 import kotlinx.coroutines.launch
 
+/** Wi-Fi RTT (IEEE 802.11mc) tab gated for Android 9.0 (API 28) and higher. */
 @Composable
 internal fun WifiRttTab(modifier: Modifier = Modifier) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
@@ -71,6 +72,7 @@ internal fun WifiRttTab(modifier: Modifier = Modifier) {
     WifiRttTabApi28(modifier = modifier)
 }
 
+/** Wi-Fi RTT access point discovery and ranging UI for API 28+. */
 @OptIn(ExperimentalLayoutApi::class)
 @RequiresApi(Build.VERSION_CODES.P)
 @Composable
@@ -254,6 +256,7 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
     }
 }
 
+/** Card displaying an RTT-capable [RttAccessPoint] with its SSID, RSSI, BSSID, and frequency. */
 @Composable
 private fun RttAccessPointCard(ap: RttAccessPoint) {
     Card(
@@ -285,6 +288,7 @@ private fun RttAccessPointCard(ap: RttAccessPoint) {
     }
 }
 
+/** Card displaying a Wi-Fi [RttMeasurement] distance result. */
 @Composable
 private fun RttMeasurementCard(m: RttMeasurement) {
     Card(

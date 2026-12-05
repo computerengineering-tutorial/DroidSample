@@ -51,6 +51,7 @@ import kotlin.math.roundToInt
 
 private const val KEY_ATTESTATION_OID = "1.3.6.1.4.1.11129.2.1.17"
 
+/** Tab UI for message digests, HMAC, PBKDF2 key derivation, and X.509 key attestation inspection. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DigestAttestationTab(
@@ -396,6 +397,7 @@ internal fun DigestAttestationTab(
     }
 }
 
+/** Card displaying metadata for an X.509 certificate in a key attestation chain. */
 @Composable
 private fun AttestationCertCard(
     index: Int,
@@ -458,6 +460,7 @@ private fun AttestationCertCard(
     }
 }
 
+/** Converts this [X509Certificate] into an [AttestationCertificateInfo] summary. */
 private fun X509Certificate.toAttestationInfo(): AttestationCertificateInfo {
     return AttestationCertificateInfo(
         subjectDn = subjectX500Principal.name,
@@ -470,5 +473,6 @@ private fun X509Certificate.toAttestationInfo(): AttestationCertificateInfo {
     )
 }
 
+/** Formats this byte array as a lowercase hexadecimal string. */
 private fun ByteArray.toHexString(): String =
     joinToString(separator = "") { byte -> "%02x".format(byte) }

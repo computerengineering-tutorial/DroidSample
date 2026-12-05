@@ -22,6 +22,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Elevated card container displaying a [title], optional [subtitle], and vertical [content]. */
 @Composable
 internal fun SectionCard(
     title: String,
@@ -55,6 +56,7 @@ internal fun SectionCard(
     }
 }
 
+/** Full-width row displaying a [label] and [value], with optional [monospace] styling. */
 @Composable
 internal fun KeyValueRow(
     label: String,
@@ -82,6 +84,7 @@ internal fun KeyValueRow(
     }
 }
 
+/** Read-only assist chip displaying a boolean flag's [label] and YES/NO state. */
 @Composable
 internal fun BooleanFlagChip(
     label: String,
@@ -112,6 +115,7 @@ internal fun BooleanFlagChip(
     )
 }
 
+/** Error-colored banner surface displaying an error [message]. */
 @Composable
 internal fun ErrorBanner(
     message: String,
@@ -131,6 +135,7 @@ internal fun ErrorBanner(
     }
 }
 
+/** Secondary-container banner surface displaying an informational [message]. */
 @Composable
 internal fun InfoBanner(
     message: String,
@@ -150,11 +155,13 @@ internal fun InfoBanner(
     }
 }
 
+/** Formats epoch [timestampMs] as `HH:mm:ss.SSS` using [Locale.US]. */
 internal fun formatTimestamp(timestampMs: Long): String {
     val formatter = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     return formatter.format(Date(timestampMs))
 }
 
+/** Parses [raw] as a decimal or `0x`-prefixed hexadecimal integer, returning null if blank or invalid. */
 internal fun parseFlexibleInt(raw: String): Int? {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return null

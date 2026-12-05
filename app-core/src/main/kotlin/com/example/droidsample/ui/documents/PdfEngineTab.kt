@@ -66,6 +66,7 @@ import java.io.File
 
 private val RENDER_WIDTH_OPTIONS = listOf(600, 900, 1200)
 
+/** Returns the default sample [PdfSection] entries used to populate generated PDF documents. */
 internal fun defaultPdfSections(): List<PdfSection> = listOf(
     PdfSection(
         heading = "1. Executive Summary",

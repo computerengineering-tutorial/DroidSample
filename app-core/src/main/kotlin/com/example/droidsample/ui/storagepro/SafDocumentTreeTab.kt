@@ -403,6 +403,9 @@ fun SafDocumentTreeTab(
     }
 }
 
+/**
+ * Card displaying a [PersistedTreePermission] with browse and release actions.
+ */
 @Composable
 private fun PersistedPermissionCard(
     permission: PersistedTreePermission,
@@ -457,6 +460,9 @@ private fun PersistedPermissionCard(
     }
 }
 
+/**
+ * Card displaying a [SafDocumentNode] with directory navigation and rename, copy, move, and delete actions.
+ */
 @Composable
 private fun SafDocumentNodeCard(
     node: SafDocumentNode,
@@ -521,6 +527,9 @@ private fun SafDocumentNodeCard(
     }
 }
 
+/**
+ * Dialog for creating a new SAF file or folder with a chosen display name and MIME type.
+ */
 @Composable
 private fun CreateSafDocumentDialog(
     onDismiss: () -> Unit,
@@ -573,6 +582,9 @@ private fun CreateSafDocumentDialog(
     )
 }
 
+/**
+ * Dialog for renaming a SAF document starting from [currentName].
+ */
 @Composable
 private fun RenameSafDocumentDialog(
     currentName: String,
@@ -606,6 +618,9 @@ private fun RenameSafDocumentDialog(
     )
 }
 
+/**
+ * Dialog for selecting a target directory URI to copy or move [node].
+ */
 @Composable
 private fun CopyMoveSafDialog(
     node: SafDocumentNode,

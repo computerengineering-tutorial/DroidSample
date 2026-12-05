@@ -50,6 +50,7 @@ import com.example.droidsample.input.ConnectedInputDeviceInfo
 import com.example.droidsample.input.InputDeviceControllerLab
 import com.example.droidsample.input.InputEventSnapshot
 
+/** Filter categories for listing connected input devices. */
 private enum class DeviceFilter(val label: String) {
     ALL("All"),
     GAMEPAD("Gamepads"),
@@ -57,6 +58,7 @@ private enum class DeviceFilter(val label: String) {
     EXTERNAL("External"),
 }
 
+/** Tab for inspecting connected input devices, filtering by type, and capturing live [InputEventSnapshot]s. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun InputDevicesTab(
@@ -184,6 +186,7 @@ internal fun InputDevicesTab(
     }
 }
 
+/** Card that captures and displays the latest [InputEventSnapshot] from [InputDeviceControllerLab]. */
 @Composable
 private fun LiveEventCaptureCard(
     lab: InputDeviceControllerLab,
@@ -331,6 +334,7 @@ private fun LiveEventCaptureCard(
     }
 }
 
+/** Clickable summary card displaying key properties of a [ConnectedInputDeviceInfo]. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeviceSummaryCard(
@@ -395,6 +399,7 @@ private fun DeviceSummaryCard(
     }
 }
 
+/** Dialog showing detailed metadata for a selected [ConnectedInputDeviceInfo]. */
 @Composable
 private fun DeviceDetailDialog(
     device: ConnectedInputDeviceInfo,

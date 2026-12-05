@@ -325,6 +325,7 @@ internal fun PrintPipelineTab(
     }
 }
 
+/** Displays a status card summarizing the current [PrintJobState]. */
 @Composable
 private fun PrintJobStateCard(printState: PrintJobState) {
     val (containerColor, contentColor, icon, title, subtitle) = when (printState) {
@@ -397,6 +398,7 @@ private fun PrintJobStateCard(printState: PrintJobState) {
     }
 }
 
+/** UI styling and text attributes mapped from a [PrintJobState] for display in [PrintJobStateCard]. */
 private data class PrintStateUi(
     val containerColor: androidx.compose.ui.graphics.Color,
     val contentColor: androidx.compose.ui.graphics.Color,

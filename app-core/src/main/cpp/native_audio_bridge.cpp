@@ -12,6 +12,7 @@
 
 namespace {
 
+/** Dynamically loaded AAudio library handle and stream function pointers. */
 struct AAudioApi {
     void* handle = nullptr;
     aaudio_result_t (*createStreamBuilder)(AAudioStreamBuilder**) = nullptr;
@@ -74,6 +75,7 @@ std::mutex gAudioMutex;
 AAudioApi gApi;
 AAudioStream* gStream = nullptr;
 
+/** AAudio data callback invoked for stream frames; returns continue result. */
 aaudio_data_callback_result_t onAudioDataCallback(
         AAudioStream* /*stream*/,
         void* /*userData*/,

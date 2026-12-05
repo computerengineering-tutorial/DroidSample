@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.telephonypro.EuiccProfileManager
 import com.example.droidsample.telephonypro.EuiccStatusSnapshot
 
+/** Tab for inspecting eSIM/eUICC status and card info, or showing an API 28+ requirement banner. */
 @Composable
 internal fun EuiccManagerTab(modifier: Modifier = Modifier) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
@@ -61,6 +62,7 @@ internal fun EuiccManagerTab(modifier: Modifier = Modifier) {
     EuiccManagerApi28Content(manager = manager, modifier = modifier)
 }
 
+/** API 28+ content displaying [EuiccProfileManager] status, card-scoped snapshots, and refresh controls. */
 @OptIn(ExperimentalLayoutApi::class)
 @RequiresApi(Build.VERSION_CODES.P)
 @Composable
@@ -223,6 +225,7 @@ private fun EuiccManagerApi28Content(
     }
 }
 
+/** Card rendering the fields and any error message from an [EuiccStatusSnapshot]. */
 @Composable
 private fun EuiccSnapshotCard(
     title: String,

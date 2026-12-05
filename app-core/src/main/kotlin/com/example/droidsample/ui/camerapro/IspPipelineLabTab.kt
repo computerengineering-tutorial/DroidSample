@@ -51,6 +51,7 @@ import com.example.droidsample.camerapro.IspCapabilityReport
 import com.example.droidsample.camerapro.IspPipelineConfig
 import kotlin.math.pow
 
+/** Tab UI for inspecting ISP capabilities and running live captures via [CameraIspPipelineLab]. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun IspPipelineLabTab(
@@ -456,6 +457,7 @@ internal fun IspPipelineLabTab(
     }
 }
 
+/** Builds a 3-point tonemap gamma curve array from the given [gamma] exponent. */
 private fun buildGammaCurve(gamma: Float): FloatArray {
     val mid = 0.5f.pow(1f / gamma.coerceAtLeast(0.1f)).coerceIn(0f, 1f)
     return floatArrayOf(
@@ -465,6 +467,7 @@ private fun buildGammaCurve(gamma: Float): FloatArray {
     )
 }
 
+/** Checks camera permission and executes a live ISP capture with the given [config]. */
 @SuppressLint("MissingPermission")
 private fun runLiveIspCapture(
     context: Context,

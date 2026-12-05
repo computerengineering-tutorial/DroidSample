@@ -51,6 +51,9 @@ import com.example.droidsample.identity.CredentialResult
 import com.example.droidsample.identity.PasskeyCredentialEngine
 import kotlinx.coroutines.launch
 
+/**
+ * Tab for configuring and exercising Credential Manager passkey registration and sign-in flows.
+ */
 @Composable
 internal fun PasskeysTab(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -395,6 +398,9 @@ internal fun PasskeysTab(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Card displaying the outcome details of the most recent [CredentialResult].
+ */
 @Composable
 private fun CredentialResultCard(
     result: CredentialResult?,
@@ -528,6 +534,9 @@ private fun CredentialResultCard(
     }
 }
 
+/**
+ * Unwraps this [Context] chain to find the hosting [Activity], or returns `null`.
+ */
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()

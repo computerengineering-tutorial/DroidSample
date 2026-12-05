@@ -27,6 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
+/**
+ * Navigation tabs for the Surfaces & Widgets lab screen.
+ */
 private enum class SurfacesTab(val title: String) {
     GLANCE_WIDGET("Glance Widget"),
     QUICK_SETTINGS("Quick Settings"),

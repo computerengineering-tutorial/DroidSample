@@ -48,6 +48,9 @@ import com.example.droidsample.surfaces.DomainVerificationEntry
 import com.example.droidsample.surfaces.DomainVerificationReport
 import com.example.droidsample.surfaces.ShareSheetAndDeepLinkBuilder
 
+/**
+ * Interactive tab for composing Android ShareSheets, inspecting App Links verification, and testing deep links.
+ */
 @Composable
 internal fun ShareSheetAndLinksTab(
     onShowMessage: (String) -> Unit,
@@ -163,6 +166,9 @@ internal fun ShareSheetAndLinksTab(
     }
 }
 
+/**
+ * Card form for configuring ShareSheet title, subject, text, custom actions, and initial intent options.
+ */
 @Composable
 private fun ShareSheetComposerCard(
     chooserTitle: String,
@@ -293,6 +299,9 @@ private fun ShareSheetComposerCard(
     }
 }
 
+/**
+ * Card displaying [DomainVerificationReport] status entries with refresh and App Links settings actions.
+ */
 @Composable
 private fun DomainVerificationCard(
     report: DomainVerificationReport,
@@ -379,6 +388,9 @@ private fun DomainVerificationCard(
     }
 }
 
+/**
+ * Row displaying a [DomainVerificationEntry] host and its verification state badge.
+ */
 @Composable
 private fun DomainEntryRow(entry: DomainVerificationEntry) {
     val (badgeColor, textColor) = when (entry.state) {
@@ -415,6 +427,9 @@ private fun DomainEntryRow(entry: DomainVerificationEntry) {
     }
 }
 
+/**
+ * Pill badge displaying [label] with container styling determined by [highlighted].
+ */
 @Composable
 private fun StatusBadge(
     label: String,
@@ -441,6 +456,9 @@ private fun StatusBadge(
     }
 }
 
+/**
+ * Card for editing and launching a deep-link [route] to test app routing.
+ */
 @Composable
 private fun DeepLinkTesterCard(
     route: String,

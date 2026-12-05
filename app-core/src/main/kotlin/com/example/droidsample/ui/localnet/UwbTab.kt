@@ -55,11 +55,13 @@ import com.example.droidsample.localnet.UwbRangingResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/** Ultra-Wideband (UWB) ranging role options selectable in [UwbTab]. */
 private enum class UwbRole(val label: String) {
     CONTROLLER("Controller"),
     CONTROLEE("Controlee")
 }
 
+/** Ultra-Wideband (UWB) tab for checking capabilities and running controller/controlee ranging. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun UwbTab(modifier: Modifier = Modifier) {
@@ -410,6 +412,7 @@ internal fun UwbTab(modifier: Modifier = Modifier) {
     }
 }
 
+/** Parses a hex address string (ignoring `:`, `-`, and spaces) into bytes, or `null` if invalid. */
 private fun parseHexAddress(input: String): ByteArray? {
     val cleaned = input.trim().replace(":", "").replace("-", "").replace(" ", "")
     if (cleaned.isEmpty() || cleaned.length % 2 != 0) return null

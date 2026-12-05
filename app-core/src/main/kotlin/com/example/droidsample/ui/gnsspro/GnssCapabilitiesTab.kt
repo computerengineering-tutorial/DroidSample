@@ -51,6 +51,9 @@ import com.example.droidsample.gnsspro.GnssHardwareCapabilities
 import com.example.droidsample.gnsspro.GnssSignalTypeSummary
 import java.util.Locale
 
+/**
+ * Tab displaying GNSS hardware capabilities, supported signal types, and antenna metadata.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GnssCapabilitiesTab(
@@ -211,6 +214,9 @@ internal fun GnssCapabilitiesTab(
     }
 }
 
+/**
+ * Card summarizing GNSS hardware availability, model name, hardware year, and Android API level.
+ */
 @Composable
 private fun HardwareOverviewCard(capabilities: GnssHardwareCapabilities) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -243,6 +249,9 @@ private fun HardwareOverviewCard(capabilities: GnssHardwareCapabilities) {
     }
 }
 
+/**
+ * Card displaying boolean GNSS hardware capability flags reported by [capabilities].
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CapabilityFlagsCard(capabilities: GnssHardwareCapabilities) {
@@ -300,6 +309,9 @@ private fun CapabilityFlagsCard(capabilities: GnssHardwareCapabilities) {
     }
 }
 
+/**
+ * Header card with constellation filter controls for supported GNSS [signalTypes].
+ */
 @Composable
 private fun SignalTypesHeaderCard(
     signalTypes: List<GnssSignalTypeSummary>,
@@ -360,6 +372,9 @@ private fun SignalTypesHeaderCard(
     }
 }
 
+/**
+ * Card displaying a single GNSS [signal] constellation, code type, and carrier frequency in MHz.
+ */
 @Composable
 private fun SignalTypeRowCard(signal: GnssSignalTypeSummary) {
     val mhz = signal.carrierFrequencyHz / 1_000_000.0
@@ -398,6 +413,9 @@ private fun SignalTypeRowCard(signal: GnssSignalTypeSummary) {
     }
 }
 
+/**
+ * Card displaying carrier frequency and phase center offset details for a GNSS [antenna].
+ */
 @Composable
 private fun AntennaSummaryCard(antenna: AntennaSummary) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -468,6 +486,9 @@ private fun AntennaSummaryCard(antenna: AntennaSummary) {
     }
 }
 
+/**
+ * Error card displaying a failure [title], [message], and retry action.
+ */
 @Composable
 private fun ErrorCard(
     title: String,

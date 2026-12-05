@@ -239,6 +239,9 @@ fun StorageVolumesTab(
     }
 }
 
+/**
+ * Card displaying capacity usage and details for a [StorageVolumeReport].
+ */
 @Composable
 private fun StorageVolumeCard(volume: StorageVolumeReport) {
     val context = LocalContext.current
@@ -327,6 +330,9 @@ private fun StorageVolumeCard(volume: StorageVolumeReport) {
     }
 }
 
+/**
+ * Card displaying a labeled storage usage progress bar and [StatFsSnapshot] metrics.
+ */
 @Composable
 private fun StatFsCard(
     title: String,
@@ -354,6 +360,9 @@ private fun StatFsCard(
     }
 }
 
+/**
+ * Renders formatted path, total, and available size rows for [snapshot].
+ */
 @Composable
 private fun StatFsMetricsRows(snapshot: StatFsSnapshot) {
     val context = LocalContext.current

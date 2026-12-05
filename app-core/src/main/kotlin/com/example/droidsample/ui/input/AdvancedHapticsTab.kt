@@ -61,6 +61,7 @@ import com.example.droidsample.input.HapticPrimitive
 import com.example.droidsample.input.VibratorCapabilityReport
 import kotlin.math.roundToInt
 
+/** Interactive haptics tab for inspecting vibrator capabilities and playing preset, predefined, one-shot, waveform, and composed effects. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AdvancedHapticsTab(
@@ -225,6 +226,7 @@ internal fun AdvancedHapticsTab(
     }
 }
 
+/** Card displaying hardware vibrator capabilities from [VibratorCapabilityReport] with refresh and stop actions. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CapabilitiesCard(
@@ -306,6 +308,7 @@ private fun CapabilitiesCard(
     }
 }
 
+/** Banner displaying the outcome of a [HapticPlaybackResult]. */
 @Composable
 private fun PlaybackResultBanner(result: HapticPlaybackResult) {
     val (title, detail, containerColor, contentColor) = when (result) {
@@ -350,6 +353,7 @@ private fun PlaybackResultBanner(result: HapticPlaybackResult) {
     }
 }
 
+/** Card displaying a [HapticPatternPreset] summary and a trigger to play it. */
 @Composable
 private fun PresetRowCard(
     preset: HapticPatternPreset,
@@ -396,6 +400,7 @@ private fun PresetRowCard(
     }
 }
 
+/** Card for triggering predefined system haptic effects with an optional one-shot fallback toggle. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PredefinedEffectsCard(
@@ -434,6 +439,7 @@ private fun PredefinedEffectsCard(
     }
 }
 
+/** Card for configuring duration and amplitude of a one-shot vibration effect and playing it. */
 @Composable
 private fun OneShotBuilderCard(
     durationMs: Float,
@@ -498,6 +504,7 @@ private fun OneShotBuilderCard(
     }
 }
 
+/** Card for building and playing or stopping custom waveform vibration patterns from CSV timings, amplitudes, and repeat index. */
 @Composable
 private fun WaveformBuilderCard(
     timingsInput: String,
@@ -567,6 +574,7 @@ private fun WaveformBuilderCard(
     }
 }
 
+/** Card for assembling and playing primitive haptic composition steps with configurable scale, delay, and fallback. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CompositionBuilderCard(
@@ -708,14 +716,17 @@ private fun CompositionBuilderCard(
     }
 }
 
+/** Parses a comma-separated string into a list of [Long] values, ignoring non-numeric entries. */
 private fun parseLongCsv(input: String): List<Long> =
     input.split(',')
         .mapNotNull { it.trim().toLongOrNull() }
 
+/** Parses a comma-separated string into a list of [Int] values, ignoring non-numeric entries. */
 private fun parseIntCsv(input: String): List<Int> =
     input.split(',')
         .mapNotNull { it.trim().toIntOrNull() }
 
+/** Simple four-element tuple used to group banner UI state values. */
 private data class Quad<A, B, C, D>(
     val first: A,
     val second: B,
