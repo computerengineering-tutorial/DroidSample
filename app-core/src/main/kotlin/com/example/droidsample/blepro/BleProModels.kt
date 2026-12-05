@@ -389,6 +389,7 @@ data class BleAdvertisingCapabilities(
     val isLeCodedPhySupported: Boolean = false,
     val isPeriodicAdvertisingSupported: Boolean = false,
     val maxAdvertisingDataLength: Int = 31,
+    val adapterModernSummary: String = "",
 )
 
 /**

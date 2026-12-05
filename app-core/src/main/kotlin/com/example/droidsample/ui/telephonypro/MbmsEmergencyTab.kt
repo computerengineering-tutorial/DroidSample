@@ -29,6 +29,7 @@ import com.example.droidsample.telephonypro.EmergencyNumberInspectionResult
 import com.example.droidsample.telephonypro.MbmsAndEmergencyLab
 import com.example.droidsample.telephonypro.MbmsConfigSnapshot
 import com.example.droidsample.telephonypro.MbmsDownloadRequestPreview
+import com.example.droidsample.telephonypro.MbmsGroupCallSnapshot
 
 /**
  * Tab for inspecting [android.telephony.emergency.EmergencyNumber] lists (API 29+) and
@@ -43,6 +44,7 @@ internal fun MbmsEmergencyTab(
 ) {
     var emergencyResult by remember { mutableStateOf<EmergencyNumberInspectionResult?>(null) }
     var mbmsSnapshot by remember { mutableStateOf<MbmsConfigSnapshot?>(null) }
+    var groupCallSnapshot by remember { mutableStateOf<MbmsGroupCallSnapshot?>(null) }
     var sourceUriInput by rememberSaveable { mutableStateOf("https://example.com/mbms/content.bin") }
     var destUriInput by rememberSaveable { mutableStateOf("file:///data/local/tmp/mbms_out.bin") }
     var requestPreview by remember { mutableStateOf<MbmsDownloadRequestPreview?>(null) }
@@ -53,6 +55,9 @@ internal fun MbmsEmergencyTab(
         }
         if (mbmsSnapshot == null) {
             mbmsSnapshot = lab.inspectMbmsCapabilities()
+        }
+        if (groupCallSnapshot == null) {
+            groupCallSnapshot = lab.inspectMbmsGroupCallAndDownloadListeners()
         }
     }
 
@@ -138,6 +143,29 @@ internal fun MbmsEmergencyTab(
                         BooleanFlagChip("Round-Trip Verified", preview.roundTripVerified)
                         KeyValueRow("Subscription ID", preview.subscriptionId.toString(), monospace = true)
                         KeyValueRow("Serialized Size", "${preview.serializedByteCount} bytes", monospace = true)
+                    }
+                }
+            }
+        }
+
+        item {
+            SectionCard(
+                title = "MBMS GroupCall & Download Listeners",
+                subtitle = "MbmsGroupCallSession (API 29+), GroupCallCallback & FileServiceInfo"
+            ) {
+                OutlinedButton(
+                    onClick = { groupCallSnapshot = lab.inspectMbmsGroupCallAndDownloadListeners() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Probe GroupCall & Download Listeners")
+                }
+                groupCallSnapshot?.let { gc ->
+                    BooleanFlagChip("API 29+ Supported", gc.isApi29Supported)
+                    KeyValueRow("GroupCall Session", gc.groupCallSessionStatus)
+                    KeyValueRow("Download Listeners", gc.downloadListenerStatus)
+                    KeyValueRow("FileServiceInfo", gc.fileServiceInfoSummary)
+                    gc.groupCallCallbackEvents.forEachIndexed { index, event ->
+                        KeyValueRow("Event #${index + 1}", event, monospace = true)
                     }
                 }
             }

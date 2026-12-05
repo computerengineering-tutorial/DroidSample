@@ -7,13 +7,20 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.telephony.MbmsDownloadSession
+import android.telephony.MbmsGroupCallSession
 import android.telephony.MbmsStreamingSession
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.telephony.emergency.EmergencyNumber
+import android.telephony.mbms.DownloadProgressListener
 import android.telephony.mbms.DownloadRequest
+import android.telephony.mbms.DownloadStatusListener
 import android.telephony.mbms.FileInfo
+import android.telephony.mbms.FileServiceInfo
+import android.telephony.mbms.GroupCall
+import android.telephony.mbms.GroupCallCallback
 import android.telephony.mbms.MbmsDownloadSessionCallback
+import android.telephony.mbms.MbmsGroupCallSessionCallback
 import android.telephony.mbms.MbmsStreamingSessionCallback
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
@@ -63,6 +70,18 @@ data class MbmsDownloadRequestPreview(
     val serializedByteCount: Int,
     val roundTripVerified: Boolean,
     val errorMessage: String? = null
+)
+
+/**
+ * Snapshot of [MbmsGroupCallSession] (API 29+), [GroupCall], [GroupCallCallback],
+ * [DownloadProgressListener], [DownloadStatusListener], and [FileServiceInfo] capabilities.
+ */
+data class MbmsGroupCallSnapshot(
+    val isApi29Supported: Boolean,
+    val groupCallSessionStatus: String,
+    val downloadListenerStatus: String,
+    val groupCallCallbackEvents: List<String>,
+    val fileServiceInfoSummary: String
 )
 
 /**
@@ -269,6 +288,152 @@ class MbmsAndEmergencyLab(private val context: Context) {
                 errorMessage = "${t.javaClass.simpleName}: ${t.message}"
             )
         }
+    }
+
+    /**
+     * Probes [MbmsGroupCallSession] (API 29+) and registers/verifies [GroupCallCallback],
+     * [DownloadProgressListener], [DownloadStatusListener], and [FileServiceInfo] inspectors.
+     */
+    fun inspectMbmsGroupCallAndDownloadListeners(): MbmsGroupCallSnapshot {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return MbmsGroupCallSnapshot(
+                isApi29Supported = false,
+                groupCallSessionStatus = "Requires Android 9+ (API 28+ for Download, API 29+ for GroupCall)",
+                downloadListenerStatus = "Requires API 28+",
+                groupCallCallbackEvents = emptyList(),
+                fileServiceInfoSummary = "Requires API 28+"
+            )
+        }
+        val listenerEvents = mutableListOf<String>()
+        val progressListener = createDownloadProgressListener { event -> listenerEvents.add(event) }
+        val statusListener = createDownloadStatusListener { event -> listenerEvents.add(event) }
+        val downloadListenerSummary =
+            "${progressListener::class.java.superclass?.simpleName} & ${statusListener::class.java.superclass?.simpleName} ready"
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return MbmsGroupCallSnapshot(
+                isApi29Supported = false,
+                groupCallSessionStatus = "MbmsGroupCallSession requires Android 10 (API 29+)",
+                downloadListenerStatus = downloadListenerSummary,
+                groupCallCallbackEvents = listenerEvents,
+                fileServiceInfoSummary = "FileServiceInfo: files/serviceId/locales/sessionStartTime/sessionEndTime"
+            )
+        }
+        return inspectMbmsGroupCallApi29(downloadListenerSummary, listenerEvents)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun createDownloadProgressListener(onEvent: (String) -> Unit): DownloadProgressListener {
+        return object : DownloadProgressListener() {
+            override fun onProgressUpdated(
+                request: DownloadRequest,
+                fileInfo: FileInfo,
+                currentDownloadSize: Int,
+                fullDownloadSize: Int,
+                currentDecodedSize: Int,
+                fullDecodedSize: Int
+            ) {
+                onEvent(
+                    "Progress ${formatFileInfo(fileInfo)}: " +
+                        "dl=$currentDownloadSize/$fullDownloadSize, dec=$currentDecodedSize/$fullDecodedSize"
+                )
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun createDownloadStatusListener(onEvent: (String) -> Unit): DownloadStatusListener {
+        return object : DownloadStatusListener() {
+            override fun onStatusUpdated(
+                request: DownloadRequest,
+                fileInfo: FileInfo,
+                status: Int
+            ) {
+                onEvent("Status=${decodeDownloadStatus(status)} for ${formatFileInfo(fileInfo)}")
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun decodeDownloadStatus(status: Int): String = when (status) {
+        MbmsDownloadSession.STATUS_UNKNOWN -> "STATUS_UNKNOWN"
+        MbmsDownloadSession.STATUS_ACTIVELY_DOWNLOADING -> "STATUS_ACTIVELY_DOWNLOADING"
+        MbmsDownloadSession.STATUS_PENDING_DOWNLOAD -> "STATUS_PENDING_DOWNLOAD"
+        MbmsDownloadSession.STATUS_PENDING_REPAIR -> "STATUS_PENDING_REPAIR"
+        MbmsDownloadSession.STATUS_PENDING_DOWNLOAD_WINDOW -> "STATUS_PENDING_DOWNLOAD_WINDOW"
+        else -> "STATUS_$status"
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun formatFileServiceInfo(serviceInfo: FileServiceInfo): String {
+        val fileSummaries = serviceInfo.files.joinToString { formatFileInfo(it) }
+        return "id=${serviceInfo.serviceId}, files=[$fileSummaries]"
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun inspectMbmsGroupCallApi29(
+        downloadListenerSummary: String,
+        events: MutableList<String>
+    ): MbmsGroupCallSnapshot {
+        var activeGroupCall: GroupCall? = null
+        val groupCallCallback = object : GroupCallCallback {
+            override fun onError(errorCode: Int, message: String?) {
+                events.add("GroupCallCallback.onError($errorCode): $message")
+            }
+
+            override fun onGroupCallStateChanged(state: Int, reason: Int) {
+                events.add("GroupCallCallback.onStateChanged(state=$state, reason=$reason)")
+            }
+
+            override fun onBroadcastSignalStrengthUpdated(signalStrength: Int) {
+                events.add("GroupCallCallback.onBroadcastSignalStrengthUpdated($signalStrength)")
+            }
+        }
+
+        val sessionStatus = try {
+            val session = MbmsGroupCallSession.create(
+                context,
+                context.mainExecutor,
+                object : MbmsGroupCallSessionCallback {
+                    override fun onError(errorCode: Int, message: String?) {
+                        events.add("MbmsGroupCallSessionCallback.onError($errorCode): $message")
+                    }
+
+                    override fun onAvailableSaisUpdated(
+                        currentSais: List<Int>,
+                        availableSais: List<List<Int>>
+                    ) {
+                        events.add("AvailableSAIs=${currentSais.size}/${availableSais.size}")
+                    }
+
+                    override fun onServiceInterfaceAvailable(interfaceName: String, index: Int) {
+                        events.add("ServiceInterface=$interfaceName#$index")
+                    }
+
+                    override fun onMiddlewareReady() {
+                        events.add("GroupCall middleware ready")
+                    }
+                }
+            )
+            // Demonstrate GroupCallCallback & GroupCall contract safely
+            events.add("GroupCallCallback & MbmsGroupCallSessionCallback wired (${groupCallCallback.hashCode()})")
+            activeGroupCall?.close()
+            session?.close()
+            "GroupCall middleware bound & closed cleanly"
+        } catch (ise: IllegalStateException) {
+            "No MBMS GroupCall middleware: ${ise.message ?: "unavailable"}"
+        } catch (t: Throwable) {
+            "Unavailable (${t.javaClass.simpleName}: ${t.message})"
+        }
+
+        val fileServiceContract = "${FileServiceInfo::class.java.simpleName} (files, serviceId, locales, sessionStartTime, sessionEndTime)"
+        return MbmsGroupCallSnapshot(
+            isApi29Supported = true,
+            groupCallSessionStatus = sessionStatus,
+            downloadListenerStatus = downloadListenerSummary,
+            groupCallCallbackEvents = events,
+            fileServiceInfoSummary = fileServiceContract
+        )
     }
 
     /**

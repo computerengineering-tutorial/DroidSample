@@ -4,31 +4,44 @@ import android.content.Context
 import android.net.CaptivePortal
 import android.net.ConnectivityManager
 import android.net.DnsResolver
+import android.net.InetAddresses
+import android.net.IpConfiguration
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.ProxyInfo
+import android.net.StaticIpConfiguration
 import android.net.Uri
+import android.net.http.BidirectionalStream
 import android.net.http.ConnectionMigrationOptions
 import android.net.http.DnsOptions
 import android.net.http.HeaderBlock
 import android.net.http.HttpEngine
 import android.net.http.HttpException
 import android.net.http.QuicOptions
+import android.net.http.UploadDataProvider
+import android.net.http.UploadDataSink
 import android.net.http.UrlRequest
 import android.net.http.UrlResponseInfo
+import android.net.http.X509TrustManagerExtensions
+import android.net.wifi.BlockingOption
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.ext.SdkExtensions
 import androidx.annotation.RequiresApi
+import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URL
 import java.nio.ByteBuffer
+import java.security.KeyStore
 import java.time.Duration
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 /**
  * DNS record types supported by [HttpDnsDiagnosticsLab.queryDnsAsync].
@@ -67,7 +80,71 @@ data class HttpEngineProbeResult(
     val negotiatedProtocol: String = "",
     val wasCached: Boolean = false,
     val receivedByteCount: Long = 0L,
+    val requestStatusCode: Int = -1,
+    val requestDone: Boolean = false,
+    val uploadBytesSent: Long = 0L,
     val responseHeaders: Map<String, List<String>> = emptyMap(),
+    val error: String? = null
+)
+
+/**
+ * Result of a [BidirectionalStream] probe via [HttpEngine.newBidirectionalStreamBuilder] (API 34+).
+ */
+data class BidirectionalStreamProbeResult(
+    val url: String,
+    val statusCode: Int = 0,
+    val negotiatedProtocol: String = "",
+    val receivedByteCount: Long = 0L,
+    val trailersCount: Int = 0,
+    val streamDone: Boolean = false,
+    val error: String? = null
+)
+
+/**
+ * Diagnostic snapshot of [X509TrustManagerExtensions] checks.
+ */
+data class TrustManagerDiagResult(
+    val trustManagerFound: Boolean = false,
+    val acceptedIssuersCount: Int = 0,
+    val sameTrustConfigForSubdomain: Boolean = false,
+    val userAddedIssuersCount: Int = 0,
+    val detail: String = ""
+)
+
+/**
+ * Diagnostic result of parsing an IP string via [InetAddresses] (API 29+).
+ */
+data class InetAddressDiagResult(
+    val input: String,
+    val isSupportedApi: Boolean,
+    val isNumericAddress: Boolean = false,
+    val canonicalHostAddress: String = "",
+    val bitWidth: Int = 0,
+    val isLoopback: Boolean = false,
+    val isSiteLocal: Boolean = false,
+    val isLinkLocal: Boolean = false,
+    val error: String? = null
+)
+
+/**
+ * Diagnostic result of building [IpConfiguration] (API 33+) and [BlockingOption] (API 35+).
+ */
+data class IpAndBlockingDiagResult(
+    val ipConfigSupported: Boolean = false,
+    val ipConfigSummary: String = "",
+    val blockingOptionSupported: Boolean = false,
+    val blockingOptionSummary: String = "",
+    val error: String? = null
+)
+
+/**
+ * Result of binding/resolving via [Network.getAllByName], [Network.getSocketFactory], and [Network.openConnection].
+ */
+data class NetworkBoundProbeResult(
+    val host: String,
+    val resolvedAddresses: List<String> = emptyList(),
+    val socketFactoryName: String = "",
+    val httpResponseCode: Int = 0,
     val error: String? = null
 )
 
@@ -92,6 +169,7 @@ data class ProxyAndSocketDiagnostics(
     val systemDefaultProxySummary: String = "",
     val hasCaptivePortalCapability: Boolean = false,
     val captivePortalApiNote: String = "",
+    val linkPropertiesSummary: String = "",
     val bindSocketTarget: String = "",
     val bindSocketSucceeded: Boolean = false,
     val bindSocketDetail: String = ""
@@ -112,6 +190,7 @@ class HttpDnsDiagnosticsLab(context: Context) {
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
     private var activeHttpEngine: HttpEngine? = null
+    private var activeUrlRequest: UrlRequest? = null
 
     /**
      * Checks whether `android.net.http.HttpEngine` is available on the current device
@@ -231,14 +310,17 @@ class HttpDnsDiagnosticsLab(context: Context) {
     }
 
     /**
-     * Executes an HTTP GET probe using [HttpEngine.newUrlRequestBuilder] and captures
-     * status, negotiated protocol, and response [HeaderBlock] entries (API 34+).
+     * Executes an HTTP GET or POST (with [UploadDataProvider]/[UploadDataSink]) probe using
+     * [HttpEngine.newUrlRequestBuilder] and captures status, [UrlRequest.getStatus],
+     * negotiated protocol, and response [HeaderBlock] entries (API 34+).
      *
      * @param url Target HTTPS URL to probe.
+     * @param uploadPayload Optional body string; when non-blank, sends a POST via [UploadDataProvider].
      * @param onComplete Callback invoked on the main thread with [HttpEngineProbeResult].
      */
     fun runHttpEngineProbe(
         url: String = "https://www.google.com/generate_204",
+        uploadPayload: String? = null,
         onComplete: (HttpEngineProbeResult) -> Unit
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -250,12 +332,29 @@ class HttpDnsDiagnosticsLab(context: Context) {
             )
             return
         }
-        runHttpEngineProbeApi34(url, onComplete)
+        runHttpEngineProbeApi34(url, uploadPayload, onComplete)
+    }
+
+    /**
+     * Cancels any in-flight [UrlRequest] if it is not yet done (API 34+).
+     *
+     * @return `true` if an active request was canceled, `false` otherwise.
+     */
+    fun cancelActiveUrlRequest(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        val req = activeUrlRequest ?: return false
+        return if (!req.isDone) {
+            req.cancel()
+            true
+        } else {
+            false
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun runHttpEngineProbeApi34(
         url: String,
+        uploadPayload: String?,
         onComplete: (HttpEngineProbeResult) -> Unit
     ) {
         try {
@@ -264,6 +363,9 @@ class HttpDnsDiagnosticsLab(context: Context) {
                 .setEnableHttp2(true)
                 .build()
                 .also { activeHttpEngine = it }
+
+            val uploadBytes = uploadPayload?.takeIf { it.isNotBlank() }?.toByteArray(Charsets.UTF_8)
+            var lastStatusCode = -1
 
             val activeNet = connectivityManager?.activeNetwork
             val reqBuilder = engine.newUrlRequestBuilder(
@@ -300,6 +402,9 @@ class HttpDnsDiagnosticsLab(context: Context) {
                             negotiatedProtocol = info.negotiatedProtocol,
                             wasCached = info.wasCached(),
                             receivedByteCount = info.receivedByteCount,
+                            requestStatusCode = lastStatusCode,
+                            requestDone = request.isDone,
+                            uploadBytesSent = uploadBytes?.size?.toLong() ?: 0L,
                             responseHeaders = headerBlock.asMap
                         )
                         mainHandler.post { onComplete(result) }
@@ -315,6 +420,8 @@ class HttpDnsDiagnosticsLab(context: Context) {
                                 HttpEngineProbeResult(
                                     url = url,
                                     statusCode = info?.httpStatusCode ?: 0,
+                                    requestStatusCode = lastStatusCode,
+                                    requestDone = request.isDone,
                                     error = error.message ?: "HttpException"
                                 )
                             )
@@ -323,20 +430,202 @@ class HttpDnsDiagnosticsLab(context: Context) {
 
                     override fun onCanceled(request: UrlRequest, info: UrlResponseInfo?) {
                         mainHandler.post {
-                            onComplete(HttpEngineProbeResult(url = url, error = "Request canceled"))
+                            onComplete(
+                                HttpEngineProbeResult(
+                                    url = url,
+                                    requestStatusCode = lastStatusCode,
+                                    requestDone = request.isDone,
+                                    error = "Request canceled"
+                                )
+                            )
                         }
                     }
                 }
-            ).setHttpMethod("GET")
-                .setCacheDisabled(true)
+            ).setCacheDisabled(true)
                 .addHeader("X-DroidSample-Probe", "HttpEngine")
+
+            if (uploadBytes != null) {
+                reqBuilder.setHttpMethod("POST")
+                    .addHeader("Content-Type", "text/plain; charset=utf-8")
+                    .setUploadDataProvider(ByteArrayUploadDataProvider(uploadBytes), ioExecutor)
+            } else {
+                reqBuilder.setHttpMethod("GET")
+            }
 
             if (activeNet != null) {
                 reqBuilder.bindToNetwork(activeNet)
             }
-            reqBuilder.build().start()
+            val request = reqBuilder.build().also { activeUrlRequest = it }
+            request.getStatus { status -> lastStatusCode = status }
+            request.start()
         } catch (t: Throwable) {
             onComplete(HttpEngineProbeResult(url = url, error = "${t::class.simpleName}: ${t.message}"))
+        }
+    }
+
+    /**
+     * Executes an HTTP/2 or HTTP/3 [BidirectionalStream] probe using [HttpEngine.newBidirectionalStreamBuilder]
+     * (API 34+).
+     *
+     * @param url Target HTTPS URL to stream.
+     * @param onComplete Callback invoked on the main thread with [BidirectionalStreamProbeResult].
+     */
+    fun runBidirectionalStreamProbe(
+        url: String = "https://www.google.com/generate_204",
+        onComplete: (BidirectionalStreamProbeResult) -> Unit
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            onComplete(
+                BidirectionalStreamProbeResult(
+                    url = url,
+                    error = "BidirectionalStream requires Android 14 (API 34+)"
+                )
+            )
+            return
+        }
+        runBidirectionalStreamProbeApi34(url, onComplete)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun runBidirectionalStreamProbeApi34(
+        url: String,
+        onComplete: (BidirectionalStreamProbeResult) -> Unit
+    ) {
+        try {
+            val engine = activeHttpEngine ?: HttpEngine.Builder(appContext)
+                .setEnableQuic(true)
+                .setEnableHttp2(true)
+                .build()
+                .also { activeHttpEngine = it }
+
+            var trailersCount = 0
+            val stream = engine.newBidirectionalStreamBuilder(
+                url,
+                ioExecutor,
+                object : BidirectionalStream.Callback {
+                    override fun onStreamReady(stream: BidirectionalStream) {
+                        stream.flush()
+                    }
+
+                    override fun onResponseHeadersReceived(
+                        stream: BidirectionalStream,
+                        info: UrlResponseInfo
+                    ) {
+                        stream.read(ByteBuffer.allocateDirect(4096))
+                    }
+
+                    override fun onReadCompleted(
+                        stream: BidirectionalStream,
+                        info: UrlResponseInfo,
+                        buffer: ByteBuffer,
+                        endOfStream: Boolean
+                    ) {
+                        if (!endOfStream) {
+                            buffer.clear()
+                            stream.read(buffer)
+                        }
+                    }
+
+                    override fun onWriteCompleted(
+                        stream: BidirectionalStream,
+                        info: UrlResponseInfo,
+                        buffer: ByteBuffer,
+                        endOfStream: Boolean
+                    ) {
+                        // No-op for GET stream
+                    }
+
+                    override fun onResponseTrailersReceived(
+                        stream: BidirectionalStream,
+                        info: UrlResponseInfo,
+                        trailers: HeaderBlock
+                    ) {
+                        trailersCount = trailers.asMap.size
+                    }
+
+                    override fun onSucceeded(stream: BidirectionalStream, info: UrlResponseInfo) {
+                        mainHandler.post {
+                            onComplete(
+                                BidirectionalStreamProbeResult(
+                                    url = info.url,
+                                    statusCode = info.httpStatusCode,
+                                    negotiatedProtocol = info.negotiatedProtocol,
+                                    receivedByteCount = info.receivedByteCount,
+                                    trailersCount = trailersCount,
+                                    streamDone = stream.isDone
+                                )
+                            )
+                        }
+                    }
+
+                    override fun onFailed(
+                        stream: BidirectionalStream,
+                        info: UrlResponseInfo?,
+                        error: HttpException
+                    ) {
+                        mainHandler.post {
+                            onComplete(
+                                BidirectionalStreamProbeResult(
+                                    url = url,
+                                    statusCode = info?.httpStatusCode ?: 0,
+                                    streamDone = stream.isDone,
+                                    error = error.message ?: "BidirectionalStream failed"
+                                )
+                            )
+                        }
+                    }
+
+                    override fun onCanceled(stream: BidirectionalStream, info: UrlResponseInfo?) {
+                        mainHandler.post {
+                            onComplete(
+                                BidirectionalStreamProbeResult(
+                                    url = url,
+                                    streamDone = stream.isDone,
+                                    error = "BidirectionalStream canceled"
+                                )
+                            )
+                        }
+                    }
+                }
+            )
+                .setHttpMethod("GET")
+                .setPriority(BidirectionalStream.STREAM_PRIORITY_MEDIUM)
+                .setDelayRequestHeadersUntilFirstFlushEnabled(false)
+                .addHeader("X-DroidSample-Stream", "Bidirectional")
+                .build()
+
+            stream.start()
+        } catch (t: Throwable) {
+            onComplete(
+                BidirectionalStreamProbeResult(
+                    url = url,
+                    error = "${t::class.simpleName}: ${t.message}"
+                )
+            )
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private class ByteArrayUploadDataProvider(
+        private val data: ByteArray
+    ) : UploadDataProvider() {
+        private var offset = 0
+
+        override fun getLength(): Long = data.size.toLong()
+
+        override fun read(uploadDataSink: UploadDataSink, byteBuffer: ByteBuffer) {
+            val remaining = data.size - offset
+            val toWrite = minOf(remaining, byteBuffer.remaining())
+            if (toWrite > 0) {
+                byteBuffer.put(data, offset, toWrite)
+                offset += toWrite
+            }
+            uploadDataSink.onReadSucceeded(false)
+        }
+
+        override fun rewind(uploadDataSink: UploadDataSink) {
+            offset = 0
+            uploadDataSink.onRewindSucceeded()
         }
     }
 
@@ -500,6 +789,24 @@ class HttpDnsDiagnosticsLab(context: Context) {
         val activeNetwork: Network? = connectivityManager?.activeNetwork
         val caps = activeNetwork?.let { connectivityManager?.getNetworkCapabilities(it) }
         val hasCaptivePortal = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
+        val linkProps = activeNetwork?.let { connectivityManager?.getLinkProperties(it) }
+        val linkPropsSummary = if (linkProps != null) {
+            val privDns = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ", privDns=${linkProps.isPrivateDnsActive}(${linkProps.privateDnsServerName ?: "auto"})"
+            } else {
+                ""
+            }
+            val mtu = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ", mtu=${linkProps.mtu}" else ""
+            val rProps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ", dhcp=${linkProps.dhcpServerAddress?.hostAddress ?: "none"}, nat64=${linkProps.nat64Prefix ?: "none"}, wol=${linkProps.isWakeOnLanSupported}"
+            } else {
+                ""
+            }
+            "iface=${linkProps.interfaceName ?: "?"}, addrs=${linkProps.linkAddresses.size}, " +
+                "routes=${linkProps.routes.size}, dns=${linkProps.dnsServers.size}$mtu$privDns$rProps"
+        } else {
+            "No LinkProperties available"
+        }
 
         var bindSuccess = false
         var bindDetail = "No active Network available"
@@ -524,10 +831,207 @@ class HttpDnsDiagnosticsLab(context: Context) {
             systemDefaultProxySummary = sysProxy?.let { "${it.host ?: "PAC"}:${it.port} (${it.pacFileUrl ?: "direct"})" } ?: "None",
             hasCaptivePortalCapability = hasCaptivePortal,
             captivePortalApiNote = "CaptivePortal.reportCaptivePortalDismissed() / ignoreNetwork() are invoked on system-delivered CaptivePortal instances.",
+            linkPropertiesSummary = linkPropsSummary,
             bindSocketTarget = "$bindTargetHost:443",
             bindSocketSucceeded = bindSuccess,
             bindSocketDetail = bindDetail
         )
+    }
+
+    /**
+     * Inspects the platform [X509TrustManager] via [X509TrustManagerExtensions] for trust
+     * configuration consistency and user-added root CA detection.
+     */
+    fun inspectTrustManagerExtensions(): TrustManagerDiagResult {
+        return try {
+            val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            tmf.init(null as KeyStore?)
+            val tm = tmf.trustManagers.filterIsInstance<X509TrustManager>().firstOrNull()
+                ?: return TrustManagerDiagResult(detail = "No X509TrustManager found")
+
+            val ext = X509TrustManagerExtensions(tm)
+            val issuers = tm.acceptedIssuers
+            val userAddedCount = issuers.count { cert -> ext.isUserAddedCertificate(cert) }
+            val sameTrust = ext.isSameTrustConfiguration("www.google.com", "google.com")
+
+            TrustManagerDiagResult(
+                trustManagerFound = true,
+                acceptedIssuersCount = issuers.size,
+                sameTrustConfigForSubdomain = sameTrust,
+                userAddedIssuersCount = userAddedCount,
+                detail = "X509TrustManagerExtensions ready (${issuers.size} issuers, $userAddedCount user-added)"
+            )
+        } catch (t: Throwable) {
+            TrustManagerDiagResult(detail = "${t::class.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * Validates and parses a numeric IPv4/IPv6 address using [InetAddresses] (API 29+)
+     * without triggering DNS resolution.
+     *
+     * @param input Raw IP literal string (e.g. `"2001:4860:4860::8888"` or `"1.1.1.1"`).
+     */
+    fun inspectInetAddress(input: String): InetAddressDiagResult {
+        val trimmed = input.trim()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return InetAddressDiagResult(
+                input = trimmed,
+                isSupportedApi = false,
+                error = "android.net.InetAddresses requires Android 10 (API 29+)"
+            )
+        }
+        return try {
+            val isNumeric = InetAddresses.isNumericAddress(trimmed)
+            if (!isNumeric) {
+                InetAddressDiagResult(
+                    input = trimmed,
+                    isSupportedApi = true,
+                    isNumericAddress = false,
+                    error = "Not a numeric IPv4/IPv6 literal"
+                )
+            } else {
+                val parsed = InetAddresses.parseNumericAddress(trimmed)
+                InetAddressDiagResult(
+                    input = trimmed,
+                    isSupportedApi = true,
+                    isNumericAddress = true,
+                    canonicalHostAddress = parsed.hostAddress ?: "",
+                    bitWidth = parsed.address.size * 8,
+                    isLoopback = parsed.isLoopbackAddress,
+                    isSiteLocal = parsed.isSiteLocalAddress,
+                    isLinkLocal = parsed.isLinkLocalAddress
+                )
+            }
+        } catch (t: Throwable) {
+            InetAddressDiagResult(
+                input = trimmed,
+                isSupportedApi = true,
+                error = "${t::class.simpleName}: ${t.message}"
+            )
+        }
+    }
+
+    /**
+     * Builds and inspects [IpConfiguration] / [StaticIpConfiguration] (API 33+)
+     * and [BlockingOption] (API 35+).
+     *
+     * @param gatewayHost IPv4/IPv6 gateway literal.
+     * @param dnsHost IPv4/IPv6 DNS server literal.
+     * @param blockingSeconds Wi-Fi network blocking duration in seconds.
+     */
+    fun inspectIpConfigurationAndBlockingOption(
+        gatewayHost: String = "192.168.1.1",
+        dnsHost: String = "1.1.1.1",
+        blockingSeconds: Int = 300
+    ): IpAndBlockingDiagResult {
+        val ipSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val blockingSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+        return try {
+            val ipSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val activeLinkAddr = connectivityManager?.activeNetwork
+                    ?.let { connectivityManager.getLinkProperties(it) }
+                    ?.linkAddresses
+                    ?.firstOrNull()
+                val gwAddr = InetAddresses.parseNumericAddress(gatewayHost.ifBlank { "192.168.1.1" })
+                val dnsAddr = InetAddresses.parseNumericAddress(dnsHost.ifBlank { "1.1.1.1" })
+
+                val staticIpBuilder = StaticIpConfiguration.Builder()
+                    .setGateway(gwAddr)
+                    .setDnsServers(listOf(dnsAddr))
+                    .setDomains("droidsample.local")
+                if (activeLinkAddr != null) {
+                    staticIpBuilder.setIpAddress(activeLinkAddr)
+                }
+                val staticIp = staticIpBuilder.build()
+
+                val ipConfig = IpConfiguration.Builder()
+                    .setStaticIpConfiguration(staticIp)
+                    .setHttpProxy(ProxyInfo.buildDirectProxy("proxy.droidsample.local", 8080))
+                    .build()
+
+                "gw=${ipConfig.staticIpConfiguration?.gateway?.hostAddress}, " +
+                    "dns=${ipConfig.staticIpConfiguration?.dnsServers?.firstOrNull()?.hostAddress}, " +
+                    "proxy=${ipConfig.httpProxy?.host}:${ipConfig.httpProxy?.port}"
+            } else {
+                "IpConfiguration.Builder requires API 33+"
+            }
+
+            val blockingSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                val option = BlockingOption.Builder(blockingSeconds.coerceIn(1, 86400))
+                    .setBlockingBssidOnly(true)
+                    .build()
+                "time=${option.blockingTimeSeconds}s, bssidOnly=${option.isBlockingBssidOnly}"
+            } else {
+                "BlockingOption.Builder requires API 35+"
+            }
+
+            IpAndBlockingDiagResult(
+                ipConfigSupported = ipSupported,
+                ipConfigSummary = ipSummary,
+                blockingOptionSupported = blockingSupported,
+                blockingOptionSummary = blockingSummary
+            )
+        } catch (t: Throwable) {
+            IpAndBlockingDiagResult(
+                ipConfigSupported = ipSupported,
+                blockingOptionSupported = blockingSupported,
+                error = "${t::class.simpleName}: ${t.message}"
+            )
+        }
+    }
+
+    /**
+     * Runs an asynchronous probe on the active [Network] using [Network.getAllByName],
+     * [Network.getSocketFactory], and [Network.openConnection].
+     */
+    fun runNetworkBoundProbe(
+        host: String = "example.com",
+        onComplete: (NetworkBoundProbeResult) -> Unit
+    ) {
+        val cleanHost = host.trim().ifBlank { "example.com" }
+        ioExecutor.execute {
+            val net = connectivityManager?.activeNetwork
+            if (net == null) {
+                mainHandler.post {
+                    onComplete(NetworkBoundProbeResult(host = cleanHost, error = "No active Network"))
+                }
+                return@execute
+            }
+            try {
+                val addrs = net.getAllByName(cleanHost).mapNotNull { it.hostAddress }
+                val sfName = net.socketFactory::class.simpleName ?: "SocketFactory"
+                val conn = net.openConnection(URL("https://$cleanHost")) as HttpURLConnection
+                val code = try {
+                    conn.connectTimeout = 2500
+                    conn.readTimeout = 2500
+                    conn.requestMethod = "HEAD"
+                    conn.connect()
+                    conn.responseCode
+                } finally {
+                    runCatching { conn.disconnect() }
+                }
+                mainHandler.post {
+                    onComplete(
+                        NetworkBoundProbeResult(
+                            host = cleanHost,
+                            resolvedAddresses = addrs,
+                            socketFactoryName = sfName,
+                            httpResponseCode = code
+                        )
+                    )
+                }
+            } catch (t: Throwable) {
+                mainHandler.post {
+                    onComplete(
+                        NetworkBoundProbeResult(
+                            host = cleanHost,
+                            error = "${t::class.simpleName}: ${t.message}"
+                        )
+                    )
+                }
+            }
+        }
     }
 
     /**

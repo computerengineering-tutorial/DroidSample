@@ -92,6 +92,7 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
     val rttState by manager.rttState.collectAsState()
     val accessPoints by manager.rttCapableAccessPoints.collectAsState()
     val measurements by manager.measurements.collectAsState()
+    val configDiagnostics by manager.configDiagnostics.collectAsState()
 
     var hasPermission by remember { mutableStateOf(manager.hasRequiredPermission()) }
     val requiredPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -260,6 +261,29 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
             }
         }
 
+        configDiagnostics?.let { diag ->
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "Responder / PASN Diagnostics",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = diag,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
         item {
             SectionHeader("RTT-Capable Access Points (${accessPoints.size})")
         }
@@ -362,6 +386,13 @@ private fun RttMeasurementCard(m: RttMeasurement) {
             KeyValueRow("Distance ± StdDev", "${m.distanceMm} mm ± ${m.stdDevMm} mm")
             KeyValueRow("RSSI", "${m.rssi} dBm")
             KeyValueRow("Frames (OK/Tried)", "${m.numSuccessfulMeasurements} / ${m.numAttemptedMeasurements}")
+            KeyValueRow("Protocol", "802.11mc=${m.is80211mcMeasurement}, 802.11az=${m.is80211azNtb}")
+            if (m.measurementFrequencyMhz != null || m.measurementBandwidth != null) {
+                KeyValueRow(
+                    "Channel",
+                    "${m.measurementFrequencyMhz ?: 0} MHz (bw=${m.measurementBandwidth ?: 0})"
+                )
+            }
             if (m.is80211azNtb) {
                 KeyValueRow(
                     "802.11az LTF (Init/Resp)",
@@ -371,15 +402,28 @@ private fun RttMeasurementCard(m: RttMeasurement) {
                     "802.11az Streams (Tx/Rx)",
                     "${m.txSpatialStreams ?: 0} / ${m.rxSpatialStreams ?: 0}"
                 )
+                if (m.minTimeBetweenNtbMicros != null || m.maxTimeBetweenNtbMicros != null) {
+                    KeyValueRow(
+                        "NTB Interval (µs)",
+                        "${m.minTimeBetweenNtbMicros ?: 0} – ${m.maxTimeBetweenNtbMicros ?: 0}"
+                    )
+                }
             }
-            if (m.isRangingAuthenticated || m.isRangingFrameProtected || m.isSecureHeLtfEnabled) {
+            if (m.isRangingAuthenticated || m.isRangingFrameProtected || m.isSecureHeLtfEnabled || m.pasnComebackAfterMillis != null) {
                 KeyValueRow(
                     "Secure Ranging",
-                    "Auth=${m.isRangingAuthenticated}, Prot=${m.isRangingFrameProtected}, HE-LTF=${m.isSecureHeLtfEnabled}"
+                    "Auth=${m.isRangingAuthenticated}, Prot=${m.isRangingFrameProtected}, " +
+                        "HE-LTF=${m.isSecureHeLtfEnabled} (v${m.secureHeLtfProtocolVersion ?: 0}), " +
+                        "PASN=${m.pasnComebackAfterMillis ?: 0}ms/cookie=${m.hasPasnComebackCookie}"
                 )
             }
+            m.lciHex?.let { KeyValueRow("LCI Hex", it.take(32)) }
+            m.lcrHex?.let { KeyValueRow("LCR Hex", it.take(32)) }
             m.responderLocationSummary?.let { loc ->
                 KeyValueRow("Responder Location", loc)
+            }
+            m.responderLocationDetail?.let { detail ->
+                KeyValueRow("Location Detail", detail)
             }
         }
     }

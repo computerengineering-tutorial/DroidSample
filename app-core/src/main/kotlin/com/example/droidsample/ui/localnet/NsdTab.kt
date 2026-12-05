@@ -406,6 +406,9 @@ private fun NsdServiceCard(
                 }
                 record.networkName?.let { KeyValueRow("Network", it) }
             }
+            if (record.subtypes.isNotEmpty()) {
+                KeyValueRow("Subtypes", record.subtypes.joinToString(", "))
+            }
             if (record.txtAttributes.isNotEmpty()) {
                 KeyValueRow(
                     "TXT",

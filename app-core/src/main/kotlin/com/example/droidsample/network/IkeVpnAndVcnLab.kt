@@ -1,10 +1,17 @@
 package com.example.droidsample.network
 
 import android.content.Context
+import android.net.Ikev2VpnProfile
+import android.net.IpSecTransform
 import android.net.NetworkCapabilities
+import android.net.ProxyInfo
 import android.net.eap.EapSessionConfig
 import android.net.ipsec.ike.ChildSaProposal
+import android.net.ipsec.ike.ChildSessionCallback
+import android.net.ipsec.ike.ChildSessionConfiguration
+import android.net.ipsec.ike.ChildSessionParams
 import android.net.ipsec.ike.IkeFqdnIdentification
+import android.net.ipsec.ike.IkeIpv4AddrIdentification
 import android.net.ipsec.ike.IkeSaProposal
 import android.net.ipsec.ike.IkeSessionParams
 import android.net.ipsec.ike.IkeTunnelConnectionParams
@@ -26,6 +33,8 @@ import android.net.vcn.VcnWifiUnderlyingNetworkTemplate
 import android.os.Build
 import android.system.OsConstants
 import androidx.annotation.RequiresApi
+import java.net.Inet4Address
+import java.net.InetAddress
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -57,9 +66,31 @@ data class IkeSaInspectionResult(
     val supportedDhGroups: List<String> = emptyList(),
     val ikeOptions: List<String> = emptyList(),
     val childConfigRequestCount: Int = 0,
+    val childHardLifetimeSeconds: Int = 0,
+    val childSoftLifetimeSeconds: Int = 0,
+    val childCallbackReady: Boolean = false,
+    val ipv4IdentificationSummary: String = "",
     val dpdDelaySeconds: Int = 0,
     val nattKeepAliveSeconds: Int = 0,
     val eapSummary: String = "",
+    val error: String? = null
+)
+
+/**
+ * Snapshot of an [Ikev2VpnProfile] built via [Ikev2VpnProfile.Builder] (API 30+/33+).
+ */
+data class Ikev2VpnProfileInspectionResult(
+    val isSupportedApi: Boolean,
+    val serverAddr: String = "",
+    val userIdentity: String = "",
+    val maxMtu: Int = 0,
+    val isBypassable: Boolean = false,
+    val isMetered: Boolean = false,
+    val isAutomaticIpVersionSelectionEnabled: Boolean = false,
+    val isAutomaticNattKeepaliveTimerEnabled: Boolean = false,
+    val allowedAlgorithmsCount: Int = 0,
+    val hasTunnelConnectionParams: Boolean = false,
+    val proxySummary: String = "",
     val error: String? = null
 )
 
@@ -203,6 +234,10 @@ class IkeVpnAndVcnLab(context: Context) {
                 .setLifetimeSeconds(3600, 1800)
                 .build()
 
+            val baseChildParams: ChildSessionParams = childParams
+            val ipv4Id = IkeIpv4AddrIdentification(InetAddress.getByName("10.0.0.1") as Inet4Address)
+            val childCallback = createDiagnosticChildSessionCallback {}
+
             val optionsList = buildList {
                 if (ikeParams.hasIkeOption(IkeSessionParams.IKE_OPTION_MOBIKE)) add("MOBIKE")
                 if (ikeParams.hasIkeOption(IkeSessionParams.IKE_OPTION_FORCE_PORT_4500)) add("FORCE_PORT_4500")
@@ -224,6 +259,10 @@ class IkeVpnAndVcnLab(context: Context) {
                 supportedDhGroups = SaProposal.getSupportedDhGroups().map(::formatDhGroup),
                 ikeOptions = optionsList,
                 childConfigRequestCount = childParams.configurationRequests.size,
+                childHardLifetimeSeconds = baseChildParams.hardLifetimeSeconds,
+                childSoftLifetimeSeconds = baseChildParams.softLifetimeSeconds,
+                childCallbackReady = childCallback != null,
+                ipv4IdentificationSummary = ipv4Id.ipv4Address.hostAddress ?: "10.0.0.1",
                 dpdDelaySeconds = ikeParams.dpdDelaySeconds,
                 nattKeepAliveSeconds = ikeParams.nattKeepAliveDelaySeconds,
                 eapSummary = describeEapConfig(eapConfig)
@@ -386,8 +425,18 @@ class IkeVpnAndVcnLab(context: Context) {
                 when (template) {
                     is VcnWifiUnderlyingNetworkTemplate ->
                         "WiFi(ssids=${template.ssids}, minDown=${template.minEntryDownstreamBandwidthKbps}kbps)"
-                    is VcnCellUnderlyingNetworkTemplate ->
-                        "Cell(roaming=${matchLabel(template.roaming)}, minDown=${template.minEntryDownstreamBandwidthKbps}kbps)"
+                    is VcnCellUnderlyingNetworkTemplate -> {
+                        val cellExtra = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            ", net=${matchLabel(template.internet)}, ims=${matchLabel(template.ims)}, " +
+                                "mms=${matchLabel(template.mms)}, cbs=${matchLabel(template.cbs)}, " +
+                                "dun=${matchLabel(template.dun)}, rcs=${matchLabel(template.rcs)}, " +
+                                "opp=${matchLabel(template.opportunistic)}, " +
+                                "plmns=${template.operatorPlmnIds.size}, carrierIds=${template.simSpecificCarrierIds.size}"
+                        } else {
+                            ""
+                        }
+                        "Cell(roaming=${matchLabel(template.roaming)}, minDown=${template.minEntryDownstreamBandwidthKbps}kbps$cellExtra)"
+                    }
                     else -> template::class.simpleName ?: "Template"
                 }
             } ?: emptyList()
@@ -529,6 +578,137 @@ class IkeVpnAndVcnLab(context: Context) {
                 isRetryable = false,
                 guidance = exception.message ?: "Non-IKE exception."
             )
+        }
+    }
+
+    /**
+     * Builds and inspects an [Ikev2VpnProfile] using [Ikev2VpnProfile.Builder] (API 30+/33+).
+     *
+     * @param serverAddr VPN gateway hostname or IP address.
+     * @param identity User identity string for IKEv2 authentication.
+     * @param psk Pre-shared key string.
+     * @param bypassable Whether the VPN allows apps to bypass it.
+     * @param metered Whether the VPN connection is marked metered.
+     * @param maxMtu Maximum transmission unit in bytes.
+     */
+    fun buildAndInspectIkev2VpnProfile(
+        serverAddr: String = "vpn.example.com",
+        identity: String = "client@droidsample.local",
+        psk: String = "droidsample-psk",
+        bypassable: Boolean = true,
+        metered: Boolean = false,
+        maxMtu: Int = 1360
+    ): Ikev2VpnProfileInspectionResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return Ikev2VpnProfileInspectionResult(
+                isSupportedApi = false,
+                error = "Ikev2VpnProfile requires Android 11 (API 30+)"
+            )
+        }
+        return buildAndInspectIkev2VpnProfileApi30(
+            serverAddr = serverAddr,
+            identity = identity,
+            psk = psk,
+            bypassable = bypassable,
+            metered = metered,
+            maxMtu = maxMtu
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun buildAndInspectIkev2VpnProfileApi30(
+        serverAddr: String,
+        identity: String,
+        psk: String,
+        bypassable: Boolean,
+        metered: Boolean,
+        maxMtu: Int
+    ): Ikev2VpnProfileInspectionResult {
+        return try {
+            val safeServer = serverAddr.ifBlank { "vpn.example.com" }
+            val safeId = identity.ifBlank { "client@droidsample.local" }
+            val builder = Ikev2VpnProfile.Builder(safeServer, safeId)
+                .setAuthPsk(psk.ifBlank { "droidsample-psk" }.toByteArray(Charsets.UTF_8))
+                .setBypassable(bypassable)
+                .setMetered(metered)
+                .setMaxMtu(maxMtu.coerceIn(1280, 1500))
+                .setProxy(ProxyInfo.buildDirectProxy("proxy.droidsample.local", 8080))
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                builder.setLocalRoutesExcluded(false)
+                    .setRequiresInternetValidation(true)
+                    .setAutomaticIpVersionSelectionEnabled(true)
+                    .setAutomaticNattKeepaliveTimerEnabled(true)
+            }
+
+            val profile = builder.build()
+
+            val autoIp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                profile.isAutomaticIpVersionSelectionEnabled
+            } else {
+                false
+            }
+            val autoNatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                profile.isAutomaticNattKeepaliveTimerEnabled
+            } else {
+                false
+            }
+            val hasTunnelParams = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                profile.ikeTunnelConnectionParams != null
+            } else {
+                false
+            }
+
+            Ikev2VpnProfileInspectionResult(
+                isSupportedApi = true,
+                serverAddr = profile.serverAddr,
+                userIdentity = profile.userIdentity,
+                maxMtu = profile.maxMtu,
+                isBypassable = profile.isBypassable,
+                isMetered = profile.isMetered,
+                isAutomaticIpVersionSelectionEnabled = autoIp,
+                isAutomaticNattKeepaliveTimerEnabled = autoNatt,
+                allowedAlgorithmsCount = profile.allowedAlgorithms.size,
+                hasTunnelConnectionParams = hasTunnelParams,
+                proxySummary = profile.proxyInfo?.let { "${it.host}:${it.port}" } ?: "None"
+            )
+        } catch (t: Throwable) {
+            Ikev2VpnProfileInspectionResult(
+                isSupportedApi = true,
+                error = "${t::class.simpleName}: ${t.message}"
+            )
+        }
+    }
+
+    /**
+     * Creates a diagnostic [ChildSessionCallback] (API 31+) that reports [ChildSessionConfiguration]
+     * traffic selectors, IPsec transform lifecycle, and session close events.
+     */
+    @RequiresApi(Build.VERSION_CODES.S)
+    fun createDiagnosticChildSessionCallback(
+        onEvent: (String) -> Unit
+    ): ChildSessionCallback = object : ChildSessionCallback {
+        override fun onOpened(configuration: ChildSessionConfiguration) {
+            val inTs = configuration.inboundTrafficSelectors.size
+            val outTs = configuration.outboundTrafficSelectors.size
+            onEvent("ChildSession opened (inTS=$inTs, outTS=$outTs)")
+        }
+
+        override fun onClosed() {
+            onEvent("ChildSession closed")
+        }
+
+        override fun onClosedWithException(exception: IkeException) {
+            val diag = diagnoseIkeException(exception)
+            onEvent("ChildSession closedWithException: ${diag.codeName}")
+        }
+
+        override fun onIpSecTransformCreated(ipSecTransform: IpSecTransform, direction: Int) {
+            onEvent("IpSecTransform created (dir=$direction)")
+        }
+
+        override fun onIpSecTransformDeleted(ipSecTransform: IpSecTransform, direction: Int) {
+            onEvent("IpSecTransform deleted (dir=$direction)")
         }
     }
 

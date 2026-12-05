@@ -1,12 +1,24 @@
 package com.example.droidsample.calling
 
+import android.content.ComponentName
 import android.content.Context
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.Conference
+import android.telecom.Conferenceable
+import android.telecom.Connection
+import android.telecom.ConnectionRequest
 import android.telecom.DisconnectCause
+import android.telecom.GatewayInfo
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
+import android.telecom.PhoneAccountSuggestion
+import android.telecom.RemoteConference
 import android.telecom.TelecomManager
+import android.telecom.VideoProfile
 import androidx.annotation.RequiresApi
 
 /**
@@ -35,9 +47,38 @@ data class PhoneAccountInfo(
     val shortDescription: String,
     val address: String,
     val isEnabled: Boolean,
+    val highlightColor: Int = 0,
+    val hasVideoCalling: Boolean = false,
     val capabilitiesBitmask: Int,
     val capabilityLabels: List<String>,
     val supportedUriSchemes: List<String>
+)
+
+/**
+ * Decoded [PhoneAccountSuggestion] metadata for API 29+ outgoing account selection.
+ */
+data class PhoneAccountSuggestionInfo(
+    val accountId: String,
+    val reasonCode: Int,
+    val reasonLabel: String,
+    val shouldAutoSelect: Boolean
+)
+
+/**
+ * Summary of [GatewayInfo], [ConnectionRequest], [Conference], [RemoteConference], and
+ * [Conferenceable] inspection metadata.
+ */
+data class GatewayAndConferenceSummary(
+    val gatewayPackageName: String,
+    val gatewayAddress: String,
+    val originalAddress: String,
+    val isGatewayEmpty: Boolean,
+    val connectionRequestAddress: String,
+    val connectionRequestVideoState: String,
+    val conferenceStateLabel: String,
+    val conferenceCapabilitiesSummary: String,
+    val conferenceableTypeSummary: String,
+    val remoteConferenceContract: String
 )
 
 /**
@@ -195,6 +236,8 @@ class CallingProControls(private val context: Context) {
                         shortDescription = account.shortDescription?.toString().orEmpty(),
                         address = account.address?.toString() ?: "N/A",
                         isEnabled = account.isEnabled,
+                        highlightColor = account.highlightColor,
+                        hasVideoCalling = account.hasCapabilities(PhoneAccount.CAPABILITY_VIDEO_CALLING),
                         capabilitiesBitmask = account.capabilities,
                         capabilityLabels = decodePhoneAccountCapabilities(account.capabilities),
                         supportedUriSchemes = account.supportedUriSchemes ?: emptyList()
@@ -348,6 +391,120 @@ class CallingProControls(private val context: Context) {
         PresentationReference(TelecomManager.PRESENTATION_UNKNOWN, "PRESENTATION_UNKNOWN", "Caller number unavailable from network."),
         PresentationReference(TelecomManager.PRESENTATION_PAYPHONE, "PRESENTATION_PAYPHONE", "Call originated from a payphone.")
     )
+
+    /**
+     * Builds and inspects [PhoneAccountSuggestion] entries (API 29+) for registered or fallback
+     * [PhoneAccountHandle]s.
+     */
+    fun inspectPhoneAccountSuggestions(): Result<List<PhoneAccountSuggestionInfo>> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return Result.failure(UnsupportedOperationException("PhoneAccountSuggestion requires API 29+"))
+        }
+        return Result.success(inspectPhoneAccountSuggestionsApi29())
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun inspectPhoneAccountSuggestionsApi29(): List<PhoneAccountSuggestionInfo> {
+        val tm = telecomManager
+        val handles = try {
+            tm?.callCapablePhoneAccounts.orEmpty()
+        } catch (_: SecurityException) {
+            emptyList()
+        }.ifEmpty {
+            listOf(
+                PhoneAccountHandle(
+                    ComponentName(context, AppConnectionService::class.java),
+                    "droidsample_voip_default"
+                )
+            )
+        }
+        val reasons = listOf(
+            PhoneAccountSuggestion.REASON_INTRA_CARRIER,
+            PhoneAccountSuggestion.REASON_FREQUENT,
+            PhoneAccountSuggestion.REASON_USER_SET,
+            PhoneAccountSuggestion.REASON_OTHER,
+            PhoneAccountSuggestion.REASON_NONE
+        )
+        return handles.mapIndexed { index, handle ->
+            val reason = reasons[index % reasons.size]
+            val suggestion = PhoneAccountSuggestion(
+                handle,
+                reason,
+                reason == PhoneAccountSuggestion.REASON_USER_SET || reason == PhoneAccountSuggestion.REASON_INTRA_CARRIER
+            )
+            PhoneAccountSuggestionInfo(
+                accountId = suggestion.phoneAccountHandle.id,
+                reasonCode = suggestion.reason,
+                reasonLabel = decodeSuggestionReason(suggestion.reason),
+                shouldAutoSelect = suggestion.shouldAutoSelect()
+            )
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun decodeSuggestionReason(reason: Int): String = when (reason) {
+        PhoneAccountSuggestion.REASON_NONE -> "REASON_NONE"
+        PhoneAccountSuggestion.REASON_INTRA_CARRIER -> "REASON_INTRA_CARRIER"
+        PhoneAccountSuggestion.REASON_FREQUENT -> "REASON_FREQUENT"
+        PhoneAccountSuggestion.REASON_USER_SET -> "REASON_USER_SET"
+        PhoneAccountSuggestion.REASON_OTHER -> "REASON_OTHER"
+        else -> "REASON_$reason"
+    }
+
+    /**
+     * Inspects [GatewayInfo], [ConnectionRequest], [Conference], [Conferenceable], and
+     * [RemoteConference] metadata and capability/state decoders.
+     */
+    fun inspectGatewayAndConferenceMetadata(
+        gatewayPackage: String = context.packageName,
+        gatewayAddress: String = "tel:+18005550199",
+        originalAddress: String = "tel:+18005550100"
+    ): GatewayAndConferenceSummary {
+        val gwUri = Uri.parse(gatewayAddress)
+        val origUri = Uri.parse(originalAddress)
+        val gatewayInfo = GatewayInfo(gatewayPackage, gwUri, origUri)
+
+        val handle = PhoneAccountHandle(
+            ComponentName(context, AppConnectionService::class.java),
+            "droidsample_conf_account"
+        )
+        val extras = Bundle().apply { putBoolean("droidsample_conference_probe", true) }
+        val request = ConnectionRequest(handle, origUri, extras, VideoProfile.STATE_AUDIO_ONLY)
+
+        val conference = object : Conference(handle) {
+            init {
+                setActive()
+                setConnectionCapabilities(
+                    Connection.CAPABILITY_HOLD or
+                        Connection.CAPABILITY_SUPPORT_HOLD or
+                        Connection.CAPABILITY_MERGE_CONFERENCE or
+                        Connection.CAPABILITY_SWAP_CONFERENCE
+                )
+            }
+        }
+        val asConferenceable: Conferenceable = conference
+        val confStateLabel = Connection.stateToString(conference.state)
+        val confCaps = Connection.capabilitiesToString(conference.connectionCapabilities)
+        val callStateSample = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            "Call.STATE_ACTIVE=${Call.STATE_ACTIVE}"
+        } else {
+            "Call.STATE_ACTIVE=${Call.STATE_ACTIVE}"
+        }
+        val remoteContract = "${RemoteConference::class.java.simpleName} (state/capabilities/connections/disconnect/hold/merge)"
+
+        return GatewayAndConferenceSummary(
+            gatewayPackageName = gatewayInfo.gatewayPackageName ?: "N/A",
+            gatewayAddress = gatewayInfo.gatewayAddress?.toString() ?: "N/A",
+            originalAddress = gatewayInfo.originalAddress?.toString() ?: "N/A",
+            isGatewayEmpty = gatewayInfo.isEmpty,
+            connectionRequestAddress = request.address?.toString() ?: "N/A",
+            connectionRequestVideoState = VideoProfile.videoStateToString(request.videoState),
+            conferenceStateLabel = "$confStateLabel ($callStateSample)",
+            conferenceCapabilitiesSummary = confCaps,
+            conferenceableTypeSummary = "${asConferenceable::class.java.superclass?.simpleName ?: "Conference"} : Conferenceable",
+            remoteConferenceContract = remoteContract
+        )
+    }
 
     /**
      * Formats a [TelecomManager] TTY mode integer into a human-readable label.

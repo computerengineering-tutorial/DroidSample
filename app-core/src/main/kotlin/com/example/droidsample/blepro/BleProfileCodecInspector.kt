@@ -4,9 +4,11 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothAssignedNumbers
 import android.bluetooth.BluetoothCodecConfig
 import android.bluetooth.BluetoothCodecStatus
 import android.bluetooth.BluetoothCodecType
+import android.bluetooth.BluetoothCsipSetCoordinator
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -38,6 +40,7 @@ data class BluetoothProfileSnapshot(
 data class CodecTypeSummary(
     val codecName: String,
     val codecId: Long,
+    val codecIdLabel: String = "",
     val isMandatory: Boolean,
 )
 
@@ -51,6 +54,7 @@ data class CodecConfigSummary(
     val channelModeLabel: String,
     val priorityLabel: String,
     val isMandatory: Boolean,
+    val codecSpecificSummary: String = "",
 )
 
 /**
@@ -61,6 +65,7 @@ data class ProfileCodecInspectorState(
     val profiles: List<BluetoothProfileSnapshot> = emptyList(),
     val a2dpPlayingDevices: List<String> = emptyList(),
     val supportedA2dpCodecTypes: List<CodecTypeSummary> = emptyList(),
+    val csipSummary: String = "CSIP Set Coordinator not queried",
     val activeCodecStatusSummary: String = "No BluetoothCodecStatus received yet.",
     val localCodecCapabilities: List<CodecConfigSummary> = emptyList(),
     val selectableCodecCapabilities: List<CodecConfigSummary> = emptyList(),
@@ -75,6 +80,7 @@ class BleProfileCodecInspector(
     private val context: Context,
 ) {
     private val _state = MutableStateFlow(ProfileCodecInspectorState())
+    /** Current [ProfileCodecInspectorState] exposed to the UI. */
     val state: StateFlow<ProfileCodecInspectorState> = _state.asStateFlow()
 
     private val activeProxies = mutableMapOf<Int, BluetoothProfile>()
@@ -191,6 +197,12 @@ class BleProfileCodecInspector(
                 if (profile == BluetoothProfile.A2DP && proxy is BluetoothA2dp) {
                     inspectA2dpProxy(proxy)
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    profile == BluetoothProfile.CSIP_SET_COORDINATOR &&
+                    proxy is BluetoothCsipSetCoordinator
+                ) {
+                    inspectCsipProxyApi33(proxy)
+                }
             }
 
             override fun onServiceDisconnected(profile: Int) {
@@ -263,12 +275,75 @@ class BleProfileCodecInspector(
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     @SuppressLint("MissingPermission")
+    private fun inspectCsipProxyApi33(csip: BluetoothCsipSetCoordinator) {
+        val summary = try {
+            val connected = csip.connectedDevices
+            val matching = csip.getDevicesMatchingConnectionStates(
+                intArrayOf(BluetoothProfile.STATE_CONNECTED, BluetoothProfile.STATE_CONNECTING),
+            )
+            val states = connected.joinToString { dev ->
+                "${safeDeviceName(dev) ?: dev.address}:${csip.getConnectionState(dev)}"
+            }
+            "CSIP bound · connected=${connected.size} · matching=${matching.size}" +
+                if (states.isNotEmpty()) " [$states]" else ""
+        } catch (e: SecurityException) {
+            "CSIP SecurityException: ${e.message}"
+        }
+        _state.update {
+            it.copy(
+                csipSummary = summary,
+                lastUpdatedMillis = System.currentTimeMillis(),
+            )
+        }
+    }
+
+    /**
+     * Decodes a Bluetooth SIG 16-bit Company Identifier using [BluetoothAssignedNumbers].
+     */
+    fun decodeAssignedCompanyId(companyId: Int): String = when (companyId) {
+        BluetoothAssignedNumbers.BLUETOOTH_SIG -> "Bluetooth SIG"
+        BluetoothAssignedNumbers.APPLE -> "Apple Inc."
+        BluetoothAssignedNumbers.GOOGLE -> "Google LLC"
+        BluetoothAssignedNumbers.MICROSOFT -> "Microsoft"
+        BluetoothAssignedNumbers.SAMSUNG_ELECTRONICS -> "Samsung Electronics"
+        BluetoothAssignedNumbers.QUALCOMM -> "Qualcomm"
+        BluetoothAssignedNumbers.BROADCOM -> "Broadcom"
+        BluetoothAssignedNumbers.TEXAS_INSTRUMENTS -> "Texas Instruments"
+        BluetoothAssignedNumbers.NORDIC_SEMICONDUCTOR -> "Nordic Semiconductor"
+        BluetoothAssignedNumbers.INTEL -> "Intel"
+        BluetoothAssignedNumbers.BOSE -> "Bose"
+        BluetoothAssignedNumbers.SONY_ERICSSON -> "Sony Ericsson"
+        BluetoothAssignedNumbers.GARMIN_INTERNATIONAL -> "Garmin International"
+        BluetoothAssignedNumbers.HARMAN_INTERNATIONAL -> "Harman International"
+        BluetoothAssignedNumbers.SENNHEISER_COMMUNICATIONS -> "Sennheiser"
+        else -> "Company(0x${companyId.toString(16).uppercase()})"
+    }
+
+    /**
+     * Decodes a [BluetoothCodecType] numeric identifier on API 33+.
+     */
+    fun decodeCodecTypeId(codecId: Long): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return "ID=$codecId"
+        return when (codecId) {
+            BluetoothCodecType.CODEC_ID_SBC -> "CODEC_ID_SBC"
+            BluetoothCodecType.CODEC_ID_AAC -> "CODEC_ID_AAC"
+            BluetoothCodecType.CODEC_ID_APTX -> "CODEC_ID_APTX"
+            BluetoothCodecType.CODEC_ID_APTX_HD -> "CODEC_ID_APTX_HD"
+            BluetoothCodecType.CODEC_ID_LDAC -> "CODEC_ID_LDAC"
+            BluetoothCodecType.CODEC_ID_OPUS -> "CODEC_ID_OPUS"
+            else -> "CODEC_ID_$codecId"
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    @SuppressLint("MissingPermission")
     private fun inspectSupportedCodecTypesApi33(a2dp: BluetoothA2dp): List<CodecTypeSummary> {
         return try {
             a2dp.supportedCodecTypes.map { type: BluetoothCodecType ->
                 CodecTypeSummary(
                     codecName = type.codecName,
                     codecId = type.codecId,
+                    codecIdLabel = decodeCodecTypeId(type.codecId),
                     isMandatory = type.isMandatoryCodec,
                 )
             }
@@ -321,6 +396,7 @@ class BleProfileCodecInspector(
             channelModeLabel = channel,
             priorityLabel = priority,
             isMandatory = config.isMandatoryCodec,
+            codecSpecificSummary = "s1=${config.codecSpecific1}, s2=${config.codecSpecific2}, s3=${config.codecSpecific3}, s4=${config.codecSpecific4}",
         )
     }
 

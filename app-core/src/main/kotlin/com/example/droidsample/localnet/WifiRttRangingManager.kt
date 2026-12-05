@@ -65,6 +65,11 @@ class WifiRttRangingManager(
     private val _measurements = MutableStateFlow<List<RttMeasurement>>(emptyList())
     val measurements: StateFlow<List<RttMeasurement>> = _measurements.asStateFlow()
 
+    private val _configDiagnostics = MutableStateFlow<String?>(null)
+
+    /** Latest [ResponderConfig] and [PasnConfig] inspection summary. */
+    val configDiagnostics: StateFlow<String?> = _configDiagnostics.asStateFlow()
+
     private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             if (intent.action == WifiRttManager.ACTION_WIFI_RTT_STATE_CHANGED) {
@@ -174,6 +179,35 @@ class WifiRttRangingManager(
     }
 
     /**
+     * Inspects a [PasnConfig] and returns a summary of AKMs, ciphers, SSID, password presence,
+     * and comeback cookie (API 36+).
+     */
+    @RequiresApi(36)
+    fun inspectPasnConfig(config: PasnConfig): String {
+        val ssidText = config.wifiSsid?.let { String(it.bytes) } ?: "none"
+        val hasPwd = !config.password.isNullOrEmpty()
+        val cookieLen = config.pasnComebackCookie?.size ?: 0
+        return "PasnConfig(akms=0x${config.baseAkms.toString(16)}, ciphers=0x${config.ciphers.toString(16)}, " +
+            "ssid=$ssidText, hasPwd=$hasPwd, cookie=${cookieLen}B)"
+    }
+
+    /**
+     * Inspects a [ResponderConfig] and returns a summary of MAC, type, channel, preamble,
+     * 802.11mc/az support, and secure ranging config.
+     */
+    fun inspectResponderConfig(config: ResponderConfig): String {
+        val azPart = if (Build.VERSION.SDK_INT >= 36) {
+            ", 11az=${config.is80211azNtbSupported}, sec=${config.secureRangingConfig != null}"
+        } else {
+            ""
+        }
+        return "Responder(mac=${config.macAddress}, type=${config.responderType}, " +
+            "freq=${config.frequencyMhz}MHz, bw=${config.channelWidth}, " +
+            "cf0=${config.centerFreq0Mhz}, cf1=${config.centerFreq1Mhz}, " +
+            "preamble=${config.preamble}, 11mc=${config.is80211mcSupported}$azPart)"
+    }
+
+    /**
      * Builds a [SecureRangingConfig] wrapping a [PasnConfig] for 802.11az secure ranging on API 36+.
      */
     @RequiresApi(36)
@@ -265,12 +299,21 @@ class WifiRttRangingManager(
             requestBuilder.setRttBurstSize(resolvedBurst)
             if (Build.VERSION.SDK_INT >= 36) {
                 requestBuilder.setSecurityMode(securityMode.toPlatformMode())
-                val secConfig = if (enable80211azSecure) buildSecureRangingConfig() else null
+                val pasnConfig = buildPasnConfig()
+                val secConfig = if (enable80211azSecure) buildSecureRangingConfig(pasnConfig) else null
                 val responders = targets.map {
                     buildResponderConfig(it, enable80211azNtb = enable80211azSecure, secureRangingConfig = secConfig)
                 }
+                val respDiag = responders.firstOrNull()?.let { inspectResponderConfig(it) }
+                _configDiagnostics.value = listOfNotNull(inspectPasnConfig(pasnConfig), respDiag)
+                    .joinToString(" | ")
                 requestBuilder.addResponders(responders)
             } else {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    targets.firstOrNull()?.let { scan ->
+                        _configDiagnostics.value = inspectResponderConfig(ResponderConfig.fromScanResult(scan))
+                    }
+                }
                 requestBuilder.addAccessPoints(targets)
             }
         } else {
@@ -299,11 +342,37 @@ class WifiRttRangingManager(
                         val mapped = results
                             .filter { it.status == RangingResult.STATUS_SUCCESS }
                             .map { result ->
-                                val mac = result.macAddress?.toString().orEmpty()
+                                val mac = result.macAddress?.toString()
+                                    ?: result.peerHandle?.let { "peer#${it.hashCode()}" }.orEmpty()
+                                val isMc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                                    result.is80211mcMeasurement
+                                } else {
+                                    true
+                                }
                                 val isAz = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
                                     result.is80211azNtbMeasurement
+                                val responderLocObj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    result.unverifiedResponderLocation
+                                } else {
+                                    null
+                                }
                                 val responderLoc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                    result.unverifiedResponderLocation?.formatSummary()
+                                    responderLocObj?.formatSummary()
+                                } else {
+                                    null
+                                }
+                                val responderLocDetail = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    responderLocObj?.formatDetailedSummary()
+                                } else {
+                                    null
+                                }
+                                val lciHex = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    result.lci?.takeIf { it.isNotEmpty() }?.joinToString("") { "%02x".format(it) }
+                                } else {
+                                    null
+                                }
+                                val lcrHex = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    result.lcr?.takeIf { it.isNotEmpty() }?.joinToString("") { "%02x".format(it) }
                                 } else {
                                     null
                                 }
@@ -316,6 +385,7 @@ class WifiRttRangingManager(
                                     numAttemptedMeasurements = result.numAttemptedMeasurements,
                                     numSuccessfulMeasurements = result.numSuccessfulMeasurements,
                                     timestampMillis = result.rangingTimestampMillis,
+                                    is80211mcMeasurement = isMc,
                                     is80211azNtb = isAz,
                                     initiatorTxLtfRepetitions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                                         result.get80211azInitiatorTxLtfRepetitionsCount()
@@ -337,6 +407,43 @@ class WifiRttRangingManager(
                                     } else {
                                         null
                                     },
+                                    measurementBandwidth = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                                        result.measurementBandwidth
+                                    } else {
+                                        null
+                                    },
+                                    measurementFrequencyMhz = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                                        result.measurementChannelFrequencyMHz
+                                    } else {
+                                        null
+                                    },
+                                    minTimeBetweenNtbMicros = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                                        result.minTimeBetweenNtbMeasurementsMicros
+                                    } else {
+                                        null
+                                    },
+                                    maxTimeBetweenNtbMicros = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                                        result.maxTimeBetweenNtbMeasurementsMicros
+                                    } else {
+                                        null
+                                    },
+                                    pasnComebackAfterMillis = if (Build.VERSION.SDK_INT >= 36) {
+                                        result.pasnComebackAfterMillis
+                                    } else {
+                                        null
+                                    },
+                                    hasPasnComebackCookie = if (Build.VERSION.SDK_INT >= 36) {
+                                        result.pasnComebackCookie?.isNotEmpty() == true
+                                    } else {
+                                        false
+                                    },
+                                    secureHeLtfProtocolVersion = if (Build.VERSION.SDK_INT >= 36) {
+                                        result.secureHeLtfProtocolVersion
+                                    } else {
+                                        null
+                                    },
+                                    lciHex = lciHex,
+                                    lcrHex = lcrHex,
                                     isRangingAuthenticated = if (Build.VERSION.SDK_INT >= 36) {
                                         result.isRangingAuthenticated
                                     } else {
@@ -352,7 +459,8 @@ class WifiRttRangingManager(
                                     } else {
                                         false
                                     },
-                                    responderLocationSummary = responderLoc
+                                    responderLocationSummary = responderLoc,
+                                    responderLocationDetail = responderLocDetail
                                 )
                             }
                         _measurements.value = mapped
@@ -405,5 +513,51 @@ class WifiRttRangingManager(
                 ?.let { parts += it.joinToString(", ") }
         }
         return parts.joinToString(" • ").ifBlank { "LCI/LCR present" }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun ResponderLocation.formatDetailedSummary(): String {
+        val parts = mutableListOf<String>()
+        if (isLciSubelementValid) {
+            parts += "LCIv$lciVersion datum=$datum move=$expectedToMove " +
+                "lat=${"%.5f".format(latitude)}±${"%.1f".format(latitudeUncertainty)}m " +
+                "lon=${"%.5f".format(longitude)}±${"%.1f".format(longitudeUncertainty)}m " +
+                "alt=${"%.1f".format(altitude)}±${"%.1f".format(altitudeUncertainty)}m(type=$altitudeType)"
+        }
+        if (isZaxisSubelementValid) {
+            parts += "Z(floor=$floorNumber, h=${"%.2f".format(heightAboveFloorMeters)}±${"%.2f".format(heightAboveFloorUncertaintyMeters)}m)"
+        }
+        val civic = toCivicLocationSparseArray()
+        if (civic != null) {
+            val civicKeys = listOf(
+                CivicLocationKeys.HOUSE_NUMBER,
+                CivicLocationKeys.PRIMARY_ROAD_NAME,
+                CivicLocationKeys.BUILDING,
+                CivicLocationKeys.FLOOR,
+                CivicLocationKeys.ROOM,
+                CivicLocationKeys.CITY,
+                CivicLocationKeys.STATE,
+                CivicLocationKeys.POSTAL_CODE,
+                CivicLocationKeys.COUNTRY
+            )
+            val civicVals = civicKeys.mapNotNull { civic.get(it) }
+            if (civicVals.isNotEmpty()) {
+                parts += "Civic(${civicVals.joinToString(", ")})"
+            }
+        }
+        toCivicLocationAddress()?.let { addr ->
+            addr.getAddressLine(0)?.let { parts += "Addr($it)" }
+        }
+        toLocation().let { loc ->
+            parts += "Loc(${"%.5f".format(loc.latitude)},${"%.5f".format(loc.longitude)})"
+        }
+        if (colocatedBssids.isNotEmpty()) {
+            parts += "Colocated=${colocatedBssids.size}"
+        }
+        mapImageUri?.let { uri ->
+            parts += "Map=${mapImageMimeType ?: "img"}:$uri"
+        }
+        parts += "RegAgree=$registeredLocationAgreementIndication"
+        return parts.joinToString(" • ")
     }
 }

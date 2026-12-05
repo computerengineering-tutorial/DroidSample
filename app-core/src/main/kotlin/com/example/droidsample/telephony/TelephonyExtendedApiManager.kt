@@ -17,10 +17,23 @@ import android.telecom.PhoneAccountHandle
 import android.telephony.AccessNetworkConstants
 import android.telephony.AvailableNetworkInfo
 import android.telephony.BarringInfo
+import android.telephony.CellIdentity
+import android.telephony.CellIdentityCdma
+import android.telephony.CellIdentityGsm
+import android.telephony.CellIdentityLte
+import android.telephony.CellIdentityNr
+import android.telephony.CellIdentityTdscdma
+import android.telephony.CellIdentityWcdma
 import android.telephony.CellInfo
 import android.telephony.CellInfoNr
 import android.telephony.CellLocation
+import android.telephony.CellSignalStrengthCdma
 import android.telephony.CellSignalStrengthNr
+import android.telephony.CellSignalStrengthTdscdma
+import android.telephony.ClosedSubscriberGroupInfo
+import android.telephony.RadioAccessSpecifier
+import android.telephony.ServiceState
+import android.telephony.SignalStrength
 import android.telephony.SignalStrengthUpdateRequest
 import android.telephony.SignalThresholdInfo
 import android.telephony.SubscriptionInfo
@@ -39,6 +52,8 @@ import android.telephony.data.UrspRule
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import java.io.ByteArrayInputStream
+import java.time.Period
+import java.time.ZonedDateTime
 import java.util.function.Consumer
 
 /**
@@ -1286,6 +1301,241 @@ class TelephonyExtendedApiManager(private val context: Context) {
             tm.registerTelephonyCallback(context.mainExecutor, callback)
         } catch (t: Throwable) {
             onResult("DisplayInfo blocked: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * Deeply inspects [ApnSetting] fields including carrierId, MTU, MVNO, and network bitmasks (API 28+).
+     */
+    fun inspectApnSettingDetails(
+        apnName: String = "droidsample.apn",
+        entryName: String = "DroidSample Pro APN"
+    ): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return "ApnSetting.Builder requires API 28+"
+        }
+        return inspectApnSettingDetailsApi28(apnName, entryName)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun inspectApnSettingDetailsApi28(apnName: String, entryName: String): String {
+        return try {
+            val builder = ApnSetting.Builder()
+                .setEntryName(entryName)
+                .setApnName(apnName)
+                .setApnTypeBitmask(ApnSetting.TYPE_DEFAULT or ApnSetting.TYPE_SUPL or ApnSetting.TYPE_MMS)
+                .setProtocol(ApnSetting.PROTOCOL_IPV4V6)
+                .setRoamingProtocol(ApnSetting.PROTOCOL_IPV4V6)
+                .setAuthType(ApnSetting.AUTH_TYPE_PAP_OR_CHAP)
+                .setOperatorNumeric("310260")
+                .setMvnoType(ApnSetting.MVNO_TYPE_SPN)
+                .setNetworkTypeBitmask(TelephonyManager.NETWORK_TYPE_BITMASK_LTE.toInt())
+                .setProfileId(1)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                builder.setCarrierId(1)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                builder.setMtuV4(1500).setMtuV6(1420).setPersistent(true)
+            }
+            val apn = builder.build() ?: return "ApnSetting.Builder.build() returned null"
+            val carrierPart = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "carrierId=${apn.carrierId}, " else ""
+            val mtuPart = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                "mtuV4=${apn.mtuV4}, mtuV6=${apn.mtuV6}, persistent=${apn.isPersistent}"
+            } else {
+                "mtu=${apn.mtu}"
+            }
+            "ApnSetting(entry=${apn.entryName}, apn=${apn.apnName}, ${carrierPart}auth=${apn.authType}, " +
+                "mvno=${apn.mvnoType}, profile=${apn.profileId}, enabled=${apn.isEnabled}, $mtuPart)"
+        } catch (t: Throwable) {
+            "ApnSetting error: ${t.javaClass.simpleName}: ${t.message}"
+        }
+    }
+
+    /**
+     * Builds and inspects [NetworkSliceInfo] (API 31+), [RadioAccessSpecifier] (API 28+), and
+     * [AvailableNetworkInfo] (API 29+/30+).
+     */
+    fun inspectNetworkSliceAndAvailableNetwork(mccMnc: String = "310260"): String {
+        val parts = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val slice = NetworkSliceInfo.Builder()
+                .setSliceServiceType(NetworkSliceInfo.SLICE_SERVICE_TYPE_EMBB)
+                .setSliceDifferentiator(0x010203)
+                .setMappedHplmnSliceServiceType(NetworkSliceInfo.SLICE_SERVICE_TYPE_URLLC)
+                .setMappedHplmnSliceDifferentiator(0x000001)
+                .setStatus(NetworkSliceInfo.SLICE_STATUS_ALLOWED)
+                .build()
+            parts.add(
+                "NetworkSliceInfo(sst=${slice.sliceServiceType}, sd=${slice.sliceDifferentiator}, " +
+                    "hplmnSst=${slice.mappedHplmnSliceServiceType}, hplmnSd=${slice.mappedHplmnSliceDifferentiator}, " +
+                    "status=${slice.status})"
+            )
+        } else {
+            parts.add("NetworkSliceInfo requires API 31+")
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val ras = RadioAccessSpecifier(
+                AccessNetworkConstants.AccessNetworkType.EUTRAN,
+                intArrayOf(AccessNetworkConstants.EutranBand.BAND_2, AccessNetworkConstants.EutranBand.BAND_4),
+                intArrayOf(100, 200)
+            )
+            parts.add(
+                "RadioAccessSpecifier(ran=${ras.radioAccessNetwork}, bands=${ras.bands.contentToString()}, " +
+                    "channels=${ras.channels.contentToString()})"
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val avail = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    AvailableNetworkInfo.Builder(SubscriptionManager.getDefaultSubscriptionId())
+                        .setPriority(AvailableNetworkInfo.PRIORITY_HIGH)
+                        .setMccMncs(listOf(mccMnc))
+                        .setRadioAccessSpecifiers(listOf(ras))
+                        .build()
+                } else {
+                    AvailableNetworkInfo(
+                        SubscriptionManager.getDefaultSubscriptionId(),
+                        AvailableNetworkInfo.PRIORITY_HIGH,
+                        listOf(mccMnc),
+                        listOf(AccessNetworkConstants.EutranBand.BAND_2)
+                    )
+                }
+                parts.add(
+                    "AvailableNetworkInfo(subId=${avail.subId}, prio=${avail.priority}, " +
+                        "mccMncs=${avail.mccMncs}, bands=${avail.bands})"
+                )
+            }
+        } else {
+            parts.add("RadioAccessSpecifier/AvailableNetworkInfo require API 28+/29+")
+        }
+        return parts.joinToString(" | ")
+    }
+
+    /**
+     * Inspects [SignalStrengthUpdateRequest] (API 31+) configuration and live [SignalStrength]
+     * (API 28+) getters including [CellSignalStrengthCdma] and [CellSignalStrengthTdscdma].
+     */
+    @SuppressLint("MissingPermission")
+    fun inspectSignalStrengthUpdateAndLive(): String {
+        val parts = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val req = buildSampleSignalStrengthUpdateRequest()
+            if (req != null) {
+                val sysIdle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    req.isSystemThresholdReportingRequestedWhileIdle.toString()
+                } else {
+                    "N/A"
+                }
+                parts.add(
+                    "UpdateReq(thresholds=${req.signalThresholdInfos.size}, " +
+                        "idle=${req.isReportingRequestedWhileIdle}, sysIdle=$sysIdle)"
+                )
+            }
+        }
+        val tm = telephonyManager
+        if (tm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val ss: SignalStrength? = tm.signalStrength
+            if (ss != null) {
+                val cellDetails = ss.cellSignalStrengths.joinToString(", ") { css ->
+                    when {
+                        css is CellSignalStrengthCdma -> "CDMA(dbm=${css.dbm}, evdo=${css.evdoDbm})"
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && css is CellSignalStrengthTdscdma ->
+                            "TDSCDMA(dbm=${css.dbm}, rscp=${css.rscp})"
+                        else -> "${css.javaClass.simpleName}(dbm=${css.dbm}, lvl=${css.level})"
+                    }
+                }
+                val ts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ss.timestampMillis else -1L
+                parts.add("SignalStrength(level=${ss.level}, ts=$ts, cells=[$cellDetails])")
+            } else {
+                parts.add("SignalStrength=null")
+            }
+        } else {
+            parts.add("SignalStrength requires API 28+")
+        }
+        return parts.joinToString(" | ")
+    }
+
+    /**
+     * Inspects [CellIdentity] subtypes, [ClosedSubscriberGroupInfo] (API 30+), and [ServiceState]
+     * (API 26+/30+) fields.
+     */
+    @SuppressLint("MissingPermission")
+    fun inspectCellIdentityAndServiceState(): String = safeExec("inspectCellIdentityAndServiceState") { tm ->
+        val sb = StringBuilder()
+        val ss: ServiceState? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) tm.serviceState else null
+        if (ss != null) {
+            val duplex = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ss.duplexMode else -1
+            val ch = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ss.channelNumber else -1
+            val regCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ss.networkRegistrationInfoList.size else -1
+            sb.append(
+                "ServiceState(state=${ss.state}, roaming=${ss.roaming}, op=${ss.operatorAlphaShort}, " +
+                    "numeric=${ss.operatorNumeric}, manual=${ss.isManualSelection}, duplex=$duplex, ch=$ch, regs=$regCount)"
+            )
+        } else {
+            sb.append("ServiceState=unavailable")
+        }
+
+        if (hasLocationPermission() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val cells: List<CellInfo> = tm.allCellInfo ?: emptyList()
+            val idSummaries = cells.take(3).map { cell ->
+                val id: CellIdentity = cell.cellIdentity
+                val csg: ClosedSubscriberGroupInfo? = id.closedSubscriberGroupInfo
+                val csgStr = if (csg != null) {
+                    "csg(id=${csg.csgIdentity}, ind=${csg.csgIndicator}, name=${csg.homeNodebName})"
+                } else {
+                    "csg=none"
+                }
+                val typeTag = when (id) {
+                    is CellIdentityNr -> "NR(nci=${id.nci})"
+                    is CellIdentityLte -> "LTE(ci=${id.ci})"
+                    is CellIdentityGsm -> "GSM(cid=${id.cid})"
+                    is CellIdentityWcdma -> "WCDMA(cid=${id.cid})"
+                    is CellIdentityCdma -> "CDMA(bid=${id.basestationId})"
+                    is CellIdentityTdscdma -> "TDSCDMA(cid=${id.cid})"
+                    else -> id.javaClass.simpleName
+                }
+                "$typeTag[$csgStr]"
+            }
+            sb.append(" | CellIdentities(${cells.size}): ${idSummaries.joinToString()}")
+        } else {
+            sb.append(" | CellIdentity requires location permission & API 30+")
+        }
+        sb.toString()
+    }
+
+    /**
+     * Builds and inspects a sample [SubscriptionPlan] via [SubscriptionPlan.Builder] (API 28+),
+     * including [SubscriptionPlan.cycleIterator] and usage/limit getters.
+     */
+    fun inspectSubscriptionPlanBuilder(subId: Int): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return "SubscriptionPlan.Builder requires API 28+"
+        }
+        return inspectSubscriptionPlanBuilderApi28(subId)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun inspectSubscriptionPlanBuilderApi28(subId: Int): String {
+        return try {
+            val start = ZonedDateTime.now().minusDays(5)
+            val plan = SubscriptionPlan.Builder
+                .createRecurring(start, Period.ofMonths(1))
+                .setTitle("DroidSample Unlimited Plan")
+                .setSummary("5G High-Speed Data")
+                .setDataLimit(50L * 1024 * 1024 * 1024, SubscriptionPlan.LIMIT_BEHAVIOR_THROTTLED)
+                .setDataUsage(4L * 1024 * 1024 * 1024, System.currentTimeMillis())
+                .build()
+            val cycleCount = plan.cycleIterator().asSequence().take(1).count()
+            val sm = context.getSystemService(SubscriptionManager::class.java)
+            val systemPlans = try {
+                sm?.getSubscriptionPlans(subId)?.size ?: 0
+            } catch (_: SecurityException) {
+                -1
+            }
+            "SubscriptionPlan(title=${plan.title}, summary=${plan.summary}, " +
+                "limitBytes=${plan.dataLimitBytes}, behavior=${plan.dataLimitBehavior}, " +
+                "usageBytes=${plan.dataUsageBytes}, cyclesPreview=$cycleCount, systemPlans=$systemPlans)"
+        } catch (t: Throwable) {
+            "SubscriptionPlan error: ${t.javaClass.simpleName}: ${t.message}"
         }
     }
 

@@ -457,6 +457,9 @@ fun WifiExtendedToolsView(
     }
 }
 
+/**
+ * Card displaying Wi-Fi extended capability flags and channel inspection actions.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExtendedCapabilitiesCard(

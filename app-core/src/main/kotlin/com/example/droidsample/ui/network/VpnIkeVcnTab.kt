@@ -1,7 +1,10 @@
 package com.example.droidsample.ui.network
 
+import android.app.Activity
 import android.net.ipsec.ike.exceptions.IkeProtocolException
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,6 +22,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SimCard
+import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.network.DroidVpnService
 import com.example.droidsample.network.IkeEapMode
 import com.example.droidsample.network.IkeExceptionDiagnostic
 import com.example.droidsample.network.IkeVpnAndVcnLab
@@ -104,6 +110,38 @@ fun VpnIkeVcnTab(
         mutableStateOf(lab.probeSslCapabilities(listOf("h2", "http/1.1")))
     }
 
+    val vpnStatus by DroidVpnService.statusFlow.collectAsState()
+    var vpnSessionInput by remember { mutableStateOf("DroidSampleVPN") }
+    var vpnMtuInput by remember { mutableStateOf("1400") }
+    var vpnConsentNote by remember { mutableStateOf<String?>(null) }
+    val vpnPrepareLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            vpnConsentNote = "VPN consent granted; starting tunnel..."
+            DroidVpnService.startTunnel(
+                context = context,
+                sessionName = vpnSessionInput,
+                mtu = vpnMtuInput.toIntOrNull() ?: 1400
+            )
+        } else {
+            vpnConsentNote = "VPN consent denied by user"
+        }
+    }
+
+    var profileBypassable by remember { mutableStateOf(true) }
+    var profileMetered by remember { mutableStateOf(false) }
+    var ikev2ProfileResult by remember {
+        mutableStateOf(
+            lab.buildAndInspectIkev2VpnProfile(
+                serverAddr = serverHost,
+                identity = localId,
+                bypassable = profileBypassable,
+                metered = profileMetered
+            )
+        )
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -111,6 +149,134 @@ fun VpnIkeVcnTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        // 0. DroidVpnService (android.net.VpnService) & Ikev2VpnProfile
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.VpnLock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "VpnService TUN & Ikev2VpnProfile",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = vpnSessionInput,
+                        onValueChange = { vpnSessionInput = it },
+                        label = { Text("VPN Session Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = vpnMtuInput,
+                        onValueChange = { vpnMtuInput = it },
+                        label = { Text("TUN MTU (1280-1500)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val prepareIntent = DroidVpnService.prepareVpn(context)
+                                if (prepareIntent != null) {
+                                    vpnConsentNote = "Requesting VpnService.prepare() consent..."
+                                    vpnPrepareLauncher.launch(prepareIntent)
+                                } else {
+                                    vpnConsentNote = null
+                                    DroidVpnService.startTunnel(
+                                        context = context,
+                                        sessionName = vpnSessionInput,
+                                        mtu = vpnMtuInput.toIntOrNull() ?: 1400
+                                    )
+                                }
+                            }
+                        ) {
+                            Text("Start VpnService TUN")
+                        }
+                        OutlinedButton(
+                            onClick = { DroidVpnService.stopTunnel(context) }
+                        ) {
+                            Text("Stop TUN")
+                        }
+                    }
+
+                    vpnConsentNote?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    HorizontalDivider()
+                    IkeKeyValueRow("TUN Active", vpnStatus.isRunning.toString())
+                    IkeKeyValueRow("TUN FD", vpnStatus.tunFd?.toString() ?: "None")
+                    IkeKeyValueRow("Local / DNS", "${vpnStatus.localAddress} / ${vpnStatus.dnsServer}")
+                    IkeKeyValueRow("protect(socket)", vpnStatus.protectedSocketOk.toString())
+                    IkeKeyValueRow("AlwaysOn / Lockdown", "${vpnStatus.isAlwaysOn} / ${vpnStatus.isLockdownEnabled}")
+                    IkeKeyValueRow("Last Event", vpnStatus.lastEvent)
+
+                    HorizontalDivider()
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = profileBypassable,
+                            onClick = { profileBypassable = !profileBypassable },
+                            label = { Text("Bypassable") }
+                        )
+                        FilterChip(
+                            selected = profileMetered,
+                            onClick = { profileMetered = !profileMetered },
+                            label = { Text("Metered") }
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            ikev2ProfileResult = lab.buildAndInspectIkev2VpnProfile(
+                                serverAddr = serverHost,
+                                identity = localId,
+                                bypassable = profileBypassable,
+                                metered = profileMetered,
+                                maxMtu = vpnMtuInput.toIntOrNull() ?: 1360
+                            )
+                        }
+                    ) {
+                        Text("Build & Inspect Ikev2VpnProfile")
+                    }
+
+                    if (ikev2ProfileResult.error != null) {
+                        Text(
+                            text = ikev2ProfileResult.error ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        IkeKeyValueRow("Profile Server", ikev2ProfileResult.serverAddr)
+                        IkeKeyValueRow("Profile MTU / Proxy", "${ikev2ProfileResult.maxMtu} / ${ikev2ProfileResult.proxySummary}")
+                        IkeKeyValueRow(
+                            "Auto IP / NAT-T",
+                            "${ikev2ProfileResult.isAutomaticIpVersionSelectionEnabled} / ${ikev2ProfileResult.isAutomaticNattKeepaliveTimerEnabled}"
+                        )
+                    }
+                }
+            }
+        }
 
         // 1. IKEv2 & EAP Session Builder / Inspector
         item {
@@ -213,6 +379,11 @@ fun VpnIkeVcnTab(
                             "${ikeResult.dpdDelaySeconds}s / ${ikeResult.nattKeepAliveSeconds}s"
                         )
                         IkeKeyValueRow("Child Config Reqs", ikeResult.childConfigRequestCount.toString())
+                        IkeKeyValueRow(
+                            "Child Lifetimes",
+                            "soft=${ikeResult.childSoftLifetimeSeconds}s, hard=${ikeResult.childHardLifetimeSeconds}s"
+                        )
+                        IkeKeyValueRow("IPv4 ID / Callback", "${ikeResult.ipv4IdentificationSummary} / ready=${ikeResult.childCallbackReady}")
 
                         if (ikeResult.supportedEncryptionAlgos.isNotEmpty()) {
                             Text(
@@ -457,6 +628,9 @@ fun VpnIkeVcnTab(
     }
 }
 
+/**
+ * Displays a two-column monospace key-value row for IKE/VPN/VCN diagnostics.
+ */
 @Composable
 private fun IkeKeyValueRow(label: String, value: String) {
     Row(

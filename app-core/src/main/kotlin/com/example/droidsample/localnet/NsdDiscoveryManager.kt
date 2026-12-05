@@ -48,12 +48,16 @@ class NsdDiscoveryManager(
         serviceType: String,
         port: Int,
         txtAttributes: Map<String, String> = emptyMap(),
-        skipProbing: Boolean = false
+        skipProbing: Boolean = false,
+        subtypes: Set<String> = emptySet()
     ): AdvertisingRequest {
         val serviceInfo = NsdServiceInfo().apply {
             this.serviceName = serviceName
             this.serviceType = serviceType
             this.port = port
+            if (subtypes.isNotEmpty()) {
+                this.subtypes = subtypes
+            }
             txtAttributes.forEach { (key, value) ->
                 setAttribute(key, value)
             }
@@ -74,7 +78,8 @@ class NsdDiscoveryManager(
         serviceType: String,
         port: Int,
         txtAttributes: Map<String, String> = emptyMap(),
-        skipProbing: Boolean = false
+        skipProbing: Boolean = false,
+        subtypes: Set<String> = emptySet()
     ): Result<NsdServiceRecord> {
         val manager = nsdManager
             ?: return Result.failure(UnsupportedOperationException("NsdManager unavailable"))
@@ -87,7 +92,8 @@ class NsdDiscoveryManager(
                 serviceType = serviceType,
                 port = port,
                 txtAttributes = txtAttributes,
-                skipProbing = skipProbing
+                skipProbing = skipProbing,
+                subtypes = subtypes
             )
             advRequest.serviceInfo to advRequest.protocolType
         } else {
@@ -413,6 +419,11 @@ class NsdDiscoveryManager(
         } else {
             null
         }
+        val resolvedSubtypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            subtypes.toSet()
+        } else {
+            emptySet()
+        }
         val attrs = attributes.mapValues { (_, bytes) ->
             bytes?.decodeToString().orEmpty()
         }
@@ -425,7 +436,8 @@ class NsdDiscoveryManager(
             isResolved = resolvedHost != null,
             hostname = resolvedHostname,
             hostAddresses = addresses,
-            networkName = resolvedNetwork
+            networkName = resolvedNetwork,
+            subtypes = resolvedSubtypes
         )
     }
 }

@@ -155,7 +155,8 @@ data class BleDiscoveredDevice(
     val address: String,
     val rssi: Int,
     val timestampNanos: Long,
-    val parsedRecord: BleParsedScanRecord
+    val parsedRecord: BleParsedScanRecord,
+    val scanResultSummary: String = ""
 )
 
 /** BLE scan power/latency modes mapped to Android [ScanSettings] constants. */
@@ -174,13 +175,26 @@ class BleScannerManager(context: Context) {
         get() = bluetoothAdapter?.bluetoothLeScanner
 
     private val _isScanning = MutableStateFlow(false)
+    /** Whether a BLE scan is currently active. */
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
     private val _scanResults = MutableStateFlow<List<BleDiscoveredDevice>>(emptyList())
+    /** List of discovered BLE devices updated in real time during scanning. */
     val scanResults: StateFlow<List<BleDiscoveredDevice>> = _scanResults.asStateFlow()
 
     private val _errorMessage = MutableStateFlow<String?>(null)
+    /** Latest scan error message, or `null` if none. */
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    private val _activeFilterSummary = MutableStateFlow<String?>(null)
+    /** Diagnostic summary of the active [ScanFilter] configuration. */
+    val activeFilterSummary: StateFlow<String?> = _activeFilterSummary.asStateFlow()
+
+    private val _activeSettingsSummary = MutableStateFlow<String?>(null)
+    /** Diagnostic summary of the active [ScanSettings] configuration. */
+    val activeSettingsSummary: StateFlow<String?> = _activeSettingsSummary.asStateFlow()
+
+    private var currentScanFilter: ScanFilter? = null
 
     private val scanCallback = object : ScanCallback() {
         @SuppressLint("MissingPermission")
@@ -203,7 +217,8 @@ class BleScannerManager(context: Context) {
                 address = result.device.address ?: "00:00:00:00:00:00",
                 rssi = result.rssi,
                 timestampNanos = result.timestampNanos,
-                parsedRecord = parsedRecord
+                parsedRecord = parsedRecord,
+                scanResultSummary = summarizeScanResult(result, currentScanFilter)
             )
 
             _scanResults.update { list ->
@@ -289,7 +304,13 @@ class BleScannerManager(context: Context) {
             hasFilter = true
         }
         if (hasFilter) {
-            filters.add(filterBuilder.build())
+            val builtFilter = filterBuilder.build()
+            filters.add(builtFilter)
+            currentScanFilter = builtFilter
+            _activeFilterSummary.value = summarizeScanFilter(builtFilter)
+        } else {
+            currentScanFilter = null
+            _activeFilterSummary.value = "No ScanFilter (all advertisements)"
         }
 
         val settingsBuilder = ScanSettings.Builder()
@@ -307,6 +328,7 @@ class BleScannerManager(context: Context) {
                 .setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
         }
         val settings = settingsBuilder.build()
+        _activeSettingsSummary.value = summarizeScanSettings(settings)
 
         return try {
             scanner.startScan(filters, settings, scanCallback)
@@ -333,8 +355,58 @@ class BleScannerManager(context: Context) {
         }
     }
 
+    /** Clears the current list of discovered BLE devices. */
     fun clearResults() {
         _scanResults.value = emptyList()
+    }
+
+    private fun summarizeScanResult(result: ScanResult, activeFilter: ScanFilter?): String {
+        val filterMatch = activeFilter?.matches(result)?.let { "match=$it" } ?: "match=N/A"
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val dataStatusLabel = when (result.dataStatus) {
+                ScanResult.DATA_COMPLETE -> "COMPLETE"
+                ScanResult.DATA_TRUNCATED -> "TRUNCATED"
+                else -> "${result.dataStatus}"
+            }
+            val txLabel = if (result.txPower == ScanResult.TX_POWER_NOT_PRESENT) "N/A" else "${result.txPower}dBm"
+            val sidLabel = if (result.advertisingSid == ScanResult.SID_NOT_PRESENT) "N/A" else "${result.advertisingSid}"
+            val perLabel = if (result.periodicAdvertisingInterval == ScanResult.PERIODIC_INTERVAL_NOT_PRESENT) {
+                "N/A"
+            } else {
+                "${result.periodicAdvertisingInterval}"
+            }
+            "legacy=${result.isLegacy} · conn=${result.isConnectable} · phy=${result.primaryPhy}/${result.secondaryPhy} · sid=$sidLabel · tx=$txLabel · per=$perLabel · data=$dataStatusLabel · $filterMatch"
+        } else {
+            "ts=${result.timestampNanos} · $filterMatch"
+        }
+    }
+
+    private fun summarizeScanFilter(filter: ScanFilter): String {
+        val parts = buildList {
+            filter.deviceName?.let { add("name=$it") }
+            filter.deviceAddress?.let { add("addr=$it") }
+            filter.serviceUuid?.let { add("svc=$it (mask=${filter.serviceUuidMask != null})") }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                filter.serviceSolicitationUuid?.let {
+                    add("sol=$it (mask=${filter.serviceSolicitationUuidMask != null})")
+                }
+            }
+            if (filter.manufacturerId >= 0) {
+                add("mfg=0x${filter.manufacturerId.toString(16)} (len=${filter.manufacturerData?.size ?: 0}, mask=${filter.manufacturerDataMask?.size ?: 0})")
+            }
+            filter.serviceDataUuid?.let {
+                add("svcData=$it (len=${filter.serviceData?.size ?: 0}, mask=${filter.serviceDataMask?.size ?: 0})")
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && filter.advertisingDataType >= 0) {
+                add("adType=0x${filter.advertisingDataType.toString(16)} (len=${filter.advertisingData?.size ?: 0}, mask=${filter.advertisingDataMask?.size ?: 0})")
+            }
+        }
+        return if (parts.isEmpty()) filter.toString() else parts.joinToString(" · ")
+    }
+
+    private fun summarizeScanSettings(settings: ScanSettings): String {
+        val legacyStr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) "legacy=${settings.legacy} · phy=${settings.phy}" else "legacy=true"
+        return "mode=${settings.scanMode} · cb=${settings.callbackType} · delay=${settings.reportDelayMillis}ms · type=${settings.scanResultType} · $legacyStr"
     }
 
     private fun convertNativeScanRecord(record: ScanRecord?): BleParsedScanRecord {

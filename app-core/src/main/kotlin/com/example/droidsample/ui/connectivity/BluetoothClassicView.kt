@@ -65,6 +65,7 @@ import com.example.droidsample.connectivity.BluetoothDeviceKind
 import com.example.droidsample.connectivity.BluetoothScanMode
 import com.example.droidsample.connectivity.ClassicDeviceInfo
 import com.example.droidsample.connectivity.DeviceBondStatus
+import com.example.droidsample.connectivity.HeadsetProfileSnapshot
 import java.util.UUID
 
 /** Displays the Classic Bluetooth management view with adapter status, discovery controls, and paired/discovered device lists. */
@@ -81,6 +82,7 @@ fun BluetoothClassicView(
     val scanMode by classicManager.scanMode.collectAsState()
     val localName by classicManager.localName.collectAsState()
     val capabilities by classicManager.adapterCapabilities.collectAsState()
+    val headsetProfile by classicManager.headsetProfile.collectAsState()
 
     var selectedDeviceForDetails by remember { mutableStateOf<ClassicDeviceInfo?>(null) }
     var showCapabilities by remember { mutableStateOf(false) }
@@ -191,6 +193,10 @@ fun BluetoothClassicView(
                 headsetState = classicManager.getProfileConnectionState(BluetoothProfile.HEADSET),
                 a2dpState = classicManager.getProfileConnectionState(BluetoothProfile.A2DP),
                 gattState = classicManager.getProfileConnectionState(BluetoothProfile.GATT),
+                headsetProfile = headsetProfile,
+                onRefreshHeadset = { classicManager.refreshHeadsetProfile() },
+                onStartVoiceRecognition = { classicManager.setHeadsetVoiceRecognition(true) },
+                onStopVoiceRecognition = { classicManager.setHeadsetVoiceRecognition(false) },
                 modifier = Modifier.padding(top = 8.dp)
             )
         }
@@ -424,6 +430,7 @@ fun ClassicDeviceDetailsDialog(
                 DetailRow("Bond State", device.bondState.name)
                 DetailRow("Device Kind", formatDeviceKindLabel(device.deviceKind))
                 DetailRow("Major Class", device.majorClass)
+                DetailRow("Class Details", device.classSummary)
                 device.rssi?.let { DetailRow("Signal RSSI", "$it dBm") }
                 if (device.uuids.isNotEmpty()) {
                     DetailRow("SDP UUIDs", "${device.uuids.size} cached")
@@ -479,8 +486,9 @@ fun ClassicDeviceDetailsDialog(
                                 } ?: UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
                                 val socket = classicManager.openRfcommSocket(rawDevice, sppUuid, secure = true)
                                 actionFeedback = if (socket != null) {
+                                    val snap = classicManager.inspectSocket(socket)
                                     runCatching { socket.close() }
-                                    "RFCOMM socket created"
+                                    "Socket ${snap.connectionTypeLabel}: rx=${snap.maxReceivePacketSize} tx=${snap.maxTransmitPacketSize} conn=${snap.isConnected}"
                                 } else {
                                     "RFCOMM socket failed"
                                 }
@@ -507,8 +515,9 @@ fun ClassicDeviceDetailsDialog(
                                 val psm = psmInput.toIntOrNull() ?: 4097
                                 val socket = classicManager.openL2capChannel(rawDevice, psm, secure = true)
                                 actionFeedback = if (socket != null) {
+                                    val snap = classicManager.inspectSocket(socket)
                                     runCatching { socket.close() }
-                                    "L2CAP channel created (PSM $psm)"
+                                    "Socket ${snap.connectionTypeLabel} (PSM $psm): rx=${snap.maxReceivePacketSize} tx=${snap.maxTransmitPacketSize}"
                                 } else {
                                     "L2CAP channel failed"
                                 }
@@ -547,6 +556,10 @@ fun AdapterCapabilitiesCard(
     headsetState: Int,
     a2dpState: Int,
     gattState: Int,
+    headsetProfile: HeadsetProfileSnapshot,
+    onRefreshHeadset: () -> Unit,
+    onStartVoiceRecognition: () -> Unit,
+    onStopVoiceRecognition: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     ElevatedCard(
@@ -600,6 +613,31 @@ fun AdapterCapabilitiesCard(
                 "Profiles (HFP/A2DP/GATT)",
                 "${formatProfileState(headsetState)}/${formatProfileState(a2dpState)}/${formatProfileState(gattState)}"
             )
+            DetailRow(
+                "HFP Proxy",
+                if (headsetProfile.isProxyConnected) {
+                    "${headsetProfile.connectedDeviceCount} dev · ${headsetProfile.activeDeviceName ?: "None"} · ${headsetProfile.audioStateLabel}"
+                } else {
+                    "Unbound"
+                }
+            )
+            if (headsetProfile.isProxyConnected && headsetProfile.connectedDeviceCount > 0) {
+                DetailRow(
+                    "HFP Features",
+                    "NR=${headsetProfile.isNoiseReductionSupported} · VR=${headsetProfile.isVoiceRecognitionSupported}"
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = onRefreshHeadset) {
+                        Text("Refresh HFP", fontSize = 10.sp)
+                    }
+                    OutlinedButton(onClick = onStartVoiceRecognition) {
+                        Text("Start VR", fontSize = 10.sp)
+                    }
+                    OutlinedButton(onClick = onStopVoiceRecognition) {
+                        Text("Stop VR", fontSize = 10.sp)
+                    }
+                }
+            }
         }
     }
 }

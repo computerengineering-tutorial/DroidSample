@@ -50,17 +50,31 @@ class CompanionDeviceHelper(private val context: Context) {
         } else null
 
     private val _associations = MutableStateFlow<List<CompanionAssociation>>(emptyList())
+    /** Current list of [CompanionAssociation]s registered with the system. */
     val associations: StateFlow<List<CompanionAssociation>> = _associations.asStateFlow()
 
     private val _statusMessage = MutableStateFlow<String?>(null)
+    /** Latest status or error message from companion device operations. */
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    /** Presence events delivered to [AppCompanionDeviceService]. */
+    val presenceEvents: StateFlow<List<CompanionPresenceEvent>> = CompanionDeviceServiceState.events
+
+    /** Latest presence event summary from [AppCompanionDeviceService]. */
+    val latestPresenceSummary: StateFlow<String?> = CompanionDeviceServiceState.latestSummary
+
+    private val _bleFilterSummary = MutableStateFlow<String?>(null)
+    /** Diagnostic summary of the most recently built [BluetoothLeDeviceFilter]. */
+    val bleFilterSummary: StateFlow<String?> = _bleFilterSummary.asStateFlow()
 
     init {
         refreshAssociations()
     }
 
+    /** Returns `true` if [CompanionDeviceManager] is available on this device (API 26+). */
     fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && companionManager != null
 
+    /** Refreshes [associations] from [CompanionDeviceManager]. */
     @SuppressLint("NewApi")
     fun refreshAssociations() {
         if (!isSupported()) {
@@ -126,12 +140,91 @@ class CompanionDeviceHelper(private val context: Context) {
             filterBuilder.setNamePattern(Pattern.compile(namePattern, Pattern.CASE_INSENSITIVE))
         }
 
+        val filter = filterBuilder.build()
+        _bleFilterSummary.value = buildBleFilterSummary(filter)
+
         val requestBuilder = AssociationRequest.Builder()
-            .addDeviceFilter(filterBuilder.build())
+            .addDeviceFilter(filter)
             .setSingleDevice(singleDevice)
         applyDeviceProfile(requestBuilder, profile)
 
         executeAssociationRequest(requestBuilder.build(), activityLauncher)
+    }
+
+    /**
+     * Builds and inspects a [BluetoothLeDeviceFilter] without launching an association dialog,
+     * updating [bleFilterSummary] with `BluetoothLeDeviceFilter.getRenamePrefixLengthLimit()` and filter details.
+     */
+    @SuppressLint("NewApi")
+    fun inspectBleDeviceFilter(namePattern: String? = null, serviceUuid: UUID? = null): String {
+        if (!isSupported()) return "CompanionDeviceManager requires API 26+"
+        val builder = BluetoothLeDeviceFilter.Builder()
+        if (!namePattern.isNullOrBlank()) {
+            builder.setNamePattern(Pattern.compile(namePattern, Pattern.CASE_INSENSITIVE))
+        }
+        if (serviceUuid != null) {
+            val scanFilter = android.bluetooth.le.ScanFilter.Builder()
+                .setServiceUuid(ParcelUuid(serviceUuid))
+                .build()
+            builder.setScanFilter(scanFilter)
+        }
+        val filter = builder.build()
+        val summary = buildBleFilterSummary(filter)
+        _bleFilterSummary.value = summary
+        return summary
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun buildBleFilterSummary(filter: BluetoothLeDeviceFilter): String {
+        val renameLimit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            BluetoothLeDeviceFilter.getRenamePrefixLengthLimit()
+        } else {
+            0
+        }
+        return "renamePrefixLimit=$renameLimit · ${filter.toString()}"
+    }
+
+    /**
+     * Starts observing device presence for [deviceAddress] via [CompanionDeviceManager.startObservingDevicePresence]
+     * on API 31+, routing callbacks to [AppCompanionDeviceService].
+     */
+    @SuppressLint("NewApi")
+    fun startObservingPresence(deviceAddress: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            _statusMessage.value = "Presence observation requires Android 12 (API 31)+"
+            return false
+        }
+        val cdm = companionManager ?: return false
+        return try {
+            cdm.startObservingDevicePresence(deviceAddress)
+            _statusMessage.value = "Observing presence for $deviceAddress"
+            true
+        } catch (e: Exception) {
+            _statusMessage.value = "startObservingDevicePresence failed: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Stops observing device presence for [deviceAddress] on API 31+.
+     */
+    @SuppressLint("NewApi")
+    fun stopObservingPresence(deviceAddress: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val cdm = companionManager ?: return false
+        return try {
+            cdm.stopObservingDevicePresence(deviceAddress)
+            _statusMessage.value = "Stopped observing presence for $deviceAddress"
+            true
+        } catch (e: Exception) {
+            _statusMessage.value = "stopObservingDevicePresence failed: ${e.message}"
+            false
+        }
+    }
+
+    /** Clears recorded [AppCompanionDeviceService] presence events. */
+    fun clearPresenceEvents() {
+        CompanionDeviceServiceState.clear()
     }
 
     /** Requests a BLE [AssociationRequest] with an optional [CompanionDeviceProfile]. */
@@ -159,12 +252,91 @@ class CompanionDeviceHelper(private val context: Context) {
             filterBuilder.setScanFilter(scanFilter)
         }
 
+        val filter = filterBuilder.build()
+        _bleFilterSummary.value = buildBleFilterSummary(filter)
+
         val requestBuilder = AssociationRequest.Builder()
-            .addDeviceFilter(filterBuilder.build())
+            .addDeviceFilter(filter)
             .setSingleDevice(singleDevice)
         applyDeviceProfile(requestBuilder, profile)
 
         executeAssociationRequest(requestBuilder.build(), activityLauncher)
+    }
+
+    /**
+     * Builds and inspects a [BluetoothLeDeviceFilter] without launching an association dialog,
+     * updating [bleFilterSummary] with `BluetoothLeDeviceFilter.getRenamePrefixLengthLimit()` and filter details.
+     */
+    @SuppressLint("NewApi")
+    fun inspectBleDeviceFilter(namePattern: String? = null, serviceUuid: UUID? = null): String {
+        if (!isSupported()) return "CompanionDeviceManager requires API 26+"
+        val builder = BluetoothLeDeviceFilter.Builder()
+        if (!namePattern.isNullOrBlank()) {
+            builder.setNamePattern(Pattern.compile(namePattern, Pattern.CASE_INSENSITIVE))
+        }
+        if (serviceUuid != null) {
+            val scanFilter = android.bluetooth.le.ScanFilter.Builder()
+                .setServiceUuid(ParcelUuid(serviceUuid))
+                .build()
+            builder.setScanFilter(scanFilter)
+        }
+        val filter = builder.build()
+        val summary = buildBleFilterSummary(filter)
+        _bleFilterSummary.value = summary
+        return summary
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun buildBleFilterSummary(filter: BluetoothLeDeviceFilter): String {
+        val renameLimit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            BluetoothLeDeviceFilter.getRenamePrefixLengthLimit()
+        } else {
+            0
+        }
+        return "renamePrefixLimit=$renameLimit · ${filter.toString()}"
+    }
+
+    /**
+     * Starts observing device presence for [deviceAddress] via [CompanionDeviceManager.startObservingDevicePresence]
+     * on API 31+, routing callbacks to [AppCompanionDeviceService].
+     */
+    @SuppressLint("NewApi")
+    fun startObservingPresence(deviceAddress: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            _statusMessage.value = "Presence observation requires Android 12 (API 31)+"
+            return false
+        }
+        val cdm = companionManager ?: return false
+        return try {
+            cdm.startObservingDevicePresence(deviceAddress)
+            _statusMessage.value = "Observing presence for $deviceAddress"
+            true
+        } catch (e: Exception) {
+            _statusMessage.value = "startObservingDevicePresence failed: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Stops observing device presence for [deviceAddress] on API 31+.
+     */
+    @SuppressLint("NewApi")
+    fun stopObservingPresence(deviceAddress: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val cdm = companionManager ?: return false
+        return try {
+            cdm.stopObservingDevicePresence(deviceAddress)
+            _statusMessage.value = "Stopped observing presence for $deviceAddress"
+            true
+        } catch (e: Exception) {
+            _statusMessage.value = "stopObservingDevicePresence failed: ${e.message}"
+            false
+        }
+    }
+
+    /** Clears recorded [AppCompanionDeviceService] presence events. */
+    fun clearPresenceEvents() {
+        CompanionDeviceServiceState.clear()
     }
 
     /**
@@ -269,6 +441,7 @@ class CompanionDeviceHelper(private val context: Context) {
         }
     }
 
+    /** Disassociates [association] from [CompanionDeviceManager] and refreshes [associations]. */
     @SuppressLint("NewApi")
     fun disassociateDevice(association: CompanionAssociation): Boolean {
         if (!isSupported()) return false

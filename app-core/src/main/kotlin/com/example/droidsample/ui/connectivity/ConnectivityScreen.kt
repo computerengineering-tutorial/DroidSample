@@ -233,6 +233,9 @@ fun GattServerAndCompanionTab(
 
     val associations by companionHelper.associations.collectAsState()
     val companionStatus by companionHelper.statusMessage.collectAsState()
+    val presenceEvents by companionHelper.presenceEvents.collectAsState()
+    val latestPresenceSummary by companionHelper.latestPresenceSummary.collectAsState()
+    val bleFilterSummary by companionHelper.bleFilterSummary.collectAsState()
     val isCdmSupported = remember(companionHelper) { companionHelper.isSupported() }
     var selectedProfile by remember { mutableStateOf(CompanionDeviceProfile.WATCH) }
     val virtualState by virtualDeviceInspector.state.collectAsState()
@@ -560,6 +563,61 @@ fun GattServerAndCompanionTab(
                         )
                     }
 
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                companionHelper.inspectBleDeviceFilter(
+                                    namePattern = namePattern.ifBlank { null }
+                                )
+                            },
+                            enabled = isCdmSupported
+                        ) {
+                            Text("Inspect BLE Filter", fontSize = 11.sp)
+                        }
+                        if (presenceEvents.isNotEmpty()) {
+                            OutlinedButton(onClick = { companionHelper.clearPresenceEvents() }) {
+                                Text("Clear Events", fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    bleFilterSummary?.let { summary ->
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "BLE Filter: $summary",
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    latestPresenceSummary?.let { latest ->
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Service Presence: $latest (${presenceEvents.size} total)",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    if (presenceEvents.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        presenceEvents.take(5).forEach { ev ->
+                            Text(
+                                text = "• ${ev.eventLabel} | assoc=${ev.associationId} | ${ev.deviceName ?: ev.macAddress ?: ev.serviceUuid ?: "N/A"}",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(8.dp))
 
                     if (associations.isEmpty()) {
@@ -582,6 +640,9 @@ fun GattServerAndCompanionTab(
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                         companionHelper.requestPermissionTransferConsent(assoc.id, companionLauncher)
                                     }
+                                },
+                                onObservePresence = {
+                                    companionHelper.startObservingPresence(assoc.deviceAddress)
                                 }
                             )
                         }
@@ -668,6 +729,7 @@ fun CompanionAssociationRow(
     onDisassociate: () -> Unit,
     onAttachTransport: () -> Unit = {},
     onPermissionConsent: () -> Unit = {},
+    onObservePresence: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -705,6 +767,11 @@ fun CompanionAssociationRow(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     OutlinedButton(onClick = onAttachTransport) {
                         Text("Attach Transport", fontSize = 10.sp)
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    OutlinedButton(onClick = onObservePresence) {
+                        Text("Observe Presence", fontSize = 10.sp)
                     }
                 }
             }

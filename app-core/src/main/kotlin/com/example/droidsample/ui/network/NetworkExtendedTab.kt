@@ -483,6 +483,9 @@ fun NetworkExtendedTab(
     }
 }
 
+/**
+ * Displays a two-column monospace key-value diagnostic row.
+ */
 @Composable
 private fun NetworkKeyValueRow(label: String, value: String) {
     Row(
@@ -507,6 +510,9 @@ private fun NetworkKeyValueRow(label: String, value: String) {
     }
 }
 
+/**
+ * Formats a byte count into a human-readable B/KB/MB/GB string, or `"Unsupported"` if negative.
+ */
 private fun formatTrafficBytes(bytes: Long): String {
     if (bytes == TrafficStats.UNSUPPORTED.toLong() || bytes < 0L) return "Unsupported"
     return when {
@@ -517,10 +523,16 @@ private fun formatTrafficBytes(bytes: Long): String {
     }
 }
 
+/**
+ * Formats a packet or socket count, returning `"Unsupported"` when [TrafficStats.UNSUPPORTED].
+ */
 private fun formatTrafficCount(count: Long): String {
     return if (count == TrafficStats.UNSUPPORTED.toLong() || count < 0L) "Unsupported" else count.toString()
 }
 
+/**
+ * Parses a decimal or `0x`-prefixed hexadecimal traffic tag string into an [Int], or `null` if invalid.
+ */
 private fun parseTagInput(raw: String): Int? {
     val trimmed = raw.trim()
     return if (trimmed.startsWith("0x", ignoreCase = true)) {

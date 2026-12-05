@@ -725,12 +725,15 @@ class RangingLabManager(private val context: Context) {
         val sessionCfg = preference.sessionConfig
         val dataNotif = sessionCfg.dataNotificationConfig
         val fusion = sessionCfg.sensorFusionParams
+        val paramsDetail = summarizeRangingConfig(preference.rangingParams)
         val summary = buildString {
             append("Role=${preference.deviceRole}, ")
             append("AoA=${sessionCfg.isAngleOfArrivalNeeded}, ")
+            append("Limit=${sessionCfg.rangingMeasurementsLimit}, ")
             append("SensorFusion=${fusion.isSensorFusionEnabled}, ")
             append("NotifType=${dataNotif.notificationConfigType} (${dataNotif.proximityNearCm}..${dataNotif.proximityFarCm}cm), ")
-            append("Tech=${state.selectedTech.label}/${state.selectedSessionType.label}")
+            append("Tech=${state.selectedTech.label}/${state.selectedSessionType.label} | ")
+            append(paramsDetail)
         }
         _sessionState.update { it.copy(builtConfigSummary = summary) }
         appendLog("Built RangingPreference: $summary")
@@ -953,6 +956,79 @@ class RangingLabManager(private val context: Context) {
             }
         }
         return builder.build()
+    }
+
+    @RequiresApi(36)
+    private fun summarizeRangingConfig(config: RangingConfig): String {
+        return when (config) {
+            is RawInitiatorRangingConfig -> {
+                val devs = config.rawRangingDevices
+                "RawInit(${devs.size}): " + devs.joinToString("; ") { summarizeRawRangingDevice(it) }
+            }
+            is RawResponderRangingConfig -> {
+                "RawResp: " + summarizeRawRangingDevice(config.rawRangingDevice)
+            }
+            is OobInitiatorRangingConfig -> {
+                val handles = config.deviceHandles
+                "OobInit(mode=${config.rangingMode}, sec=${config.securityLevel}, " +
+                    "fast=${config.fastestRangingInterval.toMillis()}ms, slow=${config.slowestRangingInterval.toMillis()}ms, " +
+                    "handles=${handles.size}: [${handles.joinToString { h -> "dev=${h.rangingDevice.uuid}" }}])"
+            }
+            is OobResponderRangingConfig -> {
+                "OobResp(dev=${config.deviceHandle.rangingDevice.uuid})"
+            }
+            else -> config.toString()
+        }
+    }
+
+    @RequiresApi(36)
+    private fun summarizeRawRangingDevice(raw: RawRangingDevice): String {
+        val parts = mutableListOf("dev=${raw.rangingDevice.uuid}")
+        raw.uwbRangingParams?.let { uwb ->
+            val randomShort = UwbAddress.createRandomShortAddress()
+            val cfgLabel = when (uwb.configId) {
+                UwbRangingParams.CONFIG_UNICAST_DS_TWR -> "UNICAST_DS_TWR"
+                UwbRangingParams.CONFIG_MULTICAST_DS_TWR -> "MULTICAST_DS_TWR"
+                UwbRangingParams.CONFIG_PROVISIONED_UNICAST_DS_TWR -> "PROV_UNICAST_DS_TWR"
+                UwbRangingParams.CONFIG_PROVISIONED_MULTICAST_DS_TWR -> "PROV_MULTICAST_DS_TWR"
+                UwbRangingParams.CONFIG_PROVISIONED_INDIVIDUAL_MULTICAST_DS_TWR -> "PROV_INDIV_MULTICAST"
+                UwbRangingParams.CONFIG_PROVISIONED_UNICAST_DS_TWR_VERY_FAST -> "PROV_UNICAST_VERY_FAST"
+                else -> "CFG(${uwb.configId})"
+            }
+            val subSession = if (uwb.subSessionId == UwbRangingParams.SUB_SESSION_UNDEFINED) {
+                "none"
+            } else {
+                uwb.subSessionId.toString()
+            }
+            val addrLenInfo = "short=${UwbAddress.SHORT_ADDRESS_BYTE_LENGTH}B/ext=${UwbAddress.EXTENDED_ADDRESS_BYTE_LENGTH}B"
+            parts.add(
+                "UWB(sid=${uwb.sessionId}, sub=$subSession, cfg=$cfgLabel, " +
+                    "local=${uwb.deviceAddress} (${uwb.deviceAddress.addressBytes.size}B), " +
+                    "peer=${uwb.peerAddress} (${uwb.peerAddress.addressBytes.size}B), " +
+                    "ch=${uwb.complexChannel.channel}/p=${uwb.complexChannel.preambleIndex}, " +
+                    "slot=${uwb.slotDuration}, rate=${uwb.rangingUpdateRate}, " +
+                    "keyLen=${uwb.sessionKeyInfo?.size ?: 0}, subKeyLen=${uwb.subSessionKeyInfo?.size ?: 0}, " +
+                    "randSample=$randomShort [$addrLenInfo])"
+            )
+        }
+        raw.csRangingParams?.let { cs ->
+            parts.add(
+                "BLE_CS(peer=${cs.peerBluetoothAddress}, loc=${cs.locationType}, " +
+                    "sight=${cs.sightType}, sec=${cs.securityLevel}, rate=${cs.rangingUpdateRate})"
+            )
+        }
+        raw.bleRssiRangingParams?.let { rssi ->
+            parts.add(
+                "BLE_RSSI(peer=${rssi.peerBluetoothAddress}, rate=${rssi.rangingUpdateRate})"
+            )
+        }
+        raw.rttRangingParams?.let { rtt ->
+            parts.add(
+                "RTT(svc=${rtt.serviceName}, periodicHw=${rtt.isPeriodicRangingHwFeatureEnabled}, " +
+                    "rate=${rtt.rangingUpdateRate}, matchFilterLen=${rtt.matchFilter?.size ?: 0})"
+            )
+        }
+        return parts.joinToString(" · ")
     }
 
     @RequiresApi(36)

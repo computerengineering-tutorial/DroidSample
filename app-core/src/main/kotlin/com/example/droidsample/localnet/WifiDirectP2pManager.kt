@@ -29,6 +29,7 @@ import android.net.wifi.p2p.nsd.WifiP2pServiceRequest
 import android.net.wifi.p2p.nsd.WifiP2pUpnpServiceInfo
 import android.net.wifi.p2p.nsd.WifiP2pUpnpServiceRequest
 import android.net.wifi.p2p.nsd.WifiP2pUsdBasedServiceConfig
+import android.net.wifi.p2p.nsd.WifiP2pUsdBasedServiceResponse
 import android.os.Build
 import android.os.Looper
 import android.os.OutcomeReceiver
@@ -240,6 +241,7 @@ class WifiDirectP2pManager(
         } else {
             WifiP2pConfig().apply { this.deviceAddress = deviceAddress }
         }
+        appendServiceEvent(inspectP2pConfig(config))
 
         _connectionState.value = WifiP2pConnectionState.Connecting(deviceAddress)
         return awaitP2pAction("connectToPeerWithConfig") { listener ->
@@ -249,6 +251,33 @@ class WifiDirectP2pManager(
                 message = error.message ?: "Connection to $deviceAddress failed"
             )
         }
+    }
+
+    /**
+     * Inspects a [WifiP2pConfig] and returns a summary of its address, band, provisioning,
+     * and R2 bootstrapping fields.
+     */
+    fun inspectP2pConfig(config: WifiP2pConfig): String {
+        val parts = mutableListOf(
+            "addr=${config.deviceAddress}",
+            "goIntent=${config.groupOwnerIntent}"
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            parts += "band=${config.groupOwnerBand}"
+            parts += "netId=${config.networkId}"
+            config.networkName?.let { parts += "ssid=$it" }
+            if (!config.passphrase.isNullOrEmpty()) parts += "hasPass=true"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            parts += "ipMode=${config.groupClientIpProvisioningMode}"
+            parts += "authFromPeer=${config.isAuthorizeConnectionFromPeerEnabled}"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            parts += "goVer=${config.groupOwnerVersion}"
+            parts += "pcc=${config.pccModeConnectionType}"
+            parts += "boot=${config.pairingBootstrappingConfig != null}"
+        }
+        return "P2pConfig(${parts.joinToString(", ")})"
     }
 
     /**
@@ -790,19 +819,55 @@ class WifiDirectP2pManager(
      * Adds a Wi-Fi Direct service discovery request.
      */
     suspend fun addServiceRequest(
-        serviceType: String? = null
+        serviceType: String? = null,
+        instanceName: String? = null
     ): Result<Unit> {
         val manager = wifiP2pManager ?: return unavailableResult()
         val ch = channel ?: return unavailableResult()
         val request = runCatching {
-            if (serviceType.isNullOrBlank()) {
-                WifiP2pDnsSdServiceRequest.newInstance()
-            } else {
-                WifiP2pDnsSdServiceRequest.newInstance(serviceType)
+            when {
+                !instanceName.isNullOrBlank() && !serviceType.isNullOrBlank() ->
+                    WifiP2pDnsSdServiceRequest.newInstance(instanceName, serviceType)
+                !serviceType.isNullOrBlank() ->
+                    WifiP2pDnsSdServiceRequest.newInstance(serviceType)
+                else ->
+                    WifiP2pDnsSdServiceRequest.newInstance()
             }
         }.getOrElse { return Result.failure(it) }
         activeServiceRequest = request
         return awaitP2pAction("addServiceRequest") { listener ->
+            manager.addServiceRequest(ch, request, listener)
+        }
+    }
+
+    /**
+     * Adds a USD-based Wi-Fi Direct service discovery request on API 36+.
+     */
+    suspend fun addUsdServiceRequest(
+        serviceName: String = "_droidsample_usd._tcp",
+        protocolType: Int = WifiP2pUsdBasedServiceConfig.SERVICE_PROTOCOL_TYPE_BONJOUR,
+        serviceSpecificInfo: ByteArray? = null
+    ): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            return Result.failure(UnsupportedOperationException("Requires API 36+"))
+        }
+        val manager = wifiP2pManager ?: return unavailableResult()
+        val ch = channel ?: return unavailableResult()
+        val usdConfig = WifiP2pUsdBasedServiceConfig.Builder(serviceName)
+            .setServiceProtocolType(protocolType)
+            .apply {
+                if (serviceSpecificInfo != null && serviceSpecificInfo.isNotEmpty()) {
+                    setServiceSpecificInfo(serviceSpecificInfo)
+                }
+            }
+            .build()
+        val request = WifiP2pServiceRequest(usdConfig)
+        val roundTrip = request.wifiP2pUsdBasedServiceConfig
+        appendServiceEvent(
+            "USD SvcReq: ${roundTrip?.serviceName ?: serviceName} proto=${roundTrip?.serviceProtocolType}"
+        )
+        activeServiceRequest = request
+        return awaitP2pAction("addUsdServiceRequest") { listener ->
             manager.addServiceRequest(ch, request, listener)
         }
     }
@@ -852,17 +917,34 @@ class WifiDirectP2pManager(
     }
 
     /**
-     * Registers a generic Wi-Fi Direct service response listener.
+     * Registers a generic Wi-Fi Direct service response listener, including USD-based responses on API 36+.
      */
     fun setServiceResponseListener(): Result<Unit> {
         val manager = wifiP2pManager ?: return unavailableResult()
         val ch = channel ?: return unavailableResult()
         return runCatching {
-            manager.setServiceResponseListener(ch) { protocolType, responseData, srcDevice ->
-                appendServiceEvent(
-                    "Service resp proto=$protocolType len=${responseData.size} from ${srcDevice.deviceAddress}"
-                )
+            val listener = object : WifiP2pManager.ServiceResponseListener {
+                override fun onServiceAvailable(
+                    protocolType: Int,
+                    responseData: ByteArray,
+                    srcDevice: WifiP2pDevice
+                ) {
+                    appendServiceEvent(
+                        "Service resp proto=$protocolType len=${responseData.size} from ${srcDevice.deviceAddress}"
+                    )
+                }
+
+                override fun onUsdBasedServiceAvailable(
+                    srcDevice: WifiP2pDevice,
+                    response: WifiP2pUsdBasedServiceResponse
+                ) {
+                    val ssiLen = response.serviceSpecificInfo?.size ?: 0
+                    appendServiceEvent(
+                        "USD resp proto=${response.serviceProtocolType} ssi=${ssiLen}B from ${srcDevice.deviceAddress}"
+                    )
+                }
             }
+            manager.setServiceResponseListener(ch, listener)
             appendServiceEvent("ServiceResponseListener attached")
         }
     }
@@ -938,15 +1020,30 @@ class WifiDirectP2pManager(
     @SuppressLint("MissingPermission")
     suspend fun startUsdBasedLocalServiceAdvertisement(
         serviceName: String = "_droidsample_usd._tcp",
-        frequencyMhz: Int = 2437
+        frequencyMhz: Int = 2437,
+        protocolType: Int = WifiP2pUsdBasedServiceConfig.SERVICE_PROTOCOL_TYPE_BONJOUR,
+        serviceSpecificInfo: ByteArray? = "droidsample-usd".encodeToByteArray()
     ): Result<Unit> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
             return Result.failure(UnsupportedOperationException("Requires API 36+"))
         }
         val manager = wifiP2pManager ?: return unavailableResult()
         val ch = channel ?: return unavailableResult()
-        val usdConfig = WifiP2pUsdBasedServiceConfig.Builder(serviceName).build()
+        val maxSsi = WifiP2pUsdBasedServiceConfig.getMaxAllowedServiceSpecificInfoLength()
+        val usdConfig = WifiP2pUsdBasedServiceConfig.Builder(serviceName)
+            .setServiceProtocolType(protocolType)
+            .apply {
+                if (serviceSpecificInfo != null && serviceSpecificInfo.isNotEmpty()) {
+                    setServiceSpecificInfo(serviceSpecificInfo.take(maxSsi).toByteArray())
+                }
+            }
+            .build()
         val serviceInfo = WifiP2pServiceInfo(usdConfig)
+        val roundTrip = serviceInfo.wifiP2pUsdBasedServiceConfig
+        appendServiceEvent(
+            "USD Adv: ${roundTrip?.serviceName ?: serviceName} proto=${roundTrip?.serviceProtocolType} " +
+                "ssi=${roundTrip?.serviceSpecificInfo?.size ?: 0}B (max=$maxSsi)"
+        )
         val advConfig = WifiP2pUsdBasedLocalServiceAdvertisementConfig.Builder()
             .setFrequencyMhz(frequencyMhz)
             .build()
@@ -1003,7 +1100,9 @@ class WifiDirectP2pManager(
                 config: WifiP2pConfig,
                 device: WifiP2pDevice
             ) {
-                appendServiceEvent("Conn request type=$requestType from ${device.deviceAddress}")
+                appendServiceEvent(
+                    "Conn request type=$requestType from ${device.deviceAddress} • ${inspectP2pConfig(config)}"
+                )
             }
 
             override fun onPinGenerated(deviceAddress: MacAddress, pin: String) {
@@ -1500,12 +1599,39 @@ class WifiDirectP2pManager(
             WifiP2pDevice.UNAVAILABLE -> WifiP2pDeviceStatus.UNAVAILABLE
             else -> WifiP2pDeviceStatus.UNKNOWN
         }
+        val wpsSummary = "PBC=${wpsPbcSupported()}, Disp=${wpsDisplaySupported()}, " +
+            "Keypad=${wpsKeypadSupported()}, SvcDisc=${isServiceDiscoveryCapable}"
+        val bootstrappingSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            val methods = buildList {
+                if (isOpportunisticBootstrappingMethodSupported) add("Opp")
+                if (isPassphraseDisplayBootstrappingMethodSupported) add("PassDisp")
+                if (isPassphraseKeypadBootstrappingMethodSupported) add("PassKey")
+                if (isPinCodeDisplayBootstrappingMethodSupported) add("PinDisp")
+                if (isPinCodeKeypadBootstrappingMethodSupported) add("PinKey")
+            }
+            methods.takeIf { it.isNotEmpty() }?.joinToString(", ")
+        } else {
+            null
+        }
+        val resolvedIp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            ipAddress?.hostAddress
+        } else {
+            null
+        }
+        val wfdText = wfdInfo?.takeIf { it.isEnabled }?.let { wfd ->
+            "WFD(type=${wfd.deviceType}, port=${wfd.controlPort}, max=${wfd.maxThroughput}Mbps)"
+        }
         return WifiP2pPeer(
             deviceName = deviceName.orEmpty(),
             deviceAddress = deviceAddress.orEmpty(),
             primaryDeviceType = primaryDeviceType,
+            secondaryDeviceType = secondaryDeviceType,
             isGroupOwner = isGroupOwner,
-            status = mappedStatus
+            status = mappedStatus,
+            wpsSummary = wpsSummary,
+            bootstrappingSummary = bootstrappingSummary,
+            ipAddress = resolvedIp,
+            wfdSummary = wfdText
         )
     }
 

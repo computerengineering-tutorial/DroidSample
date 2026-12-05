@@ -108,6 +108,9 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
     val availableResources by manager.availableResources.collectAsState()
     val pairedDevices by manager.pairedDevices.collectAsState()
     val nanEvents by manager.nanEvents.collectAsState()
+    val identitySummary by manager.identitySummary.collectAsState()
+    val configSummary by manager.configSummary.collectAsState()
+    val managerStatusSummary by manager.managerStatusSummary.collectAsState()
     val nanMessages = remember { mutableStateListOf<WifiAwareMessage>() }
 
     LaunchedEffect(manager) {
@@ -136,6 +139,8 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
     var messageTextInput by remember { mutableStateOf("") }
     var dataPathPassphrase by remember { mutableStateOf("") }
     var dataPathPort by remember { mutableStateOf("8990") }
+    var dataPathChannelFreq by remember { mutableStateOf("") }
+    var useSecurityConfig by remember { mutableStateOf(true) }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
 
     val isAttached = sessionState is WifiAwareSessionState.Attached
@@ -355,10 +360,13 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
                     onBuildDataPath = {
                         val port = dataPathPort.toIntOrNull()
                         val pass = dataPathPassphrase.trim().takeIf { it.isNotEmpty() }
+                        val freq = dataPathChannelFreq.toIntOrNull()
                         val res = manager.createDataPathSpecifier(
                             peerId = service.peerId,
                             passphrase = pass,
-                            port = port
+                            port = port,
+                            channelFrequencyMhz = freq,
+                            useSecurityConfig = useSecurityConfig
                         )
                         actionFeedback = res.fold(
                             onSuccess = { spec -> "Data-path NetworkSpecifier ready: ${spec.javaClass.simpleName}" },
@@ -408,6 +416,28 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = dataPathChannelFreq,
+                        onValueChange = { dataPathChannelFreq = it.filter(Char::isDigit) },
+                        label = { Text("Data-Path Channel MHz (API 33+, Optional)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Use DataPathSecurityConfig (API 33+)",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Switch(
+                            checked = useSecurityConfig,
+                            onCheckedChange = { useSecurityConfig = it }
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -542,6 +572,15 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
                     if (pairedDevices.isNotEmpty()) {
                         KeyValueRow("Paired Aliases", pairedDevices.joinToString(", "))
                     }
+                    identitySummary?.let { id ->
+                        KeyValueRow("NAN Identity", id)
+                    }
+                    managerStatusSummary?.let { status ->
+                        KeyValueRow("Manager Status", status)
+                    }
+                    configSummary?.let { cfg ->
+                        KeyValueRow("Last Config", cfg)
+                    }
                 }
             }
         }
@@ -597,6 +636,18 @@ private fun WifiAwareServiceCard(
             }
             service.distanceMm?.let { dist ->
                 KeyValueRow("Range", "$dist mm (${"%.2f".format(dist / 1000f)} m)")
+            }
+            service.peerCipherSuite?.takeIf { it != 0 }?.let { cipher ->
+                KeyValueRow("Cipher Suite", "0x${cipher.toString(16)}")
+            }
+            service.scidHex?.let { scid ->
+                KeyValueRow("SCID", scid)
+            }
+            service.pairedAlias?.let { alias ->
+                KeyValueRow("Paired Alias", alias)
+            }
+            service.pairingSummary?.let { pairing ->
+                KeyValueRow("Pairing Config", pairing)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = onSelectPeer) {

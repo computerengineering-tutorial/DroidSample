@@ -451,6 +451,21 @@ fun TelephonyExtendedApiView(
                         ActionChipButton("Inspect DisplayInfo") {
                             manager.inspectDisplayInfoOnce { lastActionResult = it }
                         }
+                        ActionChipButton("Inspect ApnSetting") {
+                            lastActionResult = manager.inspectApnSettingDetails()
+                        }
+                        ActionChipButton("Slice & AvailableNet") {
+                            lastActionResult = manager.inspectNetworkSliceAndAvailableNetwork(manualPlmn)
+                        }
+                        ActionChipButton("Signal & UpdateReq") {
+                            lastActionResult = manager.inspectSignalStrengthUpdateAndLive()
+                        }
+                        ActionChipButton("CellIdentity & CSG") {
+                            lastActionResult = manager.inspectCellIdentityAndServiceState()
+                        }
+                        ActionChipButton("SubscriptionPlan") {
+                            lastActionResult = manager.inspectSubscriptionPlanBuilder(defaultSubId)
+                        }
                     }
                 }
             }
@@ -458,6 +473,9 @@ fun TelephonyExtendedApiView(
     }
 }
 
+/**
+ * Renders a two-column monospace key-value row for extended telephony diagnostics.
+ */
 @Composable
 private fun ExtendedRow(label: String, value: String) {
     Row(
@@ -481,6 +499,9 @@ private fun ExtendedRow(label: String, value: String) {
     }
 }
 
+/**
+ * Renders an outlined action chip button used to trigger a [TelephonyExtendedApiManager] operation.
+ */
 @Composable
 private fun ActionChipButton(label: String, onClick: () -> Unit) {
     OutlinedButton(onClick = onClick) {

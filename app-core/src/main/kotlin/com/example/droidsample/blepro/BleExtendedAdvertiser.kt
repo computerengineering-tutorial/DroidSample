@@ -36,13 +36,20 @@ class BleExtendedAdvertiser(
     private val context: Context,
 ) {
     private val _advertisingState = MutableStateFlow<BleAdvertisingState>(BleAdvertisingState.Idle)
+    /** Current state of the BLE advertiser. */
     val advertisingState: StateFlow<BleAdvertisingState> = _advertisingState.asStateFlow()
 
     private val _capabilities = MutableStateFlow(queryCapabilities())
+    /** Hardware and adapter capabilities for BLE advertising. */
     val capabilities: StateFlow<BleAdvertisingCapabilities> = _capabilities.asStateFlow()
 
     private val _logs = MutableStateFlow<List<BleGattLogEntry>>(emptyList())
+    /** Diagnostic log entries for advertiser operations. */
     val logs: StateFlow<List<BleGattLogEntry>> = _logs.asStateFlow()
+
+    private val _lastAdvertiseDataSummary = MutableStateFlow<String?>(null)
+    /** Inspection summary of the most recently built [AdvertiseData] and [TransportDiscoveryData]. */
+    val lastAdvertiseDataSummary: StateFlow<String?> = _lastAdvertiseDataSummary.asStateFlow()
 
     @Volatile
     private var legacyCallback: AdvertiseCallback? = null
@@ -483,7 +490,47 @@ class BleExtendedAdvertiser(
             builder.addTransportDiscoveryData(tdsData)
         }
 
-        return builder.build()
+        val data = builder.build()
+        _lastAdvertiseDataSummary.value = summarizeAdvertiseData(data)
+        return data
+    }
+
+    /**
+     * Builds an [AdvertiseData] from [config] and returns a detailed getter/payload summary
+     * covering [AdvertiseData], [TransportDiscoveryData], and [TransportBlock] fields.
+     */
+    fun inspectAdvertiseData(config: BleAdvertisingConfig): String {
+        val data = buildAdvertiseData(config)
+        val summary = summarizeAdvertiseData(data)
+        _lastAdvertiseDataSummary.value = summary
+        return summary
+    }
+
+    private fun summarizeAdvertiseData(data: AdvertiseData): String {
+        val svcCount = data.serviceUuids?.size ?: 0
+        val svcDataCount = data.serviceData?.size ?: 0
+        val mfgCount = data.manufacturerSpecificData?.size() ?: 0
+        val solCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            data.serviceSolicitationUuids?.size ?: 0
+        } else {
+            0
+        }
+        val tdsSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val tdsList = data.transportDiscoveryData
+            if (tdsList.isEmpty()) {
+                "tds=0"
+            } else {
+                tdsList.joinToString("; ") { tds ->
+                    val blocks = tds.transportBlocks.joinToString { b ->
+                        "Block(org=${b.orgId}, flags=0x${b.tdsFlags.toString(16)}, len=${b.transportDataLength}, data=${b.transportData.size}B, total=${b.totalBytes()}B, raw=${b.toByteArray().size}B)"
+                    }
+                    "TDS(type=${tds.transportDataType}, total=${tds.totalBytes()}B, raw=${tds.toByteArray().size}B, blocks=[$blocks])"
+                }
+            }
+        } else {
+            "tds=API33+"
+        }
+        return "name=${data.includeDeviceName} · txPwr=${data.includeTxPowerLevel} · svcUuids=$svcCount · solUuids=$solCount · svcData=$svcDataCount · mfg=$mfgCount · $tdsSummary"
     }
 
     /**
@@ -571,6 +618,19 @@ class BleExtendedAdvertiser(
 
         val isEnabled = adapter.isEnabled
         val multiAdv = adapter.isMultipleAdvertisementSupported
+        val modernSummary = buildString {
+            append("offloadFilter=${adapter.isOffloadedFilteringSupported}")
+            append(" · offloadBatch=${adapter.isOffloadedScanBatchingSupported}")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                try {
+                    append(" · leAudio=${decodeBluetoothStatusCode(adapter.isLeAudioSupported)}")
+                    append(" · bcastSrc=${decodeBluetoothStatusCode(adapter.isLeAudioBroadcastSourceSupported)}")
+                    append(" · bcastAsst=${decodeBluetoothStatusCode(adapter.isLeAudioBroadcastAssistantSupported)}")
+                } catch (_: SecurityException) {
+                    append(" · leAudio=SecurityException")
+                }
+            }
+        }
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             BleAdvertisingCapabilities(
                 isBluetoothAvailable = true,
@@ -581,6 +641,7 @@ class BleExtendedAdvertiser(
                 isLeCodedPhySupported = adapter.isLeCodedPhySupported,
                 isPeriodicAdvertisingSupported = adapter.isLePeriodicAdvertisingSupported,
                 maxAdvertisingDataLength = adapter.leMaximumAdvertisingDataLength,
+                adapterModernSummary = modernSummary,
             )
         } else {
             BleAdvertisingCapabilities(
@@ -588,6 +649,7 @@ class BleExtendedAdvertiser(
                 isBluetoothEnabled = isEnabled,
                 isMultipleAdvertisementSupported = multiAdv,
                 maxAdvertisingDataLength = LEGACY_MAX_ADV_BYTES,
+                adapterModernSummary = modernSummary,
             )
         }
     }

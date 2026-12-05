@@ -73,6 +73,8 @@ fun BleScannerView(
     val isScanning by scannerManager.isScanning.collectAsState()
     val scanResults by scannerManager.scanResults.collectAsState()
     val errorMessage by scannerManager.errorMessage.collectAsState()
+    val activeFilterSummary by scannerManager.activeFilterSummary.collectAsState()
+    val activeSettingsSummary by scannerManager.activeSettingsSummary.collectAsState()
 
     var nameFilter by remember { mutableStateOf("") }
     var uuid16FilterHex by remember { mutableStateOf("") }
@@ -227,6 +229,26 @@ fun BleScannerView(
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
+        if (activeSettingsSummary != null || activeFilterSummary != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            activeSettingsSummary?.let {
+                Text(
+                    text = "ScanSettings: $it",
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            activeFilterSummary?.let {
+                Text(
+                    text = "ScanFilter: $it",
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
         errorMessage?.let { error ->
             Spacer(modifier = Modifier.height(8.dp))
             Surface(
@@ -336,6 +358,14 @@ fun BleDeviceCard(
                     text = "Tx Power: $txPower dBm",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary
+                )
+            }
+            if (deviceItem.scanResultSummary.isNotBlank()) {
+                Text(
+                    text = deviceItem.scanResultSummary,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 

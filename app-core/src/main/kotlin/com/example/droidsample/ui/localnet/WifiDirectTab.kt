@@ -762,6 +762,15 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
                         )
                     }
                 }) { Text("USD Advertise") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.addUsdServiceRequest().fold(
+                            onSuccess = { "USD service request added" },
+                            onFailure = { it.message ?: "USD service request failed" }
+                        )
+                    }
+                }) { Text("USD Svc Req") }
             }
         }
 
@@ -979,7 +988,35 @@ private fun WifiP2pPeerCard(
                 )
                 peer.primaryDeviceType?.let { type ->
                     Text(
-                        text = "Type: $type",
+                        text = "Type: $type" + (peer.secondaryDeviceType?.let { " / $it" } ?: ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                peer.ipAddress?.let { ip ->
+                    Text(
+                        text = "IP: $ip",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                peer.wpsSummary?.let { wps ->
+                    Text(
+                        text = "WPS: $wps",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                peer.bootstrappingSummary?.let { boot ->
+                    Text(
+                        text = "R2 Bootstrapping: $boot",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                peer.wfdSummary?.let { wfd ->
+                    Text(
+                        text = wfd,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

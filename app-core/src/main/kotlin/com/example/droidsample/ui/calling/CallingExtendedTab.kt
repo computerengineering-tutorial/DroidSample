@@ -1,6 +1,9 @@
 package com.example.droidsample.ui.calling
 
+import android.content.ComponentName
+import android.os.Build
 import android.telecom.DisconnectCause
+import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PhoneInTalk
@@ -36,8 +41,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +56,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.calling.AppCallRedirectionService
+import com.example.droidsample.calling.AppConnectionService
+import com.example.droidsample.calling.CallRedirectionDecision
+import com.example.droidsample.calling.CallRedirectionRepository
 import com.example.droidsample.calling.CallingProControls
 import com.example.droidsample.calling.PhoneAccountInfo
 import com.example.droidsample.calling.TransactionalVoipLab
@@ -80,9 +91,21 @@ fun CallingExtendedTab(
     val disconnectCauses = remember { proControls.getDisconnectCauseReferences() }
     val presentationRefs = remember { proControls.getPresentationReferences() }
 
+    val redirectionRules by CallRedirectionRepository.rules.collectAsState()
+    val redirectionLogs by CallRedirectionRepository.logs.collectAsState()
+    var redirectSourceInput by remember { mutableStateOf("8005550123") }
+    var redirectTargetInput by remember { mutableStateOf("tel:+18005550199") }
+    var canceledPrefixInput by remember { mutableStateOf("976") }
+    var simulateNumberInput by remember { mutableStateOf("8005550100") }
+
+    var suggestionsResult by remember { mutableStateOf(proControls.inspectPhoneAccountSuggestions()) }
+    var gatewayConferenceSummary by remember { mutableStateOf(proControls.inspectGatewayAndConferenceMetadata()) }
+
     val refreshAll = {
         telecomState = proControls.getTelecomStateSnapshot()
         phoneAccountsResult = proControls.getPhoneAccountsInfo()
+        suggestionsResult = proControls.inspectPhoneAccountSuggestions()
+        gatewayConferenceSummary = proControls.inspectGatewayAndConferenceMetadata()
         onShowMessage("Telecom state refreshed")
     }
 
@@ -528,10 +551,224 @@ fun CallingExtendedTab(
             }
         }
 
+        // 6. CallRedirectionService (API 29+) Rules & Log
+        item {
+            val serviceAction = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                AppCallRedirectionService.REDIRECTION_SERVICE_ACTION
+            } else {
+                "android.telecom.CallRedirectionService"
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CallSplit,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "CallRedirectionService (API 29+)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = redirectionRules.enabled,
+                            onCheckedChange = { enabled ->
+                                CallRedirectionRepository.updateRules { it.copy(enabled = enabled) }
+                            }
+                        )
+                    }
+                    CallingKeyValueRow("Service Action", serviceAction)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Confirm First (Interactive)",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Switch(
+                            checked = redirectionRules.confirmFirst,
+                            onCheckedChange = { confirm ->
+                                CallRedirectionRepository.updateRules { it.copy(confirmFirst = confirm) }
+                            }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = redirectSourceInput,
+                            onValueChange = { redirectSourceInput = it },
+                            label = { Text("Source #") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = redirectTargetInput,
+                            onValueChange = { redirectTargetInput = it },
+                            label = { Text("Target URI") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            CallRedirectionRepository.addRedirectRule(redirectSourceInput, redirectTargetInput)
+                            onShowMessage("Added redirect rule for $redirectSourceInput")
+                        }) {
+                            Text("Add Redirect")
+                        }
+                        OutlinedTextField(
+                            value = canceledPrefixInput,
+                            onValueChange = { canceledPrefixInput = it },
+                            label = { Text("Cancel Prefix") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(onClick = {
+                            CallRedirectionRepository.addCanceledPrefix(canceledPrefixInput)
+                            onShowMessage("Added cancel prefix $canceledPrefixInput")
+                        }) {
+                            Text("Add Cancel")
+                        }
+                    }
+                    if (redirectionRules.redirectMap.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(top = 6.dp)
+                        ) {
+                            redirectionRules.redirectMap.forEach { (src, dst) ->
+                                AssistChip(
+                                    onClick = { CallRedirectionRepository.removeRedirectRule(src) },
+                                    label = { Text("$src -> $dst (x)", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+                    if (redirectionRules.canceledPrefixes.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(top = 4.dp)
+                        ) {
+                            redirectionRules.canceledPrefixes.forEach { prefix ->
+                                AssistChip(
+                                    onClick = { CallRedirectionRepository.removeCanceledPrefix(prefix) },
+                                    label = { Text("Cancel: $prefix (x)", style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = simulateNumberInput,
+                            onValueChange = { simulateNumberInput = it },
+                            label = { Text("Simulate Outgoing #") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(onClick = {
+                            val fallbackHandle = PhoneAccountHandle(
+                                ComponentName(context, AppConnectionService::class.java),
+                                "droidsample_sim"
+                            )
+                            val decision = CallRedirectionRepository.simulateEvaluation(
+                                simulateNumberInput,
+                                fallbackHandle
+                            )
+                            val summary = when (decision) {
+                                is CallRedirectionDecision.PlaceUnmodified -> decision.reason
+                                is CallRedirectionDecision.Redirect -> decision.reason
+                                is CallRedirectionDecision.Cancel -> decision.reason
+                            }
+                            onShowMessage(summary)
+                        }) {
+                            Text("Simulate")
+                        }
+                        IconButton(onClick = { CallRedirectionRepository.clearLogs() }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Clear Redirection Logs")
+                        }
+                    }
+                    redirectionLogs.take(5).forEach { entry ->
+                        CallingKeyValueRow(
+                            "${entry.action}: ${entry.originalHandle}",
+                            entry.targetHandle ?: entry.reason
+                        )
+                    }
+                }
+            }
+        }
+
+        // 7. PhoneAccountSuggestion (API 29+) & GatewayInfo / Conference / RemoteConference
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "PhoneAccountSuggestion & Conference / GatewayInfo",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    suggestionsResult.fold(
+                        onSuccess = { list ->
+                            list.forEach { suggestion ->
+                                CallingKeyValueRow(
+                                    "Suggestion (${suggestion.accountId})",
+                                    "${suggestion.reasonLabel} (${suggestion.reasonCode}) • auto=${suggestion.shouldAutoSelect}"
+                                )
+                            }
+                        },
+                        onFailure = { err ->
+                            CallingKeyValueRow("PhoneAccountSuggestion", err.message ?: "API 29+ required")
+                        }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    CallingKeyValueRow("Gateway Package", gatewayConferenceSummary.gatewayPackageName)
+                    CallingKeyValueRow("Gateway Address", gatewayConferenceSummary.gatewayAddress)
+                    CallingKeyValueRow("Original Address", gatewayConferenceSummary.originalAddress)
+                    CallingKeyValueRow("Gateway isEmpty", gatewayConferenceSummary.isGatewayEmpty.toString())
+                    CallingKeyValueRow("ConnectionRequest", "${gatewayConferenceSummary.connectionRequestAddress} (${gatewayConferenceSummary.connectionRequestVideoState})")
+                    CallingKeyValueRow("Conference State", gatewayConferenceSummary.conferenceStateLabel)
+                    CallingKeyValueRow("Conference Caps", gatewayConferenceSummary.conferenceCapabilitiesSummary)
+                    CallingKeyValueRow("Conferenceable", gatewayConferenceSummary.conferenceableTypeSummary)
+                    CallingKeyValueRow("RemoteConference", gatewayConferenceSummary.remoteConferenceContract)
+                }
+            }
+        }
+
         item { Spacer(modifier = Modifier.height(16.dp)) }
     }
 }
 
+/**
+ * Displays a single [PhoneAccountInfo] card body with enabled badge, URI schemes, and capability chips.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PhoneAccountCardContent(account: PhoneAccountInfo) {
@@ -579,6 +816,9 @@ private fun PhoneAccountCardContent(account: PhoneAccountInfo) {
     }
 }
 
+/**
+ * Renders a two-column monospace key-value diagnostic row.
+ */
 @Composable
 private fun CallingKeyValueRow(label: String, value: String) {
     Row(

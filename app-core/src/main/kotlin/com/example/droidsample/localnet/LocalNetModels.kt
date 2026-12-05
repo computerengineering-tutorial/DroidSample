@@ -14,13 +14,29 @@ enum class WifiP2pDeviceStatus {
 
 /**
  * Immutable representation of a discovered Wi-Fi Direct peer.
+ *
+ * @property deviceName Human-readable peer device name.
+ * @property deviceAddress MAC address of the peer device.
+ * @property primaryDeviceType Primary WPS device type string, if advertised.
+ * @property secondaryDeviceType Secondary WPS device type string, if advertised.
+ * @property isGroupOwner Whether the peer is currently acting as Group Owner.
+ * @property status Current connection/discovery status of the peer.
+ * @property wpsSummary Summary of WPS capabilities and service discovery support.
+ * @property bootstrappingSummary Summary of supported Wi-Fi Direct R2 pairing bootstrapping methods (API 36+).
+ * @property ipAddress Resolved IP address of the peer, if available (API 36+).
+ * @property wfdSummary Summary of the peer's Wi-Fi Display (WFD) capabilities, if present.
  */
 data class WifiP2pPeer(
     val deviceName: String,
     val deviceAddress: String,
     val primaryDeviceType: String? = null,
+    val secondaryDeviceType: String? = null,
     val isGroupOwner: Boolean = false,
-    val status: WifiP2pDeviceStatus = WifiP2pDeviceStatus.UNKNOWN
+    val status: WifiP2pDeviceStatus = WifiP2pDeviceStatus.UNKNOWN,
+    val wpsSummary: String? = null,
+    val bootstrappingSummary: String? = null,
+    val ipAddress: String? = null,
+    val wfdSummary: String? = null
 )
 
 /**
@@ -139,13 +155,27 @@ sealed interface WifiAwareSessionState {
 
 /**
  * Immutable representation of a service discovered over Wi-Fi Aware (NAN).
+ *
+ * @property serviceName Name of the discovered NAN service.
+ * @property peerId Hash identifier for the remote `PeerHandle`.
+ * @property serviceSpecificInfo Optional service-specific payload bytes.
+ * @property matchFilter List of match filter byte arrays advertised by the publisher.
+ * @property distanceMm Estimated distance to the peer in millimeters, if ranging is active.
+ * @property peerCipherSuite Cipher suite negotiated/advertised by the peer (API 33+).
+ * @property scidHex Hex-encoded Security Context Identifier (SCID) bytes, if present (API 33+).
+ * @property pairedAlias Paired device alias if the peer is already paired (API 34+).
+ * @property pairingSummary Human-readable summary of the peer's [android.net.wifi.aware.AwarePairingConfig] (API 34+).
  */
 data class WifiAwareDiscoveredService(
     val serviceName: String,
     val peerId: Int,
     val serviceSpecificInfo: ByteArray? = null,
     val matchFilter: List<ByteArray> = emptyList(),
-    val distanceMm: Int? = null
+    val distanceMm: Int? = null,
+    val peerCipherSuite: Int? = null,
+    val scidHex: String? = null,
+    val pairedAlias: String? = null,
+    val pairingSummary: String? = null
 ) {
     val serviceSpecificInfoText: String?
         get() = serviceSpecificInfo?.decodeToString()
@@ -161,6 +191,10 @@ data class WifiAwareDiscoveredService(
             if (!matchFilter[i].contentEquals(other.matchFilter[i])) return false
         }
         if (distanceMm != other.distanceMm) return false
+        if (peerCipherSuite != other.peerCipherSuite) return false
+        if (scidHex != other.scidHex) return false
+        if (pairedAlias != other.pairedAlias) return false
+        if (pairingSummary != other.pairingSummary) return false
         return true
     }
 
@@ -170,6 +204,10 @@ data class WifiAwareDiscoveredService(
         result = 31 * result + (serviceSpecificInfo?.contentHashCode() ?: 0)
         result = 31 * result + matchFilter.fold(0) { acc, bytes -> 31 * acc + bytes.contentHashCode() }
         result = 31 * result + (distanceMm ?: 0)
+        result = 31 * result + (peerCipherSuite ?: 0)
+        result = 31 * result + (scidHex?.hashCode() ?: 0)
+        result = 31 * result + (pairedAlias?.hashCode() ?: 0)
+        result = 31 * result + (pairingSummary?.hashCode() ?: 0)
         return result
     }
 }
@@ -277,6 +315,34 @@ data class WifiAwareResourcesSummary(
 )
 
 /**
+ * Summary of a single Wi-Fi Aware data-path channel from `WifiAwareChannelInfo` (API 33+).
+ *
+ * @property frequencyMhz Channel center frequency in MHz.
+ * @property bandwidth Channel bandwidth constant.
+ * @property spatialStreamCount Number of spatial streams on this channel.
+ */
+data class WifiAwareChannelSummary(
+    val frequencyMhz: Int,
+    val bandwidth: Int,
+    val spatialStreamCount: Int
+)
+
+/**
+ * Summary of a Wi-Fi Aware data-path `WifiAwareNetworkInfo` (API 29+, channel info API 33+).
+ *
+ * @property peerIpv6Address Peer link-local IPv6 address string, if present.
+ * @property port Peer transport port number.
+ * @property transportProtocol Transport protocol constant (e.g., TCP/UDP).
+ * @property channels Negotiated NAN data-path channels (API 33+).
+ */
+data class WifiAwareNetworkInfoSummary(
+    val peerIpv6Address: String?,
+    val port: Int,
+    val transportProtocol: Int,
+    val channels: List<WifiAwareChannelSummary> = emptyList()
+)
+
+/**
  * Security mode options for Wi-Fi RTT `RangingRequest.Builder.setSecurityMode` (API 36+).
  */
 enum class WifiRttSecurityMode {
@@ -302,15 +368,26 @@ data class RttMeasurement(
     val numAttemptedMeasurements: Int,
     val numSuccessfulMeasurements: Int,
     val timestampMillis: Long,
+    val is80211mcMeasurement: Boolean = true,
     val is80211azNtb: Boolean = false,
     val initiatorTxLtfRepetitions: Int? = null,
     val responderTxLtfRepetitions: Int? = null,
     val txSpatialStreams: Int? = null,
     val rxSpatialStreams: Int? = null,
+    val measurementBandwidth: Int? = null,
+    val measurementFrequencyMhz: Int? = null,
+    val minTimeBetweenNtbMicros: Long? = null,
+    val maxTimeBetweenNtbMicros: Long? = null,
+    val pasnComebackAfterMillis: Long? = null,
+    val hasPasnComebackCookie: Boolean = false,
+    val secureHeLtfProtocolVersion: Int? = null,
+    val lciHex: String? = null,
+    val lcrHex: String? = null,
     val isRangingAuthenticated: Boolean = false,
     val isRangingFrameProtected: Boolean = false,
     val isSecureHeLtfEnabled: Boolean = false,
-    val responderLocationSummary: String? = null
+    val responderLocationSummary: String? = null,
+    val responderLocationDetail: String? = null
 )
 
 /**
@@ -337,6 +414,7 @@ sealed interface WifiRttState {
  * @property hostname Resolved mDNS hostname (API 34+).
  * @property hostAddresses All resolved IP addresses (API 34+).
  * @property networkName String representation of the associated `Network` (API 34+).
+ * @property subtypes Advertised mDNS subtypes from `NsdServiceInfo.getSubtypes()` (API 35+).
  */
 data class NsdServiceRecord(
     val name: String,
@@ -347,7 +425,8 @@ data class NsdServiceRecord(
     val isResolved: Boolean = false,
     val hostname: String? = null,
     val hostAddresses: List<String> = emptyList(),
-    val networkName: String? = null
+    val networkName: String? = null,
+    val subtypes: Set<String> = emptySet()
 )
 
 /**

@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.MacAddress
 import android.net.NetworkSpecifier
 import android.net.wifi.ScanResult
 import android.net.wifi.aware.AttachCallback
@@ -15,12 +16,17 @@ import android.net.wifi.aware.AwareResources
 import android.net.wifi.aware.Characteristics
 import android.net.wifi.aware.DiscoverySession
 import android.net.wifi.aware.DiscoverySessionCallback
+import android.net.wifi.aware.IdentityChangedListener
 import android.net.wifi.aware.PeerHandle
 import android.net.wifi.aware.PublishConfig
 import android.net.wifi.aware.PublishDiscoverySession
+import android.net.wifi.aware.ServiceDiscoveryInfo
 import android.net.wifi.aware.SubscribeConfig
 import android.net.wifi.aware.SubscribeDiscoverySession
+import android.net.wifi.aware.WifiAwareChannelInfo
+import android.net.wifi.aware.WifiAwareDataPathSecurityConfig
 import android.net.wifi.aware.WifiAwareManager
+import android.net.wifi.aware.WifiAwareNetworkInfo
 import android.net.wifi.aware.WifiAwareNetworkSpecifier
 import android.net.wifi.aware.WifiAwareSession
 import android.os.Build
@@ -106,6 +112,21 @@ class WifiAwareNanManager(
     /** Recent NAN bootstrapping, pairing, and service-lost lifecycle events. */
     val nanEvents: StateFlow<List<String>> = _nanEvents.asStateFlow()
 
+    private val _identitySummary = MutableStateFlow<String?>(null)
+
+    /** Latest NAN identity MAC and cluster ID reported by [IdentityChangedListener]. */
+    val identitySummary: StateFlow<String?> = _identitySummary.asStateFlow()
+
+    private val _configSummary = MutableStateFlow<String?>(null)
+
+    /** Latest inspection summary of [PublishConfig], [SubscribeConfig], [AwarePairingConfig], or [WifiAwareDataPathSecurityConfig]. */
+    val configSummary: StateFlow<String?> = _configSummary.asStateFlow()
+
+    private val _managerStatusSummary = MutableStateFlow<String?>(null)
+
+    /** Latest [WifiAwareManager] status summary (attached, instant comm, channel-on-datapath, opportunistic). */
+    val managerStatusSummary: StateFlow<String?> = _managerStatusSummary.asStateFlow()
+
     private val availabilityReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             if (intent.action == WifiAwareManager.ACTION_WIFI_AWARE_STATE_CHANGED) {
@@ -155,9 +176,10 @@ class WifiAwareNanManager(
     }
 
     /**
-     * Attaches to the Wi-Fi Aware hardware and obtains a [WifiAwareSession].
+     * Attaches to the Wi-Fi Aware hardware and obtains a [WifiAwareSession],
+     * optionally registering an [IdentityChangedListener] to track NAN MAC and cluster changes.
      */
-    suspend fun attach(): Result<Unit> {
+    suspend fun attach(useIdentityListener: Boolean = true): Result<Unit> {
         val manager = wifiAwareManager ?: return unsupportedResult()
         if (!_isSupported.value || !manager.isAvailable) {
             _sessionState.value = WifiAwareSessionState.Unavailable
@@ -170,25 +192,46 @@ class WifiAwareNanManager(
 
         _sessionState.value = WifiAwareSessionState.Attaching
         return suspendCancellableCoroutine { cont ->
-            manager.attach(
-                object : AttachCallback() {
-                    override fun onAttached(session: WifiAwareSession) {
-                        awareSession = session
-                        _sessionState.value = WifiAwareSessionState.Attached
-                        if (cont.isActive) cont.resume(Result.success(Unit))
+            val attachCallback = object : AttachCallback() {
+                override fun onAttached(session: WifiAwareSession) {
+                    awareSession = session
+                    _sessionState.value = WifiAwareSessionState.Attached
+                    if (cont.isActive) cont.resume(Result.success(Unit))
+                }
+
+                override fun onAttachFailed() {
+                    awareSession = null
+                    _sessionState.value =
+                        WifiAwareSessionState.Error("Wi-Fi Aware attach failed")
+                    if (cont.isActive) {
+                        cont.resume(Result.failure(IllegalStateException("Wi-Fi Aware attach failed")))
+                    }
+                }
+            }
+            if (useIdentityListener) {
+                val identityListener = object : IdentityChangedListener() {
+                    override fun onIdentityChanged(mac: ByteArray) {
+                        val macHex = mac.joinToString(":") { "%02x".format(it) }
+                        val summary = "Identity MAC=$macHex"
+                        _identitySummary.value = summary
+                        appendNanEvent(summary)
                     }
 
-                    override fun onAttachFailed() {
-                        awareSession = null
-                        _sessionState.value =
-                            WifiAwareSessionState.Error("Wi-Fi Aware attach failed")
-                        if (cont.isActive) {
-                            cont.resume(Result.failure(IllegalStateException("Wi-Fi Aware attach failed")))
+                    override fun onClusterIdChanged(clusterEventType: Int, clusterId: MacAddress) {
+                        val eventLabel = when (clusterEventType) {
+                            CLUSTER_CHANGE_EVENT_STARTED -> "STARTED"
+                            CLUSTER_CHANGE_EVENT_JOINED -> "JOINED"
+                            else -> "EVENT_$clusterEventType"
                         }
+                        val summary = "Cluster $eventLabel id=$clusterId"
+                        _identitySummary.value = summary
+                        appendNanEvent(summary)
                     }
-                },
-                mainHandler
-            )
+                }
+                manager.attach(attachCallback, identityListener, mainHandler)
+            } else {
+                manager.attach(attachCallback, mainHandler)
+            }
         }
     }
 
@@ -276,6 +319,21 @@ class WifiAwareNanManager(
                     )
                 }
             }
+            val statusParts = mutableListOf<String>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                statusParts += "attached=${manager.isDeviceAttached}"
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                statusParts += "instantComm=${manager.isInstantCommunicationModeEnabled}"
+                statusParts += "channelOnDataPath=${manager.isSetChannelOnDataPathSupported}"
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                manager.isOpportunisticModeEnabled(ContextCompat.getMainExecutor(appContext)) { opp ->
+                    _managerStatusSummary.value = (statusParts + "opportunistic=$opp").joinToString(" • ")
+                }
+            } else if (statusParts.isNotEmpty()) {
+                _managerStatusSummary.value = statusParts.joinToString(" • ")
+            }
             appendNanEvent("Refreshed NAN characteristics & resources")
         }
     }
@@ -302,6 +360,110 @@ class WifiAwareNanManager(
                 if (cont.isActive) cont.resume(Result.failure(err))
             }
         }
+    }
+
+    /**
+     * Builds a [WifiAwareDataPathSecurityConfig] for NAN data-path security (API 33+).
+     */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun buildDataPathSecurityConfig(
+        cipherSuite: Int = Characteristics.WIFI_AWARE_CIPHER_SUITE_NCS_SK_128,
+        passphrase: String? = null,
+        pmk: ByteArray? = null,
+        pmkId: ByteArray? = null
+    ): WifiAwareDataPathSecurityConfig {
+        return WifiAwareDataPathSecurityConfig.Builder(cipherSuite).apply {
+            if (!passphrase.isNullOrEmpty()) {
+                setPskPassphrase(passphrase)
+            }
+            if (pmk != null && pmk.isNotEmpty()) {
+                setPmk(pmk)
+            }
+            if (pmkId != null && pmkId.isNotEmpty()) {
+                setPmkId(pmkId)
+            }
+        }.build()
+    }
+
+    /**
+     * Inspects a [WifiAwareDataPathSecurityConfig] and returns a human-readable summary (API 33+).
+     */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun inspectDataPathSecurityConfig(config: WifiAwareDataPathSecurityConfig): String {
+        val hasPsk = !config.pskPassphrase.isNullOrEmpty()
+        val hasPmk = config.pmk?.isNotEmpty() == true
+        val hasPmkId = config.pmkId?.isNotEmpty() == true
+        return "DataPathSec(cipher=0x${config.cipherSuite.toString(16)}, psk=$hasPsk, pmk=$hasPmk, pmkId=$hasPmkId)"
+    }
+
+    /**
+     * Inspects an [AwarePairingConfig] and returns a summary of pairing flags and cipher suites (API 34+).
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun inspectPairingConfig(config: AwarePairingConfig): String {
+        return "Pairing(setup=${config.isPairingSetupEnabled}, verify=${config.isPairingVerificationEnabled}, " +
+            "cache=${config.isPairingCacheEnabled}, methods=0x${config.bootstrappingMethods.toString(16)}, " +
+            "ciphers=0x${config.supportedCipherSuites.toString(16)})"
+    }
+
+    /**
+     * Inspects a [PublishConfig] and updates [configSummary].
+     */
+    fun inspectPublishConfig(config: PublishConfig): String {
+        val parts = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            parts += "instantEnabled=${config.isInstantCommunicationModeEnabled}"
+            parts += "instantBand=${config.instantCommunicationBand}"
+            config.securityConfig?.let { parts += inspectDataPathSecurityConfig(it) }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            config.pairingConfig?.let { parts += inspectPairingConfig(it) }
+        }
+        val summary = "PublishConfig(${parts.joinToString(", ").ifEmpty { "default" }})"
+        _configSummary.value = summary
+        return summary
+    }
+
+    /**
+     * Inspects a [SubscribeConfig] and updates [configSummary].
+     */
+    fun inspectSubscribeConfig(config: SubscribeConfig): String {
+        val parts = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            parts += "instantEnabled=${config.isInstantCommunicationModeEnabled}"
+            parts += "instantBand=${config.instantCommunicationBand}"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            config.pairingConfig?.let { parts += inspectPairingConfig(it) }
+        }
+        val summary = "SubscribeConfig(${parts.joinToString(", ").ifEmpty { "default" }})"
+        _configSummary.value = summary
+        return summary
+    }
+
+    /**
+     * Extracts peer IPv6, port, transport protocol, and [WifiAwareChannelInfo] list from
+     * a [WifiAwareNetworkInfo] (API 29+, channel list API 33+).
+     */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun inspectNetworkInfo(networkInfo: WifiAwareNetworkInfo): WifiAwareNetworkInfoSummary {
+        val channels = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            networkInfo.channelInfoList.map { ch ->
+                WifiAwareChannelSummary(
+                    frequencyMhz = ch.channelFrequencyMhz,
+                    bandwidth = ch.channelBandwidth,
+                    spatialStreamCount = ch.spatialStreamCount
+                )
+            }
+        } else {
+            emptyList()
+        }
+        return WifiAwareNetworkInfoSummary(
+            peerIpv6Address = networkInfo.peerIpv6Addr?.hostAddress,
+            port = networkInfo.port,
+            transportProtocol = networkInfo.transportProtocol,
+            channels = channels
+        )
     }
 
     /**
@@ -351,9 +513,8 @@ class WifiAwareNanManager(
                 }
             }
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            appendNanEvent("Publish instant band=${config.instantCommunicationBand}, pairing=$enablePairing")
-        }
+        val summary = inspectPublishConfig(config)
+        appendNanEvent(summary)
         return publish(config)
     }
 
@@ -414,9 +575,8 @@ class WifiAwareNanManager(
                 }
             }
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            appendNanEvent("Subscribe instant band=${config.instantCommunicationBand}, pairing=$enablePairing")
-        }
+        val summary = inspectSubscribeConfig(config)
+        appendNanEvent(summary)
         return subscribe(config, serviceLabel = serviceName)
     }
 
@@ -460,7 +620,12 @@ class WifiAwareNanManager(
     fun createDataPathSpecifier(
         peerId: Int,
         passphrase: String? = null,
-        port: Int? = null
+        port: Int? = null,
+        pmk: ByteArray? = null,
+        transportProtocol: Int? = null,
+        channelFrequencyMhz: Int? = null,
+        isChannelRequired: Boolean = false,
+        useSecurityConfig: Boolean = false
     ): Result<NetworkSpecifier> {
         val peerHandle = peerHandles[peerId]
             ?: return Result.failure(IllegalArgumentException("Unknown Wi-Fi Aware peerId: $peerId"))
@@ -470,11 +635,35 @@ class WifiAwareNanManager(
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 WifiAwareNetworkSpecifier.Builder(session, peerHandle).apply {
-                    if (!passphrase.isNullOrEmpty()) {
-                        setPskPassphrase(passphrase)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && useSecurityConfig &&
+                        (!passphrase.isNullOrEmpty() || (pmk != null && pmk.isNotEmpty()))
+                    ) {
+                        val secConfig = buildDataPathSecurityConfig(
+                            passphrase = passphrase,
+                            pmk = pmk
+                        )
+                        _configSummary.value = inspectDataPathSecurityConfig(secConfig)
+                        setDataPathSecurityConfig(secConfig)
+                    } else {
+                        if (!passphrase.isNullOrEmpty()) {
+                            setPskPassphrase(passphrase)
+                        }
+                        if (pmk != null && pmk.isNotEmpty()) {
+                            setPmk(pmk)
+                        }
                     }
                     if (port != null && port > 0) {
                         setPort(port)
+                    }
+                    if (transportProtocol != null && transportProtocol >= 0) {
+                        setTransportProtocol(transportProtocol)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        channelFrequencyMhz != null &&
+                        channelFrequencyMhz > 0 &&
+                        wifiAwareManager?.isSetChannelOnDataPathSupported == true
+                    ) {
+                        setChannelFrequencyMhz(channelFrequencyMhz, isChannelRequired)
                     }
                 }.build()
             } else {
@@ -541,6 +730,10 @@ class WifiAwareNanManager(
             )
         }
 
+        override fun onServiceDiscovered(info: ServiceDiscoveryInfo) {
+            recordDiscoveredInfo(serviceName = serviceName, info = info, distanceMm = null)
+        }
+
         override fun onServiceDiscoveredWithinRange(
             peerHandle: PeerHandle,
             serviceSpecificInfo: ByteArray?,
@@ -554,6 +747,17 @@ class WifiAwareNanManager(
                 matchFilter = matchFilter.orEmpty(),
                 distanceMm = distanceMm
             )
+        }
+
+        override fun onServiceDiscoveredWithinRange(
+            info: ServiceDiscoveryInfo,
+            distanceMm: Int
+        ) {
+            recordDiscoveredInfo(serviceName = serviceName, info = info, distanceMm = distanceMm)
+        }
+
+        override fun onSessionConfigUpdated() {
+            appendNanEvent("Discovery session config updated")
         }
 
         override fun onMessageReceived(peerHandle: PeerHandle, message: ByteArray) {
@@ -608,6 +812,14 @@ class WifiAwareNanManager(
         override fun onPairingSetupFailed(peerHandle: PeerHandle) {
             appendNanEvent("Pairing setup failed: peer=${peerHandle.hashCode()}")
         }
+
+        override fun onPairingVerificationSucceed(peerHandle: PeerHandle, alias: String) {
+            appendNanEvent("Pairing verification succeeded: peer=${peerHandle.hashCode()} alias=$alias")
+        }
+
+        override fun onPairingVerificationFailed(peerHandle: PeerHandle) {
+            appendNanEvent("Pairing verification failed: peer=${peerHandle.hashCode()}")
+        }
     }
 
     private fun appendNanEvent(event: String) {
@@ -619,6 +831,41 @@ class WifiAwareNanManager(
         WifiAwareInstantBand.BAND_2GHZ -> ScanResult.WIFI_BAND_24_GHZ
         WifiAwareInstantBand.BAND_5GHZ -> ScanResult.WIFI_BAND_5_GHZ
         WifiAwareInstantBand.BAND_6GHZ -> ScanResult.WIFI_BAND_6_GHZ
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun recordDiscoveredInfo(
+        serviceName: String,
+        info: ServiceDiscoveryInfo,
+        distanceMm: Int?
+    ) {
+        val peerHandle = info.peerHandle
+        val peerId = peerHandle.hashCode()
+        peerHandles[peerId] = peerHandle
+        val scidHex = info.scid?.takeIf { it.isNotEmpty() }
+            ?.joinToString("") { "%02x".format(it) }
+        val pairedAlias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            info.pairedAlias
+        } else {
+            null
+        }
+        val pairingSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            info.pairingConfig?.let { inspectPairingConfig(it) }
+        } else {
+            null
+        }
+        val entry = WifiAwareDiscoveredService(
+            serviceName = serviceName,
+            peerId = peerId,
+            serviceSpecificInfo = info.serviceSpecificInfo,
+            matchFilter = info.matchFilters,
+            distanceMm = distanceMm,
+            peerCipherSuite = info.peerCipherSuite,
+            scidHex = scidHex,
+            pairedAlias = pairedAlias,
+            pairingSummary = pairingSummary
+        )
+        _discoveredServices.value = (_discoveredServices.value.filterNot { it.peerId == peerId } + entry)
     }
 
     private fun recordDiscoveredPeer(

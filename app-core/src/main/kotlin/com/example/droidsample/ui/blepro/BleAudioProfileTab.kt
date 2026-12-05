@@ -16,10 +16,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -42,6 +46,7 @@ fun BleAudioProfileTab(
     modifier: Modifier = Modifier,
 ) {
     val state by inspector.state.collectAsStateWithLifecycle()
+    var companyIdHex by remember { mutableStateOf("00E0") }
 
     LaunchedEffect(inspector) {
         inspector.refreshProfiles()
@@ -101,6 +106,12 @@ fun BleAudioProfileTab(
                             HorizontalDivider()
                         }
                     }
+                    Text(
+                        text = state.csipSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
                 }
             }
         }
@@ -136,7 +147,7 @@ fun BleAudioProfileTab(
                                     onClick = {},
                                     label = {
                                         Text(
-                                            text = "${codec.codecName} (id=${codec.codecId}${if (codec.isMandatory) ", mandatory" else ""})",
+                                            text = "${codec.codecName} (${codec.codecIdLabel}${if (codec.isMandatory) ", mandatory" else ""})",
                                         )
                                     },
                                 )
@@ -165,10 +176,49 @@ fun BleAudioProfileTab(
                     )
                     if (state.localCodecCapabilities.isNotEmpty()) {
                         Text(
-                            text = "Local capabilities: ${state.localCodecCapabilities.joinToString { "${it.codecName}(${it.sampleRateLabel})" }}",
+                            text = "Local capabilities: ${state.localCodecCapabilities.joinToString { "${it.codecName}(${it.sampleRateLabel}, ${it.codecSpecificSummary})" }}",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                    if (state.selectableCodecCapabilities.isNotEmpty()) {
+                        Text(
+                            text = "Selectable: ${state.selectableCodecCapabilities.joinToString { "${it.codecName}(${it.priorityLabel})" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "BluetoothAssignedNumbers Lookup",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    OutlinedTextField(
+                        value = companyIdHex,
+                        onValueChange = { companyIdHex = it },
+                        label = { Text("Company ID (Hex, e.g. 00E0=Google, 004C=Apple)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    val parsedId = companyIdHex.trim().removePrefix("0x").removePrefix("0X").toIntOrNull(16)
+                    Text(
+                        text = if (parsedId != null) {
+                            "Decoded: ${inspector.decodeAssignedCompanyId(parsedId)} (0x${parsedId.toString(16).uppercase()})"
+                        } else {
+                            "Enter a valid hex Company ID"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
         }

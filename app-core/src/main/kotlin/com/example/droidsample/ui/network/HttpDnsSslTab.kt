@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Http
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -39,10 +40,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.network.BidirectionalStreamProbeResult
 import com.example.droidsample.network.DnsRecordType
 import com.example.droidsample.network.DnsResolverResult
 import com.example.droidsample.network.HttpDnsDiagnosticsLab
 import com.example.droidsample.network.HttpEngineProbeResult
+import com.example.droidsample.network.NetworkBoundProbeResult
 
 /**
  * Interactive tab exercising `android.net.http.HttpEngine` (QUIC/HTTP3, ConnectionMigrationOptions,
@@ -80,6 +83,10 @@ fun HttpDnsSslTab(
     }
     var probeRunning by remember { mutableStateOf(false) }
     var probeResult by remember { mutableStateOf<HttpEngineProbeResult?>(null) }
+    var uploadBodyInput by remember { mutableStateOf("") }
+    var streamRunning by remember { mutableStateOf(false) }
+    var streamResult by remember { mutableStateOf<BidirectionalStreamProbeResult?>(null) }
+    var cancelNote by remember { mutableStateOf<String?>(null) }
 
     var dnsDomainInput by remember { mutableStateOf("example.com") }
     var selectedDnsType by remember { mutableStateOf(DnsRecordType.A) }
@@ -100,6 +107,18 @@ fun HttpDnsSslTab(
             )
         )
     }
+    var netProbeRunning by remember { mutableStateOf(false) }
+    var netProbeResult by remember { mutableStateOf<NetworkBoundProbeResult?>(null) }
+
+    var ipLiteralInput by remember { mutableStateOf("2001:4860:4860::8888") }
+    var inetDiag by remember { mutableStateOf(lab.inspectInetAddress("2001:4860:4860::8888")) }
+    var gatewayInput by remember { mutableStateOf("192.168.1.1") }
+    var dnsIpInput by remember { mutableStateOf("1.1.1.1") }
+    var blockingSecInput by remember { mutableStateOf("300") }
+    var ipBlockingDiag by remember {
+        mutableStateOf(lab.inspectIpConfigurationAndBlockingOption())
+    }
+    var trustDiag by remember { mutableStateOf(lab.inspectTrustManagerExtensions()) }
 
     LazyColumn(
         modifier = modifier
@@ -177,6 +196,17 @@ fun HttpDnsSslTab(
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
+                    OutlinedTextField(
+                        value = uploadBodyInput,
+                        onValueChange = { uploadBodyInput = it },
+                        label = { Text("Optional POST UploadDataProvider Body") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
@@ -194,7 +224,11 @@ fun HttpDnsSslTab(
                             enabled = !probeRunning,
                             onClick = {
                                 probeRunning = true
-                                lab.runHttpEngineProbe(probeUrlInput) { res ->
+                                cancelNote = null
+                                lab.runHttpEngineProbe(
+                                    url = probeUrlInput,
+                                    uploadPayload = uploadBodyInput.takeIf { it.isNotBlank() }
+                                ) { res ->
                                     probeResult = res
                                     probeRunning = false
                                 }
@@ -202,9 +236,34 @@ fun HttpDnsSslTab(
                         ) {
                             Text("Run UrlRequest Probe")
                         }
+                        OutlinedButton(
+                            enabled = probeRunning,
+                            onClick = {
+                                val canceled = lab.cancelActiveUrlRequest()
+                                cancelNote = if (canceled) "Cancel requested" else "No active request"
+                            }
+                        ) {
+                            Text("Cancel Request")
+                        }
+                        OutlinedButton(
+                            enabled = !streamRunning,
+                            onClick = {
+                                streamRunning = true
+                                lab.runBidirectionalStreamProbe(probeUrlInput) { res ->
+                                    streamResult = res
+                                    streamRunning = false
+                                }
+                            }
+                        ) {
+                            Text("Run BidirectionalStream")
+                        }
                     }
 
-                    if (probeRunning) {
+                    cancelNote?.let {
+                        Text(text = it, style = MaterialTheme.typography.bodySmall)
+                    }
+
+                    if (probeRunning || streamRunning) {
                         CircularProgressIndicator()
                     }
 
@@ -235,7 +294,26 @@ fun HttpDnsSslTab(
                             HttpDiagRow("HTTP Status", "${res.statusCode} ${res.statusText}")
                             HttpDiagRow("Protocol", res.negotiatedProtocol)
                             HttpDiagRow("Bytes / Cached", "${res.receivedByteCount}B / ${res.wasCached}")
+                            HttpDiagRow("Req Status / Done", "${res.requestStatusCode} / ${res.requestDone}")
+                            if (res.uploadBytesSent > 0L) {
+                                HttpDiagRow("Uploaded Bytes", "${res.uploadBytesSent}B")
+                            }
                             HttpDiagRow("HeaderBlock Keys", res.responseHeaders.keys.take(6).joinToString())
+                        }
+                    }
+
+                    streamResult?.let { sRes ->
+                        HorizontalDivider()
+                        if (sRes.error != null) {
+                            Text(
+                                text = "BidirectionalStream Error: ${sRes.error}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            HttpDiagRow("Stream Status", "${sRes.statusCode} (${sRes.negotiatedProtocol})")
+                            HttpDiagRow("Stream Bytes / Done", "${sRes.receivedByteCount}B / ${sRes.streamDone}")
+                            HttpDiagRow("Trailers Count", sRes.trailersCount.toString())
                         }
                     }
                 }
@@ -383,17 +461,31 @@ fun HttpDnsSslTab(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Button(
-                        onClick = {
-                            proxySocketDiag = lab.runProxyCaptiveAndBindDiagnostics(
-                                proxyHost = proxyHostInput,
-                                proxyPort = proxyPortInput.toIntOrNull() ?: 8080,
-                                pacUrl = pacUrlInput,
-                                bindTargetHost = bindHostInput
-                            )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                proxySocketDiag = lab.runProxyCaptiveAndBindDiagnostics(
+                                    proxyHost = proxyHostInput,
+                                    proxyPort = proxyPortInput.toIntOrNull() ?: 8080,
+                                    pacUrl = pacUrlInput,
+                                    bindTargetHost = bindHostInput
+                                )
+                            }
+                        ) {
+                            Text("Run Proxy & Socket Diagnostics")
                         }
-                    ) {
-                        Text("Run Proxy & Socket Diagnostics")
+                        OutlinedButton(
+                            enabled = !netProbeRunning,
+                            onClick = {
+                                netProbeRunning = true
+                                lab.runNetworkBoundProbe(dnsDomainInput) { res ->
+                                    netProbeResult = res
+                                    netProbeRunning = false
+                                }
+                            }
+                        ) {
+                            Text("Network.openConnection Probe")
+                        }
                     }
 
                     HorizontalDivider()
@@ -401,12 +493,118 @@ fun HttpDnsSslTab(
                     HttpDiagRow("PAC Proxy", proxySocketDiag.pacProxySummary)
                     HttpDiagRow("System Proxy", proxySocketDiag.systemDefaultProxySummary)
                     HttpDiagRow("Captive Portal", proxySocketDiag.hasCaptivePortalCapability.toString())
+                    HttpDiagRow("LinkProperties", proxySocketDiag.linkPropertiesSummary)
                     HttpDiagRow("bindSocket(${proxySocketDiag.bindSocketTarget})", proxySocketDiag.bindSocketSucceeded.toString())
                     Text(
                         text = proxySocketDiag.bindSocketDetail,
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace
                     )
+                    netProbeResult?.let { nRes ->
+                        HorizontalDivider()
+                        if (nRes.error != null) {
+                            Text(
+                                text = "Network Probe Error: ${nRes.error}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            HttpDiagRow("getAllByName", nRes.resolvedAddresses.joinToString())
+                            HttpDiagRow("SocketFactory", nRes.socketFactoryName)
+                            HttpDiagRow("openConnection HTTP", nRes.httpResponseCode.toString())
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. InetAddresses, IpConfiguration, BlockingOption & X509TrustManagerExtensions
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "InetAddresses, IpConfig & TrustManager",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = ipLiteralInput,
+                        onValueChange = { ipLiteralInput = it },
+                        label = { Text("IPv4/IPv6 Literal (InetAddresses)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = gatewayInput,
+                        onValueChange = { gatewayInput = it },
+                        label = { Text("Static Gateway IP") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = dnsIpInput,
+                        onValueChange = { dnsIpInput = it },
+                        label = { Text("Static DNS IP") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = blockingSecInput,
+                        onValueChange = { blockingSecInput = it },
+                        label = { Text("BlockingOption Seconds (API 35+)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(onClick = { inetDiag = lab.inspectInetAddress(ipLiteralInput) }) {
+                            Text("Parse InetAddress")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                ipBlockingDiag = lab.inspectIpConfigurationAndBlockingOption(
+                                    gatewayHost = gatewayInput,
+                                    dnsHost = dnsIpInput,
+                                    blockingSeconds = blockingSecInput.toIntOrNull() ?: 300
+                                )
+                            }
+                        ) {
+                            Text("Inspect IpConfig & Blocking")
+                        }
+                        OutlinedButton(onClick = { trustDiag = lab.inspectTrustManagerExtensions() }) {
+                            Text("Check TrustManagerExt")
+                        }
+                    }
+
+                    HorizontalDivider()
+                    HttpDiagRow("InetAddresses Numeric", "${inetDiag.isNumericAddress} (${inetDiag.bitWidth}-bit)")
+                    if (inetDiag.canonicalHostAddress.isNotEmpty()) {
+                        HttpDiagRow("Canonical IP", inetDiag.canonicalHostAddress)
+                    }
+                    HttpDiagRow("IpConfiguration", ipBlockingDiag.ipConfigSummary)
+                    HttpDiagRow("BlockingOption", ipBlockingDiag.blockingOptionSummary)
+                    HttpDiagRow("TrustManagerExt", trustDiag.detail)
+                    HttpDiagRow("Same Trust Config", trustDiag.sameTrustConfigForSubdomain.toString())
                 }
             }
         }
@@ -415,6 +613,9 @@ fun HttpDnsSslTab(
     }
 }
 
+/**
+ * Displays a two-column monospace key-value row for HTTP/DNS/network diagnostics.
+ */
 @Composable
 private fun HttpDiagRow(label: String, value: String) {
     Row(

@@ -67,6 +67,7 @@ fun BleExtendedAdvertiserTab(
     val advertisingState by advertiser.advertisingState.collectAsStateWithLifecycle()
     val capabilities by advertiser.capabilities.collectAsStateWithLifecycle()
     val logs by advertiser.logs.collectAsStateWithLifecycle()
+    val lastAdvertiseDataSummary by advertiser.lastAdvertiseDataSummary.collectAsStateWithLifecycle()
 
     var useExtendedAdvertising by rememberSaveable {
         mutableStateOf(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && capabilities.isExtendedAdvertisingSupported)
@@ -203,6 +204,15 @@ fun BleExtendedAdvertiserTab(
                         .onFailure { onFeedback(it.message ?: "enableAdvertising failed") }
                 },
                 decodeStatus = advertiser::decodeBluetoothStatusCode,
+                lastAdvertiseDataSummary = lastAdvertiseDataSummary,
+                onInspectPayload = {
+                    buildConfig()
+                        .onSuccess { cfg ->
+                            advertiser.inspectAdvertiseData(cfg)
+                            onFeedback("Inspected AdvertiseData & TransportDiscoveryData")
+                        }
+                        .onFailure { onFeedback(it.message ?: "Invalid configuration") }
+                },
             )
         }
 
@@ -570,6 +580,13 @@ private fun CapabilitiesCard(
                     label = { Text("Max Payload: ${capabilities.maxAdvertisingDataLength}B") },
                 )
             }
+            if (capabilities.adapterModernSummary.isNotBlank()) {
+                Text(
+                    text = capabilities.adapterModernSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -600,6 +617,8 @@ private fun AdvertiserControlCard(
     onUpdatePeriodicParameters: () -> Unit,
     onToggleSetEnabled: (Boolean) -> Unit,
     decodeStatus: (Int) -> String,
+    lastAdvertiseDataSummary: String?,
+    onInspectPayload: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -644,6 +663,21 @@ private fun AdvertiserControlCard(
                     Spacer(Modifier.width(6.dp))
                     Text("Stop")
                 }
+            }
+
+            OutlinedButton(
+                onClick = onInspectPayload,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Inspect AdvertiseData & TransportBlock")
+            }
+
+            lastAdvertiseDataSummary?.let { summary ->
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
             }
 
             if (advertisingState is BleAdvertisingState.Error && advertisingState.errorCode != null) {

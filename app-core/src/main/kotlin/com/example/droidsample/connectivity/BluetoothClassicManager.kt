@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothSocket
@@ -94,6 +95,26 @@ data class BluetoothAdapterCapabilities(
     val isLeAudioSupported: Boolean = false
 )
 
+/** Snapshot of [BluetoothHeadset] (`BluetoothProfile.HEADSET`) proxy state and capabilities. */
+data class HeadsetProfileSnapshot(
+    val isProxyConnected: Boolean = false,
+    val connectedDeviceCount: Int = 0,
+    val activeDeviceName: String? = null,
+    val isAudioConnected: Boolean = false,
+    val isNoiseReductionSupported: Boolean = false,
+    val isVoiceRecognitionSupported: Boolean = false,
+    val audioStateLabel: String = "Disconnected"
+)
+
+/** Diagnostic snapshot of a [BluetoothSocket] before or after connection. */
+data class BluetoothSocketSnapshot(
+    val connectionTypeLabel: String,
+    val isConnected: Boolean,
+    val maxReceivePacketSize: Int,
+    val maxTransmitPacketSize: Int,
+    val remoteAddress: String?
+)
+
 /** Metadata for a paired or discovered Classic Bluetooth device. */
 data class ClassicDeviceInfo(
     val name: String,
@@ -103,6 +124,7 @@ data class ClassicDeviceInfo(
     val bondState: DeviceBondStatus,
     val deviceKind: BluetoothDeviceKind,
     val majorClass: String,
+    val classSummary: String = "Unknown",
     val uuids: List<String> = emptyList(),
     val rssi: Short? = null,
     val rawDevice: BluetoothDevice? = null
@@ -140,9 +162,31 @@ class BluetoothClassicManager(private val context: Context) {
     val profileConnectionState: StateFlow<Int> = _profileConnectionState.asStateFlow()
 
     private val _adapterCapabilities = MutableStateFlow(readAdapterCapabilities())
+    /** Hardware and protocol capabilities of the local [BluetoothAdapter]. */
     val adapterCapabilities: StateFlow<BluetoothAdapterCapabilities> = _adapterCapabilities.asStateFlow()
 
+    private val _headsetProfile = MutableStateFlow(HeadsetProfileSnapshot())
+    /** Snapshot of the [BluetoothHeadset] (`BluetoothProfile.HEADSET`) profile proxy. */
+    val headsetProfile: StateFlow<HeadsetProfileSnapshot> = _headsetProfile.asStateFlow()
+
+    private var headsetProxy: BluetoothHeadset? = null
     private var isReceiverRegistered = false
+
+    private val headsetServiceListener = object : BluetoothProfile.ServiceListener {
+        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
+            if (profile == BluetoothProfile.HEADSET && proxy is BluetoothHeadset) {
+                headsetProxy = proxy
+                refreshHeadsetProfile()
+            }
+        }
+
+        override fun onServiceDisconnected(profile: Int) {
+            if (profile == BluetoothProfile.HEADSET) {
+                headsetProxy = null
+                _headsetProfile.value = HeadsetProfileSnapshot()
+            }
+        }
+    }
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
         @SuppressLint("MissingPermission")
@@ -184,6 +228,21 @@ class BluetoothClassicManager(private val context: Context) {
                         BluetoothAdapter.STATE_DISCONNECTED
                     )
                     _profileConnectionState.value = state
+                    refreshHeadsetProfile()
+                }
+
+                BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
+                BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED -> {
+                    val audioState = intent.getIntExtra(
+                        BluetoothProfile.EXTRA_STATE,
+                        BluetoothHeadset.STATE_AUDIO_DISCONNECTED
+                    )
+                    val audioLabel = when (audioState) {
+                        BluetoothHeadset.STATE_AUDIO_CONNECTED -> "Audio Connected"
+                        BluetoothHeadset.STATE_AUDIO_CONNECTING -> "Audio Connecting"
+                        else -> "Audio Disconnected"
+                    }
+                    refreshHeadsetProfile(audioStateOverride = audioLabel)
                 }
 
                 BluetoothAdapter.ACTION_DISCOVERY_STARTED -> {
@@ -253,8 +312,10 @@ class BluetoothClassicManager(private val context: Context) {
     init {
         registerReceiver()
         refreshPairedDevices()
+        bindHeadsetProfileProxy()
     }
 
+    /** Registers the internal [BroadcastReceiver] for adapter, discovery, bond, and headset events. */
     fun registerReceiver() {
         if (isReceiverRegistered) return
         val filter = IntentFilter().apply {
@@ -262,6 +323,8 @@ class BluetoothClassicManager(private val context: Context) {
             addAction(BluetoothAdapter.ACTION_SCAN_MODE_CHANGED)
             addAction(BluetoothAdapter.ACTION_LOCAL_NAME_CHANGED)
             addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_STARTED)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
             addAction(BluetoothDevice.ACTION_FOUND)
@@ -283,7 +346,12 @@ class BluetoothClassicManager(private val context: Context) {
         isReceiverRegistered = true
     }
 
+    /** Unregisters the internal [BroadcastReceiver] and closes any bound profile proxies. */
     fun unregisterReceiver() {
+        headsetProxy?.let { proxy ->
+            runCatching { bluetoothAdapter?.closeProfileProxy(BluetoothProfile.HEADSET, proxy) }
+            headsetProxy = null
+        }
         if (!isReceiverRegistered) return
         try {
             context.unregisterReceiver(bluetoothReceiver)
@@ -291,6 +359,73 @@ class BluetoothClassicManager(private val context: Context) {
         } finally {
             isReceiverRegistered = false
         }
+    }
+
+    /** Binds the [BluetoothProfile.HEADSET] proxy to inspect connected HFP devices and audio capabilities. */
+    fun bindHeadsetProfileProxy() {
+        val adapter = bluetoothAdapter ?: return
+        runCatching {
+            adapter.getProfileProxy(context, headsetServiceListener, BluetoothProfile.HEADSET)
+        }
+    }
+
+    /** Refreshes [headsetProfile] from the currently bound [BluetoothHeadset] proxy. */
+    @SuppressLint("MissingPermission")
+    fun refreshHeadsetProfile(audioStateOverride: String? = null) {
+        val proxy = headsetProxy
+        if (proxy == null) {
+            _headsetProfile.value = HeadsetProfileSnapshot()
+            return
+        }
+        try {
+            val connected = proxy.connectedDevices ?: emptyList()
+            val first = connected.firstOrNull()
+            val audioConnected = first != null && proxy.isAudioConnected(first)
+            val nrSupported = first != null && proxy.isNoiseReductionSupported(first)
+            val vrSupported = first != null && proxy.isVoiceRecognitionSupported(first)
+            _headsetProfile.value = HeadsetProfileSnapshot(
+                isProxyConnected = true,
+                connectedDeviceCount = connected.size,
+                activeDeviceName = first?.name ?: first?.address,
+                isAudioConnected = audioConnected,
+                isNoiseReductionSupported = nrSupported,
+                isVoiceRecognitionSupported = vrSupported,
+                audioStateLabel = audioStateOverride ?: if (audioConnected) "Audio Connected" else "Audio Disconnected"
+            )
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission for Headset: ${e.message}"
+        }
+    }
+
+    /** Starts or stops Bluetooth voice recognition on the first connected [BluetoothHeadset] device. */
+    @SuppressLint("MissingPermission")
+    fun setHeadsetVoiceRecognition(enable: Boolean): Boolean {
+        val proxy = headsetProxy ?: return false
+        return try {
+            val device = proxy.connectedDevices?.firstOrNull() ?: return false
+            if (enable) proxy.startVoiceRecognition(device) else proxy.stopVoiceRecognition(device)
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
+            false
+        }
+    }
+
+    /** Inspects [socket] metadata including connection type, packet sizes, and remote address. */
+    fun inspectSocket(socket: BluetoothSocket): BluetoothSocketSnapshot {
+        val typeLabel = when (socket.connectionType) {
+            BluetoothSocket.TYPE_RFCOMM -> "RFCOMM"
+            BluetoothSocket.TYPE_SCO -> "SCO"
+            BluetoothSocket.TYPE_L2CAP -> "L2CAP"
+            BluetoothSocket.TYPE_LE -> "LE"
+            else -> "TYPE(${socket.connectionType})"
+        }
+        return BluetoothSocketSnapshot(
+            connectionTypeLabel = typeLabel,
+            isConnected = socket.isConnected,
+            maxReceivePacketSize = socket.maxReceivePacketSize,
+            maxTransmitPacketSize = socket.maxTransmitPacketSize,
+            remoteAddress = runCatching { socket.remoteDevice?.address }.getOrNull()
+        )
     }
 
     private fun resolveAdapterStatus(): BluetoothAdapterStatus {
@@ -661,6 +796,11 @@ class BluetoothClassicManager(private val context: Context) {
         } catch (_: SecurityException) {
             "Unknown Class"
         }
+        val classSummary = try {
+            formatBluetoothClassDetails(this.bluetoothClass)
+        } catch (_: SecurityException) {
+            "Unknown"
+        }
         val deviceUuids = try {
             this.uuids?.map { it.uuid.toString() } ?: emptyList()
         } catch (_: SecurityException) {
@@ -675,6 +815,7 @@ class BluetoothClassicManager(private val context: Context) {
             bondState = bond,
             deviceKind = kind,
             majorClass = majorClass,
+            classSummary = classSummary,
             uuids = deviceUuids,
             rssi = rssi,
             rawDevice = this
@@ -694,5 +835,21 @@ class BluetoothClassicManager(private val context: Context) {
             BluetoothClass.Device.Major.TOY -> "Toy"
             else -> "Misc (${btClass.deviceClass})"
         }
+    }
+
+    private fun formatBluetoothClassDetails(btClass: BluetoothClass?): String {
+        btClass ?: return "Unavailable"
+        val profiles = buildList {
+            if (btClass.doesClassMatch(BluetoothClass.PROFILE_HEADSET)) add("Headset")
+            if (btClass.doesClassMatch(BluetoothClass.PROFILE_A2DP)) add("A2DP")
+            if (btClass.doesClassMatch(BluetoothClass.PROFILE_HID)) add("HID")
+        }
+        val services = buildList {
+            if (btClass.hasService(BluetoothClass.Service.AUDIO)) add("Audio")
+            if (btClass.hasService(BluetoothClass.Service.RENDER)) add("Render")
+            if (btClass.hasService(BluetoothClass.Service.TELEPHONY)) add("Telephony")
+            if (btClass.hasService(BluetoothClass.Service.NETWORKING)) add("Net")
+        }
+        return "dev=0x${btClass.deviceClass.toString(16)} · profiles=${profiles.ifEmpty { listOf("None") }.joinToString()} · svc=${services.ifEmpty { listOf("None") }.joinToString()}"
     }
 }
