@@ -81,6 +81,7 @@ fun BleGattClientTab(
     val connectionState by engine.connectionState.collectAsStateWithLifecycle()
     val services by engine.services.collectAsStateWithLifecycle()
     val logs by engine.logs.collectAsStateWithLifecycle()
+    val isReliableWriteActive by engine.isReliableWriteActive.collectAsStateWithLifecycle()
 
     val recentNotifications = remember { mutableStateListOf<BleNotificationEvent>() }
     LaunchedEffect(engine) {
@@ -191,6 +192,30 @@ fun BleGattClientTab(
         }
 
         item {
+            ReliableWriteCard(
+                isConnectedOrReady = isConnectedOrReady,
+                isReliableWriteActive = isReliableWriteActive,
+                onBegin = {
+                    engine.beginReliableWrite()
+                        .onSuccess { onFeedback("Reliable write begun") }
+                        .onFailure { onFeedback(it.message ?: "Begin reliable write failed") }
+                },
+                onExecute = {
+                    scope.launch {
+                        engine.executeReliableWrite()
+                            .onSuccess { onFeedback("Reliable write executed") }
+                            .onFailure { onFeedback(it.message ?: "Execute reliable write failed") }
+                    }
+                },
+                onAbort = {
+                    engine.abortReliableWrite()
+                        .onSuccess { onFeedback("Reliable write aborted") }
+                        .onFailure { onFeedback(it.message ?: "Abort reliable write failed") }
+                },
+            )
+        }
+
+        item {
             Text(
                 text = "GATT Services (${services.size})",
                 style = MaterialTheme.typography.titleMedium,
@@ -248,6 +273,33 @@ fun BleGattClientTab(
                                 )
                             }.onFailure {
                                 onFeedback(it.message ?: "Notification toggle failed")
+                            }
+                        }
+                    },
+                    onReadDescriptor = { char, descUuid ->
+                        scope.launch {
+                            engine.readDescriptor(
+                                UUID.fromString(char.serviceUuid),
+                                UUID.fromString(char.uuid),
+                                UUID.fromString(descUuid),
+                            ).onSuccess { bytes ->
+                                onFeedback("Read descriptor ${descUuid.take(8)} (${bytes.size} B)")
+                            }.onFailure {
+                                onFeedback(it.message ?: "Descriptor read failed")
+                            }
+                        }
+                    },
+                    onWriteDescriptor = { char, descUuid ->
+                        scope.launch {
+                            engine.writeDescriptor(
+                                UUID.fromString(char.serviceUuid),
+                                UUID.fromString(char.uuid),
+                                UUID.fromString(descUuid),
+                                byteArrayOf(0x01, 0x00),
+                            ).onSuccess {
+                                onFeedback("Wrote descriptor ${descUuid.take(8)}")
+                            }.onFailure {
+                                onFeedback(it.message ?: "Descriptor write failed")
                             }
                         }
                     },
@@ -624,6 +676,64 @@ private fun LinkMetricsAndPhyCard(
 }
 
 /**
+ * Card for controlling GATT reliable write transactions (`beginReliableWrite`, `executeReliableWrite`, `abortReliableWrite`).
+ */
+@Composable
+private fun ReliableWriteCard(
+    isConnectedOrReady: Boolean,
+    isReliableWriteActive: Boolean,
+    onBegin: () -> Unit,
+    onExecute: () -> Unit,
+    onAbort: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Reliable Write Transaction",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = if (isReliableWriteActive) "Active: queue writes then Execute or Abort." else "Idle",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onBegin,
+                    enabled = isConnectedOrReady && !isReliableWriteActive,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Begin")
+                }
+                Button(
+                    onClick = onExecute,
+                    enabled = isConnectedOrReady && isReliableWriteActive,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Execute")
+                }
+                OutlinedButton(
+                    onClick = onAbort,
+                    enabled = isConnectedOrReady && isReliableWriteActive,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Abort")
+                }
+            }
+        }
+    }
+}
+
+/**
  * Card displaying a discovered GATT service and its characteristics with read, write, and notify actions.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -633,6 +743,8 @@ private fun GattServiceCard(
     onRead: (BleGattCharacteristicNode) -> Unit,
     onWriteClick: (BleGattCharacteristicNode) -> Unit,
     onToggleNotify: (BleGattCharacteristicNode, Boolean) -> Unit,
+    onReadDescriptor: (BleGattCharacteristicNode, String) -> Unit,
+    onWriteDescriptor: (BleGattCharacteristicNode, String) -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -717,11 +829,33 @@ private fun GattServiceCard(
                         }
 
                         if (char.descriptors.isNotEmpty()) {
-                            Text(
-                                text = "Descriptors: ${char.descriptors.joinToString { it.uuid.take(8) }}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            char.descriptors.forEach { desc ->
+                                Column(
+                                    modifier = Modifier.padding(top = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "Descriptor: ${desc.uuid.take(8)} | Perms: ${desc.permissions.joinToString { it.label }.ifEmpty { "NONE" }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (desc.valueHex.isNotEmpty()) {
+                                        Text(
+                                            text = "Desc Value: ${desc.valueHex} (${desc.valueUtf8})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = FontFamily.Monospace,
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = { onReadDescriptor(char, desc.uuid) }) {
+                                            Text("Read Desc")
+                                        }
+                                        OutlinedButton(onClick = { onWriteDescriptor(char, desc.uuid) }) {
+                                            Text("Write Desc")
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         Row(

@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -69,8 +70,10 @@ internal fun NsdTab(modifier: Modifier = Modifier) {
     var regPort by remember { mutableStateOf("8080") }
     var txtKey by remember { mutableStateOf("app") }
     var txtValue by remember { mutableStateOf("droidsample") }
+    var skipProbing by remember { mutableStateOf(false) }
 
     var discoverType by remember { mutableStateOf("_http._tcp.") }
+    var discoverSubtype by remember { mutableStateOf("") }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
@@ -177,6 +180,20 @@ internal fun NsdTab(modifier: Modifier = Modifier) {
                             modifier = Modifier.weight(1f)
                         )
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Skip Probing (AdvertisingRequest API 35+)",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Switch(
+                            checked = skipProbing,
+                            onCheckedChange = { skipProbing = it }
+                        )
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -194,7 +211,8 @@ internal fun NsdTab(modifier: Modifier = Modifier) {
                                         serviceName = regServiceName.trim(),
                                         serviceType = regServiceType.trim(),
                                         port = port,
-                                        txtAttributes = attrs
+                                        txtAttributes = attrs,
+                                        skipProbing = skipProbing
                                     )
                                     actionFeedback = res.fold(
                                         onSuccess = { rec -> "Registered '${rec.name}' on port ${rec.port}" },
@@ -241,13 +259,24 @@ internal fun NsdTab(modifier: Modifier = Modifier) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = discoverSubtype,
+                        onValueChange = { discoverSubtype = it },
+                        label = { Text("Subtype Filter (DiscoveryRequest API 35+, Optional)") },
+                        placeholder = { Text("_printer") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = {
-                                val res = manager.discoverServices(discoverType.trim())
+                                val res = manager.discoverServices(
+                                    serviceType = discoverType.trim(),
+                                    subtype = discoverSubtype.trim().takeIf { it.isNotEmpty() }
+                                )
                                 actionFeedback = res.fold(
                                     onSuccess = { "Started discovery for ${discoverType.trim()}" },
                                     onFailure = { it.message ?: "Discovery failed" }
@@ -371,6 +400,11 @@ private fun NsdServiceCard(
 
             if (record.isResolved) {
                 KeyValueRow("Endpoint", "${record.host ?: "N/A"}:${record.port}")
+                record.hostname?.let { KeyValueRow("Hostname", it) }
+                if (record.hostAddresses.size > 1) {
+                    KeyValueRow("Addresses", record.hostAddresses.joinToString(", "))
+                }
+                record.networkName?.let { KeyValueRow("Network", it) }
             }
             if (record.txtAttributes.isNotEmpty()) {
                 KeyValueRow(

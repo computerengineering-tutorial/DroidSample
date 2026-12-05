@@ -1,6 +1,8 @@
 package com.example.droidsample.ui.calling
 
+import android.telecom.DisconnectCause
 import android.telecom.TelecomManager
+import android.telecom.VideoProfile
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.calling.CallingProControls
 import com.example.droidsample.calling.PhoneAccountInfo
+import com.example.droidsample.calling.TransactionalVoipLab
 
 /**
  * Extended Telecom & Calling API inspector tab covering TelecomManager state, TTY/Presentation
@@ -62,6 +65,9 @@ fun CallingExtendedTab(
 ) {
     val context = LocalContext.current
     val proControls = remember(context) { CallingProControls(context) }
+    val transactionalLab = remember(context) { TransactionalVoipLab(context) }
+    var transactionalStatus by remember { mutableStateOf("Idle — tap Preview or Start Call") }
+    var selectedVideoState by remember { mutableIntStateOf(VideoProfile.STATE_BIDIRECTIONAL) }
 
     var telecomState by remember { mutableStateOf(proControls.getTelecomStateSnapshot()) }
     var phoneAccountsResult by remember { mutableStateOf(proControls.getPhoneAccountsInfo()) }
@@ -396,6 +402,9 @@ fun CallingExtendedTab(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     disconnectCauses.forEach { cause ->
+                        val formatted = remember(cause.code) {
+                            proControls.formatDisconnectCause(DisconnectCause(cause.code, cause.name))
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -403,20 +412,118 @@ fun CallingExtendedTab(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "${cause.name} (${cause.code})",
+                                text = "$formatted (${cause.code})",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.weight(0.42f)
+                                modifier = Modifier.weight(0.45f)
                             )
                             Text(
                                 text = cause.description,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(0.58f)
+                                modifier = Modifier.weight(0.55f)
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // 5. Transactional VoIP (API 34+) & VideoProfile Decoder
+        item {
+            val decodedVideo = remember(selectedVideoState) {
+                transactionalLab.decodeVideoProfile(selectedVideoState, VideoProfile.QUALITY_HIGH)
+            }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Transactional VoIP (API 34+) & VideoProfile",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = transactionalStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(onClick = {
+                            transactionalStatus = transactionalLab.buildTransactionalPreview().fold(
+                                onSuccess = { p ->
+                                    "Preview: acct=${p.accountId}, caps=0x${p.capabilitiesMask.toString(16)}, " +
+                                        "${p.directionLabel}/${p.callTypeLabel}, endpoint=${p.sampleEndpointSummary}"
+                                },
+                                onFailure = { it.message ?: "Unavailable" }
+                            )
+                        }) {
+                            Text("Preview CallAttributes")
+                        }
+                        Button(onClick = {
+                            transactionalLab.startTransactionalCall { event ->
+                                transactionalStatus = event
+                                onShowMessage(event)
+                            }
+                        }) {
+                            Text("Add Transactional Call")
+                        }
+                        OutlinedButton(onClick = {
+                            transactionalLab.setActiveCall { transactionalStatus = it }
+                        }) {
+                            Text("Set Active")
+                        }
+                        OutlinedButton(onClick = {
+                            transactionalLab.requestMute(true) { transactionalStatus = it }
+                        }) {
+                            Text("Mute")
+                        }
+                        OutlinedButton(onClick = {
+                            transactionalLab.disconnectActiveCall { transactionalStatus = it }
+                        }) {
+                            Text("Disconnect")
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Text(
+                        text = "VideoProfile Decoder",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "Audio Only" to VideoProfile.STATE_AUDIO_ONLY,
+                            "Bidirectional" to VideoProfile.STATE_BIDIRECTIONAL,
+                            "TX Only" to VideoProfile.STATE_TX_ENABLED,
+                            "RX + Paused" to (VideoProfile.STATE_RX_ENABLED or VideoProfile.STATE_PAUSED)
+                        ).forEach { (label, state) ->
+                            FilterChip(
+                                selected = selectedVideoState == state,
+                                onClick = { selectedVideoState = state },
+                                label = { Text(label) }
+                            )
+                        }
+                    }
+                    CallingKeyValueRow("videoStateToString", decodedVideo.stateString)
+                    CallingKeyValueRow(
+                        "Flags",
+                        "audio=${decodedVideo.isAudioOnly}, biDir=${decodedVideo.isBidirectional}, " +
+                            "paused=${decodedVideo.isPaused}, rx=${decodedVideo.isRxEnabled}, tx=${decodedVideo.isTxEnabled}"
+                    )
+                    CallingKeyValueRow("Quality", decodedVideo.qualityLabel)
                 }
             }
         }

@@ -18,6 +18,7 @@ import android.net.wifi.p2p.WifiP2pDiscoveryConfig
 import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pInfo
 import android.net.wifi.p2p.WifiP2pManager
+import android.net.wifi.p2p.WifiP2pPairingBootstrappingConfig
 import android.net.wifi.p2p.WifiP2pUsdBasedLocalServiceAdvertisementConfig
 import android.net.wifi.p2p.WifiP2pUsdBasedServiceDiscoveryConfig
 import android.net.wifi.p2p.WifiP2pWfdInfo
@@ -98,6 +99,11 @@ class WifiDirectP2pManager(
 
     private val _serviceEvents = MutableStateFlow<List<String>>(emptyList())
     val serviceEvents: StateFlow<List<String>> = _serviceEvents.asStateFlow()
+
+    private val _wfdSummary = MutableStateFlow<WifiP2pWfdSummary?>(null)
+
+    /** Latest Wi-Fi Display (WFD / Miracast R2) configuration summary set via [setWfdInfo]. */
+    val wfdSummary: StateFlow<WifiP2pWfdSummary?> = _wfdSummary.asStateFlow()
 
     private var activeLocalService: WifiP2pServiceInfo? = null
     private var activeServiceRequest: WifiP2pServiceRequest? = null
@@ -181,6 +187,89 @@ class WifiDirectP2pManager(
             _connectionState.value = WifiP2pConnectionState.Error(
                 message = error.message ?: "Peer discovery failed"
             )
+        }
+    }
+
+    /**
+     * Connects to a discovered Wi-Fi Direct peer using [WifiP2pConfig.Builder] (API 29+)
+     * with [operatingBand], [ipProvisioningMode] (API 33+), and optional
+     * [WifiP2pPairingBootstrappingConfig] passphrase (API 36+).
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun connectToPeerWithConfig(
+        deviceAddress: String,
+        operatingBand: WifiP2pOperatingBand = WifiP2pOperatingBand.AUTO,
+        ipProvisioningMode: WifiP2pIpProvisioningMode = WifiP2pIpProvisioningMode.IPV4_DHCP,
+        bootstrappingPassphrase: String? = null
+    ): Result<Unit> {
+        val manager = wifiP2pManager ?: return unavailableResult()
+        val ch = channel ?: return unavailableResult()
+        if (!hasRequiredPermission()) {
+            val err = SecurityException("Missing Wi-Fi Direct permission")
+            _connectionState.value = WifiP2pConnectionState.Error(err.message ?: "Missing permission")
+            return Result.failure(err)
+        }
+
+        val config = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val mac = runCatching { MacAddress.fromString(deviceAddress) }.getOrElse {
+                return Result.failure(IllegalArgumentException("Invalid MAC address: $deviceAddress", it))
+            }
+            val roundTripMac = MacAddress.fromBytes(mac.toByteArray())
+            if (roundTripMac == MacAddress.BROADCAST_ADDRESS ||
+                roundTripMac.addressType == MacAddress.TYPE_BROADCAST
+            ) {
+                return Result.failure(IllegalArgumentException("Cannot connect to broadcast MAC address"))
+            }
+            WifiP2pConfig.Builder()
+                .setDeviceAddress(roundTripMac)
+                .setGroupOperatingBand(operatingBand.toPlatformBand())
+                .apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        setGroupClientIpProvisioningMode(ipProvisioningMode.toPlatformMode())
+                    }
+                    if (Build.VERSION.SDK_INT >= 36 && !bootstrappingPassphrase.isNullOrBlank()) {
+                        setPairingBootstrappingConfig(
+                            WifiP2pPairingBootstrappingConfig(
+                                WifiP2pPairingBootstrappingConfig.PAIRING_BOOTSTRAPPING_METHOD_DISPLAY_PASSPHRASE,
+                                bootstrappingPassphrase.trim()
+                            )
+                        )
+                    }
+                }
+                .build()
+        } else {
+            WifiP2pConfig().apply { this.deviceAddress = deviceAddress }
+        }
+
+        _connectionState.value = WifiP2pConnectionState.Connecting(deviceAddress)
+        return awaitP2pAction("connectToPeerWithConfig") { listener ->
+            manager.connect(ch, config, listener)
+        }.onFailure { error ->
+            _connectionState.value = WifiP2pConnectionState.Error(
+                message = error.message ?: "Connection to $deviceAddress failed"
+            )
+        }
+    }
+
+    /**
+     * Parses a 6-byte MAC address using [MacAddress.fromBytes] (API 28+) and reports
+     * whether it matches [MacAddress.BROADCAST_ADDRESS] or its address type.
+     */
+    fun inspectMacAddress(rawBytes: ByteArray): Result<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return Result.failure(UnsupportedOperationException("MacAddress.fromBytes requires API 28+"))
+        }
+        return runCatching {
+            val mac = MacAddress.fromBytes(rawBytes)
+            val isBroadcast = mac == MacAddress.BROADCAST_ADDRESS ||
+                mac.addressType == MacAddress.TYPE_BROADCAST
+            val typeLabel = when (mac.addressType) {
+                MacAddress.TYPE_UNICAST -> "UNICAST"
+                MacAddress.TYPE_MULTICAST -> "MULTICAST"
+                MacAddress.TYPE_BROADCAST -> "BROADCAST"
+                else -> "UNKNOWN"
+            }
+            "MAC=$mac type=$typeLabel broadcast=$isBroadcast"
         }
     }
 
@@ -979,10 +1068,22 @@ class WifiDirectP2pManager(
         val wfdInfo = WifiP2pWfdInfo().apply {
             isEnabled = enabled
             setDeviceType(deviceType)
+            setR2DeviceType(deviceType)
             this.controlPort = controlPort
             this.maxThroughput = maxThroughput
             isSessionAvailable = enabled
         }
+        _wfdSummary.value = WifiP2pWfdSummary(
+            isEnabled = wfdInfo.isEnabled,
+            deviceInfo = wfdInfo.deviceInfo,
+            r2DeviceInfo = wfdInfo.r2DeviceInfo,
+            deviceType = wfdInfo.deviceType,
+            r2DeviceType = wfdInfo.r2DeviceType,
+            isR2Supported = wfdInfo.isR2Supported,
+            controlPort = wfdInfo.controlPort,
+            maxThroughput = wfdInfo.maxThroughput,
+            isSessionAvailable = wfdInfo.isSessionAvailable
+        )
         return awaitP2pAction("setWfdInfo") { listener ->
             manager.setWfdInfo(ch, wfdInfo, listener)
         }
@@ -1314,7 +1415,22 @@ class WifiDirectP2pManager(
                             groupOwnerAddress = info.groupOwnerAddress?.hostAddress,
                             networkName = group?.networkName,
                             passphrase = group?.passphrase,
-                            clients = group?.clientList?.map { it.toModel() }.orEmpty()
+                            clients = group?.clientList?.map { it.toModel() }.orEmpty(),
+                            frequencyMhz = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                group?.frequency
+                            } else {
+                                null
+                            },
+                            groupOwnerBssid = if (Build.VERSION.SDK_INT >= 36) {
+                                group?.groupOwnerBssid?.toString()
+                            } else {
+                                null
+                            },
+                            securityType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                                group?.securityType
+                            } else {
+                                null
+                            }
                         )
                     )
                 }
@@ -1356,6 +1472,20 @@ class WifiDirectP2pManager(
                 cont.resume(Result.failure(t))
             }
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun WifiP2pOperatingBand.toPlatformBand(): Int = when (this) {
+        WifiP2pOperatingBand.AUTO -> WifiP2pConfig.GROUP_OWNER_BAND_AUTO
+        WifiP2pOperatingBand.BAND_2GHZ -> WifiP2pConfig.GROUP_OWNER_BAND_2GHZ
+        WifiP2pOperatingBand.BAND_5GHZ -> WifiP2pConfig.GROUP_OWNER_BAND_5GHZ
+        WifiP2pOperatingBand.BAND_6GHZ -> WifiP2pConfig.GROUP_OWNER_BAND_6GHZ
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun WifiP2pIpProvisioningMode.toPlatformMode(): Int = when (this) {
+        WifiP2pIpProvisioningMode.IPV4_DHCP -> WifiP2pConfig.GROUP_CLIENT_IP_PROVISIONING_MODE_IPV4_DHCP
+        WifiP2pIpProvisioningMode.IPV6_LINK_LOCAL -> WifiP2pConfig.GROUP_CLIENT_IP_PROVISIONING_MODE_IPV6_LINK_LOCAL
     }
 
     private fun unavailableResult(): Result<Unit> =

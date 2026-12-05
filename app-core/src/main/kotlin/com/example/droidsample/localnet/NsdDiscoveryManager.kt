@@ -1,6 +1,8 @@
 package com.example.droidsample.localnet
 
 import android.content.Context
+import android.net.nsd.AdvertisingRequest
+import android.net.nsd.DiscoveryRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
@@ -38,19 +40,16 @@ class NsdDiscoveryManager(
     val discoveredServices: StateFlow<List<NsdServiceRecord>> = _discoveredServices.asStateFlow()
 
     /**
-     * Registers a local network service via mDNS/NSD.
+     * Builds an [AdvertisingRequest] for mDNS service advertisement on API 35+.
      */
-    suspend fun registerService(
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    fun buildAdvertisingRequest(
         serviceName: String,
         serviceType: String,
         port: Int,
-        txtAttributes: Map<String, String> = emptyMap()
-    ): Result<NsdServiceRecord> {
-        val manager = nsdManager
-            ?: return Result.failure(UnsupportedOperationException("NsdManager unavailable"))
-
-        unregisterService()
-
+        txtAttributes: Map<String, String> = emptyMap(),
+        skipProbing: Boolean = false
+    ): AdvertisingRequest {
         val serviceInfo = NsdServiceInfo().apply {
             this.serviceName = serviceName
             this.serviceType = serviceType
@@ -58,6 +57,49 @@ class NsdDiscoveryManager(
             txtAttributes.forEach { (key, value) ->
                 setAttribute(key, value)
             }
+        }
+        return AdvertisingRequest.Builder(serviceInfo).apply {
+            setProtocolType(NsdManager.PROTOCOL_DNS_SD)
+            if (skipProbing) {
+                setFlags(AdvertisingRequest.FLAG_SKIP_PROBING)
+            }
+        }.build()
+    }
+
+    /**
+     * Registers a local network service via mDNS/NSD, using [AdvertisingRequest] on API 35+.
+     */
+    suspend fun registerService(
+        serviceName: String,
+        serviceType: String,
+        port: Int,
+        txtAttributes: Map<String, String> = emptyMap(),
+        skipProbing: Boolean = false
+    ): Result<NsdServiceRecord> {
+        val manager = nsdManager
+            ?: return Result.failure(UnsupportedOperationException("NsdManager unavailable"))
+
+        unregisterService()
+
+        val (serviceInfo, protocolType) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            val advRequest = buildAdvertisingRequest(
+                serviceName = serviceName,
+                serviceType = serviceType,
+                port = port,
+                txtAttributes = txtAttributes,
+                skipProbing = skipProbing
+            )
+            advRequest.serviceInfo to advRequest.protocolType
+        } else {
+            val info = NsdServiceInfo().apply {
+                this.serviceName = serviceName
+                this.serviceType = serviceType
+                this.port = port
+                txtAttributes.forEach { (key, value) ->
+                    setAttribute(key, value)
+                }
+            }
+            info to NsdManager.PROTOCOL_DNS_SD
         }
 
         return suspendCancellableCoroutine { cont ->
@@ -110,7 +152,11 @@ class NsdDiscoveryManager(
                 }
             }
             registrationListener = listener
-            manager.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, listener)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                manager.registerService(serviceInfo, protocolType, executor, listener)
+            } else {
+                manager.registerService(serviceInfo, protocolType, listener)
+            }
         }
     }
 
@@ -127,9 +173,10 @@ class NsdDiscoveryManager(
     }
 
     /**
-     * Starts discovering NSD services of [serviceType] (e.g., `"_http._tcp."`).
+     * Starts discovering NSD services of [serviceType] (e.g., `"_http._tcp."`),
+     * optionally filtering by [subtype] via [DiscoveryRequest] on API 35+.
      */
-    fun discoverServices(serviceType: String): Result<Unit> {
+    fun discoverServices(serviceType: String, subtype: String? = null): Result<Unit> {
         val manager = nsdManager
             ?: return Result.failure(UnsupportedOperationException("NsdManager unavailable"))
 
@@ -181,7 +228,16 @@ class NsdDiscoveryManager(
 
         discoveryListener = listener
         return runCatching {
-            manager.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                val request = DiscoveryRequest.Builder(serviceType).apply {
+                    if (!subtype.isNullOrBlank()) {
+                        setSubtype(subtype.trim())
+                    }
+                }.build()
+                manager.discoverServices(request, executor, listener)
+            } else {
+                manager.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
+            }
         }.onFailure { error ->
             discoveryListener = null
             _discoveryState.value = NsdDiscoveryState.Error(
@@ -340,11 +396,22 @@ class NsdDiscoveryManager(
     }
 
     private fun NsdServiceInfo.toRecord(): NsdServiceRecord {
-        val resolvedHost = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            hostAddresses.firstOrNull()?.hostAddress
+        val addresses = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            hostAddresses.mapNotNull { it.hostAddress }
         } else {
             @Suppress("DEPRECATION")
-            host?.hostAddress
+            listOfNotNull(host?.hostAddress)
+        }
+        val resolvedHost = addresses.firstOrNull()
+        val resolvedHostname = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            hostname?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+        val resolvedNetwork = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            network?.toString()
+        } else {
+            null
         }
         val attrs = attributes.mapValues { (_, bytes) ->
             bytes?.decodeToString().orEmpty()
@@ -355,7 +422,10 @@ class NsdDiscoveryManager(
             host = resolvedHost,
             port = port,
             txtAttributes = attrs,
-            isResolved = resolvedHost != null
+            isResolved = resolvedHost != null,
+            hostname = resolvedHostname,
+            hostAddresses = addresses,
+            networkName = resolvedNetwork
         )
     }
 }

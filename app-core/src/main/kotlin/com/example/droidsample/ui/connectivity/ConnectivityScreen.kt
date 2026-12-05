@@ -45,6 +45,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -79,7 +80,9 @@ import com.example.droidsample.connectivity.BleScannerManager
 import com.example.droidsample.connectivity.BluetoothClassicManager
 import com.example.droidsample.connectivity.CompanionAssociation
 import com.example.droidsample.connectivity.CompanionDeviceHelper
+import com.example.droidsample.connectivity.CompanionDeviceProfile
 import com.example.droidsample.connectivity.UsbHostManager
+import com.example.droidsample.connectivity.VirtualDeviceInspector
 
 /** Top-level screen for the Device Connectivity Hub, managing runtime permissions and tabbed views for BLE, Classic BT, USB, and GATT Server/CDM. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,6 +98,7 @@ fun ConnectivityScreen(
     val serverManager = remember { BleGattServerManager(context.applicationContext) }
     val usbManager = remember { UsbHostManager(context.applicationContext) }
     val companionHelper = remember { CompanionDeviceHelper(context.applicationContext) }
+    val virtualDeviceInspector = remember { VirtualDeviceInspector(context.applicationContext) }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -202,7 +206,8 @@ fun ConnectivityScreen(
                     3 -> UsbDevicesView(usbManager = usbManager)
                     4 -> GattServerAndCompanionTab(
                         serverManager = serverManager,
-                        companionHelper = companionHelper
+                        companionHelper = companionHelper,
+                        virtualDeviceInspector = virtualDeviceInspector
                     )
                 }
             }
@@ -217,6 +222,7 @@ fun ConnectivityScreen(
 fun GattServerAndCompanionTab(
     serverManager: BleGattServerManager,
     companionHelper: CompanionDeviceHelper,
+    virtualDeviceInspector: VirtualDeviceInspector,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -228,6 +234,8 @@ fun GattServerAndCompanionTab(
     val associations by companionHelper.associations.collectAsState()
     val companionStatus by companionHelper.statusMessage.collectAsState()
     val isCdmSupported = remember(companionHelper) { companionHelper.isSupported() }
+    var selectedProfile by remember { mutableStateOf(CompanionDeviceProfile.WATCH) }
+    val virtualState by virtualDeviceInspector.state.collectAsState()
     val isAdvSupported = remember(isServerRunning) { serverManager.isAdvertisingSupported() }
 
     var notifyMessage by remember { mutableStateOf("Sensor Reading #42") }
@@ -491,6 +499,26 @@ fun GattServerAndCompanionTab(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
+                    Text(
+                        text = "AssociationRequest Profile",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        CompanionDeviceProfile.entries.forEach { profile ->
+                            FilterChip(
+                                selected = selectedProfile == profile,
+                                onClick = { selectedProfile = profile },
+                                label = { Text(profile.label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -499,7 +527,8 @@ fun GattServerAndCompanionTab(
                             onClick = {
                                 companionHelper.requestClassicBluetoothAssociation(
                                     activityLauncher = companionLauncher,
-                                    namePattern = namePattern.ifBlank { null }
+                                    namePattern = namePattern.ifBlank { null },
+                                    profile = selectedProfile
                                 )
                             },
                             enabled = isCdmSupported,
@@ -511,7 +540,8 @@ fun GattServerAndCompanionTab(
                             onClick = {
                                 companionHelper.requestBleAssociation(
                                     activityLauncher = companionLauncher,
-                                    namePattern = namePattern.ifBlank { null }
+                                    namePattern = namePattern.ifBlank { null },
+                                    profile = selectedProfile
                                 )
                             },
                             enabled = isCdmSupported,
@@ -542,7 +572,59 @@ fun GattServerAndCompanionTab(
                         associations.forEach { assoc ->
                             CompanionAssociationRow(
                                 association = assoc,
-                                onDisassociate = { companionHelper.disassociateDevice(assoc) }
+                                onDisassociate = { companionHelper.disassociateDevice(assoc) },
+                                onAttachTransport = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                        companionHelper.attachSystemDataTransportLoopback(assoc.id)
+                                    }
+                                },
+                                onPermissionConsent = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        companionHelper.requestPermissionTransferConsent(assoc.id, companionLauncher)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section 2b: VirtualDeviceManager Inspector (API 34+)
+        item {
+            ElevatedCard(
+                modifier = Modifier.fillMaxWidth(),
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "VirtualDeviceManager (API 34+)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = virtualState.statusMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(onClick = { virtualDeviceInspector.refreshVirtualDevices() }) {
+                            Text("Refresh", fontSize = 11.sp)
+                        }
+                    }
+                    if (virtualState.devices.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        virtualState.devices.forEach { vd ->
+                            Text(
+                                text = "#${vd.deviceId} ${vd.name} | displays=${vd.displayIds.joinToString()} | customSensors=${vd.hasCustomSensorSupport}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace
                             )
                         }
                     }
@@ -579,31 +661,53 @@ fun GattServerAndCompanionTab(
     }
 }
 
-/** Renders a single [CompanionAssociation] row with its address, self-managed flag, and disassociate button. */
+/** Renders a single [CompanionAssociation] row with its address, profile, transport/consent actions, and disassociate button. */
 @Composable
 fun CompanionAssociationRow(
     association: CompanionAssociation,
     onDisassociate: () -> Unit,
+    onAttachTransport: () -> Unit = {},
+    onPermissionConsent: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(vertical = 4.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = association.displayName, fontWeight = FontWeight.Medium)
-            Text(
-                text = "${association.deviceAddress}${if (association.isSelfManaged) " · Self-managed" else ""}",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = association.displayName, fontWeight = FontWeight.Medium)
+                Text(
+                    text = "${association.deviceAddress}${if (association.isSelfManaged) " · Self-managed" else ""}" +
+                        (association.deviceProfile?.let { " · $it" } ?: ""),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            FilledTonalButton(onClick = onDisassociate) {
+                Text("Remove")
+            }
         }
-        FilledTonalButton(onClick = onDisassociate) {
-            Text("Remove")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 4.dp)
+            ) {
+                OutlinedButton(onClick = onPermissionConsent) {
+                    Text("Transfer Consent", fontSize = 10.sp)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    OutlinedButton(onClick = onAttachTransport) {
+                        Text("Attach Transport", fontSize = 10.sp)
+                    }
+                }
+            }
         }
     }
 }

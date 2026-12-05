@@ -6,12 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbAccessory
+import android.hardware.usb.UsbConfiguration
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.hardware.usb.UsbRequest
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.ByteBuffer
 
 /** Data transfer direction of a USB endpoint relative to the host. */
 enum class UsbEndpointDirection {
@@ -74,7 +77,17 @@ data class UsbInterfaceSpec(
     val endpoints: List<UsbEndpointSpec>
 )
 
-/** Snapshot of an attached USB device, including identifiers, permission status, and parsed interfaces. */
+/** Descriptor details for a [UsbConfiguration] on an attached USB device. */
+data class UsbConfigurationSpec(
+    val id: Int,
+    val name: String?,
+    val maxPowerMa: Int,
+    val isSelfPowered: Boolean,
+    val isRemoteWakeup: Boolean,
+    val interfaceCount: Int,
+)
+
+/** Snapshot of an attached USB device, including identifiers, permission status, configurations, and parsed interfaces. */
 data class UsbDeviceItem(
     val deviceId: Int,
     val deviceName: String,
@@ -88,6 +101,7 @@ data class UsbDeviceItem(
     val productName: String?,
     val serialNumber: String?,
     val hasPermission: Boolean,
+    val configurations: List<UsbConfigurationSpec> = emptyList(),
     val interfaces: List<UsbInterfaceSpec>,
     val rawDevice: UsbDevice
 ) {
@@ -425,8 +439,84 @@ class UsbHostManager(private val context: Context) {
         }
     }
 
+    /**
+     * Submits an asynchronous [UsbRequest] on [endpointAddress] and awaits completion via
+     * [UsbDeviceConnection.requestWait].
+     */
+    fun performUsbRequest(
+        device: UsbDevice,
+        endpointAddress: Int,
+        data: ByteArray,
+    ): Result<Int> {
+        val manager = usbManager ?: return Result.failure(IllegalStateException("UsbManager unavailable"))
+        if (!manager.hasPermission(device)) {
+            return Result.failure(SecurityException("USB Permission not granted for ${device.deviceName}"))
+        }
+        val connection = manager.openDevice(device)
+            ?: return Result.failure(IllegalStateException("Could not open UsbDeviceConnection"))
+
+        val request = UsbRequest()
+        try {
+            var targetInterface: UsbInterface? = null
+            var targetEndpoint: UsbEndpoint? = null
+            for (i in 0 until device.interfaceCount) {
+                val iface = device.getInterface(i)
+                for (j in 0 until iface.endpointCount) {
+                    val ep = iface.getEndpoint(j)
+                    if (ep.address == endpointAddress) {
+                        targetInterface = iface
+                        targetEndpoint = ep
+                        break
+                    }
+                }
+                if (targetEndpoint != null) break
+            }
+            if (targetInterface == null || targetEndpoint == null) {
+                return Result.failure(IllegalArgumentException("Endpoint 0x%02X not found".format(endpointAddress)))
+            }
+            if (!connection.claimInterface(targetInterface, true)) {
+                return Result.failure(IllegalStateException("Failed to claim USB interface ${targetInterface.id}"))
+            }
+            return try {
+                if (!request.initialize(connection, targetEndpoint)) {
+                    return Result.failure(IllegalStateException("UsbRequest.initialize failed"))
+                }
+                val buffer = ByteBuffer.wrap(data)
+                if (!request.queue(buffer)) {
+                    return Result.failure(IllegalStateException("UsbRequest.queue failed"))
+                }
+                val completed = connection.requestWait()
+                if (completed != null) {
+                    log("UsbRequest completed on endpoint 0x%02X (${data.size} B)".format(endpointAddress))
+                    Result.success(data.size)
+                } else {
+                    Result.failure(IllegalStateException("UsbDeviceConnection.requestWait returned null"))
+                }
+            } finally {
+                request.close()
+                connection.releaseInterface(targetInterface)
+            }
+        } finally {
+            connection.close()
+        }
+    }
+
     private fun mapToDeviceItem(manager: UsbManager, device: UsbDevice): UsbDeviceItem {
         val hasPerm = manager.hasPermission(device)
+        val configurations = mutableListOf<UsbConfigurationSpec>()
+        for (c in 0 until device.configurationCount) {
+            val cfg: UsbConfiguration = device.getConfiguration(c)
+            configurations.add(
+                UsbConfigurationSpec(
+                    id = cfg.id,
+                    name = cfg.name,
+                    maxPowerMa = cfg.maxPower,
+                    isSelfPowered = cfg.isSelfPowered,
+                    isRemoteWakeup = cfg.isRemoteWakeup,
+                    interfaceCount = cfg.interfaceCount,
+                ),
+            )
+        }
         val interfaces = mutableListOf<UsbInterfaceSpec>()
 
         for (i in 0 until device.interfaceCount) {
@@ -483,6 +573,7 @@ class UsbHostManager(private val context: Context) {
             productName = product,
             serialNumber = serial,
             hasPermission = hasPerm,
+            configurations = configurations,
             interfaces = interfaces,
             rawDevice = device
         )

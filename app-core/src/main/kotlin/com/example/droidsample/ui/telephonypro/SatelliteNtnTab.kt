@@ -48,6 +48,10 @@ internal fun SatelliteNtnTab(
     var liveNtnAttached by remember { mutableStateOf<Boolean?>(null) }
     var liveObserverError by remember { mutableStateOf<String?>(null) }
 
+    var observeSatelliteManager by rememberSaveable { mutableStateOf(false) }
+    var satelliteManagerEnabled by remember { mutableStateOf<Boolean?>(null) }
+    var satelliteManagerError by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(Unit) {
         if (latestSnapshot == null) {
             checker.refresh(defaultSubId)
@@ -68,6 +72,22 @@ internal fun SatelliteNtnTab(
                 }
         } else {
             liveNtnAttached = null
+        }
+    }
+
+    LaunchedEffect(observeSatelliteManager) {
+        satelliteManagerError = null
+        if (observeSatelliteManager) {
+            checker.observeSatelliteEnabledState()
+                .catch { err ->
+                    satelliteManagerError = err.message ?: "SatelliteManager observer failed."
+                    observeSatelliteManager = false
+                }
+                .collect { enabled ->
+                    satelliteManagerEnabled = enabled
+                }
+        } else {
+            satelliteManagerEnabled = null
         }
     }
 
@@ -132,6 +152,7 @@ internal fun SatelliteNtnTab(
                     ) {
                         BooleanFlagChip("API 35+", snap.isApi35Supported)
                         BooleanFlagChip("API 36+", snap.isApi36Supported)
+                        BooleanFlagChip("SatelliteManager", snap.isSatelliteManagerAvailable)
                         BooleanFlagChip("Sat Attach", snap.satelliteAttachSupported)
                         BooleanFlagChip("Sat Entitlement", snap.satelliteEntitlementSupported)
                         BooleanFlagChip("Roaming P2P SMS", snap.satelliteRoamingP2pSmsSupported)
@@ -192,6 +213,47 @@ internal fun SatelliteNtnTab(
                                 "Modem reports ACTIVE Non-Terrestrial Network (NTN) attach."
                             } else {
                                 "Modem reports terrestrial / non-NTN service state."
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            SectionCard(
+                title = "SatelliteManager State Listener",
+                subtitle = "android.telephony.satellite.SatelliteStateChangeListener (API 36+)"
+            ) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+                    InfoBanner(
+                        "SatelliteManager and SatelliteStateChangeListener require Android 16 (API 36+). " +
+                            "Current SDK: ${Build.VERSION.SDK_INT}."
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (observeSatelliteManager) "Listening for enabled state" else "Listener idle",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Switch(
+                            checked = observeSatelliteManager,
+                            onCheckedChange = { observeSatelliteManager = it }
+                        )
+                    }
+                    if (satelliteManagerError != null) {
+                        ErrorBanner(satelliteManagerError!!)
+                    }
+                    satelliteManagerEnabled?.let { enabled ->
+                        InfoBanner(
+                            if (enabled) {
+                                "SatelliteManager reports satellite radio is ENABLED."
+                            } else {
+                                "SatelliteManager reports satellite radio is DISABLED."
                             }
                         )
                     }

@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Http
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
@@ -56,7 +58,9 @@ enum class NetworkTab(val title: String, val icon: ImageVector) {
     TRAFFIC("Traffic Stats", Icons.Default.Speed),
     INTERFACES("Interfaces", Icons.Default.Lan),
     DIAGNOSTICS("Ping Lab", Icons.Default.Dns),
-    PRO_LAB("Pro Lab", Icons.Default.Tune)
+    PRO_LAB("Pro Lab", Icons.Default.Tune),
+    IKE_VCN("IKE & VCN", Icons.Default.Shield),
+    HTTP_DNS("HTTP & DNS", Icons.Default.Http)
 }
 
 /**
@@ -206,6 +210,12 @@ fun NetworkScreen(
                     }
                     NetworkTab.PRO_LAB -> {
                         NetworkExtendedTab(onShowMessage = {})
+                    }
+                    NetworkTab.IKE_VCN -> {
+                        VpnIkeVcnTab()
+                    }
+                    NetworkTab.HTTP_DNS -> {
+                        HttpDnsSslTab()
                     }
                 }
             }

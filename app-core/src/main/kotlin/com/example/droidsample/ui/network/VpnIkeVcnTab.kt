@@ -1,0 +1,481 @@
+package com.example.droidsample.ui.network
+
+import android.net.ipsec.ike.exceptions.IkeProtocolException
+import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SimCard
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.droidsample.network.IkeEapMode
+import com.example.droidsample.network.IkeExceptionDiagnostic
+import com.example.droidsample.network.IkeVpnAndVcnLab
+
+/**
+ * Interactive tab exercising Android's IKEv2/IPsec (`android.net.ipsec.ike`),
+ * EAP (`android.net.eap`), Virtual Carrier Network (`android.net.vcn`),
+ * and TLS/ALPN (`android.net.ssl`) APIs via [IkeVpnAndVcnLab].
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun VpnIkeVcnTab(
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val lab = remember(context) { IkeVpnAndVcnLab(context) }
+
+    var serverHost by remember { mutableStateOf("vpn.example.com") }
+    var localId by remember { mutableStateOf("client@droidsample.local") }
+    var remoteId by remember { mutableStateOf("vpn.example.com") }
+    var eapUser by remember { mutableStateOf("droidsample-user") }
+    var selectedEapMode by remember { mutableStateOf(IkeEapMode.EAP_MSCHAPV2) }
+
+    var ikeResult by remember {
+        mutableStateOf(
+            lab.buildAndInspectIkeParams(
+                serverHostname = serverHost,
+                localIdentity = localId,
+                remoteIdentity = remoteId,
+                eapMode = selectedEapMode,
+                username = eapUser
+            )
+        )
+    }
+
+    var vcnGatewayName by remember { mutableStateOf("DroidSampleVcnGateway") }
+    var vcnWifiSsid by remember { mutableStateOf("CarrierWifi") }
+    var vcnResult by remember {
+        mutableStateOf(lab.inspectVcnConfigAndManager(vcnGatewayName, vcnWifiSsid))
+    }
+
+    var selectedErrorCode by remember {
+        mutableIntStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                IkeProtocolException.ERROR_TYPE_AUTHENTICATION_FAILED
+            } else {
+                24
+            }
+        )
+    }
+    var exceptionDiag by remember {
+        mutableStateOf(lab.diagnoseIkeProtocolError(selectedErrorCode))
+    }
+    var runtimeExceptionDiag by remember {
+        mutableStateOf<IkeExceptionDiagnostic?>(null)
+    }
+
+    var alpnInput by remember { mutableStateOf("h2,http/1.1") }
+    var sslResult by remember {
+        mutableStateOf(lab.probeSslCapabilities(listOf("h2", "http/1.1")))
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        // 1. IKEv2 & EAP Session Builder / Inspector
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "IKEv2 SA & EAP Session Inspector",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = serverHost,
+                        onValueChange = { serverHost = it },
+                        label = { Text("IKEv2 Server Hostname") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = localId,
+                        onValueChange = { localId = it },
+                        label = { Text("Local FQDN Identity") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = remoteId,
+                        onValueChange = { remoteId = it },
+                        label = { Text("Remote FQDN Identity") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = eapUser,
+                        onValueChange = { eapUser = it },
+                        label = { Text("EAP Username / Identity") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IkeEapMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = selectedEapMode == mode,
+                                onClick = { selectedEapMode = mode },
+                                label = { Text(mode.label) }
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            ikeResult = lab.buildAndInspectIkeParams(
+                                serverHostname = serverHost,
+                                localIdentity = localId,
+                                remoteIdentity = remoteId,
+                                eapMode = selectedEapMode,
+                                username = eapUser
+                            )
+                        }
+                    ) {
+                        Text("Build & Inspect IKEv2 Params")
+                    }
+
+                    HorizontalDivider()
+
+                    if (ikeResult.error != null) {
+                        Text(
+                            text = ikeResult.error ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        IkeKeyValueRow("Server", ikeResult.serverHostname)
+                        IkeKeyValueRow("IKE Proposal", ikeResult.ikeProposalSummary)
+                        IkeKeyValueRow("Child Proposal", ikeResult.childProposalSummary)
+                        IkeKeyValueRow("EAP Config", ikeResult.eapSummary)
+                        IkeKeyValueRow("IKE Options", ikeResult.ikeOptions.joinToString())
+                        IkeKeyValueRow(
+                            "DPD / NAT-T",
+                            "${ikeResult.dpdDelaySeconds}s / ${ikeResult.nattKeepAliveSeconds}s"
+                        )
+                        IkeKeyValueRow("Child Config Reqs", ikeResult.childConfigRequestCount.toString())
+
+                        if (ikeResult.supportedEncryptionAlgos.isNotEmpty()) {
+                            Text(
+                                text = "Supported IKE Enc: ${ikeResult.supportedEncryptionAlgos.joinToString()}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        if (ikeResult.supportedDhGroups.isNotEmpty()) {
+                            Text(
+                                text = "Supported DH Groups: ${ikeResult.supportedDhGroups.joinToString()}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. IKE Exception Diagnostics
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "IKEv2 Exception Diagnostics",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    val errorChoices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        listOf(
+                            "AUTH_FAILED" to IkeProtocolException.ERROR_TYPE_AUTHENTICATION_FAILED,
+                            "NO_PROPOSAL" to IkeProtocolException.ERROR_TYPE_NO_PROPOSAL_CHOSEN,
+                            "INVALID_KE" to IkeProtocolException.ERROR_TYPE_INVALID_KE_PAYLOAD,
+                            "TS_UNACCEPTABLE" to IkeProtocolException.ERROR_TYPE_TS_UNACCEPTABLE,
+                            "TEMP_FAILURE" to IkeProtocolException.ERROR_TYPE_TEMPORARY_FAILURE,
+                            "CP_REQUIRED" to IkeProtocolException.ERROR_TYPE_FAILED_CP_REQUIRED
+                        )
+                    } else {
+                        listOf("AUTH_FAILED" to 24, "NO_PROPOSAL" to 14)
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        errorChoices.forEach { (label, code) ->
+                            FilterChip(
+                                selected = selectedErrorCode == code,
+                                onClick = {
+                                    selectedErrorCode = code
+                                    exceptionDiag = lab.diagnoseIkeProtocolError(code)
+                                },
+                                label = { Text(label) }
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runtimeExceptionDiag = lab.diagnoseIkeException(
+                                    IllegalStateException("Simulated IKE runtime fault")
+                                )
+                            }
+                        ) {
+                            Text("Probe Throwable")
+                        }
+                    }
+
+                    IkeKeyValueRow("Category", "${exceptionDiag.category} (${exceptionDiag.codeName})")
+                    IkeKeyValueRow("Retryable", exceptionDiag.isRetryable.toString())
+                    Text(
+                        text = exceptionDiag.guidance,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    runtimeExceptionDiag?.let { diag ->
+                        HorizontalDivider()
+                        IkeKeyValueRow("Runtime Probe", "${diag.category}: ${diag.codeName}")
+                        Text(
+                            text = diag.guidance,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Virtual Carrier Network (VCN) Manager & Config
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.SimCard,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Virtual Carrier Network (VCN)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = vcnGatewayName,
+                        onValueChange = { vcnGatewayName = it },
+                        label = { Text("VCN Gateway Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = vcnWifiSsid,
+                        onValueChange = { vcnWifiSsid = it },
+                        label = { Text("Underlying Wi-Fi Template SSID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Button(
+                        onClick = {
+                            vcnResult = lab.inspectVcnConfigAndManager(vcnGatewayName, vcnWifiSsid)
+                        }
+                    ) {
+                        Text("Inspect VcnManager & Build VcnConfig")
+                    }
+
+                    if (vcnResult.error != null) {
+                        Text(
+                            text = vcnResult.error ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        IkeKeyValueRow("VcnManager Service", vcnResult.isVcnServiceAvailable.toString())
+                        IkeKeyValueRow("Configured Groups", vcnResult.configuredGroups.joinToString().ifBlank { "None" })
+                        IkeKeyValueRow("Sample Gateway", vcnResult.sampleGatewayName)
+                        IkeKeyValueRow("Max MTU / SafeMode", "${vcnResult.sampleMaxMtu} / ${vcnResult.sampleSafeModeEnabled}")
+                        IkeKeyValueRow("Exposed Caps", vcnResult.sampleExposedCapabilities.joinToString())
+                        if (vcnResult.sampleUnderlyingPriorities.isNotEmpty()) {
+                            Text(
+                                text = "Priorities: ${vcnResult.sampleUnderlyingPriorities.joinToString(" -> ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. SSLSockets & SSLEngines ALPN Probe
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "SSLSockets & SSLEngines ALPN Probe",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = alpnInput,
+                        onValueChange = { alpnInput = it },
+                        label = { Text("ALPN Protocols (comma-separated)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Button(
+                        onClick = {
+                            val protos = alpnInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                            sslResult = lab.probeSslCapabilities(protos)
+                        }
+                    ) {
+                        Text("Probe SSLSockets & SSLEngines")
+                    }
+
+                    if (sslResult.error != null) {
+                        Text(
+                            text = sslResult.error ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        IkeKeyValueRow("SSLContext Protocol", sslResult.defaultProtocol)
+                        IkeKeyValueRow("SSLEngines Supported", sslResult.engineSupported.toString())
+                        IkeKeyValueRow("SSLSockets Supported", sslResult.socketSupported.toString())
+                        IkeKeyValueRow("Enabled Cipher Suites", sslResult.enabledCipherSuitesCount.toString())
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            sslResult.engineAlpnProtocolsConfigured.forEach { proto ->
+                                SuggestionChip(onClick = {}, label = { Text("ALPN: $proto") })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun IkeKeyValueRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.42f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.weight(0.58f)
+        )
+    }
+}

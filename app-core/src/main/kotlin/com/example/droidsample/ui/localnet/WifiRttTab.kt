@@ -27,8 +27,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.localnet.RttAccessPoint
 import com.example.droidsample.localnet.RttMeasurement
 import com.example.droidsample.localnet.WifiRttRangingManager
+import com.example.droidsample.localnet.WifiRttSecurityMode
 import com.example.droidsample.localnet.WifiRttState
 import kotlinx.coroutines.launch
 
@@ -103,6 +106,9 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
     }
 
     var actionFeedback by remember { mutableStateOf<String?>(null) }
+    var selectedSecurityMode by remember { mutableStateOf(WifiRttSecurityMode.OPEN) }
+    var enable80211azSecure by remember { mutableStateOf(false) }
+    val defaultBurstSize = remember(manager) { manager.getDefaultBurstSize() }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -169,7 +175,39 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
         }
 
         item {
-            SectionHeader("802.11mc Controls")
+            SectionHeader("802.11mc / 802.11az Controls (Default Burst: $defaultBurstSize)")
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Security Mode (API 36+)",
+                style = MaterialTheme.typography.labelMedium
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                WifiRttSecurityMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = selectedSecurityMode == mode,
+                        onClick = { selectedSecurityMode = mode },
+                        label = { Text(mode.name) }
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "802.11az NTB + PASN Secure Ranging (API 36+)",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Switch(
+                    checked = enable80211azSecure,
+                    onCheckedChange = { enable80211azSecure = it }
+                )
+            }
             Spacer(modifier = Modifier.height(6.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -192,7 +230,11 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
                 Button(
                     onClick = {
                         scope.launch {
-                            val res = manager.startRanging()
+                            val res = manager.startRanging(
+                                burstSize = defaultBurstSize,
+                                securityMode = selectedSecurityMode,
+                                enable80211azSecure = enable80211azSecure
+                            )
                             actionFeedback = res.fold(
                                 onSuccess = { list -> "Ranging succeeded (${list.size} measurements)" },
                                 onFailure = { it.message ?: "Ranging failed" }
@@ -320,6 +362,25 @@ private fun RttMeasurementCard(m: RttMeasurement) {
             KeyValueRow("Distance ± StdDev", "${m.distanceMm} mm ± ${m.stdDevMm} mm")
             KeyValueRow("RSSI", "${m.rssi} dBm")
             KeyValueRow("Frames (OK/Tried)", "${m.numSuccessfulMeasurements} / ${m.numAttemptedMeasurements}")
+            if (m.is80211azNtb) {
+                KeyValueRow(
+                    "802.11az LTF (Init/Resp)",
+                    "${m.initiatorTxLtfRepetitions ?: 0} / ${m.responderTxLtfRepetitions ?: 0}"
+                )
+                KeyValueRow(
+                    "802.11az Streams (Tx/Rx)",
+                    "${m.txSpatialStreams ?: 0} / ${m.rxSpatialStreams ?: 0}"
+                )
+            }
+            if (m.isRangingAuthenticated || m.isRangingFrameProtected || m.isSecureHeLtfEnabled) {
+                KeyValueRow(
+                    "Secure Ranging",
+                    "Auth=${m.isRangingAuthenticated}, Prot=${m.isRangingFrameProtected}, HE-LTF=${m.isSecureHeLtfEnabled}"
+                )
+            }
+            m.responderLocationSummary?.let { loc ->
+                KeyValueRow("Responder Location", loc)
+            }
         }
     }
 }

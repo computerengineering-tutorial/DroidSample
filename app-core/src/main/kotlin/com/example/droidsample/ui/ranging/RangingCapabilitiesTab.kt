@@ -86,6 +86,9 @@ fun RangingCapabilitiesTab(
     }
 }
 
+/**
+ * Displays the current `RangingManager` availability status and refresh/unregister controls.
+ */
 @Composable
 private fun CapabilitiesStatusCard(
     snapshot: RangingCapabilitiesSnapshot,
@@ -132,6 +135,9 @@ private fun CapabilitiesStatusCard(
     }
 }
 
+/**
+ * Displays per-technology availability chips for all [RangingTech] entries.
+ */
 @Composable
 private fun TechnologyAvailabilityCard(
     availability: Map<RangingTech, TechAvailability>
@@ -175,6 +181,9 @@ private fun TechnologyAvailabilityCard(
     }
 }
 
+/**
+ * Renders a color-coded status chip for a [TechAvailability] value.
+ */
 @Composable
 private fun AvailabilityChip(state: TechAvailability) {
     val containerColor = when (state) {
@@ -192,6 +201,9 @@ private fun AvailabilityChip(state: TechAvailability) {
     )
 }
 
+/**
+ * Displays detailed `UwbRangingCapabilities` fields including channels, config IDs, and feature badges.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UwbDetailsCard(uwb: UwbCapabilityInfo?) {
@@ -214,6 +226,30 @@ private fun UwbDetailsCard(uwb: UwbCapabilityInfo?) {
                     text = "Supported channels: ${uwb.supportedChannels.ifEmpty { listOf("None") }.joinToString(", ")}",
                     style = MaterialTheme.typography.bodyMedium
                 )
+                if (uwb.supportedConfigIds.isNotEmpty()) {
+                    Text(
+                        text = "Config IDs: ${uwb.supportedConfigIds.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (uwb.supportedPreambleIndexes.isNotEmpty()) {
+                    Text(
+                        text = "Preamble indexes: ${uwb.supportedPreambleIndexes.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (uwb.supportedSlotDurations.isNotEmpty()) {
+                    Text(
+                        text = "Slot durations (ms): ${uwb.supportedSlotDurations.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                uwb.minimumRangingIntervalMs?.let { minMs ->
+                    Text(
+                        text = "Min ranging interval: ${minMs} ms",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -223,12 +259,16 @@ private fun UwbDetailsCard(uwb: UwbCapabilityInfo?) {
                     CapabilityBadge("Azimuth AoA", uwb.isAzimuthSupported)
                     CapabilityBadge("Elevation AoA", uwb.isElevationSupported)
                     CapabilityBadge("Interval Reconfigure", uwb.isRangingIntervalReconfigureSupported)
+                    CapabilityBadge("Background Ranging", uwb.isBackgroundRangingSupported)
                 }
             }
         }
     }
 }
 
+/**
+ * Displays BLE Channel Sounding (`BleCsRangingCapabilities`) and Wi-Fi NAN RTT (`RttRangingCapabilities`) details.
+ */
 @Composable
 private fun CsAndRttDetailsCard(
     cs: CsCapabilityInfo?,
@@ -265,6 +305,9 @@ private fun CsAndRttDetailsCard(
     }
 }
 
+/**
+ * Renders a Yes/No capability badge chip.
+ */
 @Composable
 private fun CapabilityBadge(label: String, supported: Boolean) {
     AssistChip(

@@ -30,6 +30,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +58,9 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.localnet.WifiDirectP2pManager
 import com.example.droidsample.localnet.WifiP2pConnectionState
 import com.example.droidsample.localnet.WifiP2pDeviceStatus
+import com.example.droidsample.localnet.WifiP2pIpProvisioningMode
 import com.example.droidsample.localnet.WifiP2pMessage
+import com.example.droidsample.localnet.WifiP2pOperatingBand
 import com.example.droidsample.localnet.WifiP2pPeer
 import kotlinx.coroutines.launch
 import java.io.ByteArrayInputStream
@@ -81,6 +84,7 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
     val peers by manager.peers.collectAsState()
     val connectionState by manager.connectionState.collectAsState()
     val serviceEvents by manager.serviceEvents.collectAsState()
+    val wfdSummary by manager.wfdSummary.collectAsState()
     val chatMessages = remember { mutableStateListOf<WifiP2pMessage>() }
 
     LaunchedEffect(manager) {
@@ -106,6 +110,9 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
     var tcpPortInput by remember { mutableStateOf(WifiDirectP2pManager.DEFAULT_PORT.toString()) }
     var targetHostInput by remember { mutableStateOf("") }
     var targetMacInput by remember { mutableStateOf("02:00:00:00:00:00") }
+    var selectedBand by remember { mutableStateOf(WifiP2pOperatingBand.AUTO) }
+    var selectedIpMode by remember { mutableStateOf(WifiP2pIpProvisioningMode.IPV4_DHCP) }
+    var bootstrappingPassphrase by remember { mutableStateOf("") }
     var messageInput by remember { mutableStateOf("") }
 
     LaunchedEffect(connectionState) {
@@ -368,6 +375,15 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
                         KeyValueRow("SSID", connectedGroup.networkName ?: "N/A")
                         KeyValueRow("Passphrase", connectedGroup.passphrase ?: "N/A")
                         KeyValueRow("Clients", "${connectedGroup.clients.size}")
+                        connectedGroup.frequencyMhz?.let { freq ->
+                            KeyValueRow("Frequency", "$freq MHz")
+                        }
+                        connectedGroup.groupOwnerBssid?.let { bssid ->
+                            KeyValueRow("GO BSSID", bssid)
+                        }
+                        connectedGroup.securityType?.let { sec ->
+                            KeyValueRow("Security Type", sec.toString())
+                        }
                     }
                 }
             }
@@ -829,6 +845,91 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
                         )
                     }
                 }) { Text("Set Vendor IEs") }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "P2P Config Builder & MAC Check (API 29–36)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text("Operating Band", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        WifiP2pOperatingBand.entries.forEach { band ->
+                            FilterChip(
+                                selected = selectedBand == band,
+                                onClick = { selectedBand = band },
+                                label = { Text(band.name.removePrefix("BAND_")) }
+                            )
+                        }
+                    }
+                    Text("IP Provisioning Mode (API 33+)", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        WifiP2pIpProvisioningMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = selectedIpMode == mode,
+                                onClick = { selectedIpMode = mode },
+                                label = { Text(mode.name) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = bootstrappingPassphrase,
+                        onValueChange = { bootstrappingPassphrase = it },
+                        label = { Text("Bootstrapping Passphrase (API 36+, Optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(onClick = {
+                            scope.launch {
+                                actionFeedback = manager.connectToPeerWithConfig(
+                                    deviceAddress = targetMacInput.trim(),
+                                    operatingBand = selectedBand,
+                                    ipProvisioningMode = selectedIpMode,
+                                    bootstrappingPassphrase = bootstrappingPassphrase.trim().takeIf { it.isNotEmpty() }
+                                ).fold(
+                                    onSuccess = { "Connecting with Builder config" },
+                                    onFailure = { it.message ?: "Builder connect failed" }
+                                )
+                            }
+                        }) { Text("Connect w/ Config") }
+
+                        OutlinedButton(onClick = {
+                            val broadcastBytes = byteArrayOf(
+                                0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(),
+                                0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()
+                            )
+                            actionFeedback = manager.inspectMacAddress(broadcastBytes).fold(
+                                onSuccess = { it },
+                                onFailure = { it.message ?: "MAC inspect failed" }
+                            )
+                        }) { Text("Inspect Broadcast MAC") }
+                    }
+
+                    wfdSummary?.let { wfd ->
+                        KeyValueRow("WFD Enabled / R2", "${wfd.isEnabled} / ${wfd.isR2Supported}")
+                        KeyValueRow("WFD Info / R2 Info", "0x${wfd.deviceInfo.toString(16)} / 0x${wfd.r2DeviceInfo.toString(16)}")
+                        KeyValueRow("WFD Port / Max Mbps", "${wfd.controlPort} / ${wfd.maxThroughput}")
+                    }
+                }
             }
         }
 

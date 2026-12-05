@@ -11,6 +11,7 @@ import android.bluetooth.le.ScanRecord
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.os.Build
 import android.os.ParcelUuid
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +27,7 @@ data class BleParsedScanRecord(
     val serviceUuids: List<UUID> = emptyList(),
     val serviceData: Map<UUID, ByteArray> = emptyMap(),
     val manufacturerSpecificData: Map<Int, ByteArray> = emptyMap(),
+    val advertisingDataMap: Map<Int, ByteArray> = emptyMap(),
     val txPowerLevel: Int? = null,
     val deviceName: String? = null
 )
@@ -230,13 +232,19 @@ class BleScannerManager(context: Context) {
         }
     }
 
+    /** Starts a BLE scan with optional [ScanFilter] and [ScanSettings] parameters (including API 26–34+ options). */
     @SuppressLint("MissingPermission")
     fun startScan(
         mode: BleScanMode = BleScanMode.BALANCED,
         serviceUuidFilter: UUID? = null,
+        solicitationUuidFilter: UUID? = null,
         nameFilter: String? = null,
         addressFilter: String? = null,
-        manufacturerIdFilter: Int? = null
+        manufacturerIdFilter: Int? = null,
+        advertisingDataTypeFilter: Int? = null,
+        advertisingDataBytes: ByteArray? = null,
+        autoBatch: Boolean = false,
+        useAllSupportedPhy: Boolean = false
     ): Boolean {
         val adapter = bluetoothAdapter
         if (adapter == null || !adapter.isEnabled) {
@@ -258,6 +266,10 @@ class BleScannerManager(context: Context) {
             filterBuilder.setServiceUuid(ParcelUuid(serviceUuidFilter))
             hasFilter = true
         }
+        if (solicitationUuidFilter != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            filterBuilder.setServiceSolicitationUuid(ParcelUuid(solicitationUuidFilter))
+            hasFilter = true
+        }
         if (!nameFilter.isNullOrBlank()) {
             filterBuilder.setDeviceName(nameFilter)
             hasFilter = true
@@ -270,14 +282,31 @@ class BleScannerManager(context: Context) {
             filterBuilder.setManufacturerData(manufacturerIdFilter, byteArrayOf())
             hasFilter = true
         }
+        if (advertisingDataTypeFilter != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val payload = advertisingDataBytes ?: byteArrayOf()
+            val mask = ByteArray(payload.size) { 0xFF.toByte() }
+            filterBuilder.setAdvertisingDataTypeWithData(advertisingDataTypeFilter, payload, mask)
+            hasFilter = true
+        }
         if (hasFilter) {
             filters.add(filterBuilder.build())
         }
 
-        val settings = ScanSettings.Builder()
+        val settingsBuilder = ScanSettings.Builder()
             .setScanMode(mode.androidMode)
-            .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
-            .build()
+        if (autoBatch && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            settingsBuilder
+                .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES_AUTO_BATCH)
+                .setReportDelay(ScanSettings.AUTO_BATCH_MIN_REPORT_DELAY_MILLIS)
+        } else {
+            settingsBuilder.setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+        }
+        if (useAllSupportedPhy && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            settingsBuilder
+                .setLegacy(false)
+                .setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
+        }
+        val settings = settingsBuilder.build()
 
         return try {
             scanner.startScan(filters, settings, scanCallback)
@@ -330,11 +359,18 @@ class BleScannerManager(context: Context) {
             }
         }
 
+        val advertisingDataMap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            record.advertisingDataMap.mapValues { it.value.copyOf() }
+        } else {
+            emptyMap()
+        }
+
         return BleParsedScanRecord(
             advertiseFlags = record.advertiseFlags,
             serviceUuids = uuids,
             serviceData = serviceDataMap,
             manufacturerSpecificData = manufacturerData,
+            advertisingDataMap = advertisingDataMap,
             txPowerLevel = record.txPowerLevel,
             deviceName = record.deviceName
         )

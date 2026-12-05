@@ -12,19 +12,33 @@ import android.os.Build
 import android.os.ParcelUuid
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
 import java.util.UUID
 import java.util.regex.Pattern
+
+/** Device profiles supported by [AssociationRequest.Builder.setDeviceProfile]. */
+enum class CompanionDeviceProfile(val label: String) {
+    NONE("None"),
+    WATCH("Watch"),
+    GLASSES("Glasses"),
+    COMPUTER("Computer"),
+    APP_STREAMING("App Streaming"),
+    NEARBY_STREAMING("Nearby Streaming"),
+}
 
 /** Represents a companion device association registered with Android's [CompanionDeviceManager]. */
 data class CompanionAssociation(
     val id: Int,
     val deviceAddress: String,
     val displayName: String,
-    val isSelfManaged: Boolean = false
+    val isSelfManaged: Boolean = false,
+    val deviceProfile: String? = null,
+    val isPermissionTransferConsented: Boolean = false,
 )
 
 /** Wraps [CompanionDeviceManager] to list existing associations and launch Classic Bluetooth or BLE association requests. */
@@ -58,11 +72,22 @@ class CompanionDeviceHelper(private val context: Context) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val list = cdm.myAssociations.map { info ->
+                    val consented = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        try {
+                            cdm.isPermissionTransferUserConsented(info.id)
+                        } catch (_: Throwable) {
+                            false
+                        }
+                    } else {
+                        false
+                    }
                     CompanionAssociation(
                         id = info.id,
                         deviceAddress = info.deviceMacAddress?.toString() ?: "Unknown",
                         displayName = info.displayName?.toString() ?: "Associated Companion",
-                        isSelfManaged = info.isSelfManaged
+                        isSelfManaged = info.isSelfManaged,
+                        deviceProfile = info.deviceProfile,
+                        isPermissionTransferConsented = consented,
                     )
                 }
                 _associations.value = list
@@ -83,11 +108,13 @@ class CompanionDeviceHelper(private val context: Context) {
         }
     }
 
+    /** Requests a Classic Bluetooth [AssociationRequest] with an optional [CompanionDeviceProfile]. */
     @SuppressLint("NewApi")
     fun requestClassicBluetoothAssociation(
         activityLauncher: ActivityResultLauncher<IntentSenderRequest>,
         namePattern: String? = null,
-        singleDevice: Boolean = true
+        singleDevice: Boolean = true,
+        profile: CompanionDeviceProfile = CompanionDeviceProfile.NONE
     ) {
         if (!isSupported()) {
             _statusMessage.value = "CompanionDeviceManager not supported on this OS version."
@@ -99,20 +126,22 @@ class CompanionDeviceHelper(private val context: Context) {
             filterBuilder.setNamePattern(Pattern.compile(namePattern, Pattern.CASE_INSENSITIVE))
         }
 
-        val request = AssociationRequest.Builder()
+        val requestBuilder = AssociationRequest.Builder()
             .addDeviceFilter(filterBuilder.build())
             .setSingleDevice(singleDevice)
-            .build()
+        applyDeviceProfile(requestBuilder, profile)
 
-        executeAssociationRequest(request, activityLauncher)
+        executeAssociationRequest(requestBuilder.build(), activityLauncher)
     }
 
+    /** Requests a BLE [AssociationRequest] with an optional [CompanionDeviceProfile]. */
     @SuppressLint("NewApi")
     fun requestBleAssociation(
         activityLauncher: ActivityResultLauncher<IntentSenderRequest>,
         namePattern: String? = null,
         serviceUuid: UUID? = null,
-        singleDevice: Boolean = true
+        singleDevice: Boolean = true,
+        profile: CompanionDeviceProfile = CompanionDeviceProfile.NONE
     ) {
         if (!isSupported()) {
             _statusMessage.value = "CompanionDeviceManager not supported on this OS version."
@@ -130,12 +159,77 @@ class CompanionDeviceHelper(private val context: Context) {
             filterBuilder.setScanFilter(scanFilter)
         }
 
-        val request = AssociationRequest.Builder()
+        val requestBuilder = AssociationRequest.Builder()
             .addDeviceFilter(filterBuilder.build())
             .setSingleDevice(singleDevice)
-            .build()
+        applyDeviceProfile(requestBuilder, profile)
 
-        executeAssociationRequest(request, activityLauncher)
+        executeAssociationRequest(requestBuilder.build(), activityLauncher)
+    }
+
+    /**
+     * Attaches a piped system data transport to [associationId] on API 34+
+     * (`CompanionDeviceManager.attachSystemDataTransport`).
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun attachSystemDataTransportLoopback(associationId: Int): Boolean {
+        val cdm = companionManager ?: return false
+        return try {
+            val input = PipedInputStream()
+            val output = PipedOutputStream(input)
+            cdm.attachSystemDataTransport(associationId, input, output)
+            _statusMessage.value = "Attached system data transport for association $associationId"
+            true
+        } catch (e: Exception) {
+            _statusMessage.value = "attachSystemDataTransport failed: ${e.message}"
+            false
+        }
+    }
+
+    /**
+     * Launches the permission transfer user consent dialog for [associationId] on API 33+
+     * (`CompanionDeviceManager.buildPermissionTransferUserConsentIntent`).
+     */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    fun requestPermissionTransferConsent(
+        associationId: Int,
+        launcher: ActivityResultLauncher<IntentSenderRequest>,
+    ) {
+        val cdm = companionManager ?: return
+        try {
+            val sender = cdm.buildPermissionTransferUserConsentIntent(associationId)
+            if (sender != null) {
+                launcher.launch(IntentSenderRequest.Builder(sender).build())
+                _statusMessage.value = "Launched permission transfer consent for $associationId"
+            } else {
+                _statusMessage.value = "No permission transfer intent returned for $associationId"
+            }
+        } catch (e: Exception) {
+            _statusMessage.value = "buildPermissionTransferUserConsentIntent failed: ${e.message}"
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun applyDeviceProfile(
+        builder: AssociationRequest.Builder,
+        profile: CompanionDeviceProfile,
+    ) {
+        if (profile == CompanionDeviceProfile.NONE || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val profileString = when (profile) {
+            CompanionDeviceProfile.NONE -> null
+            CompanionDeviceProfile.WATCH -> AssociationRequest.DEVICE_PROFILE_WATCH
+            CompanionDeviceProfile.GLASSES ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) AssociationRequest.DEVICE_PROFILE_GLASSES else null
+            CompanionDeviceProfile.COMPUTER ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) AssociationRequest.DEVICE_PROFILE_COMPUTER else null
+            CompanionDeviceProfile.APP_STREAMING ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) AssociationRequest.DEVICE_PROFILE_APP_STREAMING else null
+            CompanionDeviceProfile.NEARBY_STREAMING ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) AssociationRequest.DEVICE_PROFILE_NEARBY_DEVICE_STREAMING else null
+        }
+        if (profileString != null) {
+            builder.setDeviceProfile(profileString)
+        }
     }
 
     @SuppressLint("NewApi")

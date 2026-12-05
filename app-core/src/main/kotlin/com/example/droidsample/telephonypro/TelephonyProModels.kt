@@ -151,12 +151,23 @@ enum class SatelliteEmergencyHandoverType(val rawValue: Int) {
 }
 
 /**
+ * Preview of a parsed [android.telephony.euicc.DownloadableSubscription] built from an LPA activation code.
+ */
+data class DownloadableSubscriptionPreview(
+    val encodedActivationCode: String?,
+    val confirmationCode: String?,
+    val isValid: Boolean,
+    val errorMessage: String? = null
+)
+
+/**
  * Snapshot of Satellite / Non-Terrestrial Network (NTN) carrier config & modem capabilities.
  */
 data class SatelliteNtnSnapshot(
     val subId: Int,
     val isApi35Supported: Boolean,
     val isApi36Supported: Boolean,
+    val isSatelliteManagerAvailable: Boolean = false,
     val satelliteAttachSupported: Boolean,
     val satelliteEntitlementSupported: Boolean,
     val satelliteRoamingP2pSmsSupported: Boolean,

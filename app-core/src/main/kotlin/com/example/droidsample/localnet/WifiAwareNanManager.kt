@@ -8,7 +8,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.NetworkSpecifier
+import android.net.wifi.ScanResult
 import android.net.wifi.aware.AttachCallback
+import android.net.wifi.aware.AwarePairingConfig
+import android.net.wifi.aware.AwareResources
+import android.net.wifi.aware.Characteristics
 import android.net.wifi.aware.DiscoverySession
 import android.net.wifi.aware.DiscoverySessionCallback
 import android.net.wifi.aware.PeerHandle
@@ -77,6 +81,30 @@ class WifiAwareNanManager(
 
     private val _messages = MutableSharedFlow<WifiAwareMessage>(extraBufferCapacity = 32)
     val messages: SharedFlow<WifiAwareMessage> = _messages.asSharedFlow()
+
+    private val _characteristicsSummary =
+        MutableStateFlow<WifiAwareCharacteristicsSummary?>(null)
+
+    /** Latest hardware [Characteristics] summary, populated via [refreshCapabilitiesAndResources]. */
+    val characteristicsSummary: StateFlow<WifiAwareCharacteristicsSummary?> =
+        _characteristicsSummary.asStateFlow()
+
+    private val _availableResources =
+        MutableStateFlow<WifiAwareResourcesSummary?>(null)
+
+    /** Latest [AwareResources] availability snapshot (API 31+), populated via [refreshCapabilitiesAndResources]. */
+    val availableResources: StateFlow<WifiAwareResourcesSummary?> =
+        _availableResources.asStateFlow()
+
+    private val _pairedDevices = MutableStateFlow<List<String>>(emptyList())
+
+    /** Paired Wi-Fi Aware device aliases returned by [refreshPairedDevices] (API 34+). */
+    val pairedDevices: StateFlow<List<String>> = _pairedDevices.asStateFlow()
+
+    private val _nanEvents = MutableStateFlow<List<String>>(emptyList())
+
+    /** Recent NAN bootstrapping, pairing, and service-lost lifecycle events. */
+    val nanEvents: StateFlow<List<String>> = _nanEvents.asStateFlow()
 
     private val availabilityReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
@@ -199,11 +227,113 @@ class WifiAwareNanManager(
     }
 
     /**
-     * Convenience helper to publish a service by [serviceName] and optional [serviceSpecificInfo].
+     * Refreshes [characteristicsSummary] from [WifiAwareManager.getCharacteristics] (API 28+)
+     * and [availableResources] from [WifiAwareManager.getAvailableAwareResources] (API 31+).
+     */
+    fun refreshCapabilitiesAndResources(): Result<Unit> {
+        val manager = wifiAwareManager ?: return unsupportedResult()
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                manager.characteristics?.let { c ->
+                    _characteristicsSummary.value = WifiAwareCharacteristicsSummary(
+                        maxServiceNameLength = c.maxServiceNameLength,
+                        maxServiceSpecificInfoLength = c.maxServiceSpecificInfoLength,
+                        maxMatchFilterLength = c.maxMatchFilterLength,
+                        supportedDataInterfaces = c.numberOfSupportedDataInterfaces,
+                        supportedDataPaths = c.numberOfSupportedDataPaths,
+                        supportedPublishSessions = c.numberOfSupportedPublishSessions,
+                        supportedSubscribeSessions = c.numberOfSupportedSubscribeSessions,
+                        supportedCipherSuites = c.supportedCipherSuites,
+                        supportedPairingCipherSuites = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            c.supportedPairingCipherSuites
+                        } else {
+                            0
+                        },
+                        isPairingSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            c.isAwarePairingSupported
+                        } else {
+                            false
+                        },
+                        isInstantCommunicationModeSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            c.isInstantCommunicationModeSupported
+                        } else {
+                            false
+                        },
+                        isSuspensionSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                            c.isSuspensionSupported
+                        } else {
+                            false
+                        }
+                    )
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                manager.availableAwareResources?.let { r ->
+                    _availableResources.value = WifiAwareResourcesSummary(
+                        availableDataPaths = r.availableDataPathsCount,
+                        availablePublishSessions = r.availablePublishSessionsCount,
+                        availableSubscribeSessions = r.availableSubscribeSessionsCount
+                    )
+                }
+            }
+            appendNanEvent("Refreshed NAN characteristics & resources")
+        }
+    }
+
+    /**
+     * Queries paired Wi-Fi Aware device aliases via [WifiAwareManager.getPairedDevices] on API 34+.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun refreshPairedDevices(): Result<List<String>> {
+        val manager = wifiAwareManager
+            ?: return Result.failure(UnsupportedOperationException("Wi-Fi Aware unavailable"))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("getPairedDevices requires API 34+"))
+        }
+        return suspendCancellableCoroutine { cont ->
+            runCatching {
+                manager.getPairedDevices(ContextCompat.getMainExecutor(appContext)) { aliases ->
+                    val list = aliases.toList()
+                    _pairedDevices.value = list
+                    appendNanEvent("Paired devices: ${list.size}")
+                    if (cont.isActive) cont.resume(Result.success(list))
+                }
+            }.onFailure { err ->
+                if (cont.isActive) cont.resume(Result.failure(err))
+            }
+        }
+    }
+
+    /**
+     * Builds an [AwarePairingConfig] for NAN bootstrapping and pairing setup/verification (API 34+).
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun buildPairingConfig(
+        enableSetup: Boolean = true,
+        enableVerification: Boolean = true,
+        enableCache: Boolean = true,
+        bootstrappingMethods: Int = AwarePairingConfig.PAIRING_BOOTSTRAPPING_OPPORTUNISTIC or
+            AwarePairingConfig.PAIRING_BOOTSTRAPPING_PIN_CODE_DISPLAY,
+        cipherSuites: Int = Characteristics.WIFI_AWARE_CIPHER_SUITE_NCS_PK_PASN_128
+    ): AwarePairingConfig {
+        return AwarePairingConfig.Builder()
+            .setPairingSetupEnabled(enableSetup)
+            .setPairingVerificationEnabled(enableVerification)
+            .setPairingCacheEnabled(enableCache)
+            .setBootstrappingMethods(bootstrappingMethods)
+            .setSupportedCipherSuites(cipherSuites)
+            .build()
+    }
+
+    /**
+     * Convenience helper to publish a service by [serviceName], optional [serviceSpecificInfo],
+     * optional [instantCommBand] (API 33+), and optional [enablePairing] (API 34+).
      */
     suspend fun publishService(
         serviceName: String,
-        serviceSpecificInfo: ByteArray? = null
+        serviceSpecificInfo: ByteArray? = null,
+        instantCommBand: WifiAwareInstantBand = WifiAwareInstantBand.UNSPECIFIED,
+        enablePairing: Boolean = false
     ): Result<Unit> {
         val config = PublishConfig.Builder()
             .setServiceName(serviceName)
@@ -211,8 +341,19 @@ class WifiAwareNanManager(
                 if (serviceSpecificInfo != null) {
                     setServiceSpecificInfo(serviceSpecificInfo)
                 }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    instantCommBand != WifiAwareInstantBand.UNSPECIFIED
+                ) {
+                    setInstantCommunicationModeEnabled(true, instantCommBand.toScanResultBand())
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && enablePairing) {
+                    setPairingConfig(buildPairingConfig())
+                }
             }
             .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            appendNanEvent("Publish instant band=${config.instantCommunicationBand}, pairing=$enablePairing")
+        }
         return publish(config)
     }
 
@@ -252,12 +393,30 @@ class WifiAwareNanManager(
     }
 
     /**
-     * Convenience helper to subscribe to a named Wi-Fi Aware service.
+     * Convenience helper to subscribe to a named Wi-Fi Aware service with optional
+     * [instantCommBand] (API 33+) and [enablePairing] (API 34+).
      */
-    suspend fun subscribeService(serviceName: String): Result<Unit> {
+    suspend fun subscribeService(
+        serviceName: String,
+        instantCommBand: WifiAwareInstantBand = WifiAwareInstantBand.UNSPECIFIED,
+        enablePairing: Boolean = false
+    ): Result<Unit> {
         val config = SubscribeConfig.Builder()
             .setServiceName(serviceName)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    instantCommBand != WifiAwareInstantBand.UNSPECIFIED
+                ) {
+                    setInstantCommunicationModeEnabled(true, instantCommBand.toScanResultBand())
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && enablePairing) {
+                    setPairingConfig(buildPairingConfig())
+                }
+            }
             .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            appendNanEvent("Subscribe instant band=${config.instantCommunicationBand}, pairing=$enablePairing")
+        }
         return subscribe(config, serviceLabel = serviceName)
     }
 
@@ -420,7 +579,46 @@ class WifiAwareNanManager(
 
         override fun onSessionTerminated() {
             _sessionState.value = WifiAwareSessionState.Idle
+            appendNanEvent("Discovery session terminated")
         }
+
+        override fun onServiceLost(peerHandle: PeerHandle, reason: Int) {
+            val peerId = peerHandle.hashCode()
+            peerHandles.remove(peerId)
+            _discoveredServices.value = _discoveredServices.value.filterNot { it.peerId == peerId }
+            appendNanEvent("Service lost: peer=$peerId reason=$reason")
+        }
+
+        override fun onBootstrappingSucceeded(peerHandle: PeerHandle, method: Int) {
+            appendNanEvent("Bootstrapping succeeded: peer=${peerHandle.hashCode()} method=$method")
+        }
+
+        override fun onBootstrappingFailed(peerHandle: PeerHandle) {
+            appendNanEvent("Bootstrapping failed: peer=${peerHandle.hashCode()}")
+        }
+
+        override fun onPairingSetupRequestReceived(peerHandle: PeerHandle, requestId: Int) {
+            appendNanEvent("Pairing setup request received: peer=${peerHandle.hashCode()} req=$requestId")
+        }
+
+        override fun onPairingSetupSucceeded(peerHandle: PeerHandle, alias: String) {
+            appendNanEvent("Pairing setup succeeded: peer=${peerHandle.hashCode()} alias=$alias")
+        }
+
+        override fun onPairingSetupFailed(peerHandle: PeerHandle) {
+            appendNanEvent("Pairing setup failed: peer=${peerHandle.hashCode()}")
+        }
+    }
+
+    private fun appendNanEvent(event: String) {
+        _nanEvents.value = (listOf(event) + _nanEvents.value).take(20)
+    }
+
+    private fun WifiAwareInstantBand.toScanResultBand(): Int = when (this) {
+        WifiAwareInstantBand.UNSPECIFIED -> ScanResult.UNSPECIFIED
+        WifiAwareInstantBand.BAND_2GHZ -> ScanResult.WIFI_BAND_24_GHZ
+        WifiAwareInstantBand.BAND_5GHZ -> ScanResult.WIFI_BAND_5_GHZ
+        WifiAwareInstantBand.BAND_6GHZ -> ScanResult.WIFI_BAND_6_GHZ
     }
 
     private fun recordDiscoveredPeer(

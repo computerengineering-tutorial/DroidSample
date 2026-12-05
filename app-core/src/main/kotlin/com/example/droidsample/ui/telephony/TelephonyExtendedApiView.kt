@@ -406,6 +406,55 @@ fun TelephonyExtendedApiView(
                 }
             }
         }
+
+        // Data Slicing, APN, SignalThreshold, SubscriptionPlan, BarringInfo, NR CSI/CQI & DisplayInfo
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Data, Signal, Subscription & NR CSI/CQI",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ActionChipButton("Build ApnSetting") {
+                            lastActionResult = manager.buildAndInspectApnSetting()
+                        }
+                        ActionChipButton("SignalThreshold Builder") {
+                            lastActionResult = manager.inspectSignalThresholdBuilder()
+                        }
+                        ActionChipButton("SubscriptionPlans & Manage") {
+                            lastActionResult = manager.inspectSubscriptionPlansAndGrouping(defaultSubId)
+                        }
+                        ActionChipButton("Create Sub Group") {
+                            lastActionResult = manager.tryCreateSubscriptionGroup(listOf(defaultSubId))
+                        }
+                        ActionChipButton("NR CSI/CQI") {
+                            lastActionResult = manager.inspectNrCsiCqi()
+                        }
+                        ActionChipButton("Inspect BarringInfo") {
+                            manager.inspectBarringInfoOnce { lastActionResult = it }
+                        }
+                        ActionChipButton("Inspect DisplayInfo") {
+                            manager.inspectDisplayInfoOnce { lastActionResult = it }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 package com.example.droidsample.blepro
 
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import java.util.UUID
 
 /**
@@ -63,12 +64,35 @@ enum class BleCharacteristicPermission(val mask: Int, val label: String) {
 }
 
 /**
+ * Decoded GATT descriptor permission flags from [BluetoothGattDescriptor.PERMISSION_*].
+ */
+enum class BleDescriptorPermission(val mask: Int, val label: String) {
+    READ(BluetoothGattDescriptor.PERMISSION_READ, "READ"),
+    READ_ENCRYPTED(BluetoothGattDescriptor.PERMISSION_READ_ENCRYPTED, "READ_ENC"),
+    READ_ENCRYPTED_MITM(BluetoothGattDescriptor.PERMISSION_READ_ENCRYPTED_MITM, "READ_ENC_MITM"),
+    WRITE(BluetoothGattDescriptor.PERMISSION_WRITE, "WRITE"),
+    WRITE_ENCRYPTED(BluetoothGattDescriptor.PERMISSION_WRITE_ENCRYPTED, "WRITE_ENC"),
+    WRITE_ENCRYPTED_MITM(BluetoothGattDescriptor.PERMISSION_WRITE_ENCRYPTED_MITM, "WRITE_ENC_MITM"),
+    WRITE_SIGNED(BluetoothGattDescriptor.PERMISSION_WRITE_SIGNED, "WRITE_SIGNED"),
+    WRITE_SIGNED_MITM(BluetoothGattDescriptor.PERMISSION_WRITE_SIGNED_MITM, "WRITE_SIGNED_MITM"),
+    ;
+
+    companion object {
+        /** Decodes a [BluetoothGattDescriptor] permissions bitmask into [BleDescriptorPermission] flags. */
+        fun decode(bitmask: Int): List<BleDescriptorPermission> =
+            entries.filter { (bitmask and it.mask) != 0 }
+    }
+}
+
+/**
  * Immutable UI-ready representation of a GATT descriptor.
  */
 data class BleGattDescriptorNode(
     val uuid: String,
     val permissionsBitmask: Int,
+    val permissions: List<BleDescriptorPermission> = BleDescriptorPermission.decode(permissionsBitmask),
     val valueHex: String = "",
+    val valueUtf8: String = "",
 )
 
 /**
@@ -296,6 +320,10 @@ data class BleAdvertisingConfig(
     val interval: Int = 400,
     val periodicAdvertisingEnabled: Boolean = false,
     val periodicInterval: Int = 80,
+    val serviceSolicitationUuid: String? = null,
+    val includeTransportDiscoveryData: Boolean = false,
+    val transportOrgId: Int = 0x01,
+    val transportDataHex: String = "0102",
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -316,7 +344,11 @@ data class BleAdvertisingConfig(
             secondaryPhy == other.secondaryPhy &&
             interval == other.interval &&
             periodicAdvertisingEnabled == other.periodicAdvertisingEnabled &&
-            periodicInterval == other.periodicInterval
+            periodicInterval == other.periodicInterval &&
+            serviceSolicitationUuid == other.serviceSolicitationUuid &&
+            includeTransportDiscoveryData == other.includeTransportDiscoveryData &&
+            transportOrgId == other.transportOrgId &&
+            transportDataHex == other.transportDataHex
     }
 
     override fun hashCode(): Int {
@@ -337,6 +369,10 @@ data class BleAdvertisingConfig(
         result = 31 * result + interval
         result = 31 * result + periodicAdvertisingEnabled.hashCode()
         result = 31 * result + periodicInterval
+        result = 31 * result + (serviceSolicitationUuid?.hashCode() ?: 0)
+        result = 31 * result + includeTransportDiscoveryData.hashCode()
+        result = 31 * result + transportOrgId
+        result = 31 * result + transportDataHex.hashCode()
         return result
     }
 }

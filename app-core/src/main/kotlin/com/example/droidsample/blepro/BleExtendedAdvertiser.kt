@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
@@ -13,6 +14,8 @@ import android.bluetooth.le.AdvertisingSetCallback
 import android.bluetooth.le.AdvertisingSetParameters
 import android.bluetooth.le.BluetoothLeAdvertiser
 import android.bluetooth.le.PeriodicAdvertisingParameters
+import android.bluetooth.le.TransportBlock
+import android.bluetooth.le.TransportDiscoveryData
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -125,6 +128,84 @@ class BleExtendedAdvertiser(
             Result.success(Unit)
         } catch (e: IllegalArgumentException) {
             Result.failure(e)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Updates advertising parameters on an active API 26+ [AdvertisingSet] (`setAdvertisingParameters`).
+     */
+    @SuppressLint("MissingPermission")
+    fun updateAdvertisingParameters(config: BleAdvertisingConfig): Result<Unit> {
+        if (!hasAdvertisePermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_ADVERTISE permission"))
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return Result.failure(UnsupportedOperationException("Dynamic parameter update requires API 26+"))
+        }
+        val set = activeAdvertisingSet as? AdvertisingSet
+            ?: return Result.failure(IllegalStateException("No active extended advertising set"))
+        return try {
+            val params = buildAdvertisingSetParameters(config)
+            set.setAdvertisingParameters(params)
+            currentConfig = config
+            log("ADV", "Requested live setAdvertisingParameters update")
+            Result.success(Unit)
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Updates periodic advertising parameters on an active API 26+ [AdvertisingSet]
+     * (`setPeriodicAdvertisingParameters`).
+     */
+    @SuppressLint("MissingPermission")
+    fun updatePeriodicAdvertisingParameters(config: BleAdvertisingConfig): Result<Unit> {
+        if (!hasAdvertisePermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_ADVERTISE permission"))
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return Result.failure(UnsupportedOperationException("Periodic parameter update requires API 26+"))
+        }
+        val set = activeAdvertisingSet as? AdvertisingSet
+            ?: return Result.failure(IllegalStateException("No active extended advertising set"))
+        return try {
+            val periodicParams = PeriodicAdvertisingParameters.Builder()
+                .setIncludeTxPower(config.includeTxPowerLevel)
+                .setInterval(config.periodicInterval.coerceIn(MIN_PERIODIC_INTERVAL, MAX_PERIODIC_INTERVAL))
+                .build()
+            set.setPeriodicAdvertisingParameters(periodicParams)
+            currentConfig = config
+            log("ADV", "Requested live setPeriodicAdvertisingParameters update")
+            Result.success(Unit)
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Enables or pauses an active API 26+ [AdvertisingSet] (`enableAdvertising`).
+     */
+    @SuppressLint("MissingPermission")
+    fun setAdvertisingEnabled(enable: Boolean): Result<Unit> {
+        if (!hasAdvertisePermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_ADVERTISE permission"))
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return Result.failure(UnsupportedOperationException("enableAdvertising requires API 26+"))
+        }
+        val set = activeAdvertisingSet as? AdvertisingSet
+            ?: return Result.failure(IllegalStateException("No active extended advertising set"))
+        return try {
+            set.enableAdvertising(enable, 0, 0)
+            log("ADV", "Requested AdvertisingSet.enableAdvertising($enable)")
+            Result.success(Unit)
         } catch (e: SecurityException) {
             Result.failure(e)
         }
@@ -385,7 +466,61 @@ class BleExtendedAdvertiser(
             }
         }
 
+        val solicitationUuid = config.serviceSolicitationUuid?.trim().orEmpty()
+        if (solicitationUuid.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.addServiceSolicitationUuid(ParcelUuid.fromString(solicitationUuid))
+        }
+
+        if (config.includeTransportDiscoveryData && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val payload = parseHexBytes(config.transportDataHex).ifEmpty { byteArrayOf(0x01, 0x02) }
+            val block = TransportBlock(
+                config.transportOrgId.coerceIn(0, 255),
+                0,
+                payload.size,
+                payload,
+            )
+            val tdsData = TransportDiscoveryData(1, listOf(block))
+            builder.addTransportDiscoveryData(tdsData)
+        }
+
         return builder.build()
+    }
+
+    /**
+     * Decodes a [BluetoothStatusCodes] integer into a human-readable diagnostic string.
+     */
+    fun decodeBluetoothStatusCode(statusCode: Int): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return "Status=$statusCode (BluetoothStatusCodes requires API 33+)"
+        }
+        return when (statusCode) {
+            BluetoothStatusCodes.SUCCESS -> "SUCCESS"
+            BluetoothStatusCodes.ERROR_BLUETOOTH_NOT_ENABLED -> "ERROR_BLUETOOTH_NOT_ENABLED"
+            BluetoothStatusCodes.ERROR_BLUETOOTH_NOT_ALLOWED -> "ERROR_BLUETOOTH_NOT_ALLOWED"
+            BluetoothStatusCodes.ERROR_DEVICE_NOT_BONDED -> "ERROR_DEVICE_NOT_BONDED"
+            BluetoothStatusCodes.ERROR_GATT_WRITE_NOT_ALLOWED -> "ERROR_GATT_WRITE_NOT_ALLOWED"
+            BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY -> "ERROR_GATT_WRITE_REQUEST_BUSY"
+            BluetoothStatusCodes.ERROR_MISSING_BLUETOOTH_CONNECT_PERMISSION ->
+                "ERROR_MISSING_BLUETOOTH_CONNECT_PERMISSION"
+            BluetoothStatusCodes.ERROR_PROFILE_SERVICE_NOT_BOUND -> "ERROR_PROFILE_SERVICE_NOT_BOUND"
+            BluetoothStatusCodes.FEATURE_SUPPORTED -> "FEATURE_SUPPORTED"
+            BluetoothStatusCodes.FEATURE_NOT_SUPPORTED -> "FEATURE_NOT_SUPPORTED"
+            BluetoothStatusCodes.FEATURE_NOT_CONFIGURED -> "FEATURE_NOT_CONFIGURED"
+            BluetoothStatusCodes.ERROR_UNKNOWN -> "ERROR_UNKNOWN"
+            else -> "STATUS_CODE_$statusCode"
+        }
+    }
+
+    private fun parseHexBytes(hex: String): ByteArray {
+        val clean = hex.replace(" ", "").replace(":", "").trim()
+        if (clean.length < 2 || clean.length % 2 != 0) return ByteArray(0)
+        return try {
+            ByteArray(clean.length / 2) { idx ->
+                clean.substring(idx * 2, idx * 2 + 2).toInt(16).toByte()
+            }
+        } catch (_: NumberFormatException) {
+            ByteArray(0)
+        }
     }
 
     /**

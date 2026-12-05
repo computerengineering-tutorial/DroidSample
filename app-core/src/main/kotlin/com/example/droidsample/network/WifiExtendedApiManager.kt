@@ -3,19 +3,23 @@ package com.example.droidsample.network
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.wifi.BlockingOption
+import android.net.wifi.ScanResult
 import android.net.wifi.SoftApConfiguration
 import android.net.wifi.WifiAvailableChannel
 import android.net.wifi.WifiConfiguration
+import android.net.wifi.WifiEnterpriseConfig
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSuggestion
 import android.net.wifi.WifiSsid
 import android.net.wifi.WpsInfo
 import android.net.wifi.hotspot2.PasspointConfiguration
+import android.net.wifi.hotspot2.pps.Credential
 import android.net.wifi.hotspot2.pps.HomeSp
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.SparseIntArray
 import java.net.InetAddress
 import java.util.concurrent.Executor
 import java.util.function.BiConsumer
@@ -335,31 +339,55 @@ class WifiExtendedApiManager(context: Context) {
         }
     }
 
-    /** Queries [WifiManager.getAllowedChannels] (API 34+) and formats frequencies. */
+    /** Queries [WifiManager.getAllowedChannels] (API 34+) and formats frequencies and operational modes. */
     fun getAllowedChannels(
         band: Int = 1,
         mode: Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) WifiAvailableChannel.OP_MODE_STA else 1
     ): List<String> = safeCall(emptyList()) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            wifiManager?.getAllowedChannels(band, mode)?.map {
-                "${it.frequencyMhz} MHz (width=${it.channelWidth})"
+            wifiManager?.getAllowedChannels(band, mode)?.map { ch ->
+                val ieeeCh = ScanResult.convertFrequencyMhzToChannelIfSupported(ch.frequencyMhz)
+                "${ch.frequencyMhz} MHz (ch=$ieeeCh, width=${ch.channelWidth}, modes=0x${ch.operationalModes.toString(16)})"
             } ?: emptyList()
         } else {
             emptyList()
         }
     }
 
-    /** Queries [WifiManager.getUsableChannels] (API 31+) and formats frequencies. */
+    /** Queries [WifiManager.getUsableChannels] (API 31+) and formats frequencies and operational modes. */
     fun getUsableChannels(
         band: Int = 1,
         mode: Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) WifiAvailableChannel.OP_MODE_STA else 1
     ): List<String> = safeCall(emptyList()) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            wifiManager?.getUsableChannels(band, mode)?.map {
-                "${it.frequencyMhz} MHz (width=${it.channelWidth})"
+            wifiManager?.getUsableChannels(band, mode)?.map { ch ->
+                val ieeeCh = ScanResult.convertFrequencyMhzToChannelIfSupported(ch.frequencyMhz)
+                "${ch.frequencyMhz} MHz (ch=$ieeeCh, width=${ch.channelWidth}, modes=0x${ch.operationalModes.toString(16)})"
             } ?: emptyList()
         } else {
             emptyList()
+        }
+    }
+
+    /**
+     * Converts a Wi-Fi frequency (MHz) to its IEEE channel number and back via
+     * [ScanResult.convertFrequencyMhzToChannelIfSupported] and
+     * [ScanResult.convertChannelToFrequencyMhzIfSupported] (API 31+).
+     */
+    fun convertFrequencyAndChannel(
+        frequencyMhz: Int = 5180,
+        band: Int = ScanResult.WIFI_BAND_5_GHZ
+    ): String = safeCall("Conversion unsupported") {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val channel = ScanResult.convertFrequencyMhzToChannelIfSupported(frequencyMhz)
+            val roundTripFreq = if (channel != ScanResult.UNSPECIFIED) {
+                ScanResult.convertChannelToFrequencyMhzIfSupported(channel, band)
+            } else {
+                ScanResult.UNSPECIFIED
+            }
+            "freq=${frequencyMhz}MHz -> ch=$channel -> roundTrip=${roundTripFreq}MHz (band=$band)"
+        } else {
+            "ScanResult channel conversion requires API 31+"
         }
     }
 
@@ -962,6 +990,57 @@ class WifiExtendedApiManager(context: Context) {
         }
     }
 
+    /**
+     * Builds and suggests an enterprise [WifiNetworkSuggestion] configured with [WifiEnterpriseConfig],
+     * metered/untrusted flags, hidden SSID, priority, and autojoin settings (API 29+ / 30+ / 31+).
+     */
+    fun addEnterpriseNetworkSuggestion(
+        ssid: String,
+        identity: String = "user@example.com",
+        domainSuffixMatch: String = "example.com",
+        isMetered: Boolean = false,
+        isUntrusted: Boolean = false,
+        isHiddenSsid: Boolean = false
+    ): String = safeCall("Enterprise suggestion failed") {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return@safeCall "WifiNetworkSuggestion requires API 29+"
+        }
+        val enterpriseConfig = WifiEnterpriseConfig().apply {
+            eapMethod = WifiEnterpriseConfig.Eap.PEAP
+            phase2Method = WifiEnterpriseConfig.Phase2.MSCHAPV2
+            this.identity = identity
+            anonymousIdentity = "anonymous@$domainSuffixMatch"
+            password = "sample-password"
+            this.domainSuffixMatch = domainSuffixMatch
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                minimumTlsVersion = WifiEnterpriseConfig.TLS_V1_2
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                enableTrustOnFirstUse(true)
+            }
+        }
+
+        val builder = WifiNetworkSuggestion.Builder()
+            .setSsid(ssid)
+            .setIsMetered(isMetered)
+            .setIsHiddenSsid(isHiddenSsid)
+            .setPriority(5)
+            .setWpa2EnterpriseConfig(enterpriseConfig)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            builder.setUntrusted(isUntrusted)
+                .setIsInitialAutojoinEnabled(true)
+                .setMacRandomizationSetting(WifiNetworkSuggestion.RANDOMIZATION_PERSISTENT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setWpa3EnterpriseStandardModeConfig(enterpriseConfig)
+        }
+
+        val suggestion = builder.build()
+        val status = wifiManager?.addNetworkSuggestions(listOf(suggestion)) ?: -1
+        "status=$status, ssid=${suggestion.ssid}, metered=${suggestion.isMetered}, priority=${suggestion.priority}"
+    }
+
     /** Removes [WifiNetworkSuggestion] entries via [WifiManager.removeNetworkSuggestions] (API 29+ / 33+). */
     fun removeNetworkSuggestions(ssid: String? = null, action: Int? = null): Int = safeCall(-1) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -1045,17 +1124,64 @@ class WifiExtendedApiManager(context: Context) {
     /** Adds or updates a Passpoint profile via [WifiManager.addOrUpdatePasspointConfiguration] (API 26+). */
     fun addOrUpdatePasspointConfiguration(fqdn: String, friendlyName: String): Boolean = safeCall(false) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val homeSp = HomeSp().apply {
-                this.fqdn = fqdn
-                this.friendlyName = friendlyName
-            }
-            val config = PasspointConfiguration().apply {
-                this.homeSp = homeSp
-            }
+            val config = buildRichPasspointConfiguration(fqdn, friendlyName, fqdn)
             wifiManager?.addOrUpdatePasspointConfiguration(config)
             true
         } else {
             false
+        }
+    }
+
+    /**
+     * Builds a rich [PasspointConfiguration] with [HomeSp] OIs/partners and [Credential] realm,
+     * attaches it to a [WifiNetworkSuggestion] (API 30+), and returns an inspection summary.
+     */
+    fun suggestPasspointNetwork(
+        fqdn: String,
+        friendlyName: String = "DroidSample Passpoint",
+        realm: String = fqdn
+    ): String = safeCall("Passpoint suggestion unsupported") {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return@safeCall "Passpoint suggestion requires API 30+"
+        }
+        val config = buildRichPasspointConfiguration(fqdn, friendlyName, realm)
+        val suggestion = WifiNetworkSuggestion.Builder()
+            .setPasspointConfig(config)
+            .setIsMetered(false)
+            .setPriority(3)
+            .build()
+        val status = wifiManager?.addNetworkSuggestions(listOf(suggestion)) ?: -1
+        "Passpoint status=$status, fqdn=${config.homeSp?.fqdn}, ois=${config.homeSp?.roamingConsortiumOis?.size ?: 0}, osu=${config.isOsuProvisioned}"
+    }
+
+    private fun buildRichPasspointConfiguration(
+        fqdn: String,
+        friendlyName: String,
+        realm: String
+    ): PasspointConfiguration {
+        val homeSp = HomeSp().apply {
+            this.fqdn = fqdn
+            this.friendlyName = friendlyName
+            roamingConsortiumOis = longArrayOf(0x506F9AL)
+            matchAllOis = longArrayOf(0x00506FL)
+            matchAnyOis = longArrayOf(0x001BC5L)
+            otherHomePartnersList = listOf("partner.$fqdn")
+        }
+        val credential = Credential().apply {
+            this.realm = realm
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                minimumTlsVersion = WifiEnterpriseConfig.TLS_V1_2
+            }
+        }
+        return PasspointConfiguration().apply {
+            this.homeSp = homeSp
+            this.credential = credential
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setDecoratedIdentityPrefix("droidsample!")
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                setSubscriptionExpirationTimeInMillis(System.currentTimeMillis() + 86_400_000L * 30L)
+            }
         }
     }
 
@@ -1148,6 +1274,37 @@ class WifiExtendedApiManager(context: Context) {
         } else {
             false
         }
+    }
+
+    /**
+     * Builds a dual-band [SoftApConfiguration] with explicit channel preferences via
+     * [SoftApConfiguration.Builder.setChannels] (API 33+), inspects its properties, and validates it.
+     */
+    fun buildAndInspectSoftApConfiguration(
+        band24Channel: Int = 6,
+        band5Channel: Int = 36
+    ): String = safeCall("SoftAp inspection unsupported") {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return@safeCall "SoftApConfiguration.Builder.setChannels requires API 33+"
+        }
+        val channels = SparseIntArray().apply {
+            put(SoftApConfiguration.BAND_2GHZ, band24Channel)
+            put(SoftApConfiguration.BAND_5GHZ, band5Channel)
+        }
+        val config = SoftApConfiguration.Builder()
+            .setChannels(channels)
+            .build()
+        val valid = wifiManager?.validateSoftApConfiguration(config) == true
+        val secLabel = when (config.securityType) {
+            SoftApConfiguration.SECURITY_TYPE_OPEN -> "OPEN"
+            SoftApConfiguration.SECURITY_TYPE_WPA2_PSK -> "WPA2_PSK"
+            SoftApConfiguration.SECURITY_TYPE_WPA3_SAE_TRANSITION -> "WPA3_SAE_TRANSITION"
+            SoftApConfiguration.SECURITY_TYPE_WPA3_SAE -> "WPA3_SAE"
+            SoftApConfiguration.SECURITY_TYPE_WPA3_OWE_TRANSITION -> "WPA3_OWE_TRANSITION"
+            SoftApConfiguration.SECURITY_TYPE_WPA3_OWE -> "WPA3_OWE"
+            else -> "SEC(${config.securityType})"
+        }
+        "valid=$valid, sec=$secLabel, channels=${config.channels.size()}, hidden=${config.isHiddenSsid}, bssid=${config.bssid ?: "auto"}"
     }
 
     /** Releases any held locks or hotspot reservations. */

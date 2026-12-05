@@ -205,6 +205,13 @@ fun UsbDevicesView(
                                 endpointAddress,
                                 byteArrayOf(0x00, 0x01, 0x02, 0x03)
                             )
+                        },
+                        onTestUsbRequest = { endpointAddress ->
+                            usbManager.performUsbRequest(
+                                deviceItem.rawDevice,
+                                endpointAddress,
+                                byteArrayOf(0x00, 0x01, 0x02, 0x03)
+                            )
                         }
                     )
                 }
@@ -368,7 +375,8 @@ fun UsbAccessoryCard(
 fun UsbDeviceCard(
     deviceItem: UsbDeviceItem,
     onRequestPermission: () -> Unit,
-    onTestTransfer: (Int) -> Unit
+    onTestTransfer: (Int) -> Unit,
+    onTestUsbRequest: (Int) -> Unit = {}
 ) {
     var isExpanded by remember { mutableStateOf(false) }
 
@@ -446,6 +454,18 @@ fun UsbDeviceCard(
                 )
             }
 
+            if (deviceItem.configurations.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                deviceItem.configurations.forEach { cfg ->
+                    Text(
+                        text = "Config #${cfg.id} (${cfg.name ?: "Default"}): ${cfg.maxPowerMa}mA, " +
+                            "selfPowered=${cfg.isSelfPowered}, remoteWakeup=${cfg.isRemoteWakeup}, ifaces=${cfg.interfaceCount}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
 
             // Toggle Expand Interfaces
@@ -479,7 +499,8 @@ fun UsbDeviceCard(
                         UsbInterfaceCard(
                             iface = iface,
                             hasPermission = deviceItem.hasPermission,
-                            onTestTransfer = onTestTransfer
+                            onTestTransfer = onTestTransfer,
+                            onTestUsbRequest = onTestUsbRequest
                         )
                     }
                 }
@@ -493,7 +514,8 @@ fun UsbDeviceCard(
 fun UsbInterfaceCard(
     iface: UsbInterfaceSpec,
     hasPermission: Boolean,
-    onTestTransfer: (Int) -> Unit
+    onTestTransfer: (Int) -> Unit,
+    onTestUsbRequest: (Int) -> Unit = {}
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -522,7 +544,8 @@ fun UsbInterfaceCard(
                 UsbEndpointItem(
                     endpoint = ep,
                     hasPermission = hasPermission,
-                    onTestTransfer = { onTestTransfer(ep.address) }
+                    onTestTransfer = { onTestTransfer(ep.address) },
+                    onTestUsbRequest = { onTestUsbRequest(ep.address) }
                 )
             }
         }
@@ -534,7 +557,8 @@ fun UsbInterfaceCard(
 fun UsbEndpointItem(
     endpoint: UsbEndpointSpec,
     hasPermission: Boolean,
-    onTestTransfer: () -> Unit
+    onTestTransfer: () -> Unit,
+    onTestUsbRequest: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -579,13 +603,21 @@ fun UsbEndpointItem(
         }
 
         if (endpoint.kind == UsbEndpointKind.BULK && hasPermission) {
-            FilledTonalButton(
-                onClick = onTestTransfer,
-                contentPadding = ButtonDefaults.ButtonWithIconContentPadding
-            ) {
-                Icon(imageVector = Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(12.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Test", fontSize = 11.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilledTonalButton(
+                    onClick = onTestTransfer,
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding
+                ) {
+                    Icon(imageVector = Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(12.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Bulk", fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = onTestUsbRequest,
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding
+                ) {
+                    Text("UsbReq", fontSize = 11.sp)
+                }
             }
         }
     }

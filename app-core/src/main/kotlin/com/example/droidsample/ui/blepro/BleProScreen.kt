@@ -55,6 +55,7 @@ import com.example.droidsample.blepro.BleExtendedAdvertiser
 import com.example.droidsample.blepro.BleGattClientEngine
 import com.example.droidsample.blepro.BleGattLogEntry
 import com.example.droidsample.blepro.BleGattServerEngine
+import com.example.droidsample.blepro.BleProfileCodecInspector
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -67,6 +68,7 @@ private enum class BleProTab(val title: String) {
     CLIENT("GATT Client"),
     SERVER("GATT Server"),
     ADVERTISER("BLE 5.0 Advertiser"),
+    PROFILES("Profiles & Codecs"),
 }
 
 /**
@@ -87,12 +89,14 @@ fun BleProScreen(
     val clientEngine = remember(appContext) { BleGattClientEngine(appContext) }
     val serverEngine = remember(appContext) { BleGattServerEngine(appContext) }
     val advertiser = remember(appContext) { BleExtendedAdvertiser(appContext) }
+    val profileInspector = remember(appContext) { BleProfileCodecInspector(appContext) }
 
-    DisposableEffect(clientEngine, serverEngine, advertiser) {
+    DisposableEffect(clientEngine, serverEngine, advertiser, profileInspector) {
         onDispose {
             clientEngine.close()
             serverEngine.stopServer()
             advertiser.stopAdvertising()
+            profileInspector.releaseProxies()
         }
     }
 
@@ -199,6 +203,12 @@ fun BleProScreen(
 
                 BleProTab.ADVERTISER -> BleExtendedAdvertiserTab(
                     advertiser = advertiser,
+                    onFeedback = showMessage,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                BleProTab.PROFILES -> BleAudioProfileTab(
+                    inspector = profileInspector,
                     onFeedback = showMessage,
                     modifier = Modifier.fillMaxSize(),
                 )

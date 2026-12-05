@@ -1,5 +1,6 @@
 package com.example.droidsample.ui.telephonypro
 
+import android.content.Intent
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.telephonypro.DownloadableSubscriptionPreview
 import com.example.droidsample.telephonypro.EuiccProfileManager
 import com.example.droidsample.telephonypro.EuiccStatusSnapshot
 
@@ -70,10 +72,14 @@ private fun EuiccManagerApi28Content(
     manager: EuiccProfileManager,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val status by manager.status.collectAsState()
     var featureEnabled by remember { mutableStateOf(manager.isEuiccEnabled()) }
     var cardIdInput by rememberSaveable { mutableStateOf("") }
     var scopedSnapshot by remember { mutableStateOf<EuiccStatusSnapshot?>(null) }
+    var activationCodeInput by rememberSaveable { mutableStateOf("LPA:1\$smdp.example.com\$MATCHING-ID") }
+    var activationPreview by remember { mutableStateOf<DownloadableSubscriptionPreview?>(null) }
+    var intentLaunchNotice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         if (status == null) {
@@ -219,6 +225,92 @@ private fun EuiccManagerApi28Content(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        }
+
+        item {
+            SectionCard(
+                title = "DownloadableSubscription Inspector",
+                subtitle = "DownloadableSubscription.forActivationCode(lpa) (API 28+)"
+            ) {
+                OutlinedTextField(
+                    value = activationCodeInput,
+                    onValueChange = { activationCodeInput = it },
+                    label = { Text("LPA Activation Code") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        activationPreview = manager.inspectActivationCode(activationCodeInput)
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Build & Inspect DownloadableSubscription")
+                }
+                activationPreview?.let { preview ->
+                    if (preview.errorMessage != null) {
+                        ErrorBanner(preview.errorMessage)
+                    } else {
+                        BooleanFlagChip("Valid Subscription", preview.isValid)
+                        KeyValueRow(
+                            label = "Encoded Activation Code",
+                            value = preview.encodedActivationCode ?: "N/A",
+                            monospace = true
+                        )
+                        KeyValueRow(
+                            label = "Confirmation Code",
+                            value = preview.confirmationCode ?: "None",
+                            monospace = true
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            SectionCard(
+                title = "System eSIM Management Intents",
+                subtitle = "ACTION_MANAGE_EMBEDDED_SUBSCRIPTIONS & ACTION_START_EUICC_ACTIVATION"
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val intent = manager.createManageEmbeddedSubscriptionsIntent()
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            intentLaunchNotice = try {
+                                context.startActivity(intent)
+                                "Launched ACTION_MANAGE_EMBEDDED_SUBSCRIPTIONS."
+                            } catch (t: Throwable) {
+                                "No system eSIM manager activity handled ACTION_MANAGE_EMBEDDED_SUBSCRIPTIONS: ${t.message}"
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Manage eSIMs")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val intent = manager.createStartEuiccActivationIntent(useQrScanner = true)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            intentLaunchNotice = try {
+                                context.startActivity(intent)
+                                "Launched eUICC activation flow."
+                            } catch (t: Throwable) {
+                                "No system eSIM activation activity available: ${t.message}"
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Start Activation")
+                    }
+                }
+                intentLaunchNotice?.let { notice ->
+                    InfoBanner(notice)
                 }
             }
         }

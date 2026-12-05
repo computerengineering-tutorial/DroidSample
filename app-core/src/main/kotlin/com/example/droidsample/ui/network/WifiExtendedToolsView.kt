@@ -124,6 +124,9 @@ fun WifiExtendedToolsView(
                 manager.getChannelData { data ->
                     lastStatus = "Channel data entries: ${data.size}"
                 }
+            },
+            onConvertChannel = {
+                lastStatus = manager.convertFrequencyAndChannel()
             }
         )
 
@@ -379,6 +382,9 @@ fun WifiExtendedToolsView(
                         lastStatus = "addNetworkSuggestions=${manager.addNetworkSuggestions(ssidInput)}"
                     }) { Text("Add Sugg") }
                     OutlinedButton(onClick = {
+                        lastStatus = manager.addEnterpriseNetworkSuggestion(ssidInput)
+                    }) { Text("Add Enterprise Sugg") }
+                    OutlinedButton(onClick = {
                         lastStatus = "removeNetworkSuggestions=${manager.removeNetworkSuggestions(ssidInput)}"
                     }) { Text("Rm Sugg") }
                     OutlinedButton(onClick = {
@@ -425,6 +431,9 @@ fun WifiExtendedToolsView(
                         lastStatus = "addOrUpdatePasspoint=$ok"
                     }) { Text("Add Passpoint") }
                     OutlinedButton(onClick = {
+                        lastStatus = manager.suggestPasspointNetwork(fqdnInput)
+                    }) { Text("Suggest Passpoint") }
+                    OutlinedButton(onClick = {
                         lastStatus = "removePasspoint=${manager.removePasspointConfiguration(fqdnInput)}"
                     }) { Text("Rm Passpoint") }
                     OutlinedButton(onClick = {
@@ -439,6 +448,9 @@ fun WifiExtendedToolsView(
                     OutlinedButton(onClick = {
                         lastStatus = "validateSoftApConfiguration=${manager.validateSoftApConfiguration()}"
                     }) { Text("Validate SoftAP") }
+                    OutlinedButton(onClick = {
+                        lastStatus = manager.buildAndInspectSoftApConfiguration()
+                    }) { Text("Inspect SoftAP") }
                 }
             }
         }
@@ -451,7 +463,8 @@ private fun ExtendedCapabilitiesCard(
     caps: WifiExtendedCapabilities,
     onQueryAllowed: () -> Unit,
     onQueryUsable: () -> Unit,
-    onQueryChannelData: () -> Unit
+    onQueryChannelData: () -> Unit,
+    onConvertChannel: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -510,6 +523,7 @@ private fun ExtendedCapabilitiesCard(
                 OutlinedButton(onClick = onQueryAllowed) { Text("Allowed Channels") }
                 OutlinedButton(onClick = onQueryUsable) { Text("Usable Channels") }
                 OutlinedButton(onClick = onQueryChannelData) { Text("Channel Data") }
+                OutlinedButton(onClick = onConvertChannel) { Text("Freq ↔ Channel") }
             }
         }
     }

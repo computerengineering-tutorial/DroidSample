@@ -30,12 +30,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.localnet.WifiAwareDiscoveredService
+import com.example.droidsample.localnet.WifiAwareInstantBand
 import com.example.droidsample.localnet.WifiAwareMessage
 import com.example.droidsample.localnet.WifiAwareNanManager
 import com.example.droidsample.localnet.WifiAwareSessionState
@@ -101,6 +104,10 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
     val isAvailable by manager.isAvailable.collectAsState()
     val sessionState by manager.sessionState.collectAsState()
     val discoveredServices by manager.discoveredServices.collectAsState()
+    val characteristicsSummary by manager.characteristicsSummary.collectAsState()
+    val availableResources by manager.availableResources.collectAsState()
+    val pairedDevices by manager.pairedDevices.collectAsState()
+    val nanEvents by manager.nanEvents.collectAsState()
     val nanMessages = remember { mutableStateListOf<WifiAwareMessage>() }
 
     LaunchedEffect(manager) {
@@ -123,6 +130,8 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
 
     var serviceNameInput by remember { mutableStateOf("droidsample_nan") }
     var serviceInfoInput by remember { mutableStateOf("hello-nan") }
+    var instantBand by remember { mutableStateOf(WifiAwareInstantBand.UNSPECIFIED) }
+    var enablePairing by remember { mutableStateOf(false) }
     var selectedPeerIdInput by remember { mutableStateOf("") }
     var messageTextInput by remember { mutableStateOf("") }
     var dataPathPassphrase by remember { mutableStateOf("") }
@@ -215,6 +224,36 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Text(
+                        text = "Instant Comm Band (API 33+)",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        WifiAwareInstantBand.entries.forEach { band ->
+                            FilterChip(
+                                selected = instantBand == band,
+                                onClick = { instantBand = band },
+                                label = { Text(band.name.removePrefix("BAND_")) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Enable NAN Pairing Config (API 34+)",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Switch(
+                            checked = enablePairing,
+                            onCheckedChange = { enablePairing = it }
+                        )
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -241,7 +280,12 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
                                 val name = serviceNameInput.trim()
                                 val info = serviceInfoInput.trim().takeIf { it.isNotEmpty() }?.encodeToByteArray()
                                 scope.launch {
-                                    val res = manager.publishService(name, info)
+                                    val res = manager.publishService(
+                                        serviceName = name,
+                                        serviceSpecificInfo = info,
+                                        instantCommBand = instantBand,
+                                        enablePairing = enablePairing
+                                    )
                                     actionFeedback = res.fold(
                                         onSuccess = { "Publishing '$name'" },
                                         onFailure = { it.message ?: "Publish failed" }
@@ -259,7 +303,11 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
                             onClick = {
                                 val name = serviceNameInput.trim()
                                 scope.launch {
-                                    val res = manager.subscribeService(name)
+                                    val res = manager.subscribeService(
+                                        serviceName = name,
+                                        instantCommBand = instantBand,
+                                        enablePairing = enablePairing
+                                    )
                                     actionFeedback = res.fold(
                                         onSuccess = { "Subscribed to '$name'" },
                                         onFailure = { it.message ?: "Subscribe failed" }
@@ -431,6 +479,83 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
                         Text(text = msg.payloadText, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
+            }
+        }
+
+        item {
+            SectionHeader("Capabilities, Resources & Pairing (API 28–35)")
+            Spacer(modifier = Modifier.height(6.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                val res = manager.refreshCapabilitiesAndResources()
+                                actionFeedback = res.fold(
+                                    onSuccess = { "Refreshed NAN characteristics & resources" },
+                                    onFailure = { it.message ?: "Refresh failed" }
+                                )
+                            },
+                            enabled = isSupported
+                        ) {
+                            Text("Inspect Characteristics & Resources")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    val res = manager.refreshPairedDevices()
+                                    actionFeedback = res.fold(
+                                        onSuccess = { list -> "Found ${list.size} paired NAN device(s)" },
+                                        onFailure = { it.message ?: "Paired devices query failed" }
+                                    )
+                                }
+                            },
+                            enabled = isSupported
+                        ) {
+                            Text("Paired Devices (API 34+)")
+                        }
+                    }
+
+                    characteristicsSummary?.let { c ->
+                        KeyValueRow("Max Service Name / SSI", "${c.maxServiceNameLength} / ${c.maxServiceSpecificInfoLength} B")
+                        KeyValueRow("Max Match Filter", "${c.maxMatchFilterLength} B")
+                        KeyValueRow("Sessions (Pub / Sub)", "${c.supportedPublishSessions} / ${c.supportedSubscribeSessions}")
+                        KeyValueRow("Data Interfaces / Paths", "${c.supportedDataInterfaces} / ${c.supportedDataPaths}")
+                        KeyValueRow("Cipher Suites", "0x${c.supportedCipherSuites.toString(16)}")
+                        KeyValueRow("Pairing / Instant / Susp", "${c.isPairingSupported} / ${c.isInstantCommunicationModeSupported} / ${c.isSuspensionSupported}")
+                    }
+
+                    availableResources?.let { r ->
+                        KeyValueRow("Available Data Paths", r.availableDataPaths.toString())
+                        KeyValueRow("Available Pub / Sub", "${r.availablePublishSessions} / ${r.availableSubscribeSessions}")
+                    }
+
+                    if (pairedDevices.isNotEmpty()) {
+                        KeyValueRow("Paired Aliases", pairedDevices.joinToString(", "))
+                    }
+                }
+            }
+        }
+
+        if (nanEvents.isNotEmpty()) {
+            item {
+                SectionHeader("NAN Pairing & Lifecycle Events (${nanEvents.size})")
+            }
+            items(nanEvents) { event ->
+                Text(
+                    text = "• $event",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

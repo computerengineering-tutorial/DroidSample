@@ -2,10 +2,12 @@
 
 package com.example.droidsample.telephony
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.OutcomeReceiver
@@ -14,13 +16,28 @@ import android.os.PersistableBundle
 import android.telecom.PhoneAccountHandle
 import android.telephony.AccessNetworkConstants
 import android.telephony.AvailableNetworkInfo
+import android.telephony.BarringInfo
 import android.telephony.CellInfo
+import android.telephony.CellInfoNr
 import android.telephony.CellLocation
+import android.telephony.CellSignalStrengthNr
 import android.telephony.SignalStrengthUpdateRequest
 import android.telephony.SignalThresholdInfo
+import android.telephony.SubscriptionInfo
+import android.telephony.SubscriptionManager
+import android.telephony.SubscriptionPlan
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
 import android.telephony.VisualVoicemailSmsFilterSettings
+import android.telephony.data.ApnSetting
+import android.telephony.data.NetworkSliceInfo
 import android.telephony.data.NetworkSlicingConfig
+import android.telephony.data.RouteSelectionDescriptor
+import android.telephony.data.TrafficDescriptor
+import android.telephony.data.UrspRule
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import java.io.ByteArrayInputStream
 import java.util.function.Consumer
 
@@ -560,7 +577,7 @@ class TelephonyExtendedApiManager(private val context: Context) {
                 context.mainExecutor,
                 object : OutcomeReceiver<NetworkSlicingConfig, TelephonyManager.NetworkSlicingException> {
                     override fun onResult(result: NetworkSlicingConfig) {
-                        onResult("Slices: ${result.sliceInfo.size}, URSP rules: ${result.urspRules.size}")
+                        onResult(formatNetworkSlicingConfig(result))
                     }
 
                     override fun onError(error: TelephonyManager.NetworkSlicingException) {
@@ -979,6 +996,308 @@ class TelephonyExtendedApiManager(private val context: Context) {
             onResult("Blocked: ${t.javaClass.simpleName}: ${t.message}")
         }
     }
+
+    /**
+     * Formats a [NetworkSlicingConfig] including [NetworkSliceInfo], [UrspRule],
+     * [TrafficDescriptor], and [RouteSelectionDescriptor] details (API 31+).
+     */
+    @RequiresApi(Build.VERSION_CODES.S)
+    fun formatNetworkSlicingConfig(config: NetworkSlicingConfig): String {
+        val slicesSummary = config.sliceInfo.joinToString("; ") { slice: NetworkSliceInfo ->
+            "SST=${slice.sliceServiceType}, SD=${slice.sliceDifferentiator}, status=${slice.status}, hplmnSST=${slice.mappedHplmnSliceServiceType}"
+        }.ifEmpty { "none" }
+        val urspSummary = config.urspRules.joinToString("; ") { rule: UrspRule ->
+            val tds = rule.trafficDescriptors.joinToString(",") { td: TrafficDescriptor ->
+                "DNN=${td.dataNetworkName ?: "-"}, appId=${td.osAppId?.size ?: 0}B"
+            }
+            val rsds = rule.routeSelectionDescriptor.joinToString(",") { rsd: RouteSelectionDescriptor ->
+                "prec=${rsd.precedence}, sess=${rsd.sessionType}, ssc=${rsd.sscMode}, dnns=${rsd.dataNetworkName.size}, slices=${rsd.sliceInfo.size}"
+            }
+            "rule(prec=${rule.precedence}, TDs=[$tds], RSDs=[$rsds])"
+        }.ifEmpty { "none" }
+        return "Slices(${config.sliceInfo.size}): [$slicesSummary] | URSP(${config.urspRules.size}): [$urspSummary]"
+    }
+
+    /**
+     * Builds and inspects a sample [ApnSetting] using [ApnSetting.Builder] (API 28+).
+     */
+    fun buildAndInspectApnSetting(
+        apnName: String = "internet.example.net",
+        entryName: String = "DroidSample APN"
+    ): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return "ApnSetting.Builder requires API 28+"
+        }
+        return buildAndInspectApnSettingApi28(apnName, entryName)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun buildAndInspectApnSettingApi28(apnName: String, entryName: String): String {
+        return try {
+            val apn = ApnSetting.Builder()
+                .setApnName(apnName.ifBlank { "internet" })
+                .setEntryName(entryName.ifBlank { "Sample" })
+                .setApnTypeBitmask(ApnSetting.TYPE_DEFAULT or ApnSetting.TYPE_SUPL)
+                .setProtocol(ApnSetting.PROTOCOL_IPV4V6)
+                .setRoamingProtocol(ApnSetting.PROTOCOL_IPV4V6)
+                .setAuthType(ApnSetting.AUTH_TYPE_NONE)
+                .setCarrierEnabled(true)
+                .build()
+            "ApnSetting(entry=${apn.entryName}, apn=${apn.apnName}, types=${apn.apnTypeBitmask}, " +
+                "proto=${apn.protocol}, enabled=${apn.isEnabled})"
+        } catch (t: Throwable) {
+            "ApnSetting error: ${t.javaClass.simpleName}: ${t.message}"
+        }
+    }
+
+    /**
+     * Builds and inspects a [SignalThresholdInfo] via [SignalThresholdInfo.Builder] (API 31+).
+     */
+    fun inspectSignalThresholdBuilder(
+        thresholds: IntArray = intArrayOf(-115, -105, -95, -85),
+        hysteresisDb: Int = 2
+    ): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return "SignalThresholdInfo.Builder requires API 31+"
+        }
+        return inspectSignalThresholdBuilderApi31(thresholds, hysteresisDb)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun inspectSignalThresholdBuilderApi31(
+        thresholds: IntArray,
+        hysteresisDb: Int
+    ): String {
+        return try {
+            val info = SignalThresholdInfo.Builder()
+                .setRadioAccessNetworkType(AccessNetworkConstants.AccessNetworkType.NGRAN)
+                .setSignalMeasurementType(SignalThresholdInfo.SIGNAL_MEASUREMENT_TYPE_SSRSRP)
+                .setThresholds(thresholds)
+                .setHysteresisDb(hysteresisDb)
+                .build()
+            val minAllowed = SignalThresholdInfo.getMinimumNumberOfThresholdsAllowed()
+            val maxAllowed = SignalThresholdInfo.getMaximumNumberOfThresholdsAllowed()
+            "SignalThresholdInfo(ran=${info.radioAccessNetworkType}, type=${info.signalMeasurementType}, " +
+                "thresholds=${info.thresholds.joinToString(",")}, hyst=${info.hysteresisDb}dB, " +
+                "allowedRange=$minAllowed..$maxAllowed)"
+        } catch (t: Throwable) {
+            "SignalThresholdInfo error: ${t.javaClass.simpleName}: ${t.message}"
+        }
+    }
+
+    /**
+     * Inspects [SubscriptionPlan] entries, [SubscriptionManager.canManageSubscription], and
+     * [SubscriptionManager.createSubscriptionGroup] capabilities (API 28+/29+).
+     */
+    @SuppressLint("MissingPermission")
+    fun inspectSubscriptionPlansAndGrouping(subId: Int): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return "SubscriptionPlan & canManageSubscription require API 28+"
+        }
+        val sm = context.getSystemService(SubscriptionManager::class.java)
+            ?: return "SubscriptionManager unavailable"
+        return inspectSubscriptionPlansApi28(sm, subId)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    @SuppressLint("MissingPermission")
+    private fun inspectSubscriptionPlansApi28(sm: SubscriptionManager, subId: Int): String {
+        val plansSummary = try {
+            val plans: List<SubscriptionPlan> = sm.getSubscriptionPlans(subId)
+            if (plans.isEmpty()) {
+                "Plans(0)"
+            } else {
+                "Plans(${plans.size}): " + plans.joinToString("; ") { plan ->
+                    "${plan.title ?: "Plan"}(limit=${plan.dataLimitBytes}, usage=${plan.dataUsageBytes}, status=${plan.subscriptionStatus})"
+                }
+            }
+        } catch (t: Throwable) {
+            "Plans blocked (${t.javaClass.simpleName})"
+        }
+
+        val manageSummary = try {
+            val info: SubscriptionInfo? = sm.getActiveSubscriptionInfo(subId)
+            if (info != null) {
+                "canManageSub=${sm.canManageSubscription(info)}"
+            } else {
+                "canManageSub=N/A (no active sub)"
+            }
+        } catch (t: Throwable) {
+            "canManageSub blocked (${t.javaClass.simpleName})"
+        }
+
+        return "$plansSummary | $manageSummary"
+    }
+
+    /**
+     * Attempts [SubscriptionManager.createSubscriptionGroup] for [subIds] (API 29+, carrier/privileged).
+     */
+    @SuppressLint("MissingPermission")
+    fun tryCreateSubscriptionGroup(subIds: List<Int>): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return "createSubscriptionGroup requires API 29+"
+        }
+        val sm = context.getSystemService(SubscriptionManager::class.java)
+            ?: return "SubscriptionManager unavailable"
+        return try {
+            val groupUuid = sm.createSubscriptionGroup(subIds)
+            "Created subscription group UUID: $groupUuid"
+        } catch (se: SecurityException) {
+            "Permission/Carrier privilege required: ${se.message}"
+        } catch (t: Throwable) {
+            "createSubscriptionGroup failed: ${t.javaClass.simpleName}: ${t.message}"
+        }
+    }
+
+    /**
+     * Inspects 5G NR [CellSignalStrengthNr] CSI/CQI metrics from [TelephonyManager.getAllCellInfo] (API 29+/31+).
+     */
+    @SuppressLint("MissingPermission")
+    fun inspectNrCsiCqi(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return "CellSignalStrengthNr requires API 29+"
+        }
+        val tm = telephonyManager ?: return "TelephonyManager unavailable"
+        if (!hasLocationPermission()) {
+            return "ACCESS_FINE_LOCATION required to read getAllCellInfo()"
+        }
+        return inspectNrCsiCqiApi29(tm)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    @SuppressLint("MissingPermission")
+    private fun inspectNrCsiCqiApi29(tm: TelephonyManager): String {
+        val cells: List<CellInfo> = try {
+            tm.allCellInfo ?: emptyList()
+        } catch (t: Throwable) {
+            return "getAllCellInfo failed: ${t.javaClass.simpleName}: ${t.message}"
+        }
+        val nrCells = cells.filterIsInstance<CellInfoNr>()
+        if (nrCells.isEmpty()) {
+            return "No CellInfoNr cells currently reported (total cells=${cells.size})"
+        }
+        return nrCells.joinToString(" | ") { cell ->
+            val ss = cell.cellSignalStrength as? CellSignalStrengthNr
+            if (ss == null) {
+                "NR(signal=unavailable)"
+            } else {
+                val cqiPart = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    ", cqiTable=${ss.csiCqiTableIndex}, cqiReport=${ss.csiCqiReport}"
+                } else {
+                    ""
+                }
+                "NR(ssRsrp=${ss.ssRsrp}, ssRsrq=${ss.ssRsrq}, ssSinr=${ss.ssSinr}, " +
+                    "csiRsrp=${ss.csiRsrp}, csiRsrq=${ss.csiRsrq}, csiSinr=${ss.csiSinr}$cqiPart)"
+            }
+        }
+    }
+
+    /**
+     * Registers a one-shot [TelephonyCallback.BarringInfoListener] to inspect [BarringInfo] (API 31+).
+     */
+    @SuppressLint("MissingPermission")
+    fun inspectBarringInfoOnce(onResult: (String) -> Unit) {
+        val tm = telephonyManager
+        if (tm == null) {
+            onResult("TelephonyManager unavailable")
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            onResult("BarringInfoListener requires API 31+")
+            return
+        }
+        inspectBarringInfoApi31(tm, onResult)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    @SuppressLint("MissingPermission")
+    private fun inspectBarringInfoApi31(tm: TelephonyManager, onResult: (String) -> Unit) {
+        lateinit var callback: TelephonyCallback
+        callback = object : TelephonyCallback(), TelephonyCallback.BarringInfoListener {
+            override fun onBarringInfoChanged(barringInfo: BarringInfo) {
+                try {
+                    tm.unregisterTelephonyCallback(callback)
+                } catch (_: Throwable) {
+                }
+                val services = listOf(
+                    "CS_VOICE" to BarringInfo.BARRING_SERVICE_TYPE_CS_VOICE,
+                    "PS_SERVICE" to BarringInfo.BARRING_SERVICE_TYPE_PS_SERVICE,
+                    "MMTEL_VOICE" to BarringInfo.BARRING_SERVICE_TYPE_MMTEL_VOICE,
+                    "MO_DATA" to BarringInfo.BARRING_SERVICE_TYPE_MO_DATA,
+                    "EMERGENCY" to BarringInfo.BARRING_SERVICE_TYPE_EMERGENCY
+                )
+                val summary = services.joinToString(", ") { (label, type) ->
+                    val info = barringInfo.getBarringServiceInfo(type)
+                    "$label(barred=${info.isBarred}, cond=${info.isConditionallyBarred}, type=${info.barringType})"
+                }
+                onResult("BarringInfo: $summary")
+            }
+        }
+        try {
+            tm.registerTelephonyCallback(context.mainExecutor, callback)
+        } catch (t: Throwable) {
+            onResult("BarringInfo blocked: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * Registers a one-shot [TelephonyCallback.DisplayInfoListener] to inspect [TelephonyDisplayInfo] (API 31+).
+     */
+    @SuppressLint("MissingPermission")
+    fun inspectDisplayInfoOnce(onResult: (String) -> Unit) {
+        val tm = telephonyManager
+        if (tm == null) {
+            onResult("TelephonyManager unavailable")
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            onResult("DisplayInfoListener requires API 31+")
+            return
+        }
+        inspectDisplayInfoApi31(tm, onResult)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    @SuppressLint("MissingPermission")
+    private fun inspectDisplayInfoApi31(tm: TelephonyManager, onResult: (String) -> Unit) {
+        lateinit var callback: TelephonyCallback
+        callback = object : TelephonyCallback(), TelephonyCallback.DisplayInfoListener {
+            override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
+                try {
+                    tm.unregisterTelephonyCallback(callback)
+                } catch (_: Throwable) {
+                }
+                val overrideLabel = when (telephonyDisplayInfo.overrideNetworkType) {
+                    TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE -> "NONE"
+                    TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_CA -> "LTE_CA"
+                    TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_ADVANCED_PRO -> "LTE_ADVANCED_PRO"
+                    TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA -> "NR_NSA"
+                    TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA_MMWAVE -> "NR_NSA_MMWAVE"
+                    TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED -> "NR_ADVANCED"
+                    else -> "OVERRIDE_${telephonyDisplayInfo.overrideNetworkType}"
+                }
+                onResult(
+                    "DisplayInfo(netType=${telephonyDisplayInfo.networkType}, " +
+                        "override=$overrideLabel, isRoaming=${telephonyDisplayInfo.isRoaming})"
+                )
+            }
+        }
+        try {
+            tm.registerTelephonyCallback(context.mainExecutor, callback)
+        } catch (t: Throwable) {
+            onResult("DisplayInfo blocked: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
 
     private inline fun safeExec(label: String, block: (TelephonyManager) -> String): String {
         val tm = telephonyManager ?: return "TelephonyManager unavailable"

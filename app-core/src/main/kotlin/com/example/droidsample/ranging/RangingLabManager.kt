@@ -3,13 +3,16 @@ package com.example.droidsample.ranging
 import android.content.Context
 import android.os.Build
 import android.os.CancellationSignal
+import android.ranging.DataNotificationConfig
 import android.ranging.RangingCapabilities
 import android.ranging.RangingConfig
 import android.ranging.RangingData
 import android.ranging.RangingDevice
 import android.ranging.RangingManager
+import android.ranging.RangingMeasurement
 import android.ranging.RangingPreference
 import android.ranging.RangingSession
+import android.ranging.SensorFusionParams
 import android.ranging.SessionConfig
 import android.ranging.ble.cs.BleCsRangingCapabilities
 import android.ranging.ble.cs.BleCsRangingParams
@@ -22,6 +25,7 @@ import android.ranging.raw.RawInitiatorRangingConfig
 import android.ranging.raw.RawRangingDevice
 import android.ranging.raw.RawResponderRangingConfig
 import android.ranging.uwb.UwbAddress
+import android.ranging.uwb.UwbComplexChannel
 import android.ranging.uwb.UwbRangingCapabilities
 import android.ranging.uwb.UwbRangingParams
 import android.ranging.wifi.rtt.RttRangingCapabilities
@@ -31,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -81,10 +86,17 @@ enum class TechAvailability(val label: String) {
  */
 data class UwbCapabilityInfo(
     val supportedChannels: List<Int>,
+    val supportedConfigIds: List<Int> = emptyList(),
+    val supportedPreambleIndexes: List<Int> = emptyList(),
+    val supportedSlotDurations: List<Int> = emptyList(),
+    val supportedNotificationConfigurations: List<Int> = emptyList(),
+    val supportedRangingUpdateRates: List<Int> = emptyList(),
+    val minimumRangingIntervalMs: Long? = null,
     val isDistanceSupported: Boolean,
     val isAzimuthSupported: Boolean,
     val isElevationSupported: Boolean,
-    val isRangingIntervalReconfigureSupported: Boolean
+    val isRangingIntervalReconfigureSupported: Boolean,
+    val isBackgroundRangingSupported: Boolean = false
 )
 
 /**
@@ -119,16 +131,96 @@ data class RangingCapabilitiesSnapshot(
 )
 
 /**
- * Single telemetry measurement derived from `android.ranging.RangingData`.
+ * Confidence level mapped from `RangingMeasurement.CONFIDENCE_*`.
+ */
+enum class MeasurementConfidence(val label: String) {
+    HIGH("High"),
+    MEDIUM("Medium"),
+    LOW("Low"),
+    UNKNOWN("Unknown")
+}
+
+/**
+ * Single telemetry measurement derived from `android.ranging.RangingData` and `RangingMeasurement`.
  */
 data class RangingDataSample(
     val technology: RangingTech,
     val peerUuid: String,
     val distanceMeters: Double?,
+    val distanceConfidence: MeasurementConfidence = MeasurementConfidence.UNKNOWN,
     val azimuthDegrees: Double?,
+    val azimuthConfidence: MeasurementConfidence = MeasurementConfidence.UNKNOWN,
     val elevationDegrees: Double?,
+    val elevationConfidence: MeasurementConfidence = MeasurementConfidence.UNKNOWN,
     val rssiDbm: Int?,
     val timestampMillis: Long
+)
+
+/**
+ * Update rate preset for raw ranging parameters (`RawRangingDevice.UPDATE_RATE_*`).
+ */
+enum class RangingUpdateRateOption(val label: String) {
+    NORMAL("Normal"),
+    INFREQUENT("Infrequent"),
+    FREQUENT("Frequent")
+}
+
+/**
+ * Data notification mode (`DataNotificationConfig.NOTIFICATION_CONFIG_*`).
+ */
+enum class DataNotificationMode(val label: String) {
+    ENABLE("Enable"),
+    DISABLE("Disable"),
+    PROXIMITY_EDGE("Proximity Edge"),
+    PROXIMITY_LEVEL("Proximity Level")
+}
+
+/**
+ * OOB ranging mode (`OobInitiatorRangingConfig.RANGING_MODE_*`).
+ */
+enum class OobRangingModeOption(val label: String) {
+    AUTO("Auto"),
+    FUSED("Fused"),
+    HIGH_ACCURACY("High Accuracy"),
+    HIGH_ACCURACY_PREFERRED("High Accuracy Preferred")
+}
+
+/**
+ * OOB security level (`OobInitiatorRangingConfig.SECURITY_LEVEL_*`).
+ */
+enum class OobSecurityLevelOption(val label: String) {
+    BASIC("Basic"),
+    SECURE("Secure")
+}
+
+/**
+ * BLE Channel Sounding location type (`BleCsRangingParams.LOCATION_TYPE_*`).
+ */
+enum class CsLocationTypeOption(val label: String) {
+    UNKNOWN("Unknown"),
+    INDOOR("Indoor"),
+    OUTDOOR("Outdoor")
+}
+
+/**
+ * BLE Channel Sounding sight type (`BleCsRangingParams.SIGHT_TYPE_*`).
+ */
+enum class CsSightTypeOption(val label: String) {
+    UNKNOWN("Unknown"),
+    LINE_OF_SIGHT("LOS"),
+    NON_LINE_OF_SIGHT("NLOS")
+}
+
+/**
+ * Inspection snapshot of the OOB `TransportHandle` loopback channel.
+ */
+data class OobTransportSnapshot(
+    val isRegistered: Boolean = false,
+    val sentPackets: Int = 0,
+    val receivedPackets: Int = 0,
+    val lastSentHex: String = "",
+    val lastReceivedHex: String = "",
+    val lastEvent: String = "Idle"
 )
 
 /**
@@ -142,8 +234,37 @@ data class RangingSessionUiState(
     val selectedRole: RangingRole = RangingRole.INITIATOR,
     val selectedSessionType: RangingSessionType = RangingSessionType.RAW,
     val rangingIntervalMs: Int = 200,
+    val updateRate: RangingUpdateRateOption = RangingUpdateRateOption.NORMAL,
+    // SessionConfig options
+    val sensorFusionEnabled: Boolean = true,
+    val angleOfArrivalNeeded: Boolean = true,
+    val measurementsLimit: Int = 0,
+    val dataNotificationMode: DataNotificationMode = DataNotificationMode.ENABLE,
+    val proximityNearCm: Int = 50,
+    val proximityFarCm: Int = 300,
+    // UWB options
+    val uwbChannel: Int = 9,
+    val uwbPreambleIndex: Int = 10,
+    val uwbSlotDurationMs: Int = 2,
+    val uwbProvisionedKeyEnabled: Boolean = false,
+    // BLE CS / RSSI options
+    val peerBluetoothAddress: String = "AA:BB:CC:00:11:22",
+    val csSecurityLevelOne: Boolean = true,
+    val csLocationType: CsLocationTypeOption = CsLocationTypeOption.INDOOR,
+    val csSightType: CsSightTypeOption = CsSightTypeOption.LINE_OF_SIGHT,
+    // Wi-Fi NAN RTT options
+    val rttServiceName: String = "droidsample_rtt",
+    val rttPeriodicHwEnabled: Boolean = false,
+    // OOB options
+    val oobRangingMode: OobRangingModeOption = OobRangingModeOption.AUTO,
+    val oobSecurityLevel: OobSecurityLevelOption = OobSecurityLevelOption.BASIC,
+    val oobFastestIntervalMs: Int = 100,
+    val oobSlowestIntervalMs: Int = 1000,
+    val oobTransport: OobTransportSnapshot = OobTransportSnapshot(),
+    // Telemetry
     val latestSample: RangingDataSample? = null,
     val sampleHistory: List<RangingDataSample> = emptyList(),
+    val builtConfigSummary: String = "",
     val eventLog: List<String> = emptyList()
 )
 
@@ -165,6 +286,7 @@ class RangingLabManager(private val context: Context) {
     private var activeSession: Any? = null
     private var cancellationSignal: CancellationSignal? = null
     private var activePeerDevice: Any? = null
+    private var activeOobTransport: Any? = null
 
     /**
      * Queries `RangingManager` for current technology availability and hardware capabilities.
@@ -192,16 +314,141 @@ class RangingLabManager(private val context: Context) {
         }
     }
 
+    /**
+     * Selects the active [RangingTech] for the next session.
+     */
     fun selectTechnology(tech: RangingTech) {
         _sessionState.update { it.copy(selectedTech = tech) }
     }
 
+    /**
+     * Selects the [RangingRole] (Initiator or Responder) for the next session.
+     */
     fun selectRole(role: RangingRole) {
         _sessionState.update { it.copy(selectedRole = role) }
     }
 
+    /**
+     * Selects the [RangingSessionType] (Raw or OOB) for the next session.
+     */
     fun selectSessionType(sessionType: RangingSessionType) {
         _sessionState.update { it.copy(selectedSessionType = sessionType) }
+    }
+
+    /**
+     * Updates the [RangingUpdateRateOption] applied to raw ranging parameter builders.
+     */
+    fun selectUpdateRate(rate: RangingUpdateRateOption) {
+        _sessionState.update { it.copy(updateRate = rate) }
+    }
+
+    /**
+     * Toggles [SensorFusionParams] enablement in [SessionConfig].
+     */
+    fun setSensorFusionEnabled(enabled: Boolean) {
+        _sessionState.update { it.copy(sensorFusionEnabled = enabled) }
+    }
+
+    /**
+     * Toggles whether Angle of Arrival (AoA) is requested in [SessionConfig].
+     */
+    fun setAngleOfArrivalNeeded(needed: Boolean) {
+        _sessionState.update { it.copy(angleOfArrivalNeeded = needed) }
+    }
+
+    /**
+     * Updates the [DataNotificationMode] and proximity thresholds in [DataNotificationConfig].
+     */
+    fun updateDataNotificationConfig(
+        mode: DataNotificationMode,
+        nearCm: Int = _sessionState.value.proximityNearCm,
+        farCm: Int = _sessionState.value.proximityFarCm
+    ) {
+        _sessionState.update {
+            it.copy(
+                dataNotificationMode = mode,
+                proximityNearCm = nearCm.coerceAtLeast(10),
+                proximityFarCm = farCm.coerceAtLeast(nearCm + 10)
+            )
+        }
+    }
+
+    /**
+     * Updates UWB-specific parameters (`UwbComplexChannel`, slot duration, and session key mode).
+     */
+    fun updateUwbParams(
+        channel: Int = _sessionState.value.uwbChannel,
+        preambleIndex: Int = _sessionState.value.uwbPreambleIndex,
+        slotDurationMs: Int = _sessionState.value.uwbSlotDurationMs,
+        provisionedKeyEnabled: Boolean = _sessionState.value.uwbProvisionedKeyEnabled
+    ) {
+        _sessionState.update {
+            it.copy(
+                uwbChannel = channel,
+                uwbPreambleIndex = preambleIndex,
+                uwbSlotDurationMs = slotDurationMs,
+                uwbProvisionedKeyEnabled = provisionedKeyEnabled
+            )
+        }
+    }
+
+    /**
+     * Updates BLE Channel Sounding parameters (`BleCsRangingParams`).
+     */
+    fun updateBleCsParams(
+        securityLevelOne: Boolean = _sessionState.value.csSecurityLevelOne,
+        locationType: CsLocationTypeOption = _sessionState.value.csLocationType,
+        sightType: CsSightTypeOption = _sessionState.value.csSightType
+    ) {
+        _sessionState.update {
+            it.copy(
+                csSecurityLevelOne = securityLevelOne,
+                csLocationType = locationType,
+                csSightType = sightType
+            )
+        }
+    }
+
+    /**
+     * Updates Wi-Fi NAN RTT parameters (`RttRangingParams`).
+     */
+    fun updateRttParams(
+        serviceName: String = _sessionState.value.rttServiceName,
+        periodicHwEnabled: Boolean = _sessionState.value.rttPeriodicHwEnabled
+    ) {
+        _sessionState.update {
+            it.copy(
+                rttServiceName = serviceName.ifBlank { "droidsample_rtt" },
+                rttPeriodicHwEnabled = periodicHwEnabled
+            )
+        }
+    }
+
+    /**
+     * Updates OOB initiator/responder configuration parameters (`OobInitiatorRangingConfig`).
+     */
+    fun updateOobParams(
+        mode: OobRangingModeOption = _sessionState.value.oobRangingMode,
+        securityLevel: OobSecurityLevelOption = _sessionState.value.oobSecurityLevel
+    ) {
+        _sessionState.update {
+            it.copy(
+                oobRangingMode = mode,
+                oobSecurityLevel = securityLevel
+            )
+        }
+    }
+
+    /**
+     * Inspects the current `RangingPreference`, `SessionConfig`, and technology-specific params
+     * without starting hardware ranging, or triggers a loopback frame on `TransportHandle`.
+     */
+    fun inspectCurrentConfigAndLoopback(sendLoopbackProbe: Boolean = false) {
+        if (Build.VERSION.SDK_INT < 36) {
+            appendLog("Config inspection requires API 36 (device is API ${Build.VERSION.SDK_INT}).")
+            return
+        }
+        inspectCurrentConfigApi36(sendLoopbackProbe)
     }
 
     /**
@@ -468,17 +715,107 @@ class RangingLabManager(private val context: Context) {
     }
 
     @RequiresApi(36)
+    private fun inspectCurrentConfigApi36(sendLoopbackProbe: Boolean) {
+        val state = _sessionState.value
+        val preference = buildRangingPreference(
+            tech = state.selectedTech,
+            role = state.selectedRole,
+            sessionType = state.selectedSessionType
+        )
+        val sessionCfg = preference.sessionConfig
+        val dataNotif = sessionCfg.dataNotificationConfig
+        val fusion = sessionCfg.sensorFusionParams
+        val summary = buildString {
+            append("Role=${preference.deviceRole}, ")
+            append("AoA=${sessionCfg.isAngleOfArrivalNeeded}, ")
+            append("SensorFusion=${fusion.isSensorFusionEnabled}, ")
+            append("NotifType=${dataNotif.notificationConfigType} (${dataNotif.proximityNearCm}..${dataNotif.proximityFarCm}cm), ")
+            append("Tech=${state.selectedTech.label}/${state.selectedSessionType.label}")
+        }
+        _sessionState.update { it.copy(builtConfigSummary = summary) }
+        appendLog("Built RangingPreference: $summary")
+
+        if (sendLoopbackProbe) {
+            val transport = (activeOobTransport as? DemoLoopbackTransportHandle)
+                ?: DemoLoopbackTransportHandle().also { activeOobTransport = it }
+            transport.registerReceiveCallback(executor, object : TransportHandle.ReceiveCallback {
+                override fun onReceiveData(data: ByteArray) {
+                    val hex = data.joinToString(" ") { "%02X".format(it) }
+                    _sessionState.update { s ->
+                        s.copy(
+                            oobTransport = s.oobTransport.copy(
+                                isRegistered = true,
+                                receivedPackets = s.oobTransport.receivedPackets + 1,
+                                lastReceivedHex = hex,
+                                lastEvent = "onReceiveData (${data.size} B)"
+                            )
+                        )
+                    }
+                    appendLog("OOB TransportHandle.onReceiveData: $hex")
+                }
+
+                override fun onSendFailed() {
+                    _sessionState.update { s ->
+                        s.copy(oobTransport = s.oobTransport.copy(lastEvent = "onSendFailed"))
+                    }
+                }
+
+                override fun onDisconnect() {
+                    _sessionState.update { s ->
+                        s.copy(oobTransport = s.oobTransport.copy(lastEvent = "onDisconnect"))
+                    }
+                }
+
+                override fun onReconnect() {
+                    _sessionState.update { s ->
+                        s.copy(oobTransport = s.oobTransport.copy(lastEvent = "onReconnect"))
+                    }
+                }
+
+                override fun onClose() {
+                    _sessionState.update { s ->
+                        s.copy(oobTransport = s.oobTransport.copy(isRegistered = false, lastEvent = "onClose"))
+                    }
+                }
+            })
+            val probe = byteArrayOf(0x4F, 0x4F, 0x42, (state.oobTransport.sentPackets + 1).toByte())
+            transport.sendData(probe)
+            transport.simulateLoopbackReceive(probe)
+        }
+    }
+
+    @RequiresApi(36)
     private fun buildRangingPreference(
         tech: RangingTech,
         role: RangingRole,
         sessionType: RangingSessionType
     ): RangingPreference {
+        val state = _sessionState.value
         val deviceRole = when (role) {
             RangingRole.INITIATOR -> RangingPreference.DEVICE_ROLE_INITIATOR
             RangingRole.RESPONDER -> RangingPreference.DEVICE_ROLE_RESPONDER
         }
         val config = buildRangingConfig(tech, role, sessionType)
-        val sessionConfig = SessionConfig.Builder().build()
+        val notifType = when (state.dataNotificationMode) {
+            DataNotificationMode.ENABLE -> DataNotificationConfig.NOTIFICATION_CONFIG_ENABLE
+            DataNotificationMode.DISABLE -> DataNotificationConfig.NOTIFICATION_CONFIG_DISABLE
+            DataNotificationMode.PROXIMITY_EDGE -> DataNotificationConfig.NOTIFICATION_CONFIG_PROXIMITY_EDGE
+            DataNotificationMode.PROXIMITY_LEVEL -> DataNotificationConfig.NOTIFICATION_CONFIG_PROXIMITY_LEVEL
+        }
+        val dataNotificationConfig = DataNotificationConfig.Builder()
+            .setNotificationConfigType(notifType)
+            .setProximityNearCm(state.proximityNearCm)
+            .setProximityFarCm(state.proximityFarCm)
+            .build()
+        val sensorFusionParams = SensorFusionParams.Builder()
+            .setSensorFusionEnabled(state.sensorFusionEnabled)
+            .build()
+        val sessionConfig = SessionConfig.Builder()
+            .setAngleOfArrivalNeeded(state.angleOfArrivalNeeded)
+            .setRangingMeasurementsLimit(state.measurementsLimit)
+            .setDataNotificationConfig(dataNotificationConfig)
+            .setSensorFusionParams(sensorFusionParams)
+            .build()
         return RangingPreference.Builder(deviceRole, config)
             .setSessionConfig(sessionConfig)
             .build()
@@ -490,6 +827,7 @@ class RangingLabManager(private val context: Context) {
         role: RangingRole,
         sessionType: RangingSessionType
     ): RangingConfig {
+        val state = _sessionState.value
         val peerDevice = RangingDevice.Builder()
             .setUuid(UUID.randomUUID())
             .build()
@@ -497,11 +835,26 @@ class RangingLabManager(private val context: Context) {
 
         return when (sessionType) {
             RangingSessionType.OOB -> {
-                val transport = DemoLoopbackTransportHandle()
+                val transport = DemoLoopbackTransportHandle().also { activeOobTransport = it }
                 val deviceHandle = DeviceHandle.Builder(peerDevice, transport).build()
+                val oobMode = when (state.oobRangingMode) {
+                    OobRangingModeOption.AUTO -> OobInitiatorRangingConfig.RANGING_MODE_AUTO
+                    OobRangingModeOption.FUSED -> OobInitiatorRangingConfig.RANGING_MODE_FUSED
+                    OobRangingModeOption.HIGH_ACCURACY -> OobInitiatorRangingConfig.RANGING_MODE_HIGH_ACCURACY
+                    OobRangingModeOption.HIGH_ACCURACY_PREFERRED ->
+                        OobInitiatorRangingConfig.RANGING_MODE_HIGH_ACCURACY_PREFERRED
+                }
+                val oobSecurity = when (state.oobSecurityLevel) {
+                    OobSecurityLevelOption.BASIC -> OobInitiatorRangingConfig.SECURITY_LEVEL_BASIC
+                    OobSecurityLevelOption.SECURE -> OobInitiatorRangingConfig.SECURITY_LEVEL_SECURE
+                }
                 when (role) {
                     RangingRole.INITIATOR -> OobInitiatorRangingConfig.Builder()
                         .addDeviceHandle(deviceHandle)
+                        .setRangingMode(oobMode)
+                        .setSecurityLevel(oobSecurity)
+                        .setFastestRangingInterval(Duration.ofMillis(state.oobFastestIntervalMs.toLong()))
+                        .setSlowestRangingInterval(Duration.ofMillis(state.oobSlowestIntervalMs.toLong()))
                         .build()
                     RangingRole.RESPONDER -> OobResponderRangingConfig.Builder(deviceHandle).build()
                 }
@@ -522,29 +875,80 @@ class RangingLabManager(private val context: Context) {
 
     @RequiresApi(36)
     private fun buildRawRangingDevice(peerDevice: RangingDevice, tech: RangingTech): RawRangingDevice {
+        val state = _sessionState.value
+        val updateRate = when (state.updateRate) {
+            RangingUpdateRateOption.NORMAL -> RawRangingDevice.UPDATE_RATE_NORMAL
+            RangingUpdateRateOption.INFREQUENT -> RawRangingDevice.UPDATE_RATE_INFREQUENT
+            RangingUpdateRateOption.FREQUENT -> RawRangingDevice.UPDATE_RATE_FREQUENT
+        }
         val builder = RawRangingDevice.Builder().setRangingDevice(peerDevice)
         when (tech) {
             RangingTech.UWB -> {
                 val localAddr = UwbAddress.fromBytes(byteArrayOf(0x01, 0x02))
                 val peerAddr = UwbAddress.fromBytes(byteArrayOf(0x03, 0x04))
-                val uwbParams = UwbRangingParams.Builder(
+                val complexChannel = UwbComplexChannel.Builder()
+                    .setChannel(state.uwbChannel)
+                    .setPreambleIndex(state.uwbPreambleIndex)
+                    .build()
+                val slotDuration = if (state.uwbSlotDurationMs == 1) {
+                    UwbRangingParams.DURATION_1_MS
+                } else {
+                    UwbRangingParams.DURATION_2_MS
+                }
+                val configId = if (state.uwbProvisionedKeyEnabled) {
+                    UwbRangingParams.CONFIG_PROVISIONED_UNICAST_DS_TWR
+                } else {
+                    UwbRangingParams.CONFIG_UNICAST_DS_TWR
+                }
+                val uwbBuilder = UwbRangingParams.Builder(
                     1001,
-                    UwbRangingParams.CONFIG_UNICAST_DS_TWR,
+                    configId,
                     localAddr,
                     peerAddr
-                ).build()
-                builder.setUwbRangingParams(uwbParams)
+                )
+                    .setComplexChannel(complexChannel)
+                    .setSlotDuration(slotDuration)
+                    .setRangingUpdateRate(updateRate)
+                if (state.uwbProvisionedKeyEnabled) {
+                    uwbBuilder.setSessionKeyInfo(ByteArray(16) { (it + 1).toByte() })
+                }
+                builder.setUwbRangingParams(uwbBuilder.build())
             }
             RangingTech.BLE_CS -> {
-                val csParams = BleCsRangingParams.Builder("AA:BB:CC:00:11:22").build()
+                val locationType = when (state.csLocationType) {
+                    CsLocationTypeOption.UNKNOWN -> BleCsRangingParams.LOCATION_TYPE_UNKNOWN
+                    CsLocationTypeOption.INDOOR -> BleCsRangingParams.LOCATION_TYPE_INDOOR
+                    CsLocationTypeOption.OUTDOOR -> BleCsRangingParams.LOCATION_TYPE_OUTDOOR
+                }
+                val sightType = when (state.csSightType) {
+                    CsSightTypeOption.UNKNOWN -> BleCsRangingParams.SIGHT_TYPE_UNKNOWN
+                    CsSightTypeOption.LINE_OF_SIGHT -> BleCsRangingParams.SIGHT_TYPE_LINE_OF_SIGHT
+                    CsSightTypeOption.NON_LINE_OF_SIGHT -> BleCsRangingParams.SIGHT_TYPE_NON_LINE_OF_SIGHT
+                }
+                val securityLevel = if (state.csSecurityLevelOne) {
+                    BleCsRangingCapabilities.CS_SECURITY_LEVEL_ONE
+                } else {
+                    BleCsRangingCapabilities.CS_SECURITY_LEVEL_FOUR
+                }
+                val csParams = BleCsRangingParams.Builder(state.peerBluetoothAddress)
+                    .setLocationType(locationType)
+                    .setSightType(sightType)
+                    .setSecurityLevel(securityLevel)
+                    .setRangingUpdateRate(updateRate)
+                    .build()
                 builder.setCsRangingParams(csParams)
             }
             RangingTech.BLE_RSSI -> {
-                val rssiParams = BleRssiRangingParams.Builder("AA:BB:CC:00:11:22").build()
+                val rssiParams = BleRssiRangingParams.Builder(state.peerBluetoothAddress)
+                    .setRangingUpdateRate(updateRate)
+                    .build()
                 builder.setBleRssiRangingParams(rssiParams)
             }
             RangingTech.WIFI_NAN_RTT -> {
-                val rttParams = RttRangingParams.Builder("droidsample_rtt").build()
+                val rttParams = RttRangingParams.Builder(state.rttServiceName)
+                    .setPeriodicRangingHwFeatureEnabled(state.rttPeriodicHwEnabled)
+                    .setRangingUpdateRate(updateRate)
+                    .build()
                 builder.setRttRangingParams(rttParams)
             }
         }
@@ -585,10 +989,17 @@ class RangingLabManager(private val context: Context) {
     @RequiresApi(36)
     private fun UwbRangingCapabilities.toInfo() = UwbCapabilityInfo(
         supportedChannels = supportedChannels.toList(),
+        supportedConfigIds = supportedConfigIds.toList(),
+        supportedPreambleIndexes = supportedPreambleIndexes.toList(),
+        supportedSlotDurations = supportedSlotDurations.toList(),
+        supportedNotificationConfigurations = supportedNotificationConfigurations.toList(),
+        supportedRangingUpdateRates = supportedRangingUpdateRates.toList(),
+        minimumRangingIntervalMs = minimumRangingInterval.toMillis(),
         isDistanceSupported = isDistanceMeasurementSupported,
         isAzimuthSupported = isAzimuthalAngleSupported,
         isElevationSupported = isElevationAngleSupported,
-        isRangingIntervalReconfigureSupported = isRangingIntervalReconfigurationSupported
+        isRangingIntervalReconfigureSupported = isRangingIntervalReconfigurationSupported,
+        isBackgroundRangingSupported = isBackgroundRangingSupported
     )
 
     @RequiresApi(36)
@@ -606,11 +1017,22 @@ class RangingLabManager(private val context: Context) {
         technology = technologyFromInt(rangingTechnology),
         peerUuid = peer.uuid.toString().take(8),
         distanceMeters = distance?.measurement,
+        distanceConfidence = distance.toConfidence(),
         azimuthDegrees = azimuth?.measurement,
+        azimuthConfidence = azimuth.toConfidence(),
         elevationDegrees = elevation?.measurement,
+        elevationConfidence = elevation.toConfidence(),
         rssiDbm = if (hasRssi()) rssi else null,
         timestampMillis = timestampMillis
     )
+
+    @RequiresApi(36)
+    private fun RangingMeasurement?.toConfidence(): MeasurementConfidence = when (this?.confidence) {
+        RangingMeasurement.CONFIDENCE_HIGH -> MeasurementConfidence.HIGH
+        RangingMeasurement.CONFIDENCE_MEDIUM -> MeasurementConfidence.MEDIUM
+        RangingMeasurement.CONFIDENCE_LOW -> MeasurementConfidence.LOW
+        else -> MeasurementConfidence.UNKNOWN
+    }
 
     private fun appendLog(message: String) {
         _sessionState.update { state ->
@@ -619,22 +1041,49 @@ class RangingLabManager(private val context: Context) {
     }
 
     @RequiresApi(36)
-    private class DemoLoopbackTransportHandle : TransportHandle {
+    private inner class DemoLoopbackTransportHandle : TransportHandle {
         private var receiveCallback: TransportHandle.ReceiveCallback? = null
+        private var callbackExecutor: Executor? = null
 
         override fun sendData(data: ByteArray) {
-            // No-op loopback transport for OOB config construction in the lab.
+            val hex = data.joinToString(" ") { "%02X".format(it) }
+            _sessionState.update { s ->
+                s.copy(
+                    oobTransport = s.oobTransport.copy(
+                        sentPackets = s.oobTransport.sentPackets + 1,
+                        lastSentHex = hex,
+                        lastEvent = "sendData (${data.size} B)"
+                    )
+                )
+            }
         }
 
         override fun registerReceiveCallback(
             executor: Executor,
             callback: TransportHandle.ReceiveCallback
         ) {
+            callbackExecutor = executor
             receiveCallback = callback
+            _sessionState.update { s ->
+                s.copy(
+                    oobTransport = s.oobTransport.copy(
+                        isRegistered = true,
+                        lastEvent = "registerReceiveCallback"
+                    )
+                )
+            }
+        }
+
+        fun simulateLoopbackReceive(data: ByteArray) {
+            val cb = receiveCallback ?: return
+            val exec = callbackExecutor ?: executor
+            exec.execute { cb.onReceiveData(data) }
         }
 
         override fun close() {
+            receiveCallback?.onClose()
             receiveCallback = null
+            callbackExecutor = null
         }
     }
 }

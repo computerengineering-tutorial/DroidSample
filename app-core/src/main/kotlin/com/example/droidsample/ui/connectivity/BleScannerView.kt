@@ -81,6 +81,8 @@ fun BleScannerView(
     var parsedPreview by remember { mutableStateOf<BleParsedScanRecord?>(null) }
     var selectedMode by remember { mutableStateOf(BleScanMode.BALANCED) }
     var showModeDropdown by remember { mutableStateOf(false) }
+    var autoBatchEnabled by remember { mutableStateOf(false) }
+    var allPhyEnabled by remember { mutableStateOf(false) }
 
     val resolvedServiceFilter: UUID? = remember(uuid16FilterHex) {
         val cleaned = uuid16FilterHex.trim().removePrefix("0x").removePrefix("0X")
@@ -153,7 +155,9 @@ fun BleScannerView(
                         scannerManager.startScan(
                             mode = selectedMode,
                             serviceUuidFilter = resolvedServiceFilter,
-                            nameFilter = nameFilter.takeIf { it.isNotBlank() }
+                            nameFilter = nameFilter.takeIf { it.isNotBlank() },
+                            autoBatch = autoBatchEnabled,
+                            useAllSupportedPhy = allPhyEnabled
                         )
                     }
                 },
@@ -179,6 +183,22 @@ fun BleScannerView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            FilterChip(
+                selected = autoBatchEnabled,
+                onClick = { autoBatchEnabled = !autoBatchEnabled },
+                label = { Text("Auto-Batch (API 34+)") }
+            )
+            FilterChip(
+                selected = allPhyEnabled,
+                onClick = { allPhyEnabled = !allPhyEnabled },
+                label = { Text("All PHYs (API 26+)") }
+            )
         }
 
         AnimatedVisibility(visible = showRecordParser) {

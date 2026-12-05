@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.droidsample.telephonypro.CarrierConfigDeepInspector
+import com.example.droidsample.telephonypro.MbmsAndEmergencyLab
 import com.example.droidsample.telephonypro.SatelliteNtnCapabilityChecker
 import com.example.droidsample.telephonypro.SimApduChannelLab
 
@@ -58,6 +59,7 @@ fun TelephonyProScreen(
     val carrierConfigInspector = remember(appContext) { CarrierConfigDeepInspector(appContext) }
     val simApduChannelLab = remember(appContext) { SimApduChannelLab(appContext) }
     val satelliteNtnChecker = remember(appContext) { SatelliteNtnCapabilityChecker(appContext) }
+    val mbmsAndEmergencyLab = remember(appContext) { MbmsAndEmergencyLab(appContext) }
 
     var missingPermissions by remember {
         mutableStateOf(
@@ -80,7 +82,8 @@ fun TelephonyProScreen(
         "CarrierConfig",
         "eSIM / eUICC",
         "APDU / USSD / Scan",
-        "Satellite NTN"
+        "Satellite NTN",
+        "MBMS / Emergency"
     )
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
 
@@ -159,6 +162,10 @@ fun TelephonyProScreen(
                 )
                 3 -> SatelliteNtnTab(
                     checker = satelliteNtnChecker,
+                    modifier = Modifier.weight(1f)
+                )
+                4 -> MbmsEmergencyTab(
+                    lab = mbmsAndEmergencyLab,
                     modifier = Modifier.weight(1f)
                 )
             }

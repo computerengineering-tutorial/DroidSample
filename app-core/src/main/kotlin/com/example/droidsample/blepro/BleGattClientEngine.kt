@@ -57,6 +57,9 @@ class BleGattClientEngine(
     private val _incomingNotifications = MutableSharedFlow<BleNotificationEvent>(extraBufferCapacity = 64)
     val incomingNotifications: SharedFlow<BleNotificationEvent> = _incomingNotifications.asSharedFlow()
 
+    private val _isReliableWriteActive = MutableStateFlow(false)
+    val isReliableWriteActive: StateFlow<Boolean> = _isReliableWriteActive.asStateFlow()
+
     @Volatile
     private var bluetoothGatt: BluetoothGatt? = null
 
@@ -74,6 +77,7 @@ class BleGattClientEngine(
 
     private val notifyingCharacteristics = ConcurrentHashMap.newKeySet<String>()
     private val characteristicValues = ConcurrentHashMap<String, ByteArray>()
+    private val descriptorValues = ConcurrentHashMap<String, ByteArray>()
 
     @Volatile
     private var pendingConnectDeferred: CompletableDeferred<Result<Unit>>? = null
@@ -95,10 +99,18 @@ class BleGattClientEngine(
             val deferred: CompletableDeferred<Result<Unit>>,
         ) : PendingGattOperation()
 
+        data class ReadDescriptor(
+            val uuid: UUID,
+            val deferred: CompletableDeferred<Result<ByteArray>>,
+        ) : PendingGattOperation()
+
         data class WriteDescriptor(
             val uuid: UUID,
             val deferred: CompletableDeferred<Result<Unit>>,
         ) : PendingGattOperation()
+
+        data class ExecuteReliableWrite(val deferred: CompletableDeferred<Result<Unit>>) :
+            PendingGattOperation()
 
         data class RequestMtu(val deferred: CompletableDeferred<Result<Int>>) : PendingGattOperation()
 
@@ -240,6 +252,26 @@ class BleGattClientEngine(
             handleCharacteristicChanged(characteristic, value)
         }
 
+        @Deprecated("Deprecated in API 33")
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+        override fun onDescriptorRead(
+            gatt: BluetoothGatt,
+            descriptor: BluetoothGattDescriptor,
+            status: Int,
+        ) {
+            val value = descriptor.value ?: ByteArray(0)
+            handleDescriptorRead(descriptor, value, status)
+        }
+
+        override fun onDescriptorRead(
+            gatt: BluetoothGatt,
+            descriptor: BluetoothGattDescriptor,
+            status: Int,
+            value: ByteArray,
+        ) {
+            handleDescriptorRead(descriptor, value, status)
+        }
+
         override fun onDescriptorWrite(
             gatt: BluetoothGatt,
             descriptor: BluetoothGattDescriptor,
@@ -256,6 +288,22 @@ class BleGattClientEngine(
                 log("CLIENT", msg)
                 completeOperation<PendingGattOperation.WriteDescriptor> { op ->
                     if (op.uuid == uuid) op.deferred.complete(Result.failure(IllegalStateException(msg)))
+                }
+            }
+        }
+
+        override fun onReliableWriteCompleted(gatt: BluetoothGatt, status: Int) {
+            _isReliableWriteActive.value = false
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                log("CLIENT", "Reliable write transaction executed successfully")
+                completeOperation<PendingGattOperation.ExecuteReliableWrite> { op ->
+                    op.deferred.complete(Result.success(Unit))
+                }
+            } else {
+                val msg = "Reliable write failed (status=$status)"
+                log("CLIENT", msg)
+                completeOperation<PendingGattOperation.ExecuteReliableWrite> { op ->
+                    op.deferred.complete(Result.failure(IllegalStateException(msg)))
                 }
             }
         }
@@ -523,6 +571,105 @@ class BleGattClientEngine(
     }
 
     /**
+     * Reads a GATT descriptor sequentially and returns its raw payload.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun readDescriptor(
+        serviceUuid: UUID,
+        characteristicUuid: UUID,
+        descriptorUuid: UUID,
+    ): Result<ByteArray> {
+        val gatt = bluetoothGatt ?: return Result.failure(IllegalStateException("Not connected"))
+        val descriptor = findCharacteristic(gatt, serviceUuid, characteristicUuid)
+            ?.getDescriptor(descriptorUuid)
+            ?: return Result.failure(NoSuchElementException("Descriptor $descriptorUuid not found"))
+
+        return executeGattOperation(
+            createPending = { PendingGattOperation.ReadDescriptor(descriptorUuid, it) },
+            trigger = { activeGatt -> activeGatt.readDescriptor(descriptor) },
+        )
+    }
+
+    /**
+     * Writes a payload to a GATT descriptor using the API 33+ or legacy overload.
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun writeDescriptor(
+        serviceUuid: UUID,
+        characteristicUuid: UUID,
+        descriptorUuid: UUID,
+        value: ByteArray,
+    ): Result<Unit> {
+        val gatt = bluetoothGatt ?: return Result.failure(IllegalStateException("Not connected"))
+        val descriptor = findCharacteristic(gatt, serviceUuid, characteristicUuid)
+            ?.getDescriptor(descriptorUuid)
+            ?: return Result.failure(NoSuchElementException("Descriptor $descriptorUuid not found"))
+
+        val result = executeGattOperation(
+            createPending = { PendingGattOperation.WriteDescriptor(descriptorUuid, it) },
+            trigger = { activeGatt ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    activeGatt.writeDescriptor(descriptor, value) == BluetoothStatusCodes.SUCCESS
+                } else {
+                    @Suppress("DEPRECATION")
+                    descriptor.value = value
+                    @Suppress("DEPRECATION")
+                    activeGatt.writeDescriptor(descriptor)
+                }
+            },
+        )
+        if (result.isSuccess) {
+            descriptorValues[descriptorKey(serviceUuid, characteristicUuid, descriptorUuid)] = value.copyOf()
+            refreshServicesSnapshot()
+        }
+        return result
+    }
+
+    /**
+     * Begins a GATT reliable write transaction ([BluetoothGatt.beginReliableWrite]).
+     */
+    @SuppressLint("MissingPermission")
+    fun beginReliableWrite(): Result<Unit> {
+        if (!hasConnectPermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_CONNECT permission"))
+        }
+        val gatt = bluetoothGatt ?: return Result.failure(IllegalStateException("Not connected"))
+        val started = gatt.beginReliableWrite()
+        return if (started) {
+            _isReliableWriteActive.value = true
+            log("CLIENT", "Reliable write transaction begun")
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("beginReliableWrite rejected by stack"))
+        }
+    }
+
+    /**
+     * Commits queued reliable writes ([BluetoothGatt.executeReliableWrite]) and awaits
+     * [BluetoothGattCallback.onReliableWriteCompleted].
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun executeReliableWrite(): Result<Unit> = executeGattOperation(
+        createPending = { PendingGattOperation.ExecuteReliableWrite(it) },
+        trigger = { gatt -> gatt.executeReliableWrite() },
+    )
+
+    /**
+     * Aborts the active reliable write transaction ([BluetoothGatt.abortReliableWrite]).
+     */
+    @SuppressLint("MissingPermission")
+    fun abortReliableWrite(): Result<Unit> {
+        if (!hasConnectPermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_CONNECT permission"))
+        }
+        val gatt = bluetoothGatt ?: return Result.failure(IllegalStateException("Not connected"))
+        gatt.abortReliableWrite()
+        _isReliableWriteActive.value = false
+        log("CLIENT", "Reliable write transaction aborted")
+        return Result.success(Unit)
+    }
+
+    /**
      * Requests a new ATT MTU size for the active connection.
      */
     @SuppressLint("MissingPermission")
@@ -631,6 +778,32 @@ class BleGattClientEngine(
         }
     }
 
+    private fun handleDescriptorRead(
+        descriptor: BluetoothGattDescriptor,
+        value: ByteArray,
+        status: Int,
+    ) {
+        val uuid = descriptor.uuid
+        val charUuid = descriptor.characteristic?.uuid
+        val serviceUuid = descriptor.characteristic?.service?.uuid
+        if (status == BluetoothGatt.GATT_SUCCESS) {
+            if (serviceUuid != null && charUuid != null) {
+                descriptorValues[descriptorKey(serviceUuid, charUuid, uuid)] = value.copyOf()
+                refreshServicesSnapshot()
+            }
+            log("CLIENT", "Read descriptor $uuid (${value.size} bytes)", value.toHexString())
+            completeOperation<PendingGattOperation.ReadDescriptor> { op ->
+                if (op.uuid == uuid) op.deferred.complete(Result.success(value.copyOf()))
+            }
+        } else {
+            val msg = "Descriptor read failed ($uuid, status=$status)"
+            log("CLIENT", msg)
+            completeOperation<PendingGattOperation.ReadDescriptor> { op ->
+                if (op.uuid == uuid) op.deferred.complete(Result.failure(IllegalStateException(msg)))
+            }
+        }
+    }
+
     private fun handleCharacteristicChanged(
         characteristic: BluetoothGattCharacteristic,
         value: ByteArray,
@@ -663,7 +836,12 @@ class BleGattClientEngine(
             is PendingGattOperation.DiscoverServices -> op.deferred.complete(Result.failure(error))
             is PendingGattOperation.ReadCharacteristic -> op.deferred.complete(Result.failure(error))
             is PendingGattOperation.WriteCharacteristic -> op.deferred.complete(Result.failure(error))
+            is PendingGattOperation.ReadDescriptor -> op.deferred.complete(Result.failure(error))
             is PendingGattOperation.WriteDescriptor -> op.deferred.complete(Result.failure(error))
+            is PendingGattOperation.ExecuteReliableWrite -> {
+                _isReliableWriteActive.value = false
+                op.deferred.complete(Result.failure(error))
+            }
             is PendingGattOperation.RequestMtu -> op.deferred.complete(Result.failure(error))
             is PendingGattOperation.ReadRssi -> op.deferred.complete(Result.failure(error))
             is PendingGattOperation.UpdatePhy -> op.deferred.complete(Result.failure(error))
@@ -689,9 +867,13 @@ class BleGattClientEngine(
                 val key = "$serviceUuid|$charUuid"
                 val raw = characteristicValues[key] ?: ByteArray(0)
                 val descriptors = char.descriptors.orEmpty().map { desc ->
+                    val descUuid = desc.uuid.toString()
+                    val descRaw = descriptorValues["$serviceUuid|$charUuid|$descUuid"] ?: ByteArray(0)
                     BleGattDescriptorNode(
-                        uuid = desc.uuid.toString(),
+                        uuid = descUuid,
                         permissionsBitmask = desc.permissions,
+                        valueHex = descRaw.toHexString(),
+                        valueUtf8 = descRaw.toPrintableUtf8(),
                     )
                 }
                 BleGattCharacteristicNode(
@@ -811,6 +993,12 @@ class BleGattClientEngine(
 
     private fun characteristicKey(serviceUuid: UUID, characteristicUuid: UUID): String =
         "$serviceUuid|$characteristicUuid"
+
+    private fun descriptorKey(
+        serviceUuid: UUID,
+        characteristicUuid: UUID,
+        descriptorUuid: UUID,
+    ): String = "$serviceUuid|$characteristicUuid|$descriptorUuid"
 
     private fun decodePhy(phy: Int): BlePhy {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return BlePhy.LE_1M

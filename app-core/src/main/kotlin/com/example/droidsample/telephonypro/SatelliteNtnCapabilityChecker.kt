@@ -11,6 +11,8 @@ import android.telephony.ServiceState
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
+import android.telephony.satellite.SatelliteManager
+import android.telephony.satellite.SatelliteStateChangeListener
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.channels.awaitClose
@@ -97,6 +99,7 @@ class SatelliteNtnCapabilityChecker(private val context: Context) {
         val scopedTm = telephonyManager?.createForSubscriptionId(subId)
         val isUsingNtn = readIsUsingNonTerrestrialNetwork(scopedTm)
         val signalLevel = readSignalLevel(scopedTm)
+        val satelliteManagerAvailable = isSatelliteManagerAvailable()
 
         val error = when {
             telephonyManager == null -> "TelephonyManager is unavailable on this device."
@@ -110,6 +113,7 @@ class SatelliteNtnCapabilityChecker(private val context: Context) {
             subId = subId,
             isApi35Supported = isApi35,
             isApi36Supported = isApi36,
+            isSatelliteManagerAvailable = satelliteManagerAvailable,
             satelliteAttachSupported = attachSupported,
             satelliteEntitlementSupported = entitlementSupported,
             satelliteRoamingP2pSmsSupported = roamingP2pSmsSupported,
@@ -158,6 +162,58 @@ class SatelliteNtnCapabilityChecker(private val context: Context) {
         }
         awaitClose {
             tm.unregisterTelephonyCallback(callback)
+        }
+    }
+
+    /**
+     * Checks whether [SatelliteManager] (`Context.SATELLITE_SERVICE`) is available on API 36+.
+     */
+    fun isSatelliteManagerAvailable(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return false
+        return getSatelliteManagerApi36() != null
+    }
+
+    /**
+     * Observes live [SatelliteManager] enabled state via [SatelliteStateChangeListener] on API 36+.
+     * Emits `null` on earlier Android versions or when [SatelliteManager] is unavailable.
+     */
+    fun observeSatelliteEnabledState(): Flow<Boolean?> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            return flowOf(null)
+        }
+        val manager = getSatelliteManagerApi36() ?: return flowOf(null)
+        return observeSatelliteEnabledStateApi36(manager)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun getSatelliteManagerApi36(): SatelliteManager? = try {
+        context.getSystemService(SatelliteManager::class.java)
+    } catch (_: Throwable) {
+        null
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun observeSatelliteEnabledStateApi36(manager: SatelliteManager): Flow<Boolean?> = callbackFlow {
+        val listener = SatelliteStateChangeListener { enabled ->
+            trySend(enabled)
+        }
+        try {
+            manager.registerStateChangeListener(context.mainExecutor, listener)
+        } catch (_: SecurityException) {
+            trySend(null)
+            close()
+            return@callbackFlow
+        } catch (_: Throwable) {
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
+        awaitClose {
+            try {
+                manager.unregisterStateChangeListener(listener)
+            } catch (_: Throwable) {
+                // Ignore cleanup errors on teardown
+            }
         }
     }
 

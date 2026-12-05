@@ -1,0 +1,439 @@
+package com.example.droidsample.ui.network
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Http
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.droidsample.network.DnsRecordType
+import com.example.droidsample.network.DnsResolverResult
+import com.example.droidsample.network.HttpDnsDiagnosticsLab
+import com.example.droidsample.network.HttpEngineProbeResult
+
+/**
+ * Interactive tab exercising `android.net.http.HttpEngine` (QUIC/HTTP3, ConnectionMigrationOptions,
+ * DnsOptions, UrlRequest/HeaderBlock), `android.net.DnsResolver` (A, AAAA, TXT),
+ * `ProxyInfo`, `CaptivePortal`, and `Network.bindSocket` via [HttpDnsDiagnosticsLab].
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun HttpDnsSslTab(
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val lab = remember(context) { HttpDnsDiagnosticsLab(context) }
+
+    DisposableEffect(lab) {
+        onDispose { lab.release() }
+    }
+
+    var enableQuic by remember { mutableStateOf(true) }
+    var enableHttp2 by remember { mutableStateOf(true) }
+    var enableBrotli by remember { mutableStateOf(true) }
+    var quicHostInput by remember { mutableStateOf("www.google.com") }
+    var probeUrlInput by remember { mutableStateOf("https://www.google.com/generate_204") }
+
+    val httpSupported = remember(lab) { lab.isHttpEngineSupported() }
+    var engineConfig by remember {
+        mutableStateOf(
+            lab.buildAndInspectHttpEngine(
+                enableQuic = enableQuic,
+                enableHttp2 = enableHttp2,
+                enableBrotli = enableBrotli,
+                allowedQuicHost = quicHostInput
+            )
+        )
+    }
+    var probeRunning by remember { mutableStateOf(false) }
+    var probeResult by remember { mutableStateOf<HttpEngineProbeResult?>(null) }
+
+    var dnsDomainInput by remember { mutableStateOf("example.com") }
+    var selectedDnsType by remember { mutableStateOf(DnsRecordType.A) }
+    var dnsRunning by remember { mutableStateOf(false) }
+    var dnsResult by remember { mutableStateOf<DnsResolverResult?>(null) }
+
+    var proxyHostInput by remember { mutableStateOf("proxy.droidsample.local") }
+    var proxyPortInput by remember { mutableStateOf("8080") }
+    var pacUrlInput by remember { mutableStateOf("https://pac.droidsample.local/proxy.pac") }
+    var bindHostInput by remember { mutableStateOf("1.1.1.1") }
+    var proxySocketDiag by remember {
+        mutableStateOf(
+            lab.runProxyCaptiveAndBindDiagnostics(
+                proxyHost = proxyHostInput,
+                proxyPort = proxyPortInput.toIntOrNull() ?: 8080,
+                pacUrl = pacUrlInput,
+                bindTargetHost = bindHostInput
+            )
+        )
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        // 1. HttpEngine (QUIC / HTTP2 / ConnectionMigration / DnsOptions / UrlRequest)
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Http,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "HttpEngine & QUIC/HTTP3 Stack",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    HttpDiagRow("HttpEngine Supported", httpSupported.toString())
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = enableQuic,
+                            onClick = { enableQuic = !enableQuic },
+                            label = { Text("QUIC") }
+                        )
+                        FilterChip(
+                            selected = enableHttp2,
+                            onClick = { enableHttp2 = !enableHttp2 },
+                            label = { Text("HTTP/2") }
+                        )
+                        FilterChip(
+                            selected = enableBrotli,
+                            onClick = { enableBrotli = !enableBrotli },
+                            label = { Text("Brotli") }
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = quicHostInput,
+                        onValueChange = { quicHostInput = it },
+                        label = { Text("Allowed QUIC Host Hint") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    OutlinedTextField(
+                        value = probeUrlInput,
+                        onValueChange = { probeUrlInput = it },
+                        label = { Text("UrlRequest Probe URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                engineConfig = lab.buildAndInspectHttpEngine(
+                                    enableQuic = enableQuic,
+                                    enableHttp2 = enableHttp2,
+                                    enableBrotli = enableBrotli,
+                                    allowedQuicHost = quicHostInput
+                                )
+                            }
+                        ) {
+                            Text("Build HttpEngine")
+                        }
+                        Button(
+                            enabled = !probeRunning,
+                            onClick = {
+                                probeRunning = true
+                                lab.runHttpEngineProbe(probeUrlInput) { res ->
+                                    probeResult = res
+                                    probeRunning = false
+                                }
+                            }
+                        ) {
+                            Text("Run UrlRequest Probe")
+                        }
+                    }
+
+                    if (probeRunning) {
+                        CircularProgressIndicator()
+                    }
+
+                    HorizontalDivider()
+
+                    if (engineConfig.error != null) {
+                        Text(
+                            text = engineConfig.error ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        HttpDiagRow("Engine Version", engineConfig.engineVersion)
+                        HttpDiagRow("Migration", engineConfig.migrationPolicySummary)
+                        HttpDiagRow("DnsOptions", engineConfig.dnsOptionsSummary)
+                        HttpDiagRow("QuicOptions", engineConfig.quicOptionsSummary)
+                    }
+
+                    probeResult?.let { res ->
+                        HorizontalDivider()
+                        if (res.error != null) {
+                            Text(
+                                text = "Probe Error: ${res.error}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            HttpDiagRow("HTTP Status", "${res.statusCode} ${res.statusText}")
+                            HttpDiagRow("Protocol", res.negotiatedProtocol)
+                            HttpDiagRow("Bytes / Cached", "${res.receivedByteCount}B / ${res.wasCached}")
+                            HttpDiagRow("HeaderBlock Keys", res.responseHeaders.keys.take(6).joinToString())
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Async DnsResolver (A / AAAA / TXT)
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Dns,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Async DnsResolver (A / AAAA / TXT)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = dnsDomainInput,
+                        onValueChange = { dnsDomainInput = it },
+                        label = { Text("Domain Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        DnsRecordType.entries.forEach { type ->
+                            FilterChip(
+                                selected = selectedDnsType == type,
+                                onClick = { selectedDnsType = type },
+                                label = { Text(type.label) }
+                            )
+                        }
+                    }
+
+                    Button(
+                        enabled = !dnsRunning,
+                        onClick = {
+                            dnsRunning = true
+                            lab.queryDnsAsync(dnsDomainInput, selectedDnsType) { res ->
+                                dnsResult = res
+                                dnsRunning = false
+                            }
+                        }
+                    ) {
+                        Text("Query DnsResolver")
+                    }
+
+                    if (dnsRunning) {
+                        CircularProgressIndicator()
+                    }
+
+                    dnsResult?.let { res ->
+                        HorizontalDivider()
+                        if (res.error != null) {
+                            Text(
+                                text = res.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            HttpDiagRow("Query", "${res.domain} (${res.recordType.name})")
+                            HttpDiagRow("Latency / RCODE", "${res.latencyMs}ms / ${res.rcode}")
+                            Text(
+                                text = res.answers.joinToString("\n").ifBlank { "No records" },
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. ProxyInfo, CaptivePortal & Network.bindSocket
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.VpnKey,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "ProxyInfo, CaptivePortal & bindSocket",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = proxyHostInput,
+                        onValueChange = { proxyHostInput = it },
+                        label = { Text("Direct Proxy Host") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = proxyPortInput,
+                        onValueChange = { proxyPortInput = it },
+                        label = { Text("Direct Proxy Port") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pacUrlInput,
+                        onValueChange = { pacUrlInput = it },
+                        label = { Text("PAC URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = bindHostInput,
+                        onValueChange = { bindHostInput = it },
+                        label = { Text("Network.bindSocket Target Host") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Button(
+                        onClick = {
+                            proxySocketDiag = lab.runProxyCaptiveAndBindDiagnostics(
+                                proxyHost = proxyHostInput,
+                                proxyPort = proxyPortInput.toIntOrNull() ?: 8080,
+                                pacUrl = pacUrlInput,
+                                bindTargetHost = bindHostInput
+                            )
+                        }
+                    ) {
+                        Text("Run Proxy & Socket Diagnostics")
+                    }
+
+                    HorizontalDivider()
+                    HttpDiagRow("Direct Proxy", proxySocketDiag.directProxySummary)
+                    HttpDiagRow("PAC Proxy", proxySocketDiag.pacProxySummary)
+                    HttpDiagRow("System Proxy", proxySocketDiag.systemDefaultProxySummary)
+                    HttpDiagRow("Captive Portal", proxySocketDiag.hasCaptivePortalCapability.toString())
+                    HttpDiagRow("bindSocket(${proxySocketDiag.bindSocketTarget})", proxySocketDiag.bindSocketSucceeded.toString())
+                    Text(
+                        text = proxySocketDiag.bindSocketDetail,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun HttpDiagRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.4f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.weight(0.6f)
+        )
+    }
+}

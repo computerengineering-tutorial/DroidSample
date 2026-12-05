@@ -3,10 +3,13 @@ package com.example.droidsample.telephonypro
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.TelephonyManager
 import android.telephony.UiccCardInfo
+import android.telephony.euicc.DownloadableSubscription
+import android.telephony.euicc.EuiccInfo
 import android.telephony.euicc.EuiccManager
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
@@ -90,14 +93,72 @@ class EuiccProfileManager(private val context: Context) {
     }
 
     /**
-     * Reads the eUICC OS version from [EuiccManager.getEuiccInfo], or null if unavailable.
+     * Reads the [EuiccInfo] object from [EuiccManager.getEuiccInfo], or null if unavailable.
      */
-    fun readOsVersion(manager: EuiccManager? = euiccManager): String? {
+    fun inspectEuiccInfo(manager: EuiccManager? = euiccManager): EuiccInfo? {
         if (manager == null || !manager.isEnabled) return null
         return try {
-            manager.euiccInfo?.osVersion
+            manager.euiccInfo
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    /**
+     * Reads the eUICC OS version from [EuiccManager.getEuiccInfo], or null if unavailable.
+     */
+    fun readOsVersion(manager: EuiccManager? = euiccManager): String? =
+        inspectEuiccInfo(manager)?.osVersion
+
+    /**
+     * Builds and inspects a [DownloadableSubscription] from an LPA [activationCode]
+     * using [DownloadableSubscription.forActivationCode].
+     */
+    fun inspectActivationCode(activationCode: String): DownloadableSubscriptionPreview {
+        val trimmed = activationCode.trim()
+        if (trimmed.isEmpty()) {
+            return DownloadableSubscriptionPreview(
+                encodedActivationCode = null,
+                confirmationCode = null,
+                isValid = false,
+                errorMessage = "Activation code cannot be empty."
+            )
+        }
+        return try {
+            val subscription = DownloadableSubscription.forActivationCode(trimmed)
+            DownloadableSubscriptionPreview(
+                encodedActivationCode = subscription.encodedActivationCode,
+                confirmationCode = subscription.confirmationCode,
+                isValid = !subscription.encodedActivationCode.isNullOrBlank()
+            )
+        } catch (t: Throwable) {
+            DownloadableSubscriptionPreview(
+                encodedActivationCode = null,
+                confirmationCode = null,
+                isValid = false,
+                errorMessage = t.message ?: "Invalid activation code format."
+            )
+        }
+    }
+
+    /**
+     * Creates an [Intent] with [EuiccManager.ACTION_MANAGE_EMBEDDED_SUBSCRIPTIONS] to open
+     * the system eSIM profile management UI.
+     */
+    fun createManageEmbeddedSubscriptionsIntent(): Intent =
+        Intent(EuiccManager.ACTION_MANAGE_EMBEDDED_SUBSCRIPTIONS)
+
+    /**
+     * Creates an [Intent] with [EuiccManager.ACTION_START_EUICC_ACTIVATION] on API 29+
+     * (falling back to [EuiccManager.ACTION_MANAGE_EMBEDDED_SUBSCRIPTIONS] on API 28).
+     */
+    fun createStartEuiccActivationIntent(useQrScanner: Boolean = true): Intent {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Intent(EuiccManager.ACTION_START_EUICC_ACTIVATION).apply {
+                putExtra(EuiccManager.EXTRA_USE_QR_SCANNER, useQrScanner)
+            }
+        } else {
+            createManageEmbeddedSubscriptionsIntent()
         }
     }
 

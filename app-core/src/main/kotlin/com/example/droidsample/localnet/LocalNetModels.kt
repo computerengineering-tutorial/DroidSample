@@ -25,6 +25,16 @@ data class WifiP2pPeer(
 
 /**
  * Immutable state of a Wi-Fi Direct group.
+ *
+ * @property isGroupFormed Whether a P2P group is currently formed.
+ * @property isGroupOwner Whether the local device is the Group Owner.
+ * @property groupOwnerAddress IP address of the Group Owner, if resolved.
+ * @property networkName SSID/network name of the P2P group.
+ * @property passphrase WPA2/WPA3 passphrase of the P2P group (Group Owner only).
+ * @property clients Connected peer devices in the group.
+ * @property frequencyMhz Operating frequency of the group in MHz (API 29+).
+ * @property groupOwnerBssid BSSID MAC address of the Group Owner (API 36+).
+ * @property securityType Security type constant from `WifiP2pGroup` (API 35+).
  */
 data class WifiP2pGroupState(
     val isGroupFormed: Boolean = false,
@@ -32,7 +42,63 @@ data class WifiP2pGroupState(
     val groupOwnerAddress: String? = null,
     val networkName: String? = null,
     val passphrase: String? = null,
-    val clients: List<WifiP2pPeer> = emptyList()
+    val clients: List<WifiP2pPeer> = emptyList(),
+    val frequencyMhz: Int? = null,
+    val groupOwnerBssid: String? = null,
+    val securityType: Int? = null
+)
+
+/**
+ * Operating band options for `WifiP2pConfig.Builder.setGroupOperatingBand` (API 29+).
+ */
+enum class WifiP2pOperatingBand {
+    /** Automatic band selection. */
+    AUTO,
+
+    /** 2.4 GHz band. */
+    BAND_2GHZ,
+
+    /** 5 GHz band. */
+    BAND_5GHZ,
+
+    /** 6 GHz band. */
+    BAND_6GHZ
+}
+
+/**
+ * Group client IP provisioning modes for `WifiP2pConfig.Builder.setGroupClientIpProvisioningMode` (API 33+).
+ */
+enum class WifiP2pIpProvisioningMode {
+    /** Standard IPv4 DHCP provisioning. */
+    IPV4_DHCP,
+
+    /** IPv6 link-local provisioning. */
+    IPV6_LINK_LOCAL
+}
+
+/**
+ * Summary of Wi-Fi Display (WFD / Miracast) capabilities and R2 device info.
+ *
+ * @property isEnabled Whether WFD is enabled.
+ * @property deviceInfo Raw WFD device info bitmask.
+ * @property r2DeviceInfo Raw WFD R2 device info bitmask (API 34+).
+ * @property deviceType WFD device type constant.
+ * @property r2DeviceType WFD R2 device type constant (API 34+).
+ * @property isR2Supported Whether WFD R2 is supported (API 34+).
+ * @property controlPort RTSP control port.
+ * @property maxThroughput Maximum throughput in Mbps.
+ * @property isSessionAvailable Whether a WFD session is currently available.
+ */
+data class WifiP2pWfdSummary(
+    val isEnabled: Boolean,
+    val deviceInfo: Int,
+    val r2DeviceInfo: Int,
+    val deviceType: Int,
+    val r2DeviceType: Int,
+    val isR2Supported: Boolean,
+    val controlPort: Int,
+    val maxThroughput: Int,
+    val isSessionAvailable: Boolean
 )
 
 /**
@@ -150,7 +216,82 @@ data class RttAccessPoint(
 )
 
 /**
- * Immutable Wi-Fi RTT (802.11mc) ranging measurement for a single responder.
+ * Instant communication band options for Wi-Fi Aware (NAN) publish/subscribe configs (API 33+).
+ */
+enum class WifiAwareInstantBand {
+    /** No specific band preference. */
+    UNSPECIFIED,
+
+    /** 2.4 GHz band. */
+    BAND_2GHZ,
+
+    /** 5 GHz band. */
+    BAND_5GHZ,
+
+    /** 6 GHz band. */
+    BAND_6GHZ
+}
+
+/**
+ * Summary of Wi-Fi Aware hardware [android.net.wifi.aware.Characteristics].
+ *
+ * @property maxServiceNameLength Maximum service name length in bytes.
+ * @property maxServiceSpecificInfoLength Maximum service-specific info length in bytes.
+ * @property maxMatchFilterLength Maximum match filter length in bytes.
+ * @property supportedDataInterfaces Number of supported NAN data interfaces.
+ * @property supportedDataPaths Number of supported NAN data paths.
+ * @property supportedPublishSessions Number of supported publish sessions.
+ * @property supportedSubscribeSessions Number of supported subscribe sessions.
+ * @property supportedCipherSuites Bitmask of supported data-path cipher suites.
+ * @property supportedPairingCipherSuites Bitmask of supported NAN pairing cipher suites (API 34+).
+ * @property isPairingSupported Whether NAN pairing is supported (API 34+).
+ * @property isInstantCommunicationModeSupported Whether instant communication mode is supported (API 33+).
+ * @property isSuspensionSupported Whether NAN session suspension is supported (API 35+).
+ */
+data class WifiAwareCharacteristicsSummary(
+    val maxServiceNameLength: Int,
+    val maxServiceSpecificInfoLength: Int,
+    val maxMatchFilterLength: Int,
+    val supportedDataInterfaces: Int,
+    val supportedDataPaths: Int,
+    val supportedPublishSessions: Int,
+    val supportedSubscribeSessions: Int,
+    val supportedCipherSuites: Int,
+    val supportedPairingCipherSuites: Int = 0,
+    val isPairingSupported: Boolean = false,
+    val isInstantCommunicationModeSupported: Boolean = false,
+    val isSuspensionSupported: Boolean = false
+)
+
+/**
+ * Summary of currently available Wi-Fi Aware resources from `AwareResources` (API 31+).
+ *
+ * @property availableDataPaths Available NAN data paths count.
+ * @property availablePublishSessions Available publish sessions count.
+ * @property availableSubscribeSessions Available subscribe sessions count.
+ */
+data class WifiAwareResourcesSummary(
+    val availableDataPaths: Int,
+    val availablePublishSessions: Int,
+    val availableSubscribeSessions: Int
+)
+
+/**
+ * Security mode options for Wi-Fi RTT `RangingRequest.Builder.setSecurityMode` (API 36+).
+ */
+enum class WifiRttSecurityMode {
+    /** Open (unauthenticated) ranging. */
+    OPEN,
+
+    /** Opportunistic secure ranging. */
+    OPPORTUNISTIC,
+
+    /** Mutually authenticated secure ranging (PASN/Secure HE-LTF). */
+    SECURE_AUTH
+}
+
+/**
+ * Immutable Wi-Fi RTT (802.11mc / 802.11az) ranging measurement for a single responder.
  */
 data class RttMeasurement(
     val bssid: String,
@@ -160,7 +301,16 @@ data class RttMeasurement(
     val rssi: Int,
     val numAttemptedMeasurements: Int,
     val numSuccessfulMeasurements: Int,
-    val timestampMillis: Long
+    val timestampMillis: Long,
+    val is80211azNtb: Boolean = false,
+    val initiatorTxLtfRepetitions: Int? = null,
+    val responderTxLtfRepetitions: Int? = null,
+    val txSpatialStreams: Int? = null,
+    val rxSpatialStreams: Int? = null,
+    val isRangingAuthenticated: Boolean = false,
+    val isRangingFrameProtected: Boolean = false,
+    val isSecureHeLtfEnabled: Boolean = false,
+    val responderLocationSummary: String? = null
 )
 
 /**
@@ -177,6 +327,16 @@ sealed interface WifiRttState {
 
 /**
  * Immutable representation of a Network Service Discovery (NSD / mDNS) service.
+ *
+ * @property name Service instance name.
+ * @property type Service type (e.g., `"_http._tcp."`).
+ * @property host Primary resolved IP address string.
+ * @property port Resolved service port.
+ * @property txtAttributes Decoded TXT record key/value pairs.
+ * @property isResolved Whether host/port resolution has completed.
+ * @property hostname Resolved mDNS hostname (API 34+).
+ * @property hostAddresses All resolved IP addresses (API 34+).
+ * @property networkName String representation of the associated `Network` (API 34+).
  */
 data class NsdServiceRecord(
     val name: String,
@@ -184,7 +344,10 @@ data class NsdServiceRecord(
     val host: String? = null,
     val port: Int = 0,
     val txtAttributes: Map<String, String> = emptyMap(),
-    val isResolved: Boolean = false
+    val isResolved: Boolean = false,
+    val hostname: String? = null,
+    val hostAddresses: List<String> = emptyList(),
+    val networkName: String? = null
 )
 
 /**

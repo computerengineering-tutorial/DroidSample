@@ -89,6 +89,9 @@ fun BleExtendedAdvertiserTab(
     var periodicEnabled by rememberSaveable { mutableStateOf(false) }
     var periodicIntervalSlider by rememberSaveable { mutableFloatStateOf(160f) }
     var timeoutSecondsSlider by rememberSaveable { mutableFloatStateOf(0f) }
+    var solicitationUuidText by rememberSaveable { mutableStateOf("") }
+    var includeTransportDiscovery by rememberSaveable { mutableStateOf(false) }
+    var transportDataHex by rememberSaveable { mutableStateOf("0102") }
 
     fun buildConfig(): Result<BleAdvertisingConfig> {
         val mfgId = manufacturerIdText.trim().removePrefix("0x").removePrefix("0X")
@@ -120,6 +123,9 @@ fun BleExtendedAdvertiserTab(
                 interval = intervalSlider.roundToInt(),
                 periodicAdvertisingEnabled = periodicEnabled,
                 periodicInterval = periodicIntervalSlider.roundToInt(),
+                serviceSolicitationUuid = solicitationUuidText.trim().ifEmpty { null },
+                includeTransportDiscoveryData = includeTransportDiscovery,
+                transportDataHex = transportDataHex,
             ),
         )
     }
@@ -173,6 +179,30 @@ fun BleExtendedAdvertiserTab(
                         .onSuccess { onFeedback("Advertising stopped") }
                         .onFailure { onFeedback(it.message ?: "Failed to stop advertising") }
                 },
+                onUpdateParameters = {
+                    buildConfig()
+                        .onSuccess { cfg ->
+                            advertiser.updateAdvertisingParameters(cfg)
+                                .onSuccess { onFeedback("Updated AdvertisingSet parameters") }
+                                .onFailure { onFeedback(it.message ?: "Failed to update parameters") }
+                        }
+                        .onFailure { onFeedback(it.message ?: "Invalid configuration") }
+                },
+                onUpdatePeriodicParameters = {
+                    buildConfig()
+                        .onSuccess { cfg ->
+                            advertiser.updatePeriodicAdvertisingParameters(cfg)
+                                .onSuccess { onFeedback("Updated periodic advertising parameters") }
+                                .onFailure { onFeedback(it.message ?: "Failed to update periodic parameters") }
+                        }
+                        .onFailure { onFeedback(it.message ?: "Invalid configuration") }
+                },
+                onToggleSetEnabled = { enable ->
+                    advertiser.setAdvertisingEnabled(enable)
+                        .onSuccess { onFeedback("AdvertisingSet enableAdvertising($enable)") }
+                        .onFailure { onFeedback(it.message ?: "enableAdvertising failed") }
+                },
+                decodeStatus = advertiser::decodeBluetoothStatusCode,
             )
         }
 
@@ -427,6 +457,44 @@ fun BleExtendedAdvertiserTab(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
+                        value = solicitationUuidText,
+                        onValueChange = { solicitationUuidText = it },
+                        label = { Text("Service Solicitation UUID (API 31+, optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("TransportDiscoveryData (API 33+)", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "Adds TransportBlock payload to AdvertiseData",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = includeTransportDiscovery,
+                            enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+                            onCheckedChange = { includeTransportDiscovery = it },
+                        )
+                    }
+
+                    if (includeTransportDiscovery) {
+                        OutlinedTextField(
+                            value = transportDataHex,
+                            onValueChange = { transportDataHex = it },
+                            label = { Text("TransportBlock Hex") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    OutlinedTextField(
                         value = manufacturerIdText,
                         onValueChange = { manufacturerIdText = it },
                         label = { Text("Manufacturer ID (Hex, e.g. FFFF)") },
@@ -528,6 +596,10 @@ private fun AdvertiserControlCard(
     onStart: () -> Unit,
     onUpdateData: () -> Unit,
     onStop: () -> Unit,
+    onUpdateParameters: () -> Unit,
+    onUpdatePeriodicParameters: () -> Unit,
+    onToggleSetEnabled: (Boolean) -> Unit,
+    decodeStatus: (Int) -> String,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -574,6 +646,14 @@ private fun AdvertiserControlCard(
                 }
             }
 
+            if (advertisingState is BleAdvertisingState.Error && advertisingState.errorCode != null) {
+                Text(
+                    text = "BluetoothStatusCodes: ${decodeStatus(advertisingState.errorCode)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
             if (isExtendedActive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 OutlinedButton(
                     onClick = onUpdateData,
@@ -582,6 +662,40 @@ private fun AdvertiserControlCard(
                     Icon(Icons.Filled.Sync, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text("Update Extended Payload Live")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onUpdateParameters,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Update Params")
+                    }
+                    OutlinedButton(
+                        onClick = onUpdatePeriodicParameters,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Update Periodic")
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { onToggleSetEnabled(false) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Pause Set")
+                    }
+                    OutlinedButton(
+                        onClick = { onToggleSetEnabled(true) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Resume Set")
+                    }
                 }
             }
         }
