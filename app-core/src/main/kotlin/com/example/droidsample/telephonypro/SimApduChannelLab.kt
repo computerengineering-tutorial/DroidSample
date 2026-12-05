@@ -10,7 +10,6 @@ import android.os.Looper
 import android.telephony.AccessNetworkConstants
 import android.telephony.CellIdentityNr
 import android.telephony.CellInfo
-import android.telephony.CellInfoCdma
 import android.telephony.CellInfoGsm
 import android.telephony.CellInfoLte
 import android.telephony.CellInfoNr
@@ -421,6 +420,7 @@ class SimApduChannelLab(private val context: Context) {
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
+    @Suppress("DEPRECATION")
     private fun CellInfo.toScannedCellInfo(): ScannedCellInfo = when (this) {
         is CellInfoLte -> ScannedCellInfo(
             radioType = "LTE",
@@ -446,7 +446,7 @@ class SimApduChannelLab(private val context: Context) {
             signalStrengthDbm = cellSignalStrength.dbm,
             isRegistered = isRegistered
         )
-        is CellInfoCdma -> ScannedCellInfo(
+        is android.telephony.CellInfoCdma -> ScannedCellInfo(
             radioType = "CDMA",
             mcc = null,
             mnc = null,

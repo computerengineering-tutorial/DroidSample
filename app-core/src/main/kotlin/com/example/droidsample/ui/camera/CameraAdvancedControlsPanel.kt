@@ -106,7 +106,7 @@ fun CameraAdvancedControlsPanel(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            ScrollableTabRow(selectedTabIndex = selectedSection.ordinal) {
+            PrimaryScrollableTabRow(selectedTabIndex = selectedSection.ordinal) {
                 AdvancedPanelSection.values().forEach { section ->
                     Tab(
                         selected = selectedSection == section,

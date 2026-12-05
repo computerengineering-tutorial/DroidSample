@@ -350,6 +350,7 @@ class SubscriptionInfoManager(private val context: Context) {
      * or falls back to querying [SubscriptionManager.getActiveSubscriptionInfoForSimSlotIndex].
      */
     @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
     fun getSubscriptionIdsForSlot(slotIndex: Int): List<Int> {
         val subManager = subscriptionManager ?: return emptyList()
         return try {

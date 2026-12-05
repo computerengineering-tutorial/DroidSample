@@ -202,7 +202,7 @@ class Media3PlaybackEngine(
      * Resets track selection constraints back to defaults.
      */
     fun resetTrackSelection() {
-        player.trackSelectionParameters = TrackSelectionParameters.Builder(appContext).build()
+        player.trackSelectionParameters = TrackSelectionParameters.Builder().build()
     }
 
     /**

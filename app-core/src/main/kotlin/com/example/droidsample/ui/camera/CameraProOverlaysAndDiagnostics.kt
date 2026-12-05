@@ -795,7 +795,7 @@ class CameraCtsComplianceTester {
                     title = "Camera2 Stream Use Cases",
                     category = "Video & Streams",
                     isPassed = hasUseCases,
-                    details = if (hasUseCases && streamUseCases != null) {
+                    details = if (hasUseCases) {
                         "${streamUseCases.size} stream use cases advertised (PREVIEW, VIDEO_RECORD, STILL_CAPTURE, VIDEO_CALL)."
                     } else {
                         "Stream use cases not supported; pipeline defaults to legacy surface configuration heuristics."

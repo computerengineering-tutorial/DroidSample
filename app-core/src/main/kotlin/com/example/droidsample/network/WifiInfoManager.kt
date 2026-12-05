@@ -1,6 +1,7 @@
 package com.example.droidsample.network
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.ScanResult
@@ -233,7 +234,12 @@ class WifiInfoManager(context: Context) {
             isWpa3SaeSupported = isWpa3Sae,
             isWpa3SuiteBSupported = isWpa3SuiteB,
             isTdlsSupported = wm.isTdlsSupported,
-            isDeviceToApRttSupported = wm.isDeviceToApRttSupported,
+            isDeviceToApRttSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                applicationContext.packageManager.hasSystemFeature(PackageManager.FEATURE_WIFI_RTT)
+            } else {
+                @Suppress("DEPRECATION")
+                wm.isDeviceToApRttSupported
+            },
             isStaApConcurrencySupported = isStaApConcurrency,
             isDualBandSimultaneousSupported = isDualBandSimultaneous,
             isScanThrottleEnabled = isScanThrottle,

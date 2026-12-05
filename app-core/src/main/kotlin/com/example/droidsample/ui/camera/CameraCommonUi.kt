@@ -263,7 +263,6 @@ fun UnifiedCameraViewportOverlay(
             val durationMs = when (recordingState) {
                 is VideoRecordingState.Recording -> recordingState.durationMs
                 is VideoRecordingState.Paused -> recordingState.durationMs
-                else -> 0L
             }
             val seconds = (durationMs / 1000) % 60
             val minutes = (durationMs / (1000 * 60))

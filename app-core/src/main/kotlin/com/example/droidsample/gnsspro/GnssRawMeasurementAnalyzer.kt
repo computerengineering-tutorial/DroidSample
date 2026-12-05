@@ -82,6 +82,7 @@ class GnssRawMeasurementAnalyzer(
             }
 
             @Deprecated("Deprecated in API 30")
+            @Suppress("DEPRECATION")
             override fun onStatusChanged(status: Int) {
                 if (status == STATUS_NOT_SUPPORTED || status == STATUS_LOCATION_DISABLED) {
                     _measurementState.value = GnssStreamState.HardwareUnsupported
@@ -164,6 +165,7 @@ class GnssRawMeasurementAnalyzer(
             }
 
             @Deprecated("Deprecated in API 30")
+            @Suppress("DEPRECATION")
             override fun onStatusChanged(status: Int) {
                 if (status == STATUS_NOT_SUPPORTED || status == STATUS_LOCATION_DISABLED) {
                     _navigationState.value = GnssStreamState.HardwareUnsupported

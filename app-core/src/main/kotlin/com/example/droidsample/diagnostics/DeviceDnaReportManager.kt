@@ -635,6 +635,7 @@ class DeviceDnaReportManager(context: Context) {
         val hasTelephony = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
         val tm = appContext.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
 
+        @Suppress("DEPRECATION")
         val phoneType = when (tm?.phoneType) {
             TelephonyManager.PHONE_TYPE_GSM -> "GSM"
             TelephonyManager.PHONE_TYPE_CDMA -> "CDMA"

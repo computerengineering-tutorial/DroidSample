@@ -343,6 +343,9 @@ object MediaFormatAndCodecHelper {
         val observedFlags = mutableListOf<Int>()
         val info = MediaCodec.BufferInfo()
 
+        @Suppress("DEPRECATION")
+        val infoOutputBuffersChanged = MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED
+
         while (true) {
             val outIndex = codec.dequeueOutputBuffer(info, timeoutUs)
             when {
@@ -350,8 +353,7 @@ object MediaFormatAndCodecHelper {
                 outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     // Caller may inspect codec.outputFormat
                 }
-                @Suppress("DEPRECATION")
-                outIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> {
+                outIndex == infoOutputBuffersChanged -> {
                     // Legacy notification; getOutputBuffer(index) remains valid
                 }
                 outIndex >= 0 -> {

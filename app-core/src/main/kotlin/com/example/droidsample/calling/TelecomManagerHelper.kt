@@ -216,13 +216,13 @@ object TelecomManagerHelper {
     /**
      * Checks whether the device declares Telecom / ConnectionService hardware support.
      */
+    @Suppress("DEPRECATION")
     fun hasTelecomFeature(context: Context): Boolean {
         val pm = context.packageManager
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.hasSystemFeature(PackageManager.FEATURE_TELECOM) ||
                 pm.hasSystemFeature(PackageManager.FEATURE_CONNECTION_SERVICE)
         } else {
-            @Suppress("DEPRECATION")
             pm.hasSystemFeature(PackageManager.FEATURE_CONNECTION_SERVICE)
         }
     }

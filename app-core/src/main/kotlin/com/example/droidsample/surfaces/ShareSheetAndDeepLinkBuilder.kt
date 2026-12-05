@@ -20,7 +20,7 @@ import androidx.annotation.RequiresApi
  */
 data class ShareCustomActionSpec(
     val label: String,
-    @DrawableRes val iconResId: Int,
+    @param:DrawableRes val iconResId: Int,
     val pendingIntent: PendingIntent,
 )
 

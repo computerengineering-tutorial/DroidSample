@@ -193,6 +193,7 @@ class InputDeviceControllerLab(context: Context) {
      */
     fun parseKeyEvent(event: KeyEvent): InputEventSnapshot.Key {
         val deviceName = event.device?.name ?: "Unknown (${event.deviceId})"
+        @Suppress("DEPRECATION")
         val actionName = when (event.action) {
             KeyEvent.ACTION_DOWN -> "ACTION_DOWN"
             KeyEvent.ACTION_UP -> "ACTION_UP"
