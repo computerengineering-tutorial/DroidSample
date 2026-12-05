@@ -1,0 +1,510 @@
+package com.example.droidsample.blepro
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.AdvertiseCallback
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.AdvertisingSet
+import android.bluetooth.le.AdvertisingSetCallback
+import android.bluetooth.le.AdvertisingSetParameters
+import android.bluetooth.le.BluetoothLeAdvertiser
+import android.bluetooth.le.PeriodicAdvertisingParameters
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.ParcelUuid
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * Production-grade BLE Advertiser supporting both legacy [AdvertiseData]/[AdvertiseSettings]
+ * and BLE 5.0 Extended & Periodic Advertising via [AdvertisingSetParameters] and
+ * [AdvertisingSetCallback] on API 26+.
+ */
+class BleExtendedAdvertiser(
+    private val context: Context,
+) {
+    private val _advertisingState = MutableStateFlow<BleAdvertisingState>(BleAdvertisingState.Idle)
+    val advertisingState: StateFlow<BleAdvertisingState> = _advertisingState.asStateFlow()
+
+    private val _capabilities = MutableStateFlow(queryCapabilities())
+    val capabilities: StateFlow<BleAdvertisingCapabilities> = _capabilities.asStateFlow()
+
+    private val _logs = MutableStateFlow<List<BleGattLogEntry>>(emptyList())
+    val logs: StateFlow<List<BleGattLogEntry>> = _logs.asStateFlow()
+
+    @Volatile
+    private var legacyCallback: AdvertiseCallback? = null
+
+    @Volatile
+    private var activeExtendedCallback: Any? = null
+
+    @Volatile
+    private var activeAdvertisingSet: Any? = null
+
+    @Volatile
+    private var currentConfig: BleAdvertisingConfig? = null
+
+    /**
+     * Re-queries Bluetooth adapter and BLE 5.0 advertising hardware capabilities.
+     */
+    fun refreshCapabilities(): BleAdvertisingCapabilities {
+        val caps = queryCapabilities()
+        _capabilities.value = caps
+        return caps
+    }
+
+    /**
+     * Starts either legacy BLE advertising or API 26+ extended/periodic advertising
+     * according to [config].
+     */
+    @SuppressLint("MissingPermission")
+    fun startAdvertising(config: BleAdvertisingConfig): Result<Unit> {
+        if (!hasAdvertisePermission()) {
+            val reason = "Missing BLUETOOTH_ADVERTISE permission"
+            _advertisingState.value = BleAdvertisingState.Unsupported(reason)
+            return Result.failure(SecurityException(reason))
+        }
+
+        val adapter = getEnabledAdapter()
+        val advertiser = adapter?.bluetoothLeAdvertiser
+        if (adapter == null || advertiser == null) {
+            val reason = "BLE advertiser unavailable (Bluetooth disabled or unsupported)"
+            _advertisingState.value = BleAdvertisingState.Unsupported(reason)
+            return Result.failure(IllegalStateException(reason))
+        }
+
+        stopAdvertising()
+        refreshCapabilities()
+        currentConfig = config
+        _advertisingState.value = BleAdvertisingState.Starting
+
+        return if (config.useExtendedAdvertising) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                val reason = "BLE 5.0 Extended Advertising requires API 26+"
+                _advertisingState.value = BleAdvertisingState.Unsupported(reason)
+                Result.failure(UnsupportedOperationException(reason))
+            } else {
+                startExtendedAdvertising(advertiser, config)
+            }
+        } else {
+            startLegacyAdvertising(advertiser, config)
+        }
+    }
+
+    /**
+     * Updates advertising payload data on an active API 26+ [AdvertisingSet].
+     */
+    @SuppressLint("MissingPermission")
+    fun updateAdvertisingData(config: BleAdvertisingConfig): Result<Unit> {
+        if (!hasAdvertisePermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_ADVERTISE permission"))
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return Result.failure(UnsupportedOperationException("Dynamic data update requires API 26+"))
+        }
+        val set = activeAdvertisingSet as? AdvertisingSet
+            ?: return Result.failure(IllegalStateException("No active extended advertising set"))
+
+        return try {
+            val data = buildAdvertiseData(config)
+            set.setAdvertisingData(data)
+            if (config.periodicAdvertisingEnabled && !config.isLegacyMode && !config.isConnectable) {
+                set.setPeriodicAdvertisingData(data)
+            }
+            currentConfig = config
+            log("ADV", "Updated extended advertising data")
+            Result.success(Unit)
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Stops any active legacy or extended advertising session.
+     */
+    @SuppressLint("MissingPermission")
+    fun stopAdvertising(): Result<Unit> {
+        val advertiser = getEnabledAdapter()?.bluetoothLeAdvertiser
+        if (advertiser != null && hasAdvertisePermission()) {
+            legacyCallback?.let { cb ->
+                try {
+                    advertiser.stopAdvertising(cb)
+                } catch (_: SecurityException) {
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                (activeExtendedCallback as? AdvertisingSetCallback)?.let { cb ->
+                    try {
+                        advertiser.stopAdvertisingSet(cb)
+                    } catch (_: SecurityException) {
+                    }
+                }
+            }
+        }
+        legacyCallback = null
+        activeExtendedCallback = null
+        activeAdvertisingSet = null
+        _advertisingState.value = BleAdvertisingState.Idle
+        log("ADV", "Advertising stopped")
+        return Result.success(Unit)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startLegacyAdvertising(
+        advertiser: BluetoothLeAdvertiser,
+        config: BleAdvertisingConfig,
+    ): Result<Unit> {
+        val settings = buildLegacySettings(config)
+        val data = try {
+            buildAdvertiseData(config)
+        } catch (e: IllegalArgumentException) {
+            _advertisingState.value = BleAdvertisingState.Error(e.message ?: "Invalid advertise data")
+            return Result.failure(e)
+        }
+
+        val callback = object : AdvertiseCallback() {
+            override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
+                _advertisingState.value = BleAdvertisingState.Active(
+                    isExtended = false,
+                    txPowerDbm = settingsInEffect.txPowerLevel,
+                    periodicActive = false,
+                )
+                log("ADV", "Legacy advertising started (mode=${settingsInEffect.mode})")
+            }
+
+            override fun onStartFailure(errorCode: Int) {
+                val message = decodeLegacyError(errorCode)
+                legacyCallback = null
+                _advertisingState.value = BleAdvertisingState.Error(message, errorCode)
+                log("ADV", "Legacy advertising failed: $message ($errorCode)")
+            }
+        }
+
+        legacyCallback = callback
+        return try {
+            advertiser.startAdvertising(settings, data, callback)
+            Result.success(Unit)
+        } catch (e: SecurityException) {
+            legacyCallback = null
+            _advertisingState.value = BleAdvertisingState.Error("Permission denied: ${e.message}")
+            Result.failure(e)
+        } catch (e: IllegalArgumentException) {
+            legacyCallback = null
+            _advertisingState.value = BleAdvertisingState.Error("Invalid config: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    @SuppressLint("MissingPermission")
+    private fun startExtendedAdvertising(
+        advertiser: BluetoothLeAdvertiser,
+        config: BleAdvertisingConfig,
+    ): Result<Unit> {
+        val parameters = try {
+            buildAdvertisingSetParameters(config)
+        } catch (e: IllegalArgumentException) {
+            _advertisingState.value = BleAdvertisingState.Error(e.message ?: "Invalid extended parameters")
+            return Result.failure(e)
+        }
+
+        val data = try {
+            buildAdvertiseData(config)
+        } catch (e: IllegalArgumentException) {
+            _advertisingState.value = BleAdvertisingState.Error(e.message ?: "Invalid advertise data")
+            return Result.failure(e)
+        }
+
+        val periodicAllowed = config.periodicAdvertisingEnabled && !config.isLegacyMode && !config.isConnectable
+        val periodicParams = if (periodicAllowed) {
+            PeriodicAdvertisingParameters.Builder()
+                .setIncludeTxPower(config.includeTxPowerLevel)
+                .setInterval(config.periodicInterval.coerceIn(MIN_PERIODIC_INTERVAL, MAX_PERIODIC_INTERVAL))
+                .build()
+        } else {
+            null
+        }
+        val periodicData = if (periodicAllowed) data else null
+
+        val callback = object : AdvertisingSetCallback() {
+            override fun onAdvertisingSetStarted(
+                advertisingSet: AdvertisingSet?,
+                txPower: Int,
+                status: Int,
+            ) {
+                if (status == ADVERTISE_SUCCESS && advertisingSet != null) {
+                    activeAdvertisingSet = advertisingSet
+                    _advertisingState.value = BleAdvertisingState.Active(
+                        isExtended = !config.isLegacyMode,
+                        txPowerDbm = txPower,
+                        periodicActive = periodicAllowed,
+                    )
+                    log(
+                        "ADV",
+                        "Extended advertising started (txPower=$txPower dBm, legacy=${config.isLegacyMode}, periodic=$periodicAllowed)",
+                    )
+                } else {
+                    val message = decodeExtendedError(status)
+                    activeExtendedCallback = null
+                    activeAdvertisingSet = null
+                    _advertisingState.value = BleAdvertisingState.Error(message, status)
+                    log("ADV", "Extended advertising failed: $message ($status)")
+                }
+            }
+
+            override fun onAdvertisingSetStopped(advertisingSet: AdvertisingSet?) {
+                activeAdvertisingSet = null
+                activeExtendedCallback = null
+                _advertisingState.value = BleAdvertisingState.Idle
+                log("ADV", "Extended advertising set stopped")
+            }
+
+            override fun onAdvertisingEnabled(
+                advertisingSet: AdvertisingSet?,
+                enable: Boolean,
+                status: Int,
+            ) {
+                log("ADV", "Extended advertising enabled=$enable (status=$status)")
+            }
+
+            override fun onAdvertisingDataSet(advertisingSet: AdvertisingSet?, status: Int) {
+                log("ADV", "Advertising data set (status=$status)")
+            }
+
+            override fun onScanResponseDataSet(advertisingSet: AdvertisingSet?, status: Int) {
+                log("ADV", "Scan response data set (status=$status)")
+            }
+
+            override fun onAdvertisingParametersUpdated(
+                advertisingSet: AdvertisingSet?,
+                txPower: Int,
+                status: Int,
+            ) {
+                log("ADV", "Advertising parameters updated (txPower=$txPower, status=$status)")
+            }
+
+            override fun onPeriodicAdvertisingParametersUpdated(
+                advertisingSet: AdvertisingSet?,
+                status: Int,
+            ) {
+                log("ADV", "Periodic advertising parameters updated (status=$status)")
+            }
+
+            override fun onPeriodicAdvertisingDataSet(advertisingSet: AdvertisingSet?, status: Int) {
+                log("ADV", "Periodic advertising data set (status=$status)")
+            }
+
+            override fun onPeriodicAdvertisingEnabled(
+                advertisingSet: AdvertisingSet?,
+                enable: Boolean,
+                status: Int,
+            ) {
+                log("ADV", "Periodic advertising enabled=$enable (status=$status)")
+            }
+        }
+
+        activeExtendedCallback = callback
+        return try {
+            val maxEvents = 0
+            val duration = (config.timeoutMillis / 10).coerceIn(0, 65535)
+            advertiser.startAdvertisingSet(
+                parameters,
+                data,
+                null,
+                periodicParams,
+                periodicData,
+                duration,
+                maxEvents,
+                callback,
+            )
+            Result.success(Unit)
+        } catch (e: SecurityException) {
+            activeExtendedCallback = null
+            _advertisingState.value = BleAdvertisingState.Error("Permission denied: ${e.message}")
+            Result.failure(e)
+        } catch (e: IllegalArgumentException) {
+            activeExtendedCallback = null
+            _advertisingState.value = BleAdvertisingState.Error("Invalid extended config: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Builds a legacy [AdvertiseSettings] instance from [config].
+     */
+    fun buildLegacySettings(config: BleAdvertisingConfig): AdvertiseSettings {
+        val mode = when (config.advertiseMode) {
+            BleAdvertiseMode.LOW_POWER -> AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
+            BleAdvertiseMode.BALANCED -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
+            BleAdvertiseMode.LOW_LATENCY -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+        }
+        val txPower = when (config.txPowerLevel) {
+            BleTxPowerLevel.ULTRA_LOW -> AdvertiseSettings.ADVERTISE_TX_POWER_ULTRA_LOW
+            BleTxPowerLevel.LOW -> AdvertiseSettings.ADVERTISE_TX_POWER_LOW
+            BleTxPowerLevel.MEDIUM -> AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
+            BleTxPowerLevel.HIGH -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
+        }
+        return AdvertiseSettings.Builder()
+            .setAdvertiseMode(mode)
+            .setTxPowerLevel(txPower)
+            .setConnectable(config.isConnectable)
+            .setTimeout(config.timeoutMillis.coerceIn(0, 180_000))
+            .build()
+    }
+
+    /**
+     * Builds an [AdvertiseData] payload with optional device name, TX power, service UUID,
+     * service data, and manufacturer-specific data.
+     */
+    fun buildAdvertiseData(config: BleAdvertisingConfig): AdvertiseData {
+        val builder = AdvertiseData.Builder()
+            .setIncludeDeviceName(config.includeDeviceName)
+            .setIncludeTxPowerLevel(config.includeTxPowerLevel)
+
+        if (config.manufacturerData.isNotEmpty()) {
+            builder.addManufacturerData(config.manufacturerId, config.manufacturerData)
+        }
+
+        val rawUuid = config.serviceUuid?.trim().orEmpty()
+        if (rawUuid.isNotEmpty()) {
+            val parcelUuid = ParcelUuid.fromString(rawUuid)
+            builder.addServiceUuid(parcelUuid)
+            if (config.serviceData.isNotEmpty()) {
+                builder.addServiceData(parcelUuid, config.serviceData)
+            }
+        }
+
+        return builder.build()
+    }
+
+    /**
+     * Builds BLE 5.0 [AdvertisingSetParameters] on API 26+.
+     */
+    @RequiresApi(Build.VERSION_CODES.O)
+    fun buildAdvertisingSetParameters(config: BleAdvertisingConfig): AdvertisingSetParameters {
+        val txPower = when (config.txPowerLevel) {
+            BleTxPowerLevel.ULTRA_LOW -> AdvertisingSetParameters.TX_POWER_ULTRA_LOW
+            BleTxPowerLevel.LOW -> AdvertisingSetParameters.TX_POWER_LOW
+            BleTxPowerLevel.MEDIUM -> AdvertisingSetParameters.TX_POWER_MEDIUM
+            BleTxPowerLevel.HIGH -> AdvertisingSetParameters.TX_POWER_HIGH
+        }
+
+        // BLE 5.0 spec forbids LE 2M as primary advertising PHY; fallback to LE 1M if selected.
+        val primaryPhy = when (config.primaryPhy) {
+            BlePhy.LE_CODED -> BluetoothDevice.PHY_LE_CODED
+            BlePhy.LE_1M, BlePhy.LE_2M -> BluetoothDevice.PHY_LE_1M
+        }
+        val secondaryPhy = when (config.secondaryPhy) {
+            BlePhy.LE_2M -> BluetoothDevice.PHY_LE_2M
+            BlePhy.LE_CODED -> BluetoothDevice.PHY_LE_CODED
+            BlePhy.LE_1M -> BluetoothDevice.PHY_LE_1M
+        }
+
+        // Extended non-legacy connectable sets cannot simultaneously be scannable.
+        val scannable = if (config.isLegacyMode) true else !config.isConnectable
+
+        return AdvertisingSetParameters.Builder()
+            .setLegacyMode(config.isLegacyMode)
+            .setConnectable(config.isConnectable)
+            .setScannable(scannable)
+            .setInterval(
+                config.interval.coerceIn(
+                    AdvertisingSetParameters.INTERVAL_MIN,
+                    AdvertisingSetParameters.INTERVAL_MAX,
+                ),
+            )
+            .setTxPowerLevel(txPower)
+            .setPrimaryPhy(primaryPhy)
+            .setSecondaryPhy(secondaryPhy)
+            .build()
+    }
+
+    private fun queryCapabilities(): BleAdvertisingCapabilities {
+        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val adapter = manager?.adapter ?: return BleAdvertisingCapabilities()
+
+        val isEnabled = adapter.isEnabled
+        val multiAdv = adapter.isMultipleAdvertisementSupported
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            BleAdvertisingCapabilities(
+                isBluetoothAvailable = true,
+                isBluetoothEnabled = isEnabled,
+                isMultipleAdvertisementSupported = multiAdv,
+                isExtendedAdvertisingSupported = adapter.isLeExtendedAdvertisingSupported,
+                isLe2MPhySupported = adapter.isLe2MPhySupported,
+                isLeCodedPhySupported = adapter.isLeCodedPhySupported,
+                isPeriodicAdvertisingSupported = adapter.isLePeriodicAdvertisingSupported,
+                maxAdvertisingDataLength = adapter.leMaximumAdvertisingDataLength,
+            )
+        } else {
+            BleAdvertisingCapabilities(
+                isBluetoothAvailable = true,
+                isBluetoothEnabled = isEnabled,
+                isMultipleAdvertisementSupported = multiAdv,
+                maxAdvertisingDataLength = LEGACY_MAX_ADV_BYTES,
+            )
+        }
+    }
+
+    private fun getEnabledAdapter(): BluetoothAdapter? {
+        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val adapter = manager?.adapter
+        return if (adapter != null && adapter.isEnabled) adapter else null
+    }
+
+    private fun hasAdvertisePermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.BLUETOOTH_ADMIN,
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun decodeLegacyError(errorCode: Int): String = when (errorCode) {
+        AdvertiseCallback.ADVERTISE_FAILED_DATA_TOO_LARGE -> "Advertising data exceeds 31-byte legacy limit"
+        AdvertiseCallback.ADVERTISE_FAILED_TOO_MANY_ADVERTISERS -> "Too many active advertisers"
+        AdvertiseCallback.ADVERTISE_FAILED_ALREADY_STARTED -> "Advertising already started"
+        AdvertiseCallback.ADVERTISE_FAILED_INTERNAL_ERROR -> "Internal Bluetooth stack error"
+        AdvertiseCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED -> "Advertising not supported on this device"
+        else -> "Advertising error ($errorCode)"
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun decodeExtendedError(status: Int): String = when (status) {
+        AdvertisingSetCallback.ADVERTISE_FAILED_DATA_TOO_LARGE -> "Extended advertising data too large"
+        AdvertisingSetCallback.ADVERTISE_FAILED_TOO_MANY_ADVERTISERS -> "Too many active advertising sets"
+        AdvertisingSetCallback.ADVERTISE_FAILED_ALREADY_STARTED -> "Advertising set already started"
+        AdvertisingSetCallback.ADVERTISE_FAILED_INTERNAL_ERROR -> "Internal Bluetooth stack error"
+        AdvertisingSetCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED -> "Extended advertising unsupported"
+        else -> "Extended advertising error ($status)"
+    }
+
+    private fun log(tag: String, message: String, payloadHex: String? = null) {
+        val entry = BleGattLogEntry(tag = tag, message = message, payloadHex = payloadHex)
+        _logs.update { current -> (current + entry).takeLast(MAX_LOG_ENTRIES) }
+    }
+
+    private companion object {
+        const val LEGACY_MAX_ADV_BYTES = 31
+        const val MIN_PERIODIC_INTERVAL = 80
+        const val MAX_PERIODIC_INTERVAL = 65519
+        const val MAX_LOG_ENTRIES = 100
+    }
+}

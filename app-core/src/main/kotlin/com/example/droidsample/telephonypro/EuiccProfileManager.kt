@@ -1,0 +1,226 @@
+package com.example.droidsample.telephonypro
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.telephony.TelephonyManager
+import android.telephony.UiccCardInfo
+import android.telephony.euicc.EuiccManager
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Wraps [EuiccManager] (API 28+) and [TelephonyManager.getUiccCardsInfo] (API 29+) to inspect
+ * eSIM hardware status, EID, OS version, available memory, and multi-UICC card metadata.
+ */
+@RequiresApi(Build.VERSION_CODES.P)
+class EuiccProfileManager(private val context: Context) {
+
+    private val euiccManager: EuiccManager? =
+        context.getSystemService(EuiccManager::class.java)
+
+    private val telephonyManager: TelephonyManager? =
+        context.getSystemService(TelephonyManager::class.java)
+
+    private val _status = MutableStateFlow<EuiccStatusSnapshot?>(null)
+    val status: StateFlow<EuiccStatusSnapshot?> = _status.asStateFlow()
+
+    /**
+     * Refreshes and emits the default [EuiccStatusSnapshot] to [status].
+     */
+    fun refresh(): EuiccStatusSnapshot {
+        val snapshot = inspect()
+        _status.value = snapshot
+        return snapshot
+    }
+
+    /**
+     * Inspects the default [EuiccManager] instance and any available UICC card metadata.
+     */
+    fun inspect(): EuiccStatusSnapshot = inspectManager(euiccManager, cardId = null)
+
+    /**
+     * Inspects an eUICC manager bound to a specific [cardId] via [EuiccManager.createForCardId]
+     * on API 29+. Falls back to an error snapshot on API 28.
+     */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun inspectForCardId(cardId: Int): EuiccStatusSnapshot {
+        val manager = euiccManager ?: return unavailableSnapshot(
+            cardId = cardId,
+            errorMessage = "EuiccManager is unavailable on this device."
+        )
+        val scopedManager = try {
+            manager.createForCardId(cardId)
+        } catch (t: Throwable) {
+            return unavailableSnapshot(
+                cardId = cardId,
+                errorMessage = "createForCardId($cardId) failed: ${t.message}"
+            )
+        }
+        return inspectManager(scopedManager, cardId = cardId)
+    }
+
+    /**
+     * Returns whether eUICC hardware feature is declared and [EuiccManager.isEnabled] is true.
+     */
+    fun isEuiccEnabled(): Boolean {
+        val hasFeature = context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC)
+        return hasFeature && (euiccManager?.isEnabled == true)
+    }
+
+    /**
+     * Reads the eUICC EID if enabled and permitted, or null otherwise.
+     */
+    @SuppressLint("MissingPermission", "HardwareIds")
+    fun readEid(manager: EuiccManager? = euiccManager): String? {
+        if (manager == null || !manager.isEnabled) return null
+        if (!hasReadPhoneStatePermission()) return null
+        return try {
+            manager.eid
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Reads the eUICC OS version from [EuiccManager.getEuiccInfo], or null if unavailable.
+     */
+    fun readOsVersion(manager: EuiccManager? = euiccManager): String? {
+        if (manager == null || !manager.isEnabled) return null
+        return try {
+            manager.euiccInfo?.osVersion
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Indicates whether the eUICC appears capable of receiving OTA profile/OS updates based on
+     * public SDK availability (enabled state and non-null [android.telephony.euicc.EuiccInfo]).
+     */
+    fun isOtaUpdatable(manager: EuiccManager? = euiccManager): Boolean {
+        if (manager == null || !manager.isEnabled) return false
+        return readOsVersion(manager) != null
+    }
+
+    /**
+     * Reads available eUICC memory in bytes on API 35+, or null if unavailable.
+     */
+    fun readAvailableMemoryBytes(manager: EuiccManager? = euiccManager): Long? {
+        if (manager == null || !manager.isEnabled) return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return null
+        return try {
+            val bytes = manager.availableMemoryInBytes
+            if (bytes == EuiccManager.EUICC_MEMORY_FIELD_UNAVAILABLE) null else bytes
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Queries [TelephonyManager.getUiccCardsInfo] on API 29+ to list physical and embedded UICC
+     * card metadata.
+     */
+    @SuppressLint("MissingPermission")
+    fun getUiccCardsMetadata(): List<UiccCardMetadata> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
+        val tm = telephonyManager ?: return emptyList()
+        if (!hasReadPhoneStatePermission()) return emptyList()
+        return getUiccCardsMetadataApi29(tm)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    @SuppressLint("MissingPermission")
+    private fun getUiccCardsMetadataApi29(tm: TelephonyManager): List<UiccCardMetadata> {
+        val cards: List<UiccCardInfo> = try {
+            tm.uiccCardsInfo
+        } catch (_: SecurityException) {
+            return emptyList()
+        } catch (_: Throwable) {
+            return emptyList()
+        }
+        return cards.map { info ->
+            val physicalSlot = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                info.physicalSlotIndex
+            } else {
+                @Suppress("DEPRECATION")
+                info.slotIndex
+            }
+            val multiEnabledProfiles = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                info.isMultipleEnabledProfilesSupported
+            } else {
+                false
+            }
+            @Suppress("DEPRECATION")
+            UiccCardMetadata(
+                cardId = info.cardId,
+                slotIndex = info.slotIndex,
+                physicalSlotIndex = physicalSlot,
+                isEuicc = info.isEuicc,
+                isRemovable = info.isRemovable,
+                isMultipleEnabledProfilesSupported = multiEnabledProfiles,
+                eid = info.eid
+            )
+        }
+    }
+
+    private fun inspectManager(manager: EuiccManager?, cardId: Int?): EuiccStatusSnapshot {
+        if (manager == null) {
+            return unavailableSnapshot(
+                cardId = cardId,
+                errorMessage = "EuiccManager is unavailable on this device."
+            )
+        }
+        val enabled = try {
+            manager.isEnabled
+        } catch (_: Throwable) {
+            false
+        }
+        val cards = getUiccCardsMetadata()
+        val eid = readEid(manager)
+        val osVersion = readOsVersion(manager)
+        val availableMemory = readAvailableMemoryBytes(manager)
+        val otaUpdatable = isOtaUpdatable(manager)
+        val error = when {
+            !enabled -> "eUICC is not enabled or not supported on this device."
+            !hasReadPhoneStatePermission() -> "READ_PHONE_STATE permission missing; EID may be null."
+            else -> null
+        }
+
+        return EuiccStatusSnapshot(
+            isEnabled = enabled,
+            eid = eid,
+            osVersion = osVersion,
+            availableMemoryBytes = availableMemory,
+            isOtaUpdatable = otaUpdatable,
+            cardId = cardId,
+            uiccCards = cards,
+            errorMessage = error
+        )
+    }
+
+    private fun unavailableSnapshot(cardId: Int?, errorMessage: String): EuiccStatusSnapshot =
+        EuiccStatusSnapshot(
+            isEnabled = false,
+            eid = null,
+            osVersion = null,
+            availableMemoryBytes = null,
+            isOtaUpdatable = false,
+            cardId = cardId,
+            uiccCards = emptyList(),
+            errorMessage = errorMessage
+        )
+
+    private fun hasReadPhoneStatePermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_PHONE_STATE
+        ) == PackageManager.PERMISSION_GRANTED
+}

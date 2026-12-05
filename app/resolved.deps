@@ -73,6 +73,8 @@ sourceSets:
       compile: 'off'
   - androidx.compose.material:material-ripple-android:1.8.1:
       compile: 'off'
+  - androidx.compose.material3:material3:1.4.0:
+      compile: 'off'
   - androidx.compose.material3:material3-android:1.4.0:
       compile: 'off'
   - androidx.compose.runtime:runtime:1.10.4:
@@ -127,21 +129,53 @@ sourceSets:
       compile: 'off'
   - androidx.compose.ui:ui-util-android:1.10.4:
       compile: 'off'
-  - androidx.concurrent:concurrent-futures:1.1.0:
+  - androidx.concurrent:concurrent-futures:1.2.0:
       compile: 'off'
-  - androidx.concurrent:concurrent-futures-ktx:1.1.0:
+  - androidx.concurrent:concurrent-futures-ktx:1.2.0:
       compile: 'off'
   - androidx.core:core:1.18.0:
       compile: 'off'
   - androidx.core:core-ktx:1.18.0:
       compile: 'off'
+  - androidx.core:core-remoteviews:1.1.0:
+      compile: 'off'
   - androidx.core:core-viewtree:1.0.0:
+      compile: 'off'
+  - androidx.core.uwb:uwb:1.0.0-alpha09:
+      compile: 'off'
+  - androidx.credentials:credentials:1.5.0:
+      compile: 'off'
+  - androidx.credentials:credentials-play-services-auth:1.5.0:
       compile: 'off'
   - androidx.cursoradapter:cursoradapter:1.0.0:
       compile: 'off'
   - androidx.customview:customview:1.0.0:
       compile: 'off'
   - androidx.customview:customview-poolingcontainer:1.0.0:
+      compile: 'off'
+  - androidx.datastore:datastore:1.1.4:
+      compile: 'off'
+  - androidx.datastore:datastore-android:1.1.4:
+      compile: 'off'
+  - androidx.datastore:datastore-core:1.1.4:
+      compile: 'off'
+  - androidx.datastore:datastore-core-android:1.1.4:
+      compile: 'off'
+  - androidx.datastore:datastore-core-okio:1.1.4:
+      compile: 'off'
+  - androidx.datastore:datastore-core-okio-jvm:1.1.4:
+      compile: 'off'
+  - androidx.datastore:datastore-preferences:1.1.4:
+      compile: 'off'
+  - androidx.datastore:datastore-preferences-android:1.1.4:
+      compile: 'off'
+  - androidx.datastore:datastore-preferences-core:1.1.4:
+      compile: 'off'
+  - androidx.datastore:datastore-preferences-core-jvm:1.1.4:
+      compile: 'off'
+  - androidx.datastore:datastore-preferences-external-protobuf:1.1.4:
+      compile: 'off'
+  - androidx.datastore:datastore-preferences-proto:1.1.4:
       compile: 'off'
   - androidx.documentfile:documentfile:1.0.0:
       compile: 'off'
@@ -151,11 +185,27 @@ sourceSets:
       compile: 'off'
   - androidx.emoji2:emoji2:1.4.0:
       compile: 'off'
-  - androidx.exifinterface:exifinterface:1.3.2:
+  - androidx.exifinterface:exifinterface:1.3.6:
       compile: 'off'
-  - androidx.fragment:fragment:1.2.5:
+  - androidx.fragment:fragment:1.5.7:
+      compile: 'off'
+  - androidx.glance:glance:1.1.1:
+      compile: 'off'
+  - androidx.glance:glance-appwidget:1.1.1:
+      compile: 'off'
+  - androidx.glance:glance-appwidget-external-protobuf:1.1.1:
+      compile: 'off'
+  - androidx.glance:glance-appwidget-proto:1.1.1:
+      compile: 'off'
+  - androidx.glance:glance-material3:1.1.1:
       compile: 'off'
   - androidx.graphics:graphics-path:1.0.1:
+      compile: 'off'
+  - androidx.health.connect:connect-client:1.1.0-beta02:
+      compile: 'off'
+  - androidx.health.connect:connect-client-external-protobuf:1.1.0-beta02:
+      compile: 'off'
+  - androidx.health.connect:connect-client-proto:1.1.0-beta02:
       compile: 'off'
   - androidx.interpolator:interpolator:1.0.0:
       compile: 'off'
@@ -172,6 +222,8 @@ sourceSets:
   - androidx.lifecycle:lifecycle-livedata-core:2.10.0:
       compile: 'off'
   - androidx.lifecycle:lifecycle-livedata-core-ktx:2.10.0:
+      compile: 'off'
+  - androidx.lifecycle:lifecycle-livedata-ktx:2.10.0:
       compile: 'off'
   - androidx.lifecycle:lifecycle-process:2.10.0:
       compile: 'off'
@@ -209,6 +261,30 @@ sourceSets:
       compile: 'off'
   - androidx.localbroadcastmanager:localbroadcastmanager:1.0.0:
       compile: 'off'
+  - androidx.media:media:1.7.0:
+      compile: 'off'
+  - androidx.media3:media3-common:1.6.1:
+      compile: 'off'
+  - androidx.media3:media3-container:1.6.1:
+      compile: 'off'
+  - androidx.media3:media3-database:1.6.1:
+      compile: 'off'
+  - androidx.media3:media3-datasource:1.6.1:
+      compile: 'off'
+  - androidx.media3:media3-decoder:1.6.1:
+      compile: 'off'
+  - androidx.media3:media3-effect:1.6.1:
+      compile: 'off'
+  - androidx.media3:media3-exoplayer:1.6.1:
+      compile: 'off'
+  - androidx.media3:media3-extractor:1.6.1:
+      compile: 'off'
+  - androidx.media3:media3-muxer:1.6.1:
+      compile: 'off'
+  - androidx.media3:media3-session:1.6.1:
+      compile: 'off'
+  - androidx.media3:media3-transformer:1.6.1:
+      compile: 'off'
   - androidx.navigation3:navigation3-runtime:1.0.1:
       compile: 'off'
   - androidx.navigation3:navigation3-runtime-android:1.0.1:
@@ -223,15 +299,31 @@ sourceSets:
       compile: 'off'
   - androidx.navigationevent:navigationevent-compose-android:1.0.2:
       compile: 'off'
+  - androidx.paging:paging-common:3.3.6:
+      compile: 'off'
+  - androidx.paging:paging-common-android:3.3.6:
+      compile: 'off'
+  - androidx.paging:paging-common-ktx:3.3.6:
+      compile: 'off'
+  - androidx.paging:paging-runtime:3.3.6:
+      compile: 'off'
   - androidx.print:print:1.0.0:
       compile: 'off'
   - androidx.profileinstaller:profileinstaller:1.4.0:
       compile: 'off'
-  - androidx.room:room-common:2.6.1:
+  - androidx.recyclerview:recyclerview:1.2.1:
       compile: 'off'
-  - androidx.room:room-ktx:2.6.1:
+  - androidx.room:room-common:2.7.1:
       compile: 'off'
-  - androidx.room:room-runtime:2.6.1:
+  - androidx.room:room-common-jvm:2.7.1:
+      compile: 'off'
+  - androidx.room:room-ktx:2.7.1:
+      compile: 'off'
+  - androidx.room:room-paging-android:2.7.1:
+      compile: 'off'
+  - androidx.room:room-runtime:2.7.1:
+      compile: 'off'
+  - androidx.room:room-runtime-android:2.7.1:
       compile: 'off'
   - androidx.savedstate:savedstate:1.4.0:
       compile: 'off'
@@ -243,9 +335,13 @@ sourceSets:
       compile: 'off'
   - androidx.savedstate:savedstate-ktx:1.4.0:
       compile: 'off'
-  - androidx.sqlite:sqlite:2.4.0:
+  - androidx.sqlite:sqlite:2.5.0:
       compile: 'off'
-  - androidx.sqlite:sqlite-framework:2.4.0:
+  - androidx.sqlite:sqlite-android:2.5.0:
+      compile: 'off'
+  - androidx.sqlite:sqlite-framework:2.5.0:
+      compile: 'off'
+  - androidx.sqlite:sqlite-framework-android:2.5.0:
       compile: 'off'
   - androidx.startup:startup-runtime:1.1.1:
       compile: 'off'
@@ -273,11 +369,47 @@ sourceSets:
       compile: 'off'
   - androidx.work:work-runtime-ktx:2.10.0:
       compile: 'off'
+  - com.google.android.gms:play-services-auth:21.1.1:
+      compile: 'off'
+  - com.google.android.gms:play-services-auth-api-phone:18.0.2:
+      compile: 'off'
+  - com.google.android.gms:play-services-auth-base:18.0.10:
+      compile: 'off'
+  - com.google.android.gms:play-services-auth-blockstore:16.4.0:
+      compile: 'off'
+  - com.google.android.gms:play-services-base:18.5.0:
+      compile: 'off'
+  - com.google.android.gms:play-services-basement:18.4.0:
+      compile: 'off'
+  - com.google.android.gms:play-services-fido:21.0.0:
+      compile: 'off'
+  - com.google.android.gms:play-services-identity-credentials:16.0.0-alpha02:
+      compile: 'off'
+  - com.google.android.gms:play-services-nearby:19.2.0:
+      compile: 'off'
+  - com.google.android.gms:play-services-tasks:18.2.0:
+      compile: 'off'
+  - com.google.android.libraries.identity.googleid:googleid:1.1.0:
+      compile: 'off'
   - com.google.auto.value:auto-value-annotations:1.6.3:
       compile: 'off'
-  - com.google.guava:listenablefuture:1.0:
+  - com.google.guava:failureaccess:1.0.2:
+      compile: 'off'
+  - com.google.guava:guava:33.3.1-android:
+      compile: 'off'
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava:
+      compile: 'off'
+  - com.squareup.okio:okio:3.4.0:
+      compile: 'off'
+  - com.squareup.okio:okio-jvm:3.4.0:
       compile: 'off'
   - org.jetbrains:annotations:23.0.0:
+      compile: 'off'
+  - org.jetbrains.kotlin:kotlin-android-extensions-runtime:1.9.22:
+      compile: 'off'
+  - org.jetbrains.kotlin:kotlin-bom:1.8.0:
+      compile: 'off'
+  - org.jetbrains.kotlin:kotlin-parcelize-runtime:1.9.22:
       compile: 'off'
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20:
       compile: 'off'
@@ -294,6 +426,10 @@ sourceSets:
   - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0:
       compile: 'off'
   - org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0:
+      compile: 'off'
+  - org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.9.0:
+      compile: 'off'
+  - org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0:
       compile: 'off'
   - org.jetbrains.kotlinx:kotlinx-serialization-bom:1.7.3:
       compile: 'off'
@@ -458,7 +594,7 @@ dependencies:
   - androidx.core:core:1.18.0
   - androidx.cursoradapter:cursoradapter:1.0.0
   - androidx.drawerlayout:drawerlayout:1.0.0
-  - androidx.fragment:fragment:1.2.5
+  - androidx.fragment:fragment:1.5.7
 - id: androidx.appcompat:appcompat-resources:1.2.0
   resolvedVersion: 1.2.0
   artifacts:
@@ -553,7 +689,7 @@ dependencies:
   - androidx.annotation:annotation:1.9.1
   - androidx.appcompat:appcompat:1.2.0
   - androidx.core:core:1.18.0
-  - androidx.fragment:fragment:1.2.5
+  - androidx.fragment:fragment:1.5.7
   - androidx.lifecycle:lifecycle-common-java8:2.10.0
   - androidx.lifecycle:lifecycle-livedata-core:2.10.0
   - androidx.lifecycle:lifecycle-viewmodel:2.10.0
@@ -577,11 +713,11 @@ dependencies:
   transitiveDependencies:
   - androidx.annotation:annotation:1.9.1
   - androidx.camera:camera-core:1.4.1
-  - androidx.concurrent:concurrent-futures:1.1.0
+  - androidx.concurrent:concurrent-futures:1.2.0
   - androidx.core:core:1.18.0
   - androidx.tracing:tracing:1.2.0
   - com.google.auto.value:auto-value-annotations:1.6.3
-  - com.google.guava:listenablefuture:1.0
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
 - id: androidx.camera:camera-core:1.4.1
   requestedVersion: 1.4.1
   resolvedVersion: 1.4.1
@@ -602,15 +738,15 @@ dependencies:
   transitiveDependencies:
   - androidx.annotation:annotation:1.9.1
   - androidx.annotation:annotation-experimental:1.4.1
-  - androidx.concurrent:concurrent-futures:1.1.0
-  - androidx.concurrent:concurrent-futures-ktx:1.1.0
+  - androidx.concurrent:concurrent-futures:1.2.0
+  - androidx.concurrent:concurrent-futures-ktx:1.2.0
   - androidx.core:core:1.18.0
-  - androidx.exifinterface:exifinterface:1.3.2
+  - androidx.exifinterface:exifinterface:1.3.6
   - androidx.lifecycle:lifecycle-common:2.10.0
   - androidx.lifecycle:lifecycle-livedata:2.10.0
   - androidx.tracing:tracing:1.2.0
   - com.google.auto.value:auto-value-annotations:1.6.3
-  - com.google.guava:listenablefuture:1.0
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
   - org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0
 - id: androidx.camera:camera-extensions:1.4.1
@@ -632,10 +768,10 @@ dependencies:
       cachePath: androidx/camera/camera-extensions/1.4.1/camera-extensions-1.4.1.pom
   transitiveDependencies:
   - androidx.camera:camera-core:1.4.1
-  - androidx.concurrent:concurrent-futures:1.1.0
+  - androidx.concurrent:concurrent-futures:1.2.0
   - androidx.core:core:1.18.0
   - com.google.auto.value:auto-value-annotations:1.6.3
-  - com.google.guava:listenablefuture:1.0
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
 - id: androidx.camera:camera-lifecycle:1.4.1
   requestedVersion: 1.4.1
   resolvedVersion: 1.4.1
@@ -655,13 +791,13 @@ dependencies:
       cachePath: androidx/camera/camera-lifecycle/1.4.1/camera-lifecycle-1.4.1.pom
   transitiveDependencies:
   - androidx.camera:camera-core:1.4.1
-  - androidx.concurrent:concurrent-futures:1.1.0
-  - androidx.concurrent:concurrent-futures-ktx:1.1.0
+  - androidx.concurrent:concurrent-futures:1.2.0
+  - androidx.concurrent:concurrent-futures-ktx:1.2.0
   - androidx.core:core:1.18.0
   - androidx.lifecycle:lifecycle-common:2.10.0
   - androidx.tracing:tracing-ktx:1.2.0
   - com.google.auto.value:auto-value-annotations:1.6.3
-  - com.google.guava:listenablefuture:1.0
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
   - org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0
 - id: androidx.camera:camera-video:1.4.1
   requestedVersion: 1.4.1
@@ -683,7 +819,7 @@ dependencies:
   transitiveDependencies:
   - androidx.annotation:annotation:1.9.1
   - androidx.camera:camera-core:1.4.1
-  - androidx.concurrent:concurrent-futures:1.1.0
+  - androidx.concurrent:concurrent-futures:1.2.0
   - androidx.core:core:1.18.0
   - com.google.auto.value:auto-value-annotations:1.6.3
 - id: androidx.camera:camera-view:1.4.1
@@ -710,11 +846,11 @@ dependencies:
   - androidx.camera:camera-core:1.4.1
   - androidx.camera:camera-lifecycle:1.4.1
   - androidx.camera:camera-video:1.4.1
-  - androidx.concurrent:concurrent-futures:1.1.0
+  - androidx.concurrent:concurrent-futures:1.2.0
   - androidx.core:core:1.18.0
   - androidx.lifecycle:lifecycle-common:2.10.0
   - com.google.auto.value:auto-value-annotations:1.6.3
-  - com.google.guava:listenablefuture:1.0
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
 - id: androidx.collection:collection:1.5.0
   resolvedVersion: 1.5.0
   artifacts:
@@ -1726,7 +1862,7 @@ dependencies:
       cachePath: androidx/concurrent/concurrent-futures/1.2.0/concurrent-futures-1.2.0.pom
   transitiveDependencies:
   - androidx.annotation:annotation:1.9.1
-  - com.google.guava:listenablefuture:1.0
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
 - id: androidx.concurrent:concurrent-futures-ktx:1.2.0
   resolvedVersion: 1.2.0
   artifacts:
@@ -1766,14 +1902,14 @@ dependencies:
   - androidx.annotation:annotation:1.9.1
   - androidx.annotation:annotation-experimental:1.4.1
   - androidx.collection:collection:1.5.0
-  - androidx.concurrent:concurrent-futures:1.1.0
+  - androidx.concurrent:concurrent-futures:1.2.0
   - androidx.core:core-viewtree:1.0.0
   - androidx.interpolator:interpolator:1.0.0
   - androidx.lifecycle:lifecycle-common:2.10.0
   - androidx.lifecycle:lifecycle-runtime:2.10.0
   - androidx.tracing:tracing:1.2.0
   - androidx.versionedparcelable:versionedparcelable:1.1.1
-  - com.google.guava:listenablefuture:1.0
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
   - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
   - org.jspecify:jspecify:1.0.0
@@ -1798,6 +1934,26 @@ dependencies:
   - androidx.annotation:annotation:1.9.1
   - androidx.core:core:1.18.0
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: androidx.core:core-remoteviews:1.1.0
+  resolvedVersion: 1.1.0
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/core/core-remoteviews/1.1.0/core-remoteviews-1.1.0.aar
+      sha256: 571fa872d3c86b21b4cd0078a980cea76834151fc4958a4af3178f4ba8eb3aba
+      cachePath: androidx/core/core-remoteviews/1.1.0/core-remoteviews-1.1.0.aar
+      extracted: androidx/core/core-remoteviews/1.1.0/core-remoteviews-1.1.0-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/core/core-remoteviews/1.1.0/core-remoteviews-1.1.0.module
+      sha256: a568af4ec8126bb629a1a3d5cad533a1f5d8662ef47335db826ca79c177114ad
+      cachePath: androidx/core/core-remoteviews/1.1.0/core-remoteviews-1.1.0.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/core/core-remoteviews/1.1.0/core-remoteviews-1.1.0.pom
+      sha256: 3272accaf7e3ad43da3e14f3ee921e43089fe65de501480cec47c8280996e850
+      cachePath: androidx/core/core-remoteviews/1.1.0/core-remoteviews-1.1.0.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.core:core:1.18.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
 - id: androidx.core:core-viewtree:1.0.0
   resolvedVersion: 1.0.0
   artifacts:
@@ -1815,6 +1971,80 @@ dependencies:
       sha256: d4f2ed1176fa8c5612b80f74c952a8799142a9ed36022a1a238fde5b140580d9
       cachePath: androidx/core/core-viewtree/1.0.0/core-viewtree-1.0.0.pom
   transitiveDependencies:
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: androidx.core.uwb:uwb:1.0.0-alpha09
+  requestedVersion: 1.0.0-alpha09
+  resolvedVersion: 1.0.0-alpha09
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/core/uwb/uwb/1.0.0-alpha09/uwb-1.0.0-alpha09.aar
+      sha256: 0bb509ab2b742d18e1f179eda4fb4be82c460ef1dcfb9a2e30a0b6e5d2a5b28b
+      cachePath: androidx/core/uwb/uwb/1.0.0-alpha09/uwb-1.0.0-alpha09.aar
+      extracted: androidx/core/uwb/uwb/1.0.0-alpha09/uwb-1.0.0-alpha09-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/core/uwb/uwb/1.0.0-alpha09/uwb-1.0.0-alpha09.module
+      sha256: 955eab341b804806860d2bf684c97fab2047ec9049cd99d960560c18682a6e96
+      cachePath: androidx/core/uwb/uwb/1.0.0-alpha09/uwb-1.0.0-alpha09.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/core/uwb/uwb/1.0.0-alpha09/uwb-1.0.0-alpha09.pom
+      sha256: a1b3c861535d547fe694c3660ab69b34b9570374ae3a5440d0197e3a8ca63078
+      cachePath: androidx/core/uwb/uwb/1.0.0-alpha09/uwb-1.0.0-alpha09.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.core:core-ktx:1.18.0
+  - com.google.android.gms:play-services-base:18.5.0
+  - com.google.android.gms:play-services-nearby:19.2.0
+  - com.google.guava:guava:33.3.1-android
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0
+  - org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0
+- id: androidx.credentials:credentials:1.5.0
+  requestedVersion: 1.5.0
+  resolvedVersion: 1.5.0
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/credentials/credentials/1.5.0/credentials-1.5.0.aar
+      sha256: 00162f3d0244a42a8b9527f3cc6fb3bf36d655960c65b979bef250e5116f1453
+      cachePath: androidx/credentials/credentials/1.5.0/credentials-1.5.0.aar
+      extracted: androidx/credentials/credentials/1.5.0/credentials-1.5.0-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/credentials/credentials/1.5.0/credentials-1.5.0.module
+      sha256: 8c66e6e20db02c8e8fc2e795e2f7ecb5340d76e87f42f4d49e512e45be140511
+      cachePath: androidx/credentials/credentials/1.5.0/credentials-1.5.0.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/credentials/credentials/1.5.0/credentials-1.5.0.pom
+      sha256: 82517e0abdd6b5385b2eec2026af5f7e391049bdcd32970b16ffe3b2050b72df
+      cachePath: androidx/credentials/credentials/1.5.0/credentials-1.5.0.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.biometric:biometric:1.2.0-alpha05
+  - androidx.core:core:1.18.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+- id: androidx.credentials:credentials-play-services-auth:1.5.0
+  requestedVersion: 1.5.0
+  resolvedVersion: 1.5.0
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/credentials/credentials-play-services-auth/1.5.0/credentials-play-services-auth-1.5.0.aar
+      sha256: 713644485b1cb44cc4e4f1aa76a9835cdfaaf855e11739b8b25c34d3f06b5ee4
+      cachePath: androidx/credentials/credentials-play-services-auth/1.5.0/credentials-play-services-auth-1.5.0.aar
+      extracted: androidx/credentials/credentials-play-services-auth/1.5.0/credentials-play-services-auth-1.5.0-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/credentials/credentials-play-services-auth/1.5.0/credentials-play-services-auth-1.5.0.module
+      sha256: e7ebcef9890c76dbdafc124a9e9a8848ba9e798a02635bd59b5fe7682f11207e
+      cachePath: androidx/credentials/credentials-play-services-auth/1.5.0/credentials-play-services-auth-1.5.0.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/credentials/credentials-play-services-auth/1.5.0/credentials-play-services-auth-1.5.0.pom
+      sha256: 2745d811313c5677032e0cf5617a15b1da9e1e1a1bf013f9f2e924a6cc5f2f08
+      cachePath: androidx/credentials/credentials-play-services-auth/1.5.0/credentials-play-services-auth-1.5.0.pom
+  transitiveDependencies:
+  - androidx.credentials:credentials:1.5.0
+  - com.google.android.gms:play-services-auth:21.1.1
+  - com.google.android.gms:play-services-auth-blockstore:16.4.0
+  - com.google.android.gms:play-services-fido:21.0.0
+  - com.google.android.gms:play-services-identity-credentials:16.0.0-alpha02
+  - com.google.android.libraries.identity.googleid:googleid:1.1.0
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
 - id: androidx.cursoradapter:cursoradapter:1.0.0
   resolvedVersion: 1.0.0
@@ -1864,6 +2094,211 @@ dependencies:
   transitiveDependencies:
   - androidx.core:core-ktx:1.18.0
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: androidx.datastore:datastore:1.1.4
+  resolvedVersion: 1.1.4
+  artifacts:
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore/1.1.4/datastore-1.1.4.module
+      sha256: 980990cb2b1be395a6232ccfaeaba369bb43902f9f86e3bc91d537372fb7c428
+      cachePath: androidx/datastore/datastore/1.1.4/datastore-1.1.4.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore/1.1.4/datastore-1.1.4.pom
+      sha256: 59ae0ca95f057796bdca5e3fa4b76cc925d82f993a5d47444c2cf8b1fdf90119
+      cachePath: androidx/datastore/datastore/1.1.4/datastore-1.1.4.pom
+  transitiveDependencies:
+  - androidx.datastore:datastore-android:1.1.4
+- id: androidx.datastore:datastore-android:1.1.4
+  resolvedVersion: 1.1.4
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-android/1.1.4/datastore-android-1.1.4.aar
+      sha256: b4a7e8a83e143cd2f30cc0ffef98b097de492b68d234cd30c5c3ec60d5111667
+      cachePath: androidx/datastore/datastore-android/1.1.4/datastore-android-1.1.4.aar
+      extracted: androidx/datastore/datastore-android/1.1.4/datastore-android-1.1.4-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-android/1.1.4/datastore-android-1.1.4.module
+      sha256: e1f1db7be309058b5f181bc308488bdcec67746c1193af15109bf34f45f01586
+      cachePath: androidx/datastore/datastore-android/1.1.4/datastore-android-1.1.4.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-android/1.1.4/datastore-android-1.1.4.pom
+      sha256: 91e4e4605214d9820a84dc4d37e92fc71f53b7c8a8ecf5f00027b35b600bc38e
+      cachePath: androidx/datastore/datastore-android/1.1.4/datastore-android-1.1.4.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.datastore:datastore-core:1.1.4
+  - androidx.datastore:datastore-core-okio:1.1.4
+  - com.squareup.okio:okio:3.4.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+- id: androidx.datastore:datastore-core:1.1.4
+  resolvedVersion: 1.1.4
+  artifacts:
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core/1.1.4/datastore-core-1.1.4.module
+      sha256: 4857c543212eeefe127169e46198a6215295d748fb7d1669ba8f556b2d4fe441
+      cachePath: androidx/datastore/datastore-core/1.1.4/datastore-core-1.1.4.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core/1.1.4/datastore-core-1.1.4.pom
+      sha256: 1c93f3ddc1bb47c5d53113089f954d3d8f68129176217b8a860557ec5dff33f6
+      cachePath: androidx/datastore/datastore-core/1.1.4/datastore-core-1.1.4.pom
+  transitiveDependencies:
+  - androidx.datastore:datastore-core-android:1.1.4
+- id: androidx.datastore:datastore-core-android:1.1.4
+  resolvedVersion: 1.1.4
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-android/1.1.4/datastore-core-android-1.1.4.aar
+      sha256: 9924a4e18031b2c5963154061119dd2c4052cf5a7ab6741f1fc2ccd509b047f5
+      cachePath: androidx/datastore/datastore-core-android/1.1.4/datastore-core-android-1.1.4.aar
+      extracted: androidx/datastore/datastore-core-android/1.1.4/datastore-core-android-1.1.4-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-android/1.1.4/datastore-core-android-1.1.4.module
+      sha256: 370a1abbefd4993dab9b6e94ad9ec67a77ac51d91d2114eb5a5fa6a6c9900980
+      cachePath: androidx/datastore/datastore-core-android/1.1.4/datastore-core-android-1.1.4.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-android/1.1.4/datastore-core-android-1.1.4.pom
+      sha256: babc5a647f4f89253f667c309dd810034c322fd6233d2157c3c8599763f3f1aa
+      cachePath: androidx/datastore/datastore-core-android/1.1.4/datastore-core-android-1.1.4.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - org.jetbrains.kotlin:kotlin-parcelize-runtime:1.9.22
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+- id: androidx.datastore:datastore-core-okio:1.1.4
+  resolvedVersion: 1.1.4
+  artifacts:
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-okio/1.1.4/datastore-core-okio-1.1.4.module
+      sha256: f0647d45115d78d3995de237e69e340f61d8e07919143e422c4270e160e794a1
+      cachePath: androidx/datastore/datastore-core-okio/1.1.4/datastore-core-okio-1.1.4.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-okio/1.1.4/datastore-core-okio-1.1.4.pom
+      sha256: a11746da000005d63d82a845c8ff51ca748d283e649e4d692383258df28c65f7
+      cachePath: androidx/datastore/datastore-core-okio/1.1.4/datastore-core-okio-1.1.4.pom
+  transitiveDependencies:
+  - androidx.datastore:datastore-core-okio-jvm:1.1.4
+- id: androidx.datastore:datastore-core-okio-jvm:1.1.4
+  resolvedVersion: 1.1.4
+  artifacts:
+    jar:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-okio-jvm/1.1.4/datastore-core-okio-jvm-1.1.4.jar
+      sha256: 291506b4fce398249793e327207635bd4df25181d9539808d7181a4abd0875f5
+      cachePath: androidx/datastore/datastore-core-okio-jvm/1.1.4/datastore-core-okio-jvm-1.1.4.jar
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-okio-jvm/1.1.4/datastore-core-okio-jvm-1.1.4.module
+      sha256: 2a71f223da9d4126265db3121de6a1af6d1e06820d1e6fbf300762e08549fcd8
+      cachePath: androidx/datastore/datastore-core-okio-jvm/1.1.4/datastore-core-okio-jvm-1.1.4.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-core-okio-jvm/1.1.4/datastore-core-okio-jvm-1.1.4.pom
+      sha256: 358c0b3047563c59194b76219afd5ba1f3aa1c25ccdd2193891ce31a8f1e2702
+      cachePath: androidx/datastore/datastore-core-okio-jvm/1.1.4/datastore-core-okio-jvm-1.1.4.pom
+  transitiveDependencies:
+  - androidx.datastore:datastore-core:1.1.4
+  - com.squareup.okio:okio:3.4.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+- id: androidx.datastore:datastore-preferences:1.1.4
+  requestedVersion: 1.1.4
+  resolvedVersion: 1.1.4
+  artifacts:
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences/1.1.4/datastore-preferences-1.1.4.module
+      sha256: d5830bd4aca57386bc7fbb7ebcabf011b51c2af0c2a3c521163aa3ec2f73fb68
+      cachePath: androidx/datastore/datastore-preferences/1.1.4/datastore-preferences-1.1.4.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences/1.1.4/datastore-preferences-1.1.4.pom
+      sha256: af4fa97c5907aa3de58997df7904b50ed5275f50920cf6a104f018ebe29226b9
+      cachePath: androidx/datastore/datastore-preferences/1.1.4/datastore-preferences-1.1.4.pom
+  transitiveDependencies:
+  - androidx.datastore:datastore-preferences-android:1.1.4
+- id: androidx.datastore:datastore-preferences-android:1.1.4
+  requestedVersion: 1.1.4
+  resolvedVersion: 1.1.4
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-android/1.1.4/datastore-preferences-android-1.1.4.aar
+      sha256: 498af57a431fb667ce9b7717684f602d3e42920ce3e8663c4eb75304edfee242
+      cachePath: androidx/datastore/datastore-preferences-android/1.1.4/datastore-preferences-android-1.1.4.aar
+      extracted: androidx/datastore/datastore-preferences-android/1.1.4/datastore-preferences-android-1.1.4-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-android/1.1.4/datastore-preferences-android-1.1.4.module
+      sha256: 6d897388c6d4b0e2e932031656863e9131804927593a5030c9fe4b7c9563a21a
+      cachePath: androidx/datastore/datastore-preferences-android/1.1.4/datastore-preferences-android-1.1.4.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-android/1.1.4/datastore-preferences-android-1.1.4.pom
+      sha256: 10168458143b7288f3de0cb9d9c7f7e2457bd8b7c3ad426954263089c44b777d
+      cachePath: androidx/datastore/datastore-preferences-android/1.1.4/datastore-preferences-android-1.1.4.pom
+  transitiveDependencies:
+  - androidx.datastore:datastore:1.1.4
+  - androidx.datastore:datastore-preferences-core:1.1.4
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+- id: androidx.datastore:datastore-preferences-core:1.1.4
+  resolvedVersion: 1.1.4
+  artifacts:
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-core/1.1.4/datastore-preferences-core-1.1.4.module
+      sha256: c1353e75c1d0b43839a955911a40e9b515cd566e92aab97ab5bb4c6394c52f13
+      cachePath: androidx/datastore/datastore-preferences-core/1.1.4/datastore-preferences-core-1.1.4.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-core/1.1.4/datastore-preferences-core-1.1.4.pom
+      sha256: 56d307a8550697283eb25d8d5a5d2eab9d8612dab6fed61b8b4006069a3609b1
+      cachePath: androidx/datastore/datastore-preferences-core/1.1.4/datastore-preferences-core-1.1.4.pom
+  transitiveDependencies:
+  - androidx.datastore:datastore-preferences-core-jvm:1.1.4
+- id: androidx.datastore:datastore-preferences-core-jvm:1.1.4
+  resolvedVersion: 1.1.4
+  artifacts:
+    jar:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-core-jvm/1.1.4/datastore-preferences-core-jvm-1.1.4.jar
+      sha256: cb39e1223b4324d730c573a2bcea3a35309ebd9358fbe630899705a3fbcacaf6
+      cachePath: androidx/datastore/datastore-preferences-core-jvm/1.1.4/datastore-preferences-core-jvm-1.1.4.jar
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-core-jvm/1.1.4/datastore-preferences-core-jvm-1.1.4.module
+      sha256: ee6d9f9f4b3d9455fd8c7f138e5775927cb8bc187fe0686846cfaf9164526f69
+      cachePath: androidx/datastore/datastore-preferences-core-jvm/1.1.4/datastore-preferences-core-jvm-1.1.4.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-core-jvm/1.1.4/datastore-preferences-core-jvm-1.1.4.pom
+      sha256: 5c3566adc56264758b318062ebbb4ba61dbb01739e87df79be4c173f795fa12b
+      cachePath: androidx/datastore/datastore-preferences-core-jvm/1.1.4/datastore-preferences-core-jvm-1.1.4.pom
+  transitiveDependencies:
+  - androidx.datastore:datastore-core:1.1.4
+  - androidx.datastore:datastore-core-okio:1.1.4
+  - androidx.datastore:datastore-preferences-proto:1.1.4
+  - com.squareup.okio:okio:3.4.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: androidx.datastore:datastore-preferences-external-protobuf:1.1.4
+  resolvedVersion: 1.1.4
+  artifacts:
+    jar:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-external-protobuf/1.1.4/datastore-preferences-external-protobuf-1.1.4.jar
+      sha256: fcb3f373cf743426c85ebb0d3cc644aefaf26f39b7fa55bb90238d41b689eca7
+      cachePath: androidx/datastore/datastore-preferences-external-protobuf/1.1.4/datastore-preferences-external-protobuf-1.1.4.jar
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-external-protobuf/1.1.4/datastore-preferences-external-protobuf-1.1.4.module
+      sha256: cba4d1d4e78a9257d597749e1a273c057559e6a8eefc7b71e735d9a1ca71f0f9
+      cachePath: androidx/datastore/datastore-preferences-external-protobuf/1.1.4/datastore-preferences-external-protobuf-1.1.4.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-external-protobuf/1.1.4/datastore-preferences-external-protobuf-1.1.4.pom
+      sha256: 8c2c337c6ef9177ec93e0a0ba4ab15587e4c46fb55f7f722bad2cfad6d5340be
+      cachePath: androidx/datastore/datastore-preferences-external-protobuf/1.1.4/datastore-preferences-external-protobuf-1.1.4.pom
+- id: androidx.datastore:datastore-preferences-proto:1.1.4
+  resolvedVersion: 1.1.4
+  artifacts:
+    jar:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-proto/1.1.4/datastore-preferences-proto-1.1.4.jar
+      sha256: 63686a612f39b8ca603bebe3376d55fb6c9ee28a4a5173efa49c89cbcca8a127
+      cachePath: androidx/datastore/datastore-preferences-proto/1.1.4/datastore-preferences-proto-1.1.4.jar
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-proto/1.1.4/datastore-preferences-proto-1.1.4.module
+      sha256: cf3e1a7c50499497cb94a31981abb716d1009b26866f16a90fb9ce5cdb10c82e
+      cachePath: androidx/datastore/datastore-preferences-proto/1.1.4/datastore-preferences-proto-1.1.4.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/datastore/datastore-preferences-proto/1.1.4/datastore-preferences-proto-1.1.4.pom
+      sha256: cbf01cbba8cbfadca5611f9449a0a7037e7a351243a6b710521a3f9a83f0d28e
+      cachePath: androidx/datastore/datastore-preferences-proto/1.1.4/datastore-preferences-proto-1.1.4.pom
+  transitiveDependencies:
+  - androidx.datastore:datastore-preferences-external-protobuf:1.1.4
 - id: androidx.documentfile:documentfile:1.0.0
   resolvedVersion: 1.0.0
   artifacts:
@@ -1932,46 +2367,169 @@ dependencies:
   - androidx.core:core:1.18.0
   - androidx.lifecycle:lifecycle-process:2.10.0
   - androidx.startup:startup-runtime:1.1.1
-- id: androidx.exifinterface:exifinterface:1.3.2
-  resolvedVersion: 1.3.2
+- id: androidx.exifinterface:exifinterface:1.3.6
+  resolvedVersion: 1.3.6
   artifacts:
     aar:
-      url: https://dl.google.com/dl/android/maven2/androidx/exifinterface/exifinterface/1.3.2/exifinterface-1.3.2.aar
-      sha256: 8770c180103e0b8c04a07eb4c59153af639b09eca25deae9bdcdaf869d1e5b6b
-      cachePath: androidx/exifinterface/exifinterface/1.3.2/exifinterface-1.3.2.aar
-      extracted: androidx/exifinterface/exifinterface/1.3.2/exifinterface-1.3.2-exploded
+      url: https://dl.google.com/dl/android/maven2/androidx/exifinterface/exifinterface/1.3.6/exifinterface-1.3.6.aar
+      sha256: 1804105e9e05fdd8f760413bad5de498c381aa329f4f9d94c851bc891ac654c6
+      cachePath: androidx/exifinterface/exifinterface/1.3.6/exifinterface-1.3.6.aar
+      extracted: androidx/exifinterface/exifinterface/1.3.6/exifinterface-1.3.6-exploded
     module:
-      url: https://dl.google.com/dl/android/maven2/androidx/exifinterface/exifinterface/1.3.2/exifinterface-1.3.2.module
-      sha256: 10ba5b5cbea7f5c8758be4fdaec60a3545e891a1130d830a442b88cf5336a885
-      cachePath: androidx/exifinterface/exifinterface/1.3.2/exifinterface-1.3.2.module
+      url: https://dl.google.com/dl/android/maven2/androidx/exifinterface/exifinterface/1.3.6/exifinterface-1.3.6.module
+      sha256: 5e9fd84ca3fd3b7706f6856fa4383107de8676bf7c42b7d4b8108949414d6201
+      cachePath: androidx/exifinterface/exifinterface/1.3.6/exifinterface-1.3.6.module
     pom:
-      url: https://dl.google.com/dl/android/maven2/androidx/exifinterface/exifinterface/1.3.2/exifinterface-1.3.2.pom
-      sha256: 8d9ab1a7242fc143fa62f42b5e1600deb3ce57d69fe3423d957a93829157ee37
-      cachePath: androidx/exifinterface/exifinterface/1.3.2/exifinterface-1.3.2.pom
+      url: https://dl.google.com/dl/android/maven2/androidx/exifinterface/exifinterface/1.3.6/exifinterface-1.3.6.pom
+      sha256: 59cfe5bd98506c27617b778143eb09a6b986a5417a0b1b0fd8b875eaa8db4bab
+      cachePath: androidx/exifinterface/exifinterface/1.3.6/exifinterface-1.3.6.pom
   transitiveDependencies:
   - androidx.annotation:annotation:1.9.1
-- id: androidx.fragment:fragment:1.2.5
-  resolvedVersion: 1.2.5
+- id: androidx.fragment:fragment:1.5.7
+  resolvedVersion: 1.5.7
   artifacts:
     aar:
-      url: https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.2.5/fragment-1.2.5.aar
-      sha256: d19e82d142def6c4e136da70bf92f194c0ecc61d14ab4e84567b2ced0920fa93
-      cachePath: androidx/fragment/fragment/1.2.5/fragment-1.2.5.aar
-      extracted: androidx/fragment/fragment/1.2.5/fragment-1.2.5-exploded
+      url: https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.5.7/fragment-1.5.7.aar
+      sha256: 59c74110b99378885ed06242f8a26da305ea4dca53ed60163540dd0e2e3c6675
+      cachePath: androidx/fragment/fragment/1.5.7/fragment-1.5.7.aar
+      extracted: androidx/fragment/fragment/1.5.7/fragment-1.5.7-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.5.7/fragment-1.5.7.module
+      sha256: f0f077fff74af8158cb2f08e1c1986065f3161a29f64ef3ac0df10d10480fd3c
+      cachePath: androidx/fragment/fragment/1.5.7/fragment-1.5.7.module
     pom:
-      url: https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.2.5/fragment-1.2.5.pom
-      sha256: df0aca46b62bb47cc662cbcee63372db6d2a2859478ee38b594fba3433fe30a5
-      cachePath: androidx/fragment/fragment/1.2.5/fragment-1.2.5.pom
+      url: https://dl.google.com/dl/android/maven2/androidx/fragment/fragment/1.5.7/fragment-1.5.7.pom
+      sha256: 61ba11bc9618d2cfc08d56dd3999a5c699bf8a8cd3ff4a2fa8b02e820fff74a3
+      cachePath: androidx/fragment/fragment/1.5.7/fragment-1.5.7.pom
   transitiveDependencies:
   - androidx.activity:activity:1.13.0
   - androidx.annotation:annotation:1.9.1
+  - androidx.annotation:annotation-experimental:1.4.1
   - androidx.collection:collection:1.5.0
-  - androidx.core:core:1.18.0
+  - androidx.core:core-ktx:1.18.0
   - androidx.lifecycle:lifecycle-livedata-core:2.10.0
   - androidx.lifecycle:lifecycle-viewmodel:2.10.0
   - androidx.lifecycle:lifecycle-viewmodel-savedstate:2.10.0
   - androidx.loader:loader:1.0.0
+  - androidx.savedstate:savedstate:1.4.0
   - androidx.viewpager:viewpager:1.0.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: androidx.glance:glance:1.1.1
+  resolvedVersion: 1.1.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance/1.1.1/glance-1.1.1.aar
+      sha256: fbd512725b341e36ec56bc01e99f7210d4ad3aab7a6419df2e8841862bd3a8dc
+      cachePath: androidx/glance/glance/1.1.1/glance-1.1.1.aar
+      extracted: androidx/glance/glance/1.1.1/glance-1.1.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance/1.1.1/glance-1.1.1.module
+      sha256: ade5f8e2375e4c5059fb981eef0ca29f805ab607f726e04cc5ba07dea985266b
+      cachePath: androidx/glance/glance/1.1.1/glance-1.1.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance/1.1.1/glance-1.1.1.pom
+      sha256: 83790d9c428c157b1a5d87b5bdbf5d4a9b1807b6b013399371cdd578b740265f
+      cachePath: androidx/glance/glance/1.1.1/glance-1.1.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.annotation:annotation-experimental:1.4.1
+  - androidx.compose.runtime:runtime:1.10.4
+  - androidx.compose.ui:ui-graphics:1.10.4
+  - androidx.compose.ui:ui-unit:1.10.4
+  - androidx.concurrent:concurrent-futures-ktx:1.2.0
+  - androidx.datastore:datastore-core:1.1.4
+  - androidx.datastore:datastore-preferences:1.1.4
+  - androidx.datastore:datastore-preferences-core:1.1.4
+  - androidx.work:work-runtime:2.10.0
+  - androidx.work:work-runtime-ktx:2.10.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: androidx.glance:glance-appwidget:1.1.1
+  requestedVersion: 1.1.1
+  resolvedVersion: 1.1.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance-appwidget/1.1.1/glance-appwidget-1.1.1.aar
+      sha256: 81fc7dc88e444dc3aebb24b773e2846cc2bd62c71f4741f70d6e5ed7f548c59f
+      cachePath: androidx/glance/glance-appwidget/1.1.1/glance-appwidget-1.1.1.aar
+      extracted: androidx/glance/glance-appwidget/1.1.1/glance-appwidget-1.1.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance-appwidget/1.1.1/glance-appwidget-1.1.1.module
+      sha256: 20617888dae0be166965d997bcdd4e904e78d43b79aa321b6818fdd39092f56f
+      cachePath: androidx/glance/glance-appwidget/1.1.1/glance-appwidget-1.1.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance-appwidget/1.1.1/glance-appwidget-1.1.1.pom
+      sha256: 2606f9ec805c4e0348cb25826cbc513cf92a94bbd364e6b4b4f071c4938fff9f
+      cachePath: androidx/glance/glance-appwidget/1.1.1/glance-appwidget-1.1.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.compose.runtime:runtime:1.10.4
+  - androidx.compose.ui:ui-graphics:1.10.4
+  - androidx.compose.ui:ui-unit:1.10.4
+  - androidx.core:core-ktx:1.18.0
+  - androidx.core:core-remoteviews:1.1.0
+  - androidx.datastore:datastore:1.1.4
+  - androidx.datastore:datastore-core:1.1.4
+  - androidx.datastore:datastore-preferences:1.1.4
+  - androidx.datastore:datastore-preferences-core:1.1.4
+  - androidx.glance:glance:1.1.1
+  - androidx.glance:glance-appwidget-proto:1.1.1
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: androidx.glance:glance-appwidget-external-protobuf:1.1.1
+  resolvedVersion: 1.1.1
+  artifacts:
+    jar:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance-appwidget-external-protobuf/1.1.1/glance-appwidget-external-protobuf-1.1.1.jar
+      sha256: 10176c95e30d3f1069bfef661aae683c6eaa184dfbe4696f103fcad3c458aa96
+      cachePath: androidx/glance/glance-appwidget-external-protobuf/1.1.1/glance-appwidget-external-protobuf-1.1.1.jar
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance-appwidget-external-protobuf/1.1.1/glance-appwidget-external-protobuf-1.1.1.module
+      sha256: 07f762f3ab6b2698805b299861e96e59a41b178806a98c510da6e100d3876c7d
+      cachePath: androidx/glance/glance-appwidget-external-protobuf/1.1.1/glance-appwidget-external-protobuf-1.1.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance-appwidget-external-protobuf/1.1.1/glance-appwidget-external-protobuf-1.1.1.pom
+      sha256: e0b34827bb5d6e447fc8099aeda83dfdf6af7a6fc2a75bf00875f588109f1e2d
+      cachePath: androidx/glance/glance-appwidget-external-protobuf/1.1.1/glance-appwidget-external-protobuf-1.1.1.pom
+- id: androidx.glance:glance-appwidget-proto:1.1.1
+  resolvedVersion: 1.1.1
+  artifacts:
+    jar:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance-appwidget-proto/1.1.1/glance-appwidget-proto-1.1.1.jar
+      sha256: 00f31fabdbb9cf773478d374504b8937303e25699ba622a70d37b1027e5a1f78
+      cachePath: androidx/glance/glance-appwidget-proto/1.1.1/glance-appwidget-proto-1.1.1.jar
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance-appwidget-proto/1.1.1/glance-appwidget-proto-1.1.1.module
+      sha256: 47ade54b0a865b96dcf588d53d0dd7a57589dfc01db595faaa6121794c16cd2f
+      cachePath: androidx/glance/glance-appwidget-proto/1.1.1/glance-appwidget-proto-1.1.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance-appwidget-proto/1.1.1/glance-appwidget-proto-1.1.1.pom
+      sha256: 43db47221b797ed1bd9f641bbc4dbf9dd0b4da8e2066b6b457d7d91c5d891c75
+      cachePath: androidx/glance/glance-appwidget-proto/1.1.1/glance-appwidget-proto-1.1.1.pom
+  transitiveDependencies:
+  - androidx.glance:glance-appwidget-external-protobuf:1.1.1
+- id: androidx.glance:glance-material3:1.1.1
+  requestedVersion: 1.1.1
+  resolvedVersion: 1.1.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance-material3/1.1.1/glance-material3-1.1.1.aar
+      sha256: df735abc23da934217663e0176dc989865420538c9d62d299975705dc0e02ee5
+      cachePath: androidx/glance/glance-material3/1.1.1/glance-material3-1.1.1.aar
+      extracted: androidx/glance/glance-material3/1.1.1/glance-material3-1.1.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance-material3/1.1.1/glance-material3-1.1.1.module
+      sha256: 888ffe2c30d0b5ea1198dab16393de3fdd20d081926af9f3122c20500012df8e
+      cachePath: androidx/glance/glance-material3/1.1.1/glance-material3-1.1.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/glance/glance-material3/1.1.1/glance-material3-1.1.1.pom
+      sha256: 0be9ef5513be4b7c3f5189677b76f7c909e293b598753e03218f80fb6274b6b0
+      cachePath: androidx/glance/glance-material3/1.1.1/glance-material3-1.1.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.compose.material3:material3:1.4.0
+  - androidx.compose.runtime:runtime:1.10.4
+  - androidx.core:core:1.18.0
+  - androidx.glance:glance:1.1.1
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
 - id: androidx.graphics:graphics-path:1.0.1
   resolvedVersion: 1.0.1
   artifacts:
@@ -1991,6 +2549,66 @@ dependencies:
   transitiveDependencies:
   - androidx.core:core:1.18.0
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: androidx.health.connect:connect-client:1.1.0-beta02
+  requestedVersion: 1.1.0-beta02
+  resolvedVersion: 1.1.0-beta02
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/health/connect/connect-client/1.1.0-beta02/connect-client-1.1.0-beta02.aar
+      sha256: ea924fbcb177aea8ff02f4664c7d381e9e93ad6d93b2c5c2aa79c9e90760444b
+      cachePath: androidx/health/connect/connect-client/1.1.0-beta02/connect-client-1.1.0-beta02.aar
+      extracted: androidx/health/connect/connect-client/1.1.0-beta02/connect-client-1.1.0-beta02-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/health/connect/connect-client/1.1.0-beta02/connect-client-1.1.0-beta02.module
+      sha256: 721a905593d922c9dac6cab6f6889e7c71300235b7c036fb34933440cfbfe2bc
+      cachePath: androidx/health/connect/connect-client/1.1.0-beta02/connect-client-1.1.0-beta02.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/health/connect/connect-client/1.1.0-beta02/connect-client-1.1.0-beta02.pom
+      sha256: 97bec58e8c78f7e6782b596ce729b2c592c219deab3a51842e125984c24a5e9e
+      cachePath: androidx/health/connect/connect-client/1.1.0-beta02/connect-client-1.1.0-beta02.pom
+  transitiveDependencies:
+  - androidx.activity:activity:1.13.0
+  - androidx.annotation:annotation:1.9.1
+  - androidx.core:core-ktx:1.18.0
+  - androidx.health.connect:connect-client-proto:1.1.0-beta02
+  - com.google.guava:guava:33.3.1-android
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0
+  - org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.9.0
+  - org.jspecify:jspecify:1.0.0
+- id: androidx.health.connect:connect-client-external-protobuf:1.1.0-beta02
+  resolvedVersion: 1.1.0-beta02
+  artifacts:
+    jar:
+      url: https://dl.google.com/dl/android/maven2/androidx/health/connect/connect-client-external-protobuf/1.1.0-beta02/connect-client-external-protobuf-1.1.0-beta02.jar
+      sha256: 6f5418471228a80f16ba7de9c3e8f8c42c58238c0f49fd70d4b43ab187fce502
+      cachePath: androidx/health/connect/connect-client-external-protobuf/1.1.0-beta02/connect-client-external-protobuf-1.1.0-beta02.jar
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/health/connect/connect-client-external-protobuf/1.1.0-beta02/connect-client-external-protobuf-1.1.0-beta02.module
+      sha256: 9bf48e0ff7bd487e0eaef2bfd4a26a0f77d017dd977cb89f392036011847348b
+      cachePath: androidx/health/connect/connect-client-external-protobuf/1.1.0-beta02/connect-client-external-protobuf-1.1.0-beta02.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/health/connect/connect-client-external-protobuf/1.1.0-beta02/connect-client-external-protobuf-1.1.0-beta02.pom
+      sha256: 1275491e9570662f4fd9c3b48fc91a0ec64d415e31f4cc6eb85bef786a592d10
+      cachePath: androidx/health/connect/connect-client-external-protobuf/1.1.0-beta02/connect-client-external-protobuf-1.1.0-beta02.pom
+- id: androidx.health.connect:connect-client-proto:1.1.0-beta02
+  resolvedVersion: 1.1.0-beta02
+  artifacts:
+    jar:
+      url: https://dl.google.com/dl/android/maven2/androidx/health/connect/connect-client-proto/1.1.0-beta02/connect-client-proto-1.1.0-beta02.jar
+      sha256: 291137e68e47521ae996e6c0fac3d6437f794274f10b0e4d4616763225b1d218
+      cachePath: androidx/health/connect/connect-client-proto/1.1.0-beta02/connect-client-proto-1.1.0-beta02.jar
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/health/connect/connect-client-proto/1.1.0-beta02/connect-client-proto-1.1.0-beta02.module
+      sha256: d75820a677fd8dda5b2e8b55c973edc63acac522d3e9e442e1634dda4251428f
+      cachePath: androidx/health/connect/connect-client-proto/1.1.0-beta02/connect-client-proto-1.1.0-beta02.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/health/connect/connect-client-proto/1.1.0-beta02/connect-client-proto-1.1.0-beta02.pom
+      sha256: 86f861a3d46faea8a49bc8b897d9a5c36537a2d4fa01f3f01e5523ed35086058
+      cachePath: androidx/health/connect/connect-client-proto/1.1.0-beta02/connect-client-proto-1.1.0-beta02.pom
+  transitiveDependencies:
+  - androidx.health.connect:connect-client-external-protobuf:1.1.0-beta02
 - id: androidx.interpolator:interpolator:1.0.0
   resolvedVersion: 1.0.0
   artifacts:
@@ -2140,6 +2758,27 @@ dependencies:
   transitiveDependencies:
   - androidx.lifecycle:lifecycle-livedata-core:2.10.0
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: androidx.lifecycle:lifecycle-livedata-ktx:2.10.0
+  resolvedVersion: 2.10.0
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-ktx/2.10.0/lifecycle-livedata-ktx-2.10.0.aar
+      sha256: 3b42f425ab72b1d142ada7e075d78d9ab1500703729c1a342148eff4c0c23dcf
+      cachePath: androidx/lifecycle/lifecycle-livedata-ktx/2.10.0/lifecycle-livedata-ktx-2.10.0.aar
+      extracted: androidx/lifecycle/lifecycle-livedata-ktx/2.10.0/lifecycle-livedata-ktx-2.10.0-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-ktx/2.10.0/lifecycle-livedata-ktx-2.10.0.module
+      sha256: 4d37fcd30801b06d5c508914b01154ee397071b0d5fcd634a48a45ded2dee09e
+      cachePath: androidx/lifecycle/lifecycle-livedata-ktx/2.10.0/lifecycle-livedata-ktx-2.10.0.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-ktx/2.10.0/lifecycle-livedata-ktx-2.10.0.pom
+      sha256: 7af2b719de003f8a0259af8ae19faf3ff777430d96bb7ec7248d180ae3e464af
+      cachePath: androidx/lifecycle/lifecycle-livedata-ktx/2.10.0/lifecycle-livedata-ktx-2.10.0.pom
+  transitiveDependencies:
+  - androidx.lifecycle:lifecycle-livedata:2.10.0
+  - androidx.lifecycle:lifecycle-livedata-core-ktx:2.10.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
 - id: androidx.lifecycle:lifecycle-process:2.10.0
   resolvedVersion: 2.10.0
   artifacts:
@@ -2501,6 +3140,263 @@ dependencies:
       cachePath: androidx/localbroadcastmanager/localbroadcastmanager/1.0.0/localbroadcastmanager-1.0.0.pom
   transitiveDependencies:
   - androidx.annotation:annotation:1.9.1
+- id: androidx.media:media:1.7.0
+  resolvedVersion: 1.7.0
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/media/media/1.7.0/media-1.7.0.aar
+      sha256: 81a199ee87c6d3d59fb35f7dbec71b3f1d507128611099b6ac3a4b1c5a0bf1f9
+      cachePath: androidx/media/media/1.7.0/media-1.7.0.aar
+      extracted: androidx/media/media/1.7.0/media-1.7.0-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/media/media/1.7.0/media-1.7.0.module
+      sha256: 996f646284a2d981899cdac3282249e0e1f20ab82838a0875dc66bd264d24961
+      cachePath: androidx/media/media/1.7.0/media-1.7.0.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/media/media/1.7.0/media-1.7.0.pom
+      sha256: 696656b7e3ebdeef216edb2d8bbaa0f395248864c2fc34b199fbc24f3266b8e1
+      cachePath: androidx/media/media/1.7.0/media-1.7.0.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.collection:collection:1.5.0
+  - androidx.core:core:1.18.0
+- id: androidx.media3:media3-common:1.6.1
+  requestedVersion: 1.6.1
+  resolvedVersion: 1.6.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-common/1.6.1/media3-common-1.6.1.aar
+      sha256: e92ea840d61c60154c28a8ec7003dbd569cd0e570792085bd175125728dccdaf
+      cachePath: androidx/media3/media3-common/1.6.1/media3-common-1.6.1.aar
+      extracted: androidx/media3/media3-common/1.6.1/media3-common-1.6.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-common/1.6.1/media3-common-1.6.1.module
+      sha256: b699208200b5a6fe8a9d72ef87dfaef835ee8bb021d1f19d2bc76da428af59d1
+      cachePath: androidx/media3/media3-common/1.6.1/media3-common-1.6.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-common/1.6.1/media3-common-1.6.1.pom
+      sha256: 179a61fe2f2402376715d5ca9333c432d70674a6f87d7371a538c3bf3ed5edb2
+      cachePath: androidx/media3/media3-common/1.6.1/media3-common-1.6.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.annotation:annotation-experimental:1.4.1
+  - com.google.guava:guava:33.3.1-android
+  - org.jetbrains.kotlin:kotlin-bom:1.8.0
+- id: androidx.media3:media3-container:1.6.1
+  resolvedVersion: 1.6.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-container/1.6.1/media3-container-1.6.1.aar
+      sha256: 6b0b1e38875c2f2ac4efb3dcc02bb03bd031f4fe6763b624a4db66ac34338b36
+      cachePath: androidx/media3/media3-container/1.6.1/media3-container-1.6.1.aar
+      extracted: androidx/media3/media3-container/1.6.1/media3-container-1.6.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-container/1.6.1/media3-container-1.6.1.module
+      sha256: 40c81d73d1337dcc7b7db7a7529a29c82dce5b68eaddf5321d486a08131e6445
+      cachePath: androidx/media3/media3-container/1.6.1/media3-container-1.6.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-container/1.6.1/media3-container-1.6.1.pom
+      sha256: 1003f1c79c0808be2dac06e69480856da100f8958d6e9e462c1b9b2812ff4bff
+      cachePath: androidx/media3/media3-container/1.6.1/media3-container-1.6.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.media3:media3-common:1.6.1
+- id: androidx.media3:media3-database:1.6.1
+  resolvedVersion: 1.6.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-database/1.6.1/media3-database-1.6.1.aar
+      sha256: 13bf4ccce6bc9e8ef8e04a62e90fa6c1589b89bee8633f0db9f61ae2c23f6ef6
+      cachePath: androidx/media3/media3-database/1.6.1/media3-database-1.6.1.aar
+      extracted: androidx/media3/media3-database/1.6.1/media3-database-1.6.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-database/1.6.1/media3-database-1.6.1.module
+      sha256: 78994a4300bf47ca8214c80aeb698009cbb3b56edbd198228aa61c8bd599130a
+      cachePath: androidx/media3/media3-database/1.6.1/media3-database-1.6.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-database/1.6.1/media3-database-1.6.1.pom
+      sha256: c94317f33d0a4254e7f28271548ff60939f49d86db5a209281f1258a10fb2129
+      cachePath: androidx/media3/media3-database/1.6.1/media3-database-1.6.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.media3:media3-common:1.6.1
+- id: androidx.media3:media3-datasource:1.6.1
+  resolvedVersion: 1.6.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-datasource/1.6.1/media3-datasource-1.6.1.aar
+      sha256: 440195cd5ebca949f5e9a6a67341471a9b376ea8cccb95d990f126d462390603
+      cachePath: androidx/media3/media3-datasource/1.6.1/media3-datasource-1.6.1.aar
+      extracted: androidx/media3/media3-datasource/1.6.1/media3-datasource-1.6.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-datasource/1.6.1/media3-datasource-1.6.1.module
+      sha256: 8e22c73520f56c957af89a118543a17daab650c657919584f306b4497bcd37b1
+      cachePath: androidx/media3/media3-datasource/1.6.1/media3-datasource-1.6.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-datasource/1.6.1/media3-datasource-1.6.1.pom
+      sha256: e3c39ec4e451d268820d1ef8a0f57e75a57c03d182b68d3b2b3cae7e1d8d924c
+      cachePath: androidx/media3/media3-datasource/1.6.1/media3-datasource-1.6.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.exifinterface:exifinterface:1.3.6
+  - androidx.media3:media3-common:1.6.1
+  - androidx.media3:media3-database:1.6.1
+- id: androidx.media3:media3-decoder:1.6.1
+  resolvedVersion: 1.6.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-decoder/1.6.1/media3-decoder-1.6.1.aar
+      sha256: c4bbb24cd4b73ec2f03b748f57d843fae619fb28be8b689a407532a7477c26bf
+      cachePath: androidx/media3/media3-decoder/1.6.1/media3-decoder-1.6.1.aar
+      extracted: androidx/media3/media3-decoder/1.6.1/media3-decoder-1.6.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-decoder/1.6.1/media3-decoder-1.6.1.module
+      sha256: 68459b29a91ea9cce63af1c4906f04f1f8493ea4a08624c7ff96544f18255fef
+      cachePath: androidx/media3/media3-decoder/1.6.1/media3-decoder-1.6.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-decoder/1.6.1/media3-decoder-1.6.1.pom
+      sha256: 4aa9b011ac1d85a294077dbbd975cee0ed7f861431b48a92a368690352f2f145
+      cachePath: androidx/media3/media3-decoder/1.6.1/media3-decoder-1.6.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.media3:media3-common:1.6.1
+- id: androidx.media3:media3-effect:1.6.1
+  resolvedVersion: 1.6.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-effect/1.6.1/media3-effect-1.6.1.aar
+      sha256: 94b16ec8e51b8f5033eedf211482401b061ee13706d7502775673d8c77b77ec4
+      cachePath: androidx/media3/media3-effect/1.6.1/media3-effect-1.6.1.aar
+      extracted: androidx/media3/media3-effect/1.6.1/media3-effect-1.6.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-effect/1.6.1/media3-effect-1.6.1.module
+      sha256: 2f0e131e8fe14dae13590a04ee7209201c713bc59bd3d37e4b566f58131faa18
+      cachePath: androidx/media3/media3-effect/1.6.1/media3-effect-1.6.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-effect/1.6.1/media3-effect-1.6.1.pom
+      sha256: e1a5857571f602c68baeba53ba28695b3b1f3a3a23bd1af56d5c4c39dc870760
+      cachePath: androidx/media3/media3-effect/1.6.1/media3-effect-1.6.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.media3:media3-common:1.6.1
+  - androidx.media3:media3-datasource:1.6.1
+- id: androidx.media3:media3-exoplayer:1.6.1
+  requestedVersion: 1.6.1
+  resolvedVersion: 1.6.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-exoplayer/1.6.1/media3-exoplayer-1.6.1.aar
+      sha256: 5310778771e37b0c26b418de72e1cd04f676125b82db22fb6054343277cf4263
+      cachePath: androidx/media3/media3-exoplayer/1.6.1/media3-exoplayer-1.6.1.aar
+      extracted: androidx/media3/media3-exoplayer/1.6.1/media3-exoplayer-1.6.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-exoplayer/1.6.1/media3-exoplayer-1.6.1.module
+      sha256: 3bc7d41ed16e6c87702fdfdcad86cb178a4cb70de4e80ffbb0a8eaf1d4d444da
+      cachePath: androidx/media3/media3-exoplayer/1.6.1/media3-exoplayer-1.6.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-exoplayer/1.6.1/media3-exoplayer-1.6.1.pom
+      sha256: 556a7616d613119bed799dbc10b9f675c255f58b90e899b6248504c25b224800
+      cachePath: androidx/media3/media3-exoplayer/1.6.1/media3-exoplayer-1.6.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.collection:collection:1.5.0
+  - androidx.core:core:1.18.0
+  - androidx.exifinterface:exifinterface:1.3.6
+  - androidx.media3:media3-common:1.6.1
+  - androidx.media3:media3-container:1.6.1
+  - androidx.media3:media3-database:1.6.1
+  - androidx.media3:media3-datasource:1.6.1
+  - androidx.media3:media3-decoder:1.6.1
+  - androidx.media3:media3-extractor:1.6.1
+- id: androidx.media3:media3-extractor:1.6.1
+  resolvedVersion: 1.6.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-extractor/1.6.1/media3-extractor-1.6.1.aar
+      sha256: eb882e90cfb0f3435fbbefafc69faff164dcf11b4c353d776443add90ac258b8
+      cachePath: androidx/media3/media3-extractor/1.6.1/media3-extractor-1.6.1.aar
+      extracted: androidx/media3/media3-extractor/1.6.1/media3-extractor-1.6.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-extractor/1.6.1/media3-extractor-1.6.1.module
+      sha256: 6fb55edb5e17ddddd28579d062fb15f2e5c280fdbe289ee5e3824e5cf6740f4c
+      cachePath: androidx/media3/media3-extractor/1.6.1/media3-extractor-1.6.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-extractor/1.6.1/media3-extractor-1.6.1.pom
+      sha256: ea9fa7437ceb25abf60af8d6b0f7c9ab2edbc8ea8ddb175f6487f75217e85a3f
+      cachePath: androidx/media3/media3-extractor/1.6.1/media3-extractor-1.6.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.media3:media3-common:1.6.1
+  - androidx.media3:media3-container:1.6.1
+  - androidx.media3:media3-decoder:1.6.1
+- id: androidx.media3:media3-muxer:1.6.1
+  resolvedVersion: 1.6.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-muxer/1.6.1/media3-muxer-1.6.1.aar
+      sha256: 3cc4d59eff8e8cb015fe387b228c790a458c67c8a80fc616018d7824f9bc81f4
+      cachePath: androidx/media3/media3-muxer/1.6.1/media3-muxer-1.6.1.aar
+      extracted: androidx/media3/media3-muxer/1.6.1/media3-muxer-1.6.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-muxer/1.6.1/media3-muxer-1.6.1.module
+      sha256: 72f0e8567a1fc7fbad79143744a88d8dbd6e872631a8568b701493f43d995a30
+      cachePath: androidx/media3/media3-muxer/1.6.1/media3-muxer-1.6.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-muxer/1.6.1/media3-muxer-1.6.1.pom
+      sha256: 45c1f26726ac95eef8471ab103cdd7a31d0f8b2b2879723efde5b1eeb073ba57
+      cachePath: androidx/media3/media3-muxer/1.6.1/media3-muxer-1.6.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.media3:media3-common:1.6.1
+  - androidx.media3:media3-container:1.6.1
+- id: androidx.media3:media3-session:1.6.1
+  requestedVersion: 1.6.1
+  resolvedVersion: 1.6.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-session/1.6.1/media3-session-1.6.1.aar
+      sha256: 235def4c1ef5d77bcba2e2181f044e70cc901fbc9578d92e726228fe7a86b70b
+      cachePath: androidx/media3/media3-session/1.6.1/media3-session-1.6.1.aar
+      extracted: androidx/media3/media3-session/1.6.1/media3-session-1.6.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-session/1.6.1/media3-session-1.6.1.module
+      sha256: 4e5ed9895a6df5782dce123f0b35e8fd0d0096ec9a056aa4692d842af1c69ef5
+      cachePath: androidx/media3/media3-session/1.6.1/media3-session-1.6.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-session/1.6.1/media3-session-1.6.1.pom
+      sha256: bfcfaeb01b19bb0f8b37b12a0d2a8b360ed9847232e09f053b9b07e1c42696c1
+      cachePath: androidx/media3/media3-session/1.6.1/media3-session-1.6.1.pom
+  transitiveDependencies:
+  - androidx.collection:collection:1.5.0
+  - androidx.core:core:1.18.0
+  - androidx.media:media:1.7.0
+  - androidx.media3:media3-common:1.6.1
+  - androidx.media3:media3-datasource:1.6.1
+- id: androidx.media3:media3-transformer:1.6.1
+  requestedVersion: 1.6.1
+  resolvedVersion: 1.6.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-transformer/1.6.1/media3-transformer-1.6.1.aar
+      sha256: 9a486203e86ee96733fc5f30e82b541180877589996da78561f3e374fe24cd68
+      cachePath: androidx/media3/media3-transformer/1.6.1/media3-transformer-1.6.1.aar
+      extracted: androidx/media3/media3-transformer/1.6.1/media3-transformer-1.6.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-transformer/1.6.1/media3-transformer-1.6.1.module
+      sha256: 9d492950b0c3f16f3c3c2b8a1232852e07785cd27b7ba120632979f6f511de6d
+      cachePath: androidx/media3/media3-transformer/1.6.1/media3-transformer-1.6.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/media3/media3-transformer/1.6.1/media3-transformer-1.6.1.pom
+      sha256: c9313301ccff1ba2f303cc4026b545441ec38f284bb67b0b666f495c945886ea
+      cachePath: androidx/media3/media3-transformer/1.6.1/media3-transformer-1.6.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.concurrent:concurrent-futures:1.2.0
+  - androidx.media3:media3-container:1.6.1
+  - androidx.media3:media3-datasource:1.6.1
+  - androidx.media3:media3-effect:1.6.1
+  - androidx.media3:media3-exoplayer:1.6.1
+  - androidx.media3:media3-muxer:1.6.1
 - id: androidx.navigation3:navigation3-runtime:1.0.1
   requestedVersion: 1.0.1
   resolvedVersion: 1.0.1
@@ -2659,6 +3555,84 @@ dependencies:
   - androidx.navigationevent:navigationevent:1.0.2
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
   - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+- id: androidx.paging:paging-common:3.3.6
+  resolvedVersion: 3.3.6
+  artifacts:
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/paging/paging-common/3.3.6/paging-common-3.3.6.module
+      sha256: 95a30f2e54a12fce51e9f2f30cc111fab6b216e041dbd8c26d86629c18b57c76
+      cachePath: androidx/paging/paging-common/3.3.6/paging-common-3.3.6.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/paging/paging-common/3.3.6/paging-common-3.3.6.pom
+      sha256: 42a12eb7a5ab78c6b6e102b6c3448bce19827de163ddfc2f4fa3d3f6c0a37740
+      cachePath: androidx/paging/paging-common/3.3.6/paging-common-3.3.6.pom
+  transitiveDependencies:
+  - androidx.paging:paging-common-android:3.3.6
+- id: androidx.paging:paging-common-android:3.3.6
+  resolvedVersion: 3.3.6
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/paging/paging-common-android/3.3.6/paging-common-android-3.3.6.aar
+      sha256: 792a0dd40a6d0c51f4935482d8aeb740136b80e60ae15cda7db2a24d37b669ce
+      cachePath: androidx/paging/paging-common-android/3.3.6/paging-common-android-3.3.6.aar
+      extracted: androidx/paging/paging-common-android/3.3.6/paging-common-android-3.3.6-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/paging/paging-common-android/3.3.6/paging-common-android-3.3.6.module
+      sha256: 74889cfb53fac9c09e4af751201ca17e01ca229b51db87f109be1f36efd6585c
+      cachePath: androidx/paging/paging-common-android/3.3.6/paging-common-android-3.3.6.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/paging/paging-common-android/3.3.6/paging-common-android-3.3.6.pom
+      sha256: a9ccfbd82978609aa02caca15f52d8de0e897188c2f62254dce4178dbd5f3e1b
+      cachePath: androidx/paging/paging-common-android/3.3.6/paging-common-android-3.3.6.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - androidx.arch.core:core-common:2.2.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+- id: androidx.paging:paging-common-ktx:3.3.6
+  resolvedVersion: 3.3.6
+  artifacts:
+    jar:
+      url: https://dl.google.com/dl/android/maven2/androidx/paging/paging-common-ktx/3.3.6/paging-common-ktx-3.3.6.jar
+      sha256: c6deada2fac53b8ea6523dbda77597b128006674616f140f04df23264c6d1aa3
+      cachePath: androidx/paging/paging-common-ktx/3.3.6/paging-common-ktx-3.3.6.jar
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/paging/paging-common-ktx/3.3.6/paging-common-ktx-3.3.6.module
+      sha256: 5f2f50230e47bad2f07e216306fa8c697bb3238be929b362af8bb6ecc975acb6
+      cachePath: androidx/paging/paging-common-ktx/3.3.6/paging-common-ktx-3.3.6.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/paging/paging-common-ktx/3.3.6/paging-common-ktx-3.3.6.pom
+      sha256: c0287a21b95a63858d4484b60bb12802fe5ca6ce862c2382cccb6dfe4cb67574
+      cachePath: androidx/paging/paging-common-ktx/3.3.6/paging-common-ktx-3.3.6.pom
+  transitiveDependencies:
+  - androidx.paging:paging-common:3.3.6
+- id: androidx.paging:paging-runtime:3.3.6
+  requestedVersion: 3.3.6
+  resolvedVersion: 3.3.6
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/paging/paging-runtime/3.3.6/paging-runtime-3.3.6.aar
+      sha256: 1f7c0dbf894f8623ad0716c45964340dd1913f3321958b1fc1a06b12bacee271
+      cachePath: androidx/paging/paging-runtime/3.3.6/paging-runtime-3.3.6.aar
+      extracted: androidx/paging/paging-runtime/3.3.6/paging-runtime-3.3.6-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/paging/paging-runtime/3.3.6/paging-runtime-3.3.6.module
+      sha256: 7456ed4d2fbcf5b18a0a302ce2b6023300d3c81b835b8ed90cef447df19838ff
+      cachePath: androidx/paging/paging-runtime/3.3.6/paging-runtime-3.3.6.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/paging/paging-runtime/3.3.6/paging-runtime-3.3.6.pom
+      sha256: 349264083974747561e9cb244b6bd50ef3d7e9116d80d84b19c9ea856bd5cb74
+      cachePath: androidx/paging/paging-runtime/3.3.6/paging-runtime-3.3.6.pom
+  transitiveDependencies:
+  - androidx.core:core-ktx:1.18.0
+  - androidx.lifecycle:lifecycle-livedata-ktx:2.10.0
+  - androidx.lifecycle:lifecycle-runtime-ktx:2.10.0
+  - androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0
+  - androidx.paging:paging-common:3.3.6
+  - androidx.paging:paging-common-ktx:3.3.6
+  - androidx.recyclerview:recyclerview:1.2.1
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0
 - id: androidx.print:print:1.0.0
   resolvedVersion: 1.0.0
   artifacts:
@@ -2691,70 +3665,161 @@ dependencies:
       cachePath: androidx/profileinstaller/profileinstaller/1.4.0/profileinstaller-1.4.0.pom
   transitiveDependencies:
   - androidx.annotation:annotation:1.9.1
-  - androidx.concurrent:concurrent-futures:1.1.0
+  - androidx.concurrent:concurrent-futures:1.2.0
   - androidx.startup:startup-runtime:1.1.1
-  - com.google.guava:listenablefuture:1.0
-- id: androidx.room:room-common:2.6.1
-  resolvedVersion: 2.6.1
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
+- id: androidx.recyclerview:recyclerview:1.2.1
+  resolvedVersion: 1.2.1
   artifacts:
-    jar:
-      url: https://dl.google.com/dl/android/maven2/androidx/room/room-common/2.6.1/room-common-2.6.1.jar
-      sha256: 99326d3eeca4a64671bc8802f1e45f4e6b348e8c7faba230c3854d316809ffcf
-      cachePath: androidx/room/room-common/2.6.1/room-common-2.6.1.jar
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/recyclerview/recyclerview/1.2.1/recyclerview-1.2.1.aar
+      sha256: a1ea0329ee6d938305dfd0f8ce5c48dea2aac14e5606d23e7fb60afcfb655d6e
+      cachePath: androidx/recyclerview/recyclerview/1.2.1/recyclerview-1.2.1.aar
+      extracted: androidx/recyclerview/recyclerview/1.2.1/recyclerview-1.2.1-exploded
     module:
-      url: https://dl.google.com/dl/android/maven2/androidx/room/room-common/2.6.1/room-common-2.6.1.module
-      sha256: 0ea07ef7143ab5262cc0e48e82f3badd6adf164b3701ab2ac0f6f099e8f63d3b
-      cachePath: androidx/room/room-common/2.6.1/room-common-2.6.1.module
+      url: https://dl.google.com/dl/android/maven2/androidx/recyclerview/recyclerview/1.2.1/recyclerview-1.2.1.module
+      sha256: 23542c8c85cc58fafe0ae8cba201e6c9e01b4c6799223340a2d6a51d7784828c
+      cachePath: androidx/recyclerview/recyclerview/1.2.1/recyclerview-1.2.1.module
     pom:
-      url: https://dl.google.com/dl/android/maven2/androidx/room/room-common/2.6.1/room-common-2.6.1.pom
-      sha256: 85abfe64d7dd44d1c4510a56c7e9cc2f7b0363d32b8a30060b2ac23529c3c8a3
-      cachePath: androidx/room/room-common/2.6.1/room-common-2.6.1.pom
+      url: https://dl.google.com/dl/android/maven2/androidx/recyclerview/recyclerview/1.2.1/recyclerview-1.2.1.pom
+      sha256: db162fcfc032cb737ba07faf2d1936c9ee362b74e0c38f31ccd2c6a2ccd79090
+      cachePath: androidx/recyclerview/recyclerview/1.2.1/recyclerview-1.2.1.pom
   transitiveDependencies:
   - androidx.annotation:annotation:1.9.1
-  - org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.3.20
-- id: androidx.room:room-ktx:2.6.1
-  resolvedVersion: 2.6.1
+  - androidx.collection:collection:1.5.0
+  - androidx.core:core:1.18.0
+  - androidx.customview:customview:1.0.0
+- id: androidx.room:room-common:2.7.1
+  resolvedVersion: 2.7.1
+  artifacts:
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-common/2.7.1/room-common-2.7.1.module
+      sha256: 558b8530032e8e003ea0895d2792121e676b1a9e3a0c33aee460d00f927578d9
+      cachePath: androidx/room/room-common/2.7.1/room-common-2.7.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-common/2.7.1/room-common-2.7.1.pom
+      sha256: 16fe3abfd9767befb72f51d4dbcfb1580318a6ed73f0e318402a023f6e8a1502
+      cachePath: androidx/room/room-common/2.7.1/room-common-2.7.1.pom
+  transitiveDependencies:
+  - androidx.room:room-common-jvm:2.7.1
+- id: androidx.room:room-common-jvm:2.7.1
+  resolvedVersion: 2.7.1
+  artifacts:
+    jar:
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-common-jvm/2.7.1/room-common-jvm-2.7.1.jar
+      sha256: b2a00b88c8b8d810d07ecbdf92fdff47db7f0ea884efe5c31cda7a526c9b1ae5
+      cachePath: androidx/room/room-common-jvm/2.7.1/room-common-jvm-2.7.1.jar
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-common-jvm/2.7.1/room-common-jvm-2.7.1.module
+      sha256: 8cced43b29d6bc5d08599c53d7f47d84adc7577a117349b8fdea46203d888479
+      cachePath: androidx/room/room-common-jvm/2.7.1/room-common-jvm-2.7.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-common-jvm/2.7.1/room-common-jvm-2.7.1.pom
+      sha256: bbc72f55599195c7977172a9ddf199fdde4ec31b25850213ac29eeb54326e1dc
+      cachePath: androidx/room/room-common-jvm/2.7.1/room-common-jvm-2.7.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: androidx.room:room-ktx:2.7.1
+  requestedVersion: 2.7.1
+  resolvedVersion: 2.7.1
   artifacts:
     aar:
-      url: https://dl.google.com/dl/android/maven2/androidx/room/room-ktx/2.6.1/room-ktx-2.6.1.aar
-      sha256: da4c0cba7efcafa29fbeab1db41984238f25c1a33612c1d60d63b995968d70ca
-      cachePath: androidx/room/room-ktx/2.6.1/room-ktx-2.6.1.aar
-      extracted: androidx/room/room-ktx/2.6.1/room-ktx-2.6.1-exploded
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-ktx/2.7.1/room-ktx-2.7.1.aar
+      sha256: 52dde3c7a5746621854aa2fd4047315cfd1abc6f962259410d0248a541a6cc9b
+      cachePath: androidx/room/room-ktx/2.7.1/room-ktx-2.7.1.aar
+      extracted: androidx/room/room-ktx/2.7.1/room-ktx-2.7.1-exploded
     module:
-      url: https://dl.google.com/dl/android/maven2/androidx/room/room-ktx/2.6.1/room-ktx-2.6.1.module
-      sha256: 33ac3f42307328ac19d4fe52422337b1c1ae64db36e3933438312a48c3b3b631
-      cachePath: androidx/room/room-ktx/2.6.1/room-ktx-2.6.1.module
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-ktx/2.7.1/room-ktx-2.7.1.module
+      sha256: a7ebebee29b35a5269e74da8697bdd73b64fbe99b0c62bf08c661b0f56d4230b
+      cachePath: androidx/room/room-ktx/2.7.1/room-ktx-2.7.1.module
     pom:
-      url: https://dl.google.com/dl/android/maven2/androidx/room/room-ktx/2.6.1/room-ktx-2.6.1.pom
-      sha256: 6017515ea6b0a4a9f50ebeee1e495e4c3492de69e9b49ea48e6a1234aa1e3945
-      cachePath: androidx/room/room-ktx/2.6.1/room-ktx-2.6.1.pom
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-ktx/2.7.1/room-ktx-2.7.1.pom
+      sha256: 509b9d2b681500e10b8a2f421c2636bbc72fac951b274286a8ca3b7068b514b6
+      cachePath: androidx/room/room-ktx/2.7.1/room-ktx-2.7.1.pom
   transitiveDependencies:
-  - androidx.room:room-common:2.6.1
-  - androidx.room:room-runtime:2.6.1
+  - androidx.room:room-common:2.7.1
+  - androidx.room:room-runtime:2.7.1
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
   - org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0
-- id: androidx.room:room-runtime:2.6.1
-  resolvedVersion: 2.6.1
+- id: androidx.room:room-paging:2.7.1
+  requestedVersion: 2.7.1
+  resolvedVersion: 2.7.1
+  artifacts:
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-paging/2.7.1/room-paging-2.7.1.module
+      sha256: 7701e13223498edcb48c867d4a4b09d0ccd50116efe20f0e21aa48c4b4509f6d
+      cachePath: androidx/room/room-paging/2.7.1/room-paging-2.7.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-paging/2.7.1/room-paging-2.7.1.pom
+      sha256: d7c9911dc539fb83add19feeec468fb3817caadbe7c27c526e71c8b4663fc5be
+      cachePath: androidx/room/room-paging/2.7.1/room-paging-2.7.1.pom
+  transitiveDependencies:
+  - androidx.room:room-paging-android:2.7.1
+- id: androidx.room:room-paging-android:2.7.1
+  requestedVersion: 2.7.1
+  resolvedVersion: 2.7.1
   artifacts:
     aar:
-      url: https://dl.google.com/dl/android/maven2/androidx/room/room-runtime/2.6.1/room-runtime-2.6.1.aar
-      sha256: 69624fd7add6ce5bfcc12362cd427341d2910e277ed5a6fcc46132a4899114d0
-      cachePath: androidx/room/room-runtime/2.6.1/room-runtime-2.6.1.aar
-      extracted: androidx/room/room-runtime/2.6.1/room-runtime-2.6.1-exploded
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-paging-android/2.7.1/room-paging-android-2.7.1.aar
+      sha256: a1e6b1ecb654baace6edd01d3246f8237cf6c8cd030f765f3678f2901fe7bce1
+      cachePath: androidx/room/room-paging-android/2.7.1/room-paging-android-2.7.1.aar
+      extracted: androidx/room/room-paging-android/2.7.1/room-paging-android-2.7.1-exploded
     module:
-      url: https://dl.google.com/dl/android/maven2/androidx/room/room-runtime/2.6.1/room-runtime-2.6.1.module
-      sha256: 828e4bead1b8d42ff17c41e74541133dc61a959b968f3c2a2221c24b3dac6c3b
-      cachePath: androidx/room/room-runtime/2.6.1/room-runtime-2.6.1.module
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-paging-android/2.7.1/room-paging-android-2.7.1.module
+      sha256: 083f17806be12cbd4a5b35122b3e8229497baf57f7ad687387dd8b5eaf18cf6e
+      cachePath: androidx/room/room-paging-android/2.7.1/room-paging-android-2.7.1.module
     pom:
-      url: https://dl.google.com/dl/android/maven2/androidx/room/room-runtime/2.6.1/room-runtime-2.6.1.pom
-      sha256: 0e4150733d903468943f17dd9ceb4e828b26312966e2e13547a0e3aacd04299e
-      cachePath: androidx/room/room-runtime/2.6.1/room-runtime-2.6.1.pom
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-paging-android/2.7.1/room-paging-android-2.7.1.pom
+      sha256: 4d8391294e766b80568680f3cf50493c1f4e8d56de7bbd69c3f2d54d3438c474
+      cachePath: androidx/room/room-paging-android/2.7.1/room-paging-android-2.7.1.pom
   transitiveDependencies:
+  - androidx.paging:paging-common:3.3.6
+  - androidx.room:room-runtime:2.7.1
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: androidx.room:room-runtime:2.7.1
+  requestedVersion: 2.7.1
+  resolvedVersion: 2.7.1
+  artifacts:
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-runtime/2.7.1/room-runtime-2.7.1.module
+      sha256: b76d8a48f4768ea79f58c84f2e02058c6cec8181538ee8c772cc1def3a705b30
+      cachePath: androidx/room/room-runtime/2.7.1/room-runtime-2.7.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-runtime/2.7.1/room-runtime-2.7.1.pom
+      sha256: 3bf0649ca8c0b283dddd9e20946f02afc2195a85245b7d407420b7003873b6b1
+      cachePath: androidx/room/room-runtime/2.7.1/room-runtime-2.7.1.pom
+  transitiveDependencies:
+  - androidx.room:room-runtime-android:2.7.1
+- id: androidx.room:room-runtime-android:2.7.1
+  requestedVersion: 2.7.1
+  resolvedVersion: 2.7.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-runtime-android/2.7.1/room-runtime-android-2.7.1.aar
+      sha256: 86329ed71908608f37234ed909248c698e320c6805c8afe8f42e7dd657445026
+      cachePath: androidx/room/room-runtime-android/2.7.1/room-runtime-android-2.7.1.aar
+      extracted: androidx/room/room-runtime-android/2.7.1/room-runtime-android-2.7.1-exploded
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-runtime-android/2.7.1/room-runtime-android-2.7.1.module
+      sha256: 84f8430b39033ec7fcd067fb6605398d5e88fdcdfbec65e5eade68f15a02363f
+      cachePath: androidx/room/room-runtime-android/2.7.1/room-runtime-android-2.7.1.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/room/room-runtime-android/2.7.1/room-runtime-android-2.7.1.pom
+      sha256: 552c1b45d915e542baadb3d8429b69428cb8f81acf2df06160e70baf16f12b8c
+      cachePath: androidx/room/room-runtime-android/2.7.1/room-runtime-android-2.7.1.pom
+  transitiveDependencies:
+  - androidx.annotation:annotation:1.9.1
   - androidx.annotation:annotation-experimental:1.4.1
   - androidx.arch.core:core-runtime:2.2.0
-  - androidx.room:room-common:2.6.1
-  - androidx.sqlite:sqlite:2.4.0
-  - androidx.sqlite:sqlite-framework:2.4.0
+  - androidx.collection:collection:1.5.0
+  - androidx.room:room-common:2.7.1
+  - androidx.sqlite:sqlite:2.5.0
+  - androidx.sqlite:sqlite-framework:2.5.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+  - org.jspecify:jspecify:1.0.0
 - id: androidx.savedstate:savedstate:1.4.0
   resolvedVersion: 1.4.0
   artifacts:
@@ -2845,44 +3910,70 @@ dependencies:
   transitiveDependencies:
   - androidx.savedstate:savedstate:1.4.0
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
-- id: androidx.sqlite:sqlite:2.4.0
-  resolvedVersion: 2.4.0
+- id: androidx.sqlite:sqlite:2.5.0
+  resolvedVersion: 2.5.0
+  artifacts:
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite/2.5.0/sqlite-2.5.0.module
+      sha256: 3699481c9fc5879f42bc6f5f22fffcb6e5d23f75862e66f007eff631d7169779
+      cachePath: androidx/sqlite/sqlite/2.5.0/sqlite-2.5.0.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite/2.5.0/sqlite-2.5.0.pom
+      sha256: ad3f6e8f4aac2428d2fec6dc99876004a98b788d0410a8f4b169ab57826d563f
+      cachePath: androidx/sqlite/sqlite/2.5.0/sqlite-2.5.0.pom
+  transitiveDependencies:
+  - androidx.sqlite:sqlite-android:2.5.0
+- id: androidx.sqlite:sqlite-android:2.5.0
+  resolvedVersion: 2.5.0
   artifacts:
     aar:
-      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite/2.4.0/sqlite-2.4.0.aar
-      sha256: bb7fa113112f7e4857496e222e3051d73a910add74bf40761e1bdae55b0216af
-      cachePath: androidx/sqlite/sqlite/2.4.0/sqlite-2.4.0.aar
-      extracted: androidx/sqlite/sqlite/2.4.0/sqlite-2.4.0-exploded
+      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-android/2.5.0/sqlite-android-2.5.0.aar
+      sha256: 2b02be3aed8d2994021afe072185af94e29422ffe8066df88868efaca1161ef0
+      cachePath: androidx/sqlite/sqlite-android/2.5.0/sqlite-android-2.5.0.aar
+      extracted: androidx/sqlite/sqlite-android/2.5.0/sqlite-android-2.5.0-exploded
     module:
-      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite/2.4.0/sqlite-2.4.0.module
-      sha256: b7b5f5fcb12a48f7fdeea82ef205721e3daf366fc77a843a77358def088f63fc
-      cachePath: androidx/sqlite/sqlite/2.4.0/sqlite-2.4.0.module
+      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-android/2.5.0/sqlite-android-2.5.0.module
+      sha256: dd3ec0b45d421d00b487cedad0da58a5de355e5bccc5bf5938a1474d1a5e06c4
+      cachePath: androidx/sqlite/sqlite-android/2.5.0/sqlite-android-2.5.0.module
     pom:
-      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite/2.4.0/sqlite-2.4.0.pom
-      sha256: 18ee9e9f4eeda1796a87bdf3d95b54f2f38d93db35109e9ae48433d3646092d3
-      cachePath: androidx/sqlite/sqlite/2.4.0/sqlite-2.4.0.pom
+      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-android/2.5.0/sqlite-android-2.5.0.pom
+      sha256: e5dc07ce1a335bcd127c3d04b594dd2a83f61887a5e933327373866cc4edbf30
+      cachePath: androidx/sqlite/sqlite-android/2.5.0/sqlite-android-2.5.0.pom
   transitiveDependencies:
   - androidx.annotation:annotation:1.9.1
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
-- id: androidx.sqlite:sqlite-framework:2.4.0
-  resolvedVersion: 2.4.0
+- id: androidx.sqlite:sqlite-framework:2.5.0
+  resolvedVersion: 2.5.0
+  artifacts:
+    module:
+      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework/2.5.0/sqlite-framework-2.5.0.module
+      sha256: 156ea5562df341a063dcbe3e84036415ee81b7c9023a58a69358887e5deb04bf
+      cachePath: androidx/sqlite/sqlite-framework/2.5.0/sqlite-framework-2.5.0.module
+    pom:
+      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework/2.5.0/sqlite-framework-2.5.0.pom
+      sha256: 51fcf2f5947198fc738527301d4d489a6537fb8947eef47998d981c9e105f197
+      cachePath: androidx/sqlite/sqlite-framework/2.5.0/sqlite-framework-2.5.0.pom
+  transitiveDependencies:
+  - androidx.sqlite:sqlite-framework-android:2.5.0
+- id: androidx.sqlite:sqlite-framework-android:2.5.0
+  resolvedVersion: 2.5.0
   artifacts:
     aar:
-      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework/2.4.0/sqlite-framework-2.4.0.aar
-      sha256: ca6e503322b2e60374c2b36c95c50b16709d9388fe36e80fb23de1fbf7a6eb95
-      cachePath: androidx/sqlite/sqlite-framework/2.4.0/sqlite-framework-2.4.0.aar
-      extracted: androidx/sqlite/sqlite-framework/2.4.0/sqlite-framework-2.4.0-exploded
+      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework-android/2.5.0/sqlite-framework-android-2.5.0.aar
+      sha256: 850de703d95b91f504774981a90fa829799cdfc9eab203692d24a0c40d7e71e7
+      cachePath: androidx/sqlite/sqlite-framework-android/2.5.0/sqlite-framework-android-2.5.0.aar
+      extracted: androidx/sqlite/sqlite-framework-android/2.5.0/sqlite-framework-android-2.5.0-exploded
     module:
-      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework/2.4.0/sqlite-framework-2.4.0.module
-      sha256: 15681e94286ebf7121d940765a222b9a7ada2a32a49baa1ad416ef04b6f0f780
-      cachePath: androidx/sqlite/sqlite-framework/2.4.0/sqlite-framework-2.4.0.module
+      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework-android/2.5.0/sqlite-framework-android-2.5.0.module
+      sha256: 467a3d0d860e0bcb016ad4fc71ab7e8b3b60c1373363db95b6293ec74eb41cc0
+      cachePath: androidx/sqlite/sqlite-framework-android/2.5.0/sqlite-framework-android-2.5.0.module
     pom:
-      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework/2.4.0/sqlite-framework-2.4.0.pom
-      sha256: 9b9b044d25648471793d99a0f47b0cebf7c6864f9bcd72996bcce804ff8aa7f4
-      cachePath: androidx/sqlite/sqlite-framework/2.4.0/sqlite-framework-2.4.0.pom
+      url: https://dl.google.com/dl/android/maven2/androidx/sqlite/sqlite-framework-android/2.5.0/sqlite-framework-android-2.5.0.pom
+      sha256: 8d1f2657347e05d7145990bdc84d091a296a2ce1eccc007c25e71ebaef02ceec
+      cachePath: androidx/sqlite/sqlite-framework-android/2.5.0/sqlite-framework-android-2.5.0.pom
   transitiveDependencies:
   - androidx.annotation:annotation:1.9.1
-  - androidx.sqlite:sqlite:2.4.0
+  - androidx.sqlite:sqlite:2.5.0
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
 - id: androidx.startup:startup-runtime:1.1.1
   resolvedVersion: 1.1.1
@@ -2922,7 +4013,7 @@ dependencies:
   - androidx.lifecycle:lifecycle-common:2.10.0
   - androidx.test:monitor:1.8.0
   - androidx.tracing:tracing:1.2.0
-  - com.google.guava:listenablefuture:1.0
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
   - org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0
 - id: androidx.test:monitor:1.8.0
@@ -2983,7 +4074,7 @@ dependencies:
   - androidx.test.services:storage:1.6.0
   - com.google.code.findbugs:jsr305:3.0.2
   - com.google.errorprone:error_prone_annotations:2.30.0
-  - com.google.guava:listenablefuture:1.0
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
   - javax.inject:javax.inject:1
   - junit:junit:4.13.2
   - org.hamcrest:hamcrest-core:1.3
@@ -3159,6 +4250,7 @@ dependencies:
   - androidx.core:core:1.18.0
   - androidx.customview:customview:1.0.0
 - id: androidx.window:window:1.5.0
+  requestedVersion: 1.3.0
   resolvedVersion: 1.5.0
   artifacts:
     aar:
@@ -3232,14 +4324,14 @@ dependencies:
       cachePath: androidx/work/work-runtime/2.10.0/work-runtime-2.10.0.pom
   transitiveDependencies:
   - androidx.annotation:annotation-experimental:1.4.1
-  - androidx.concurrent:concurrent-futures-ktx:1.1.0
+  - androidx.concurrent:concurrent-futures-ktx:1.2.0
   - androidx.core:core:1.18.0
   - androidx.lifecycle:lifecycle-livedata:2.10.0
   - androidx.lifecycle:lifecycle-service:2.10.0
-  - androidx.room:room-ktx:2.6.1
+  - androidx.room:room-ktx:2.7.1
   - androidx.startup:startup-runtime:1.1.1
   - androidx.tracing:tracing-ktx:1.2.0
-  - com.google.guava:listenablefuture:1.0
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
   - org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0
 - id: androidx.work:work-runtime-ktx:2.10.0
@@ -3261,6 +4353,191 @@ dependencies:
       cachePath: androidx/work/work-runtime-ktx/2.10.0/work-runtime-ktx-2.10.0.pom
   transitiveDependencies:
   - androidx.work:work-runtime:2.10.0
+- id: com.google.android.gms:play-services-auth:21.1.1
+  resolvedVersion: 21.1.1
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-auth/21.1.1/play-services-auth-21.1.1.aar
+      sha256: d73155e83e97875e93634ca9fd27d0159e2218f3347c53aeaaf0faa2efaa280f
+      cachePath: com/google/android/gms/play-services-auth/21.1.1/play-services-auth-21.1.1.aar
+      extracted: com/google/android/gms/play-services-auth/21.1.1/play-services-auth-21.1.1-exploded
+    pom:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-auth/21.1.1/play-services-auth-21.1.1.pom
+      sha256: de931d61f566f280edf691240059151612c86cfb18384e2eb9cf1ed56e00436c
+      cachePath: com/google/android/gms/play-services-auth/21.1.1/play-services-auth-21.1.1.pom
+  transitiveDependencies:
+  - androidx.fragment:fragment:1.5.7
+  - com.google.android.gms:play-services-auth-api-phone:18.0.2
+  - com.google.android.gms:play-services-auth-base:18.0.10
+  - com.google.android.gms:play-services-base:18.5.0
+  - com.google.android.gms:play-services-basement:18.4.0
+  - com.google.android.gms:play-services-fido:21.0.0
+  - com.google.android.gms:play-services-tasks:18.2.0
+- id: com.google.android.gms:play-services-auth-api-phone:18.0.2
+  resolvedVersion: 18.0.2
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-auth-api-phone/18.0.2/play-services-auth-api-phone-18.0.2.aar
+      sha256: bfdf380e7400a9d950cba4dedc152b1bce614a87353009e851087428927cc240
+      cachePath: com/google/android/gms/play-services-auth-api-phone/18.0.2/play-services-auth-api-phone-18.0.2.aar
+      extracted: com/google/android/gms/play-services-auth-api-phone/18.0.2/play-services-auth-api-phone-18.0.2-exploded
+    pom:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-auth-api-phone/18.0.2/play-services-auth-api-phone-18.0.2.pom
+      sha256: 9e0b47a568a8deb9cb0b82f3c176d69c14d603bca78bb367bb37010b4a64b184
+      cachePath: com/google/android/gms/play-services-auth-api-phone/18.0.2/play-services-auth-api-phone-18.0.2.pom
+  transitiveDependencies:
+  - com.google.android.gms:play-services-base:18.5.0
+  - com.google.android.gms:play-services-basement:18.4.0
+  - com.google.android.gms:play-services-tasks:18.2.0
+- id: com.google.android.gms:play-services-auth-base:18.0.10
+  resolvedVersion: 18.0.10
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-auth-base/18.0.10/play-services-auth-base-18.0.10.aar
+      sha256: d8bff2c98d239633fb550229e527779425bfb51ff04b96ac0f12d3acba0b1f42
+      cachePath: com/google/android/gms/play-services-auth-base/18.0.10/play-services-auth-base-18.0.10.aar
+      extracted: com/google/android/gms/play-services-auth-base/18.0.10/play-services-auth-base-18.0.10-exploded
+    pom:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-auth-base/18.0.10/play-services-auth-base-18.0.10.pom
+      sha256: 853ea5c46999d5435c923f7021b033bd5ec0a2f37f995b9b7a13a565518d700a
+      cachePath: com/google/android/gms/play-services-auth-base/18.0.10/play-services-auth-base-18.0.10.pom
+  transitiveDependencies:
+  - androidx.collection:collection:1.5.0
+  - com.google.android.gms:play-services-base:18.5.0
+  - com.google.android.gms:play-services-basement:18.4.0
+  - com.google.android.gms:play-services-tasks:18.2.0
+- id: com.google.android.gms:play-services-auth-blockstore:16.4.0
+  resolvedVersion: 16.4.0
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-auth-blockstore/16.4.0/play-services-auth-blockstore-16.4.0.aar
+      sha256: 7e70f20ca8710a783bfbdb268b35603105089e55134313c977e5ba6a0fae4938
+      cachePath: com/google/android/gms/play-services-auth-blockstore/16.4.0/play-services-auth-blockstore-16.4.0.aar
+      extracted: com/google/android/gms/play-services-auth-blockstore/16.4.0/play-services-auth-blockstore-16.4.0-exploded
+    pom:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-auth-blockstore/16.4.0/play-services-auth-blockstore-16.4.0.pom
+      sha256: 0b2d13c0ad3d5142085c3a455f239419dffd4867cb41fce313d5c2c0de5cc475
+      cachePath: com/google/android/gms/play-services-auth-blockstore/16.4.0/play-services-auth-blockstore-16.4.0.pom
+  transitiveDependencies:
+  - com.google.android.gms:play-services-base:18.5.0
+  - com.google.android.gms:play-services-basement:18.4.0
+  - com.google.android.gms:play-services-tasks:18.2.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: com.google.android.gms:play-services-base:18.5.0
+  resolvedVersion: 18.5.0
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-base/18.5.0/play-services-base-18.5.0.aar
+      sha256: 59a5c0c2da12311d75d965ce1f419498536b1a167fb28ff7dfc2dfd9cefa4157
+      cachePath: com/google/android/gms/play-services-base/18.5.0/play-services-base-18.5.0.aar
+      extracted: com/google/android/gms/play-services-base/18.5.0/play-services-base-18.5.0-exploded
+    pom:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-base/18.5.0/play-services-base-18.5.0.pom
+      sha256: 2570b515c2717af386c890e97f644782e3f86da7b677a4ff1036147e7ea622a4
+      cachePath: com/google/android/gms/play-services-base/18.5.0/play-services-base-18.5.0.pom
+  transitiveDependencies:
+  - androidx.collection:collection:1.5.0
+  - androidx.core:core:1.18.0
+  - androidx.fragment:fragment:1.5.7
+  - com.google.android.gms:play-services-basement:18.4.0
+  - com.google.android.gms:play-services-tasks:18.2.0
+- id: com.google.android.gms:play-services-basement:18.4.0
+  resolvedVersion: 18.4.0
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-basement/18.4.0/play-services-basement-18.4.0.aar
+      sha256: ce5c936fd66814b3602f5c6a5e929911ff973d4b05f6de9996da596bef97cad2
+      cachePath: com/google/android/gms/play-services-basement/18.4.0/play-services-basement-18.4.0.aar
+      extracted: com/google/android/gms/play-services-basement/18.4.0/play-services-basement-18.4.0-exploded
+    pom:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-basement/18.4.0/play-services-basement-18.4.0.pom
+      sha256: 05ca7c0ace0d6260931f97ed32c60ce598071ff560d3fa44f49e6f0695d2b687
+      cachePath: com/google/android/gms/play-services-basement/18.4.0/play-services-basement-18.4.0.pom
+  transitiveDependencies:
+  - androidx.collection:collection:1.5.0
+  - androidx.fragment:fragment:1.5.7
+- id: com.google.android.gms:play-services-fido:21.0.0
+  resolvedVersion: 21.0.0
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-fido/21.0.0/play-services-fido-21.0.0.aar
+      sha256: e5c10dad0192a37768a412650567e2e3457c7092b00dd8c11ec97bc36f8fa860
+      cachePath: com/google/android/gms/play-services-fido/21.0.0/play-services-fido-21.0.0.aar
+      extracted: com/google/android/gms/play-services-fido/21.0.0/play-services-fido-21.0.0-exploded
+    pom:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-fido/21.0.0/play-services-fido-21.0.0.pom
+      sha256: 232d7f09fb0e5975796eaaa4576d0b3728b36563ac537ec21dd381d773932fa6
+      cachePath: com/google/android/gms/play-services-fido/21.0.0/play-services-fido-21.0.0.pom
+  transitiveDependencies:
+  - com.google.android.gms:play-services-base:18.5.0
+  - com.google.android.gms:play-services-basement:18.4.0
+  - com.google.android.gms:play-services-tasks:18.2.0
+  - org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+- id: com.google.android.gms:play-services-identity-credentials:16.0.0-alpha02
+  resolvedVersion: 16.0.0-alpha02
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-identity-credentials/16.0.0-alpha02/play-services-identity-credentials-16.0.0-alpha02.aar
+      sha256: 3c335a99839f86ea11b6fac7b0eebf60fdc428b038df3326c930c4ce6262504b
+      cachePath: com/google/android/gms/play-services-identity-credentials/16.0.0-alpha02/play-services-identity-credentials-16.0.0-alpha02.aar
+      extracted: com/google/android/gms/play-services-identity-credentials/16.0.0-alpha02/play-services-identity-credentials-16.0.0-alpha02-exploded
+    pom:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-identity-credentials/16.0.0-alpha02/play-services-identity-credentials-16.0.0-alpha02.pom
+      sha256: 9c007787a411a93b791179d5fe17eb9aac561504b1c4729b63ca6ca9592e372a
+      cachePath: com/google/android/gms/play-services-identity-credentials/16.0.0-alpha02/play-services-identity-credentials-16.0.0-alpha02.pom
+  transitiveDependencies:
+  - com.google.android.gms:play-services-base:18.5.0
+  - com.google.android.gms:play-services-basement:18.4.0
+  - com.google.android.gms:play-services-tasks:18.2.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: com.google.android.gms:play-services-nearby:19.2.0
+  resolvedVersion: 19.2.0
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-nearby/19.2.0/play-services-nearby-19.2.0.aar
+      sha256: bbab3ed80f6aefdac63d0e6ab274a7cf7bf5472dd3937942468346fcc2d66c17
+      cachePath: com/google/android/gms/play-services-nearby/19.2.0/play-services-nearby-19.2.0.aar
+      extracted: com/google/android/gms/play-services-nearby/19.2.0/play-services-nearby-19.2.0-exploded
+    pom:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-nearby/19.2.0/play-services-nearby-19.2.0.pom
+      sha256: c87ef434685f1bf11d8c169b87af0d6d93ab76809f663d9941769da82b865ec2
+      cachePath: com/google/android/gms/play-services-nearby/19.2.0/play-services-nearby-19.2.0.pom
+  transitiveDependencies:
+  - androidx.collection:collection:1.5.0
+  - com.google.android.gms:play-services-base:18.5.0
+  - com.google.android.gms:play-services-basement:18.4.0
+  - com.google.android.gms:play-services-tasks:18.2.0
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+- id: com.google.android.gms:play-services-tasks:18.2.0
+  resolvedVersion: 18.2.0
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-tasks/18.2.0/play-services-tasks-18.2.0.aar
+      sha256: 7f2aaa8f502068eaf54356ca92aec04271d6e7c416c52c45c0d23440fcbd1654
+      cachePath: com/google/android/gms/play-services-tasks/18.2.0/play-services-tasks-18.2.0.aar
+      extracted: com/google/android/gms/play-services-tasks/18.2.0/play-services-tasks-18.2.0-exploded
+    pom:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/gms/play-services-tasks/18.2.0/play-services-tasks-18.2.0.pom
+      sha256: 6b99c48a895d155e58abcee66cc22146db83abd5d84caf6c8f7a2aea9b1bcd21
+      cachePath: com/google/android/gms/play-services-tasks/18.2.0/play-services-tasks-18.2.0.pom
+  transitiveDependencies:
+  - com.google.android.gms:play-services-basement:18.4.0
+- id: com.google.android.libraries.identity.googleid:googleid:1.1.0
+  resolvedVersion: 1.1.0
+  artifacts:
+    aar:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/libraries/identity/googleid/googleid/1.1.0/googleid-1.1.0.aar
+      sha256: 194ac1fc1986dd1f62046fae37ddf77e63770fdc1f3d34baaa397cfbf4d191a2
+      cachePath: com/google/android/libraries/identity/googleid/googleid/1.1.0/googleid-1.1.0.aar
+      extracted: com/google/android/libraries/identity/googleid/googleid/1.1.0/googleid-1.1.0-exploded
+    pom:
+      url: https://dl.google.com/dl/android/maven2/com/google/android/libraries/identity/googleid/googleid/1.1.0/googleid-1.1.0.pom
+      sha256: a8475b43e61aedc85ad9f66c47278dd4aed0c8ff426961035b72c8b8395b1921
+      cachePath: com/google/android/libraries/identity/googleid/googleid/1.1.0/googleid-1.1.0.pom
+  transitiveDependencies:
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.3.20
 - id: com.google.auto.value:auto-value-annotations:1.6.3
   resolvedVersion: 1.6.3
   artifacts:
@@ -3294,17 +4571,87 @@ dependencies:
       url: https://repo1.maven.org/maven2/com/google/errorprone/error_prone_annotations/2.30.0/error_prone_annotations-2.30.0.pom
       sha256: f713849c23b34953e854565dce8aa795cae0c1416611b720c21461322c795f86
       cachePath: com/google/errorprone/error_prone_annotations/2.30.0/error_prone_annotations-2.30.0.pom
-- id: com.google.guava:listenablefuture:1.0
-  resolvedVersion: '1.0'
+- id: com.google.guava:failureaccess:1.0.2
+  resolvedVersion: 1.0.2
   artifacts:
     jar:
-      url: https://repo1.maven.org/maven2/com/google/guava/listenablefuture/1.0/listenablefuture-1.0.jar
-      sha256: e4ad7607e5c0477c6f890ef26a49cb8d1bb4dffb650bab4502afee64644e3069
-      cachePath: com/google/guava/listenablefuture/1.0/listenablefuture-1.0.jar
+      url: https://repo1.maven.org/maven2/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar
+      sha256: 8a8f81cf9b359e3f6dfa691a1e776985c061ef2f223c9b2c80753e1b458e8064
+      cachePath: com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar
     pom:
-      url: https://repo1.maven.org/maven2/com/google/guava/listenablefuture/1.0/listenablefuture-1.0.pom
-      sha256: 53873caf26bc1ed8a567ea6c939ab2aaa3f47a5e32d5cade95ddf5080d23238a
-      cachePath: com/google/guava/listenablefuture/1.0/listenablefuture-1.0.pom
+      url: https://repo1.maven.org/maven2/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.pom
+      sha256: 19ebc6f4bdb4edbb3d07b6ee994f846b54ef295582a9b5634719ffa9f31d03b2
+      cachePath: com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.pom
+- id: com.google.guava:guava:33.3.1-android
+  resolvedVersion: 33.3.1-android
+  artifacts:
+    jar:
+      url: https://repo1.maven.org/maven2/com/google/guava/guava/33.3.1-android/guava-33.3.1-android.jar
+      sha256: 2c3e41d1b380f2044d257947a3aa82dabf3ae4b978622745254aa18b6cf89ab0
+      cachePath: com/google/guava/guava/33.3.1-android/guava-33.3.1-android.jar
+    module:
+      url: https://repo1.maven.org/maven2/com/google/guava/guava/33.3.1-android/guava-33.3.1-android.module
+      sha256: 6971614ddeee003e54d2b69c6b0c94ce8a5b5eba980d16455c81df9089a7acb7
+      cachePath: com/google/guava/guava/33.3.1-android/guava-33.3.1-android.module
+    pom:
+      url: https://repo1.maven.org/maven2/com/google/guava/guava/33.3.1-android/guava-33.3.1-android.pom
+      sha256: c728db6f2705ca3ea6a3cf2cf1260dbeff3a4524249a1b1b900edcfe9d72142f
+      cachePath: com/google/guava/guava/33.3.1-android/guava-33.3.1-android.pom
+  transitiveDependencies:
+  - com.google.guava:failureaccess:1.0.2
+  - com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
+- id: com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
+  resolvedVersion: 9999.0-empty-to-avoid-conflict-with-guava
+  artifacts:
+    jar:
+      url: https://repo1.maven.org/maven2/com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar
+      sha256: b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99
+      cachePath: com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar
+    pom:
+      url: https://repo1.maven.org/maven2/com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.pom
+      sha256: 18d4b1db26153d4e55079ce1f76bb1fe05cdb862ef9954a88cbcc4ff38b8679b
+      cachePath: com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.pom
+- id: com.google.j2objc:j2objc-annotations:3.0.0
+  resolvedVersion: 3.0.0
+  artifacts:
+    jar:
+      url: https://repo1.maven.org/maven2/com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.jar
+      sha256: 88241573467ddca44ffd4d74aa04c2bbfd11bf7c17e0c342c94c9de7a70a7c64
+      cachePath: com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.jar
+    pom:
+      url: https://repo1.maven.org/maven2/com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.pom
+      sha256: 23b3d039e168ad89dd114698e6dd7be383f4a2c577b8877d82c73a6515e74a17
+      cachePath: com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.pom
+- id: com.squareup.okio:okio:3.4.0
+  resolvedVersion: 3.4.0
+  artifacts:
+    module:
+      url: https://repo1.maven.org/maven2/com/squareup/okio/okio/3.4.0/okio-3.4.0.module
+      sha256: 69173608417a2113e6fa6afeb7b4540b20df70cfda3fa16c73aaa4fa702ffad3
+      cachePath: com/squareup/okio/okio/3.4.0/okio-3.4.0.module
+    pom:
+      url: https://repo1.maven.org/maven2/com/squareup/okio/okio/3.4.0/okio-3.4.0.pom
+      sha256: 40eafdb3e7a96acc5c151de9ccbec12850f2dfb5cbe773e1f74ceb5362558203
+      cachePath: com/squareup/okio/okio/3.4.0/okio-3.4.0.pom
+  transitiveDependencies:
+  - com.squareup.okio:okio-jvm:3.4.0
+- id: com.squareup.okio:okio-jvm:3.4.0
+  resolvedVersion: 3.4.0
+  artifacts:
+    jar:
+      url: https://repo1.maven.org/maven2/com/squareup/okio/okio-jvm/3.4.0/okio-jvm-3.4.0.jar
+      sha256: 0139ec7a506dbbd54cad62291b019cb850534be097c8c66c1000d5fbe8edef3e
+      cachePath: com/squareup/okio/okio-jvm/3.4.0/okio-jvm-3.4.0.jar
+    module:
+      url: https://repo1.maven.org/maven2/com/squareup/okio/okio-jvm/3.4.0/okio-jvm-3.4.0.module
+      sha256: 6fec13cf3361600364bfcc68004af7c760ceaf1fc1bbcc958742ae4d61db1512
+      cachePath: com/squareup/okio/okio-jvm/3.4.0/okio-jvm-3.4.0.module
+    pom:
+      url: https://repo1.maven.org/maven2/com/squareup/okio/okio-jvm/3.4.0/okio-jvm-3.4.0.pom
+      sha256: 66a8857981ea6c3ec8b8613a409bf12f147965ef9498cb7a8f371728c4e2da4d
+      cachePath: com/squareup/okio/okio-jvm/3.4.0/okio-jvm-3.4.0.pom
+  transitiveDependencies:
+  - org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.3.20
 - id: javax.inject:javax.inject:1
   resolvedVersion: '1'
   artifacts:
@@ -3330,6 +4677,21 @@ dependencies:
       cachePath: junit/junit/4.13.2/junit-4.13.2.pom
   transitiveDependencies:
   - org.hamcrest:hamcrest-core:1.3
+- id: org.checkerframework:checker-qual:3.43.0
+  resolvedVersion: 3.43.0
+  artifacts:
+    jar:
+      url: https://repo1.maven.org/maven2/org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar
+      sha256: 3fbc2e98f05854c3df16df9abaa955b91b15b3ecac33623208ed6424640ef0f6
+      cachePath: org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar
+    module:
+      url: https://repo1.maven.org/maven2/org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.module
+      sha256: f8163327245ab8625532948c72a930548cd97f34d6c3fe860fa6aec5a34d79b4
+      cachePath: org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.module
+    pom:
+      url: https://repo1.maven.org/maven2/org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.pom
+      sha256: 9313bf53b3efd8aaca266eea8b96e307976b65c0b16510cc6f02319fbaebed43
+      cachePath: org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.pom
 - id: org.hamcrest:hamcrest-core:1.3
   resolvedVersion: '1.3'
   artifacts:
@@ -3365,6 +4727,41 @@ dependencies:
       url: https://repo1.maven.org/maven2/org/jetbrains/annotations/23.0.0/annotations-23.0.0.pom
       sha256: c9490f655132328df2cfbcfdf743f53fc3916d6c1d10437175a6ca6e3a67771c
       cachePath: org/jetbrains/annotations/23.0.0/annotations-23.0.0.pom
+- id: org.jetbrains.kotlin:kotlin-android-extensions-runtime:1.9.22
+  resolvedVersion: 1.9.22
+  artifacts:
+    jar:
+      url: https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-android-extensions-runtime/1.9.22/kotlin-android-extensions-runtime-1.9.22.jar
+      sha256: f00537c7023e604933f6a9563b1bb3b83e61fbfd2cc3d0e9900d616bab6862a4
+      cachePath: org/jetbrains/kotlin/kotlin-android-extensions-runtime/1.9.22/kotlin-android-extensions-runtime-1.9.22.jar
+    pom:
+      url: https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-android-extensions-runtime/1.9.22/kotlin-android-extensions-runtime-1.9.22.pom
+      sha256: 73bc8813701afeca3706d55e264ce0ee4125ccfb38dfd82a0cfc05f75c3950ce
+      cachePath: org/jetbrains/kotlin/kotlin-android-extensions-runtime/1.9.22/kotlin-android-extensions-runtime-1.9.22.pom
+  transitiveDependencies:
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+- id: org.jetbrains.kotlin:kotlin-bom:1.8.0
+  resolvedVersion: 1.8.0
+  artifacts:
+    pom:
+      url: https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-bom/1.8.0/kotlin-bom-1.8.0.pom
+      sha256: 681f9878548c0a149c678092fd8b1f4cc7c5c41ba1b24397101c1073a6c76dda
+      cachePath: org/jetbrains/kotlin/kotlin-bom/1.8.0/kotlin-bom-1.8.0.pom
+  isPlatform: true
+- id: org.jetbrains.kotlin:kotlin-parcelize-runtime:1.9.22
+  resolvedVersion: 1.9.22
+  artifacts:
+    jar:
+      url: https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-parcelize-runtime/1.9.22/kotlin-parcelize-runtime-1.9.22.jar
+      sha256: f0077f35ec828e148ac92d0c6aa141a732b5eb7a4a391679aeefa59fa9a1a5cc
+      cachePath: org/jetbrains/kotlin/kotlin-parcelize-runtime/1.9.22/kotlin-parcelize-runtime-1.9.22.jar
+    pom:
+      url: https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-parcelize-runtime/1.9.22/kotlin-parcelize-runtime-1.9.22.pom
+      sha256: ab8fc408b4a72aa5e3687bbcd5acdde84c84cc1828bcfe4ea5c71e8671fa94b4
+      cachePath: org/jetbrains/kotlin/kotlin-parcelize-runtime/1.9.22/kotlin-parcelize-runtime-1.9.22.pom
+  transitiveDependencies:
+  - org.jetbrains.kotlin:kotlin-android-extensions-runtime:1.9.22
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
 - id: org.jetbrains.kotlin:kotlin-stdlib:2.3.20
   resolvedVersion: 2.3.20
   artifacts:
@@ -3481,6 +4878,46 @@ dependencies:
   - org.jetbrains:annotations:23.0.0
   - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
   - org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2
+- id: org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.10.2
+  resolvedVersion: 1.10.2
+  artifacts:
+    jar:
+      url: https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-guava/1.10.2/kotlinx-coroutines-guava-1.10.2.jar
+      sha256: d54c4c9f9f2d3612afa5801daf70a7b68687f78d8936360341f1a89b535abfee
+      cachePath: org/jetbrains/kotlinx/kotlinx-coroutines-guava/1.10.2/kotlinx-coroutines-guava-1.10.2.jar
+    module:
+      url: https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-guava/1.10.2/kotlinx-coroutines-guava-1.10.2.module
+      sha256: 1756cc9c86e87aa4e8852c55caec44194f050428f3281b8d94bf47aeb67f6b8e
+      cachePath: org/jetbrains/kotlinx/kotlinx-coroutines-guava/1.10.2/kotlinx-coroutines-guava-1.10.2.module
+    pom:
+      url: https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-guava/1.10.2/kotlinx-coroutines-guava-1.10.2.pom
+      sha256: 126d860e3963148b36c180a04220401867b15703e71df201d4c89b3081456e3c
+      cachePath: org/jetbrains/kotlinx/kotlinx-coroutines-guava/1.10.2/kotlinx-coroutines-guava-1.10.2.pom
+  transitiveDependencies:
+  - com.google.guava:guava:33.3.1-android
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2
+- id: org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2
+  resolvedVersion: 1.10.2
+  artifacts:
+    jar:
+      url: https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-play-services/1.10.2/kotlinx-coroutines-play-services-1.10.2.jar
+      sha256: a84469d683cffc4427270b7144c62047d2a71ece703e063a4880c8dcc42caf72
+      cachePath: org/jetbrains/kotlinx/kotlinx-coroutines-play-services/1.10.2/kotlinx-coroutines-play-services-1.10.2.jar
+    module:
+      url: https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-play-services/1.10.2/kotlinx-coroutines-play-services-1.10.2.module
+      sha256: da262c1a35229c46c0b2e055e82406de860ce1a42659a3a17f932c7ab39550ff
+      cachePath: org/jetbrains/kotlinx/kotlinx-coroutines-play-services/1.10.2/kotlinx-coroutines-play-services-1.10.2.module
+    pom:
+      url: https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-play-services/1.10.2/kotlinx-coroutines-play-services-1.10.2.pom
+      sha256: 8d38059aff23e1b2ac216dedaccb1ba15dc7d14c80615244de091cc61332096a
+      cachePath: org/jetbrains/kotlinx/kotlinx-coroutines-play-services/1.10.2/kotlinx-coroutines-play-services-1.10.2.pom
+  transitiveDependencies:
+  - com.google.android.gms:play-services-tasks:18.2.0
+  - org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+  - org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2
 - id: org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2
   requestedVersion: 1.10.2
   resolvedVersion: 1.10.2
