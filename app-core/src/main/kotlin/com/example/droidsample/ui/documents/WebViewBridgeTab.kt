@@ -319,6 +319,11 @@ internal fun WebViewBridgeTab(
             }
         }
 
+        WebViewExtendedControlsSection(
+            webView = webViewRef,
+            controller = bridgeEngine.extended,
+        )
+
         Card(
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

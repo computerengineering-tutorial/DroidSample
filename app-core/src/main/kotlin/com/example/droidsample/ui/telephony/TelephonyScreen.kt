@@ -13,13 +13,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -47,6 +48,7 @@ import com.example.droidsample.telephony.SimSubscriptionData
 import com.example.droidsample.telephony.SubscriptionInfoManager
 import com.example.droidsample.telephony.SubscriptionsState
 import com.example.droidsample.telephony.TelephonyCapabilitiesInspector
+import com.example.droidsample.telephony.TelephonyExtendedApiManager
 import com.example.droidsample.telephony.TelephonySecurityReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -60,6 +62,7 @@ enum class TelephonyTab(val title: String) {
     CELLULAR_SIGNAL("Signal"),
     PHONE_NUMBER("Numbers"),
     CAPABILITIES("Modem"),
+    EXTENDED_APIS("APIs"),
     SECURITY_AUDIT("Security")
 }
 
@@ -81,6 +84,7 @@ fun TelephonyScreen(
     val cellScanner = remember { CellInfoScanner(context) }
     val auditor = remember { RestrictedTelephonyAuditor(context) }
     val capabilitiesInspector = remember { TelephonyCapabilitiesInspector(context) }
+    val extendedApiManager = remember { TelephonyExtendedApiManager(context) }
 
     // State bindings
     var subscriptionsState by remember { mutableStateOf(subscriptionManager.getSubscriptionsState()) }
@@ -250,7 +254,7 @@ fun TelephonyScreen(
                 .padding(innerPadding)
         ) {
             // Tab Header Row
-            PrimaryTabRow(
+            PrimaryScrollableTabRow(
                 selectedTabIndex = selectedTabIndex,
                 containerColor = MaterialTheme.colorScheme.surface
             ) {
@@ -271,6 +275,7 @@ fun TelephonyScreen(
                                 TelephonyTab.CELLULAR_SIGNAL -> Icon(Icons.Default.SignalCellularAlt, contentDescription = null)
                                 TelephonyTab.PHONE_NUMBER -> Icon(Icons.Default.Phone, contentDescription = null)
                                 TelephonyTab.CAPABILITIES -> Icon(Icons.Default.Info, contentDescription = null)
+                                TelephonyTab.EXTENDED_APIS -> Icon(Icons.Default.Settings, contentDescription = null)
                                 TelephonyTab.SECURITY_AUDIT -> Icon(Icons.Default.Security, contentDescription = null)
                             }
                         }
@@ -323,6 +328,12 @@ fun TelephonyScreen(
                             carrierRestrictionStatus = carrierRestrictionStatus,
                             subscriptionScopedOperator = subscriptionScopedOperator,
                             onRefresh = { refreshCapabilities(defaultSubId) }
+                        )
+                    }
+                    TelephonyTab.EXTENDED_APIS -> {
+                        TelephonyExtendedApiView(
+                            manager = extendedApiManager,
+                            defaultSubId = defaultSubId ?: -1
                         )
                     }
                     TelephonyTab.SECURITY_AUDIT -> {

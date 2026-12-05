@@ -1,0 +1,995 @@
+@file:Suppress("DEPRECATION")
+
+package com.example.droidsample.telephony
+
+import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.OutcomeReceiver
+import android.os.ParcelUuid
+import android.os.PersistableBundle
+import android.telecom.PhoneAccountHandle
+import android.telephony.AccessNetworkConstants
+import android.telephony.AvailableNetworkInfo
+import android.telephony.CellInfo
+import android.telephony.CellLocation
+import android.telephony.SignalStrengthUpdateRequest
+import android.telephony.SignalThresholdInfo
+import android.telephony.TelephonyManager
+import android.telephony.VisualVoicemailSmsFilterSettings
+import android.telephony.data.NetworkSlicingConfig
+import java.io.ByteArrayInputStream
+import java.util.function.Consumer
+
+/**
+ * Snapshot of read-only extended [TelephonyManager] diagnostics across API levels 24–36.
+ */
+data class TelephonyExtendedSnapshot(
+    val canChangeDtmfToneLength: String = "N/A",
+    val doesSwitchMultiSimConfigTriggerReboot: String = "N/A",
+    val callComposerStatus: String = "N/A",
+    val cardIdForDefaultEuicc: String = "N/A",
+    val carrierConfigSummary: String = "N/A",
+    val carrierIdFromSimMccMnc: String = "N/A",
+    val cellLocationSummary: String = "N/A",
+    val deviceSoftwareVersion: String = "N/A",
+    val equivalentHomePlmns: String = "N/A",
+    val forbiddenPlmns: String = "N/A",
+    val groupIdLevel1: String = "N/A",
+    val manualNetworkSelectionPlmn: String = "N/A",
+    val maximumCallComposerPictureSize: String = "N/A",
+    val nai: String = "N/A",
+    val networkSelectionMode: String = "N/A",
+    val networkSpecifier: String = "N/A",
+    val phoneAccountHandleSummary: String = "N/A",
+    val preferredOpportunisticDataSub: String = "N/A",
+    val primaryImei: String = "N/A",
+    val simSpecificCarrierId: String = "N/A",
+    val simSpecificCarrierIdName: String = "N/A",
+    val voiceMailAlphaTag: String = "N/A",
+    val voiceMailNumber: String = "N/A",
+    val isDataEnabledForUserReason: String = "N/A",
+    val isDeviceSmsCapable: String = "N/A",
+    val isDeviceVoiceCapable: String = "N/A",
+    val isRadioInterfaceCapSupported: String = "N/A",
+    val isPremiumCapAvailable: String = "N/A"
+)
+
+/**
+ * Provides safe, API-guarded wrappers for all extended [TelephonyManager] diagnostic,
+ * voicemail, ICC/APDU, call composer, slicing, and configuration APIs.
+ */
+class TelephonyExtendedApiManager(private val context: Context) {
+
+    private val telephonyManager: TelephonyManager? by lazy {
+        context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    }
+
+    /**
+     * Collects a safe diagnostic snapshot of all read-only extended [TelephonyManager] APIs.
+     */
+    fun inspectAll(): TelephonyExtendedSnapshot {
+        return TelephonyExtendedSnapshot(
+            canChangeDtmfToneLength = canChangeDtmfToneLength(),
+            doesSwitchMultiSimConfigTriggerReboot = doesSwitchMultiSimConfigTriggerReboot(),
+            callComposerStatus = getCallComposerStatus(),
+            cardIdForDefaultEuicc = getCardIdForDefaultEuicc(),
+            carrierConfigSummary = getCarrierConfig(),
+            carrierIdFromSimMccMnc = getCarrierIdFromSimMccMnc(),
+            cellLocationSummary = getCellLocation(),
+            deviceSoftwareVersion = getDeviceSoftwareVersion(),
+            equivalentHomePlmns = getEquivalentHomePlmns(),
+            forbiddenPlmns = getForbiddenPlmns(),
+            groupIdLevel1 = getGroupIdLevel1(),
+            manualNetworkSelectionPlmn = getManualNetworkSelectionPlmn(),
+            maximumCallComposerPictureSize = getMaximumCallComposerPictureSize(),
+            nai = getNai(),
+            networkSelectionMode = getNetworkSelectionMode(),
+            networkSpecifier = getNetworkSpecifier(),
+            phoneAccountHandleSummary = getPhoneAccountHandleSummary(),
+            preferredOpportunisticDataSub = getPreferredOpportunisticDataSubscription(),
+            primaryImei = getPrimaryImei(),
+            simSpecificCarrierId = getSimSpecificCarrierId(),
+            simSpecificCarrierIdName = getSimSpecificCarrierIdName(),
+            voiceMailAlphaTag = getVoiceMailAlphaTag(),
+            voiceMailNumber = getVoiceMailNumber(),
+            isDataEnabledForUserReason = isDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER),
+            isDeviceSmsCapable = isDeviceSmsCapable(),
+            isDeviceVoiceCapable = isDeviceVoiceCapable(),
+            isRadioInterfaceCapSupported = isRadioInterfaceCapabilitySupported(),
+            isPremiumCapAvailable = isPremiumCapabilityAvailableForPurchase()
+        )
+    }
+
+    /**
+     * Checks whether the device can change DTMF tone length ([TelephonyManager.canChangeDtmfToneLength]).
+     */
+    fun canChangeDtmfToneLength(): String = safeExec("canChangeDtmfToneLength") { tm ->
+        tm.canChangeDtmfToneLength().toString()
+    }
+
+    /**
+     * Checks whether switching multi-SIM config triggers a reboot (API 29+).
+     */
+    fun doesSwitchMultiSimConfigTriggerReboot(): String = safeExec("doesSwitchMultiSimConfigTriggerReboot") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tm.doesSwitchMultiSimConfigTriggerReboot().toString()
+        } else {
+            "Requires API 29+"
+        }
+    }
+
+    /**
+     * Returns the current call composer status (API 31+).
+     */
+    @SuppressLint("MissingPermission")
+    fun getCallComposerStatus(): String = safeExec("getCallComposerStatus") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            when (tm.callComposerStatus) {
+                TelephonyManager.CALL_COMPOSER_STATUS_ON -> "ON"
+                TelephonyManager.CALL_COMPOSER_STATUS_OFF -> "OFF"
+                else -> "Unknown (${tm.callComposerStatus})"
+            }
+        } else {
+            "Requires API 31+"
+        }
+    }
+
+    /**
+     * Returns the card ID for the default eUICC (API 29+).
+     */
+    fun getCardIdForDefaultEuicc(): String = safeExec("getCardIdForDefaultEuicc") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tm.cardIdForDefaultEuicc.toString()
+        } else {
+            "Requires API 29+"
+        }
+    }
+
+    /**
+     * Reads the carrier configuration [PersistableBundle] size and key sample (API 26+).
+     */
+    @SuppressLint("MissingPermission")
+    fun getCarrierConfig(): String = safeExec("getCarrierConfig") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val bundle: PersistableBundle? = tm.carrierConfig
+            if (bundle == null) "null" else "${bundle.size()} keys"
+        } else {
+            "Requires API 26+"
+        }
+    }
+
+    /**
+     * Returns the carrier ID derived from SIM MCC+MNC (API 29+).
+     */
+    fun getCarrierIdFromSimMccMnc(): String = safeExec("getCarrierIdFromSimMccMnc") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tm.carrierIdFromSimMccMnc.toString()
+        } else {
+            "Requires API 29+"
+        }
+    }
+
+    /**
+     * Returns the current [CellLocation] summary (deprecated in API 26).
+     */
+    @SuppressLint("MissingPermission")
+    fun getCellLocation(): String = safeExec("getCellLocation") { tm ->
+        val loc: CellLocation? = tm.cellLocation
+        loc?.toString() ?: "null"
+    }
+
+    /**
+     * Returns the device software version (IMEI/SV).
+     */
+    @SuppressLint("MissingPermission")
+    fun getDeviceSoftwareVersion(): String = safeExec("getDeviceSoftwareVersion") { tm ->
+        tm.deviceSoftwareVersion ?: "null"
+    }
+
+    /**
+     * Returns equivalent home PLMNs from the SIM (API 30+).
+     */
+    @SuppressLint("MissingPermission")
+    fun getEquivalentHomePlmns(): String = safeExec("getEquivalentHomePlmns") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val list = tm.equivalentHomePlmns
+            if (list.isEmpty()) "[]" else list.joinToString(", ")
+        } else {
+            "Requires API 30+"
+        }
+    }
+
+    /**
+     * Returns the forbidden PLMNs stored on the USIM (API 26+).
+     */
+    @SuppressLint("MissingPermission")
+    fun getForbiddenPlmns(): String = safeExec("getForbiddenPlmns") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            tm.forbiddenPlmns?.joinToString(", ")?.ifEmpty { "[]" } ?: "null"
+        } else {
+            "Requires API 26+"
+        }
+    }
+
+    /**
+     * Returns Group Identifier Level 1 (GID1) for a GSM phone.
+     */
+    @SuppressLint("MissingPermission")
+    fun getGroupIdLevel1(): String = safeExec("getGroupIdLevel1") { tm ->
+        tm.groupIdLevel1 ?: "null"
+    }
+
+    /**
+     * Returns the manual network selection PLMN (API 30+).
+     */
+    @SuppressLint("MissingPermission")
+    fun getManualNetworkSelectionPlmn(): String = safeExec("getManualNetworkSelectionPlmn") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            tm.manualNetworkSelectionPlmn?.ifEmpty { "(none)" } ?: "null"
+        } else {
+            "Requires API 30+"
+        }
+    }
+
+    /**
+     * Returns the maximum allowed call composer picture size in bytes (API 31+).
+     */
+    fun getMaximumCallComposerPictureSize(): String = safeExec("getMaximumCallComposerPictureSize") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            "${tm.maximumCallComposerPictureSize} bytes"
+        } else {
+            "Requires API 31+"
+        }
+    }
+
+    /**
+     * Returns the Network Access Identifier (NAI) (API 28+).
+     */
+    @SuppressLint("MissingPermission")
+    fun getNai(): String = safeExec("getNai") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            tm.nai ?: "null"
+        } else {
+            "Requires API 28+"
+        }
+    }
+
+    /**
+     * Returns the current network selection mode (API 30+).
+     */
+    @SuppressLint("MissingPermission")
+    fun getNetworkSelectionMode(): String = safeExec("getNetworkSelectionMode") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            when (tm.networkSelectionMode) {
+                TelephonyManager.NETWORK_SELECTION_MODE_AUTO -> "Auto"
+                TelephonyManager.NETWORK_SELECTION_MODE_MANUAL -> "Manual"
+                else -> "Unknown (${tm.networkSelectionMode})"
+            }
+        } else {
+            "Requires API 30+"
+        }
+    }
+
+    /**
+     * Returns the network specifier for the default subscription (API 26+).
+     */
+    fun getNetworkSpecifier(): String = safeExec("getNetworkSpecifier") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            tm.networkSpecifier ?: "null"
+        } else {
+            "Requires API 26+"
+        }
+    }
+
+    /**
+     * Returns the [PhoneAccountHandle] associated with this [TelephonyManager] (API 31+),
+     * or null if unavailable.
+     */
+    fun getPhoneAccountHandle(): PhoneAccountHandle? {
+        val tm = telephonyManager ?: return null
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                tm.phoneAccountHandle
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+    }
+
+    /**
+     * Returns a formatted summary of [TelephonyManager.getPhoneAccountHandle] (API 31+).
+     */
+    fun getPhoneAccountHandleSummary(): String = safeExec("getPhoneAccountHandle") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            tm.phoneAccountHandle?.let { "${it.componentName.shortClassName} (${it.id})" } ?: "null"
+        } else {
+            "Requires API 31+"
+        }
+    }
+
+    /**
+     * Returns the preferred opportunistic data subscription ID (API 29+).
+     */
+    @SuppressLint("MissingPermission")
+    fun getPreferredOpportunisticDataSubscription(): String = safeExec("getPreferredOpportunisticDataSubscription") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tm.preferredOpportunisticDataSubscription.toString()
+        } else {
+            "Requires API 29+"
+        }
+    }
+
+    /**
+     * Returns the device primary IMEI (API 33+).
+     */
+    @SuppressLint("MissingPermission")
+    fun getPrimaryImei(): String = safeExec("getPrimaryImei") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            tm.primaryImei ?: "null"
+        } else {
+            "Requires API 33+"
+        }
+    }
+
+    /**
+     * Returns the SIM-specific carrier ID (API 29+).
+     */
+    fun getSimSpecificCarrierId(): String = safeExec("getSimSpecificCarrierId") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tm.simSpecificCarrierId.toString()
+        } else {
+            "Requires API 29+"
+        }
+    }
+
+    /**
+     * Returns the SIM-specific carrier ID name (API 29+).
+     */
+    fun getSimSpecificCarrierIdName(): String = safeExec("getSimSpecificCarrierIdName") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tm.simSpecificCarrierIdName?.toString() ?: "null"
+        } else {
+            "Requires API 29+"
+        }
+    }
+
+    /**
+     * Returns the alphabetic identifier associated with the voicemail number.
+     */
+    @SuppressLint("MissingPermission")
+    fun getVoiceMailAlphaTag(): String = safeExec("getVoiceMailAlphaTag") { tm ->
+        tm.voiceMailAlphaTag ?: "null"
+    }
+
+    /**
+     * Returns the voice mail number.
+     */
+    @SuppressLint("MissingPermission")
+    fun getVoiceMailNumber(): String = safeExec("getVoiceMailNumber") { tm ->
+        tm.voiceMailNumber ?: "null"
+    }
+
+    /**
+     * Checks whether mobile data is enabled for the given [reason] (API 31+).
+     */
+    @SuppressLint("MissingPermission")
+    fun isDataEnabledForReason(reason: Int): String = safeExec("isDataEnabledForReason") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            tm.isDataEnabledForReason(reason).toString()
+        } else {
+            "Requires API 31+"
+        }
+    }
+
+    /**
+     * Checks whether the device hardware/software is SMS-capable (API 34+).
+     */
+    fun isDeviceSmsCapable(): String = safeExec("isDeviceSmsCapable") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            tm.isDeviceSmsCapable.toString()
+        } else {
+            "Requires API 34+"
+        }
+    }
+
+    /**
+     * Checks whether the device hardware/software is voice-capable (API 34+).
+     */
+    fun isDeviceVoiceCapable(): String = safeExec("isDeviceVoiceCapable") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            tm.isDeviceVoiceCapable.toString()
+        } else {
+            "Requires API 34+"
+        }
+    }
+
+    /**
+     * Checks whether a given [number] is recognized as an emergency number (API 29+).
+     */
+    fun isEmergencyNumber(number: String): String = safeExec("isEmergencyNumber") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "$number -> ${tm.isEmergencyNumber(number)}"
+        } else {
+            "Requires API 29+"
+        }
+    }
+
+    /**
+     * Checks whether a radio interface capability is supported (API 30+).
+     */
+    @SuppressLint("MissingPermission")
+    fun isRadioInterfaceCapabilitySupported(
+        capability: String = TelephonyManager.CAPABILITY_SECONDARY_LINK_BANDWIDTH_VISIBLE
+    ): String = safeExec("isRadioInterfaceCapabilitySupported") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            tm.isRadioInterfaceCapabilitySupported(capability).toString()
+        } else {
+            "Requires API 30+"
+        }
+    }
+
+    /**
+     * Checks whether a premium capability is available for purchase (API 34+).
+     */
+    fun isPremiumCapabilityAvailableForPurchase(
+        capability: Int = TelephonyManager.PREMIUM_CAPABILITY_PRIORITIZE_LATENCY
+    ): String = safeExec("isPremiumCapabilityAvailableForPurchase") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            tm.isPremiumCapabilityAvailableForPurchase(capability).toString()
+        } else {
+            "Requires API 34+"
+        }
+    }
+
+    // --- PhoneAccountHandle & Voicemail APIs ---
+
+    private fun resolveAccountHandle(): PhoneAccountHandle {
+        return getPhoneAccountHandle() ?: PhoneAccountHandle(
+            ComponentName(context.packageName, "${context.packageName}.MainActivity"),
+            "default"
+        )
+    }
+
+    /**
+     * Creates a [TelephonyManager] scoped to a [PhoneAccountHandle] (API 26+).
+     */
+    fun createForPhoneAccountHandle(): String = safeExec("createForPhoneAccountHandle") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val scoped = tm.createForPhoneAccountHandle(resolveAccountHandle())
+            if (scoped != null) "Created scoped TelephonyManager" else "Returned null"
+        } else {
+            "Requires API 26+"
+        }
+    }
+
+    /**
+     * Returns the voicemail ringtone URI for the resolved [PhoneAccountHandle].
+     */
+    fun getVoicemailRingtoneUri(): String = safeExec("getVoicemailRingtoneUri") { tm ->
+        tm.getVoicemailRingtoneUri(resolveAccountHandle())?.toString() ?: "null"
+    }
+
+    /**
+     * Checks whether voicemail vibration is enabled for the resolved [PhoneAccountHandle].
+     */
+    fun isVoicemailVibrationEnabled(): String = safeExec("isVoicemailVibrationEnabled") { tm ->
+        tm.isVoicemailVibrationEnabled(resolveAccountHandle()).toString()
+    }
+
+    /**
+     * Sets the voicemail ringtone URI for the resolved [PhoneAccountHandle].
+     */
+    fun setVoicemailRingtoneUri(uriString: String?): String = safeExec("setVoicemailRingtoneUri") { tm ->
+        val uri = uriString?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+        tm.setVoicemailRingtoneUri(resolveAccountHandle(), uri)
+        "Voicemail ringtone URI updated"
+    }
+
+    /**
+     * Sets voicemail vibration enabled state for the resolved [PhoneAccountHandle].
+     */
+    fun setVoicemailVibrationEnabled(enabled: Boolean): String = safeExec("setVoicemailVibrationEnabled") { tm ->
+        tm.setVoicemailVibrationEnabled(resolveAccountHandle(), enabled)
+        "Voicemail vibration set to $enabled"
+    }
+
+    /**
+     * Sets the voicemail number and alpha tag.
+     */
+    fun setVoiceMailNumber(alphaTag: String, number: String): String = safeExec("setVoiceMailNumber") { tm ->
+        val ok = tm.setVoiceMailNumber(alphaTag, number)
+        "setVoiceMailNumber -> $ok"
+    }
+
+    /**
+     * Sends a visual voicemail SMS (API 26+).
+     */
+    fun sendVisualVoicemailSms(
+        number: String,
+        port: Int,
+        text: String,
+        sentIntent: PendingIntent? = null
+    ): String = safeExec("sendVisualVoicemailSms") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            tm.sendVisualVoicemailSms(number, port, text, sentIntent)
+            "Visual voicemail SMS dispatched"
+        } else {
+            "Requires API 26+"
+        }
+    }
+
+    /**
+     * Sets visual voicemail SMS filter settings (API 26+).
+     */
+    fun setVisualVoicemailSmsFilterSettings(clientPrefix: String = "//VVM"): String =
+        safeExec("setVisualVoicemailSmsFilterSettings") { tm ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val settings = VisualVoicemailSmsFilterSettings.Builder()
+                    .setClientPrefix(clientPrefix)
+                    .build()
+                tm.setVisualVoicemailSmsFilterSettings(settings)
+                "Filter settings updated (prefix=$clientPrefix)"
+            } else {
+                "Requires API 26+"
+            }
+        }
+
+    // --- Async, Network Slicing, Cell Update, Call Composer & Premium APIs ---
+
+    /**
+     * Queries the current 5G network slicing configuration asynchronously (API 31+).
+     */
+    fun getNetworkSlicingConfiguration(onResult: (String) -> Unit) {
+        val tm = telephonyManager
+        if (tm == null) {
+            onResult("TelephonyManager unavailable")
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            onResult("Requires API 31+")
+            return
+        }
+        try {
+            tm.getNetworkSlicingConfiguration(
+                context.mainExecutor,
+                object : OutcomeReceiver<NetworkSlicingConfig, TelephonyManager.NetworkSlicingException> {
+                    override fun onResult(result: NetworkSlicingConfig) {
+                        onResult("Slices: ${result.sliceInfo.size}, URSP rules: ${result.urspRules.size}")
+                    }
+
+                    override fun onError(error: TelephonyManager.NetworkSlicingException) {
+                        onResult("Error: ${error.message}")
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            onResult("Blocked: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * Requests a fresh cell info update from the modem asynchronously (API 29+).
+     */
+    @SuppressLint("MissingPermission")
+    fun requestCellInfoUpdate(onResult: (String) -> Unit) {
+        val tm = telephonyManager
+        if (tm == null) {
+            onResult("TelephonyManager unavailable")
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            onResult("Requires API 29+")
+            return
+        }
+        try {
+            tm.requestCellInfoUpdate(
+                context.mainExecutor,
+                object : TelephonyManager.CellInfoCallback() {
+                    override fun onCellInfo(cellInfo: MutableList<CellInfo>) {
+                        onResult("Updated ${cellInfo.size} cell(s)")
+                    }
+
+                    override fun onError(errorCode: Int, detail: Throwable?) {
+                        onResult("Error code $errorCode: ${detail?.message}")
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            onResult("Blocked: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * Requests purchase of a premium capability asynchronously (API 34+).
+     */
+    fun purchasePremiumCapability(
+        capability: Int = TelephonyManager.PREMIUM_CAPABILITY_PRIORITIZE_LATENCY,
+        onResult: (String) -> Unit
+    ) {
+        val tm = telephonyManager
+        if (tm == null) {
+            onResult("TelephonyManager unavailable")
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            onResult("Requires API 34+")
+            return
+        }
+        try {
+            tm.purchasePremiumCapability(
+                capability,
+                context.mainExecutor,
+                Consumer { status -> onResult("Purchase result code: $status") }
+            )
+        } catch (t: Throwable) {
+            onResult("Blocked: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * Uploads a sample call composer picture asynchronously (API 31+).
+     */
+    fun uploadCallComposerPicture(onResult: (String) -> Unit) {
+        val tm = telephonyManager
+        if (tm == null) {
+            onResult("TelephonyManager unavailable")
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            onResult("Requires API 31+")
+            return
+        }
+        try {
+            val sampleBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
+            tm.uploadCallComposerPicture(
+                ByteArrayInputStream(sampleBytes),
+                "image/jpeg",
+                context.mainExecutor,
+                object : OutcomeReceiver<ParcelUuid, TelephonyManager.CallComposerException> {
+                    override fun onResult(result: ParcelUuid) {
+                        onResult("Uploaded UUID: $result")
+                    }
+
+                    override fun onError(error: TelephonyManager.CallComposerException) {
+                        onResult("Upload error ${error.errorCode}: ${error.message}")
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            onResult("Blocked: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * Sets call composer status (API 31+).
+     */
+    fun setCallComposerStatus(enabled: Boolean): String = safeExec("setCallComposerStatus") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val status = if (enabled) {
+                TelephonyManager.CALL_COMPOSER_STATUS_ON
+            } else {
+                TelephonyManager.CALL_COMPOSER_STATUS_OFF
+            }
+            tm.setCallComposerStatus(status)
+            "Call composer status set to ${if (enabled) "ON" else "OFF"}"
+        } else {
+            "Requires API 31+"
+        }
+    }
+
+    // --- ICC / APDU & Dialer APIs ---
+
+    /**
+     * Requests ICC authentication challenge response (API 24+).
+     */
+    fun getIccAuthentication(
+        appType: Int = TelephonyManager.APPTYPE_USIM,
+        authType: Int = TelephonyManager.AUTHTYPE_EAP_AKA,
+        data: String = "AAAA"
+    ): String = safeExec("getIccAuthentication") { tm ->
+        tm.getIccAuthentication(appType, authType, data) ?: "null"
+    }
+
+    /**
+     * Exchanges low-level SIM I/O commands with the ICC.
+     */
+    fun iccExchangeSimIO(
+        fileId: Int = 0x2FE2,
+        command: Int = 0xB0,
+        p1: Int = 0,
+        p2: Int = 0,
+        p3: Int = 10,
+        filePath: String? = "3F00"
+    ): String = safeExec("iccExchangeSimIO") { tm ->
+        val result = tm.iccExchangeSimIO(fileId, command, p1, p2, p3, filePath)
+        "Response ${result.size} bytes"
+    }
+
+    /**
+     * Transmits an APDU command over the ICC basic logical channel.
+     */
+    fun iccTransmitApduBasicChannel(
+        cla: Int = 0x00,
+        instruction: Int = 0xA4,
+        p1: Int = 0x00,
+        p2: Int = 0x04,
+        p3: Int = 0x00,
+        data: String? = null
+    ): String = safeExec("iccTransmitApduBasicChannel") { tm ->
+        tm.iccTransmitApduBasicChannel(cla, instruction, p1, p2, p3, data) ?: "null"
+    }
+
+    /**
+     * Sends a CAT/STK envelope command to the UICC and returns status.
+     */
+    fun sendEnvelopeWithStatus(content: String = "D3070202010180"): String =
+        safeExec("sendEnvelopeWithStatus") { tm ->
+            tm.sendEnvelopeWithStatus(content) ?: "null"
+        }
+
+    /**
+     * Sends a dialer special code (e.g., *#*#4636#*#*) (API 26+).
+     */
+    fun sendDialerSpecialCode(inputCode: String = "4636"): String =
+        safeExec("sendDialerSpecialCode") { tm ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                tm.sendDialerSpecialCode(inputCode)
+                "Special code '$inputCode' sent"
+            } else {
+                "Requires API 26+"
+            }
+        }
+
+    // --- Network, Data & Multi-SIM Configuration APIs ---
+
+    /**
+     * Enables or disables mobile data (API 26+, deprecated in API 31).
+     */
+    fun setDataEnabled(enabled: Boolean): String = safeExec("setDataEnabled") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            tm.setDataEnabled(enabled)
+            "setDataEnabled($enabled) invoked"
+        } else {
+            "Requires API 26+"
+        }
+    }
+
+    /**
+     * Enables or disables mobile data for a specific reason (API 31+).
+     */
+    fun setDataEnabledForReason(
+        reason: Int = TelephonyManager.DATA_ENABLED_REASON_USER,
+        enabled: Boolean
+    ): String = safeExec("setDataEnabledForReason") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            tm.setDataEnabledForReason(reason, enabled)
+            "setDataEnabledForReason($reason, $enabled) invoked"
+        } else {
+            "Requires API 31+"
+        }
+    }
+
+    /**
+     * Sets allowed network types bitmask for a specific reason (API 31+).
+     */
+    fun setAllowedNetworkTypesForReason(
+        reason: Int = TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER,
+        allowedTypes: Long = TelephonyManager.NETWORK_TYPE_BITMASK_LTE or TelephonyManager.NETWORK_TYPE_BITMASK_NR
+    ): String = safeExec("setAllowedNetworkTypesForReason") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            tm.setAllowedNetworkTypesForReason(reason, allowedTypes)
+            "Allowed network types updated"
+        } else {
+            "Requires API 31+"
+        }
+    }
+
+    /**
+     * Sets network selection mode to automatic (API 28+).
+     */
+    fun setNetworkSelectionModeAutomatic(): String = safeExec("setNetworkSelectionModeAutomatic") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            tm.setNetworkSelectionModeAutomatic()
+            "Automatic network selection requested"
+        } else {
+            "Requires API 28+"
+        }
+    }
+
+    /**
+     * Sets network selection mode to manual for [operatorNumeric] (API 28+).
+     */
+    fun setNetworkSelectionModeManual(
+        operatorNumeric: String = "310260",
+        persistSelection: Boolean = false
+    ): String = safeExec("setNetworkSelectionModeManual") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val ok = tm.setNetworkSelectionModeManual(operatorNumeric, persistSelection)
+            "Manual selection ($operatorNumeric) -> $ok"
+        } else {
+            "Requires API 28+"
+        }
+    }
+
+    /**
+     * Sets preferred network type to global (deprecated in API 28).
+     */
+    fun setPreferredNetworkTypeToGlobal(): String = safeExec("setPreferredNetworkTypeToGlobal") { tm ->
+        val ok = tm.setPreferredNetworkTypeToGlobal()
+        "setPreferredNetworkTypeToGlobal -> $ok"
+    }
+
+    /**
+     * Sets the preferred opportunistic data subscription asynchronously (API 29+).
+     */
+    fun setPreferredOpportunisticDataSubscription(
+        subId: Int,
+        needValidation: Boolean = false,
+        onResult: (String) -> Unit
+    ) {
+        val tm = telephonyManager
+        if (tm == null) {
+            onResult("TelephonyManager unavailable")
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            onResult("Requires API 29+")
+            return
+        }
+        try {
+            tm.setPreferredOpportunisticDataSubscription(
+                subId,
+                needValidation,
+                context.mainExecutor,
+                Consumer { status -> onResult("Set opportunistic sub ($subId) -> status $status") }
+            )
+        } catch (t: Throwable) {
+            onResult("Blocked: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * Updates the forbidden PLMNs list on the SIM (API 30+).
+     */
+    fun setForbiddenPlmns(fplmns: List<String> = emptyList()): String = safeExec("setForbiddenPlmns") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val count = tm.setForbiddenPlmns(fplmns)
+            "setForbiddenPlmns -> $count"
+        } else {
+            "Requires API 30+"
+        }
+    }
+
+    /**
+     * Sets the Line 1 alpha tag and phone number for display.
+     */
+    fun setLine1NumberForDisplay(alphaTag: String?, number: String?): String =
+        safeExec("setLine1NumberForDisplay") { tm ->
+            val ok = tm.setLine1NumberForDisplay(alphaTag, number)
+            "setLine1NumberForDisplay -> $ok"
+        }
+
+    /**
+     * Overrides the operator brand string.
+     */
+    fun setOperatorBrandOverride(brand: String?): String = safeExec("setOperatorBrandOverride") { tm ->
+        val ok = tm.setOperatorBrandOverride(brand)
+        "setOperatorBrandOverride -> $ok"
+    }
+
+    private fun buildSampleSignalStrengthUpdateRequest(): SignalStrengthUpdateRequest? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        val thresholdInfo = SignalThresholdInfo.Builder()
+            .setRadioAccessNetworkType(AccessNetworkConstants.AccessNetworkType.GERAN)
+            .setSignalMeasurementType(SignalThresholdInfo.SIGNAL_MEASUREMENT_TYPE_RSSI)
+            .setThresholds(intArrayOf(-100, -90, -80, -70))
+            .build()
+        return SignalStrengthUpdateRequest.Builder()
+            .setSignalThresholdInfos(listOf(thresholdInfo))
+            .build()
+    }
+
+    private var activeSignalRequest: SignalStrengthUpdateRequest? = null
+
+    /**
+     * Registers a [SignalStrengthUpdateRequest] with the modem (API 31+).
+     */
+    fun setSignalStrengthUpdateRequest(): String = safeExec("setSignalStrengthUpdateRequest") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val req = buildSampleSignalStrengthUpdateRequest()
+                ?: return@safeExec "Unable to build SignalStrengthUpdateRequest"
+            activeSignalRequest = req
+            tm.setSignalStrengthUpdateRequest(req)
+            "SignalStrengthUpdateRequest registered"
+        } else {
+            "Requires API 31+"
+        }
+    }
+
+    /**
+     * Clears a previously registered [SignalStrengthUpdateRequest] (API 31+).
+     */
+    fun clearSignalStrengthUpdateRequest(): String = safeExec("clearSignalStrengthUpdateRequest") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val req = activeSignalRequest ?: buildSampleSignalStrengthUpdateRequest()
+                ?: return@safeExec "Unable to build SignalStrengthUpdateRequest"
+            tm.clearSignalStrengthUpdateRequest(req)
+            "SignalStrengthUpdateRequest cleared"
+        } else {
+            "Requires API 31+"
+        }
+    }
+
+    /**
+     * Switches the active multi-SIM configuration (e.g., 1 for single-SIM, 2 for DSDS) (API 29+).
+     */
+    fun switchMultiSimConfig(numOfSims: Int = 2): String = safeExec("switchMultiSimConfig") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tm.switchMultiSimConfig(numOfSims)
+            "switchMultiSimConfig($numOfSims) invoked"
+        } else {
+            "Requires API 29+"
+        }
+    }
+
+    /**
+     * Reboots the cellular modem (API 31+).
+     */
+    fun rebootModem(): String = safeExec("rebootModem") { tm ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            tm.rebootModem()
+            "rebootModem invoked"
+        } else {
+            "Requires API 31+"
+        }
+    }
+
+    /**
+     * Updates available opportunistic networks asynchronously (API 29+).
+     */
+    fun updateAvailableNetworks(subId: Int, onResult: (String) -> Unit) {
+        val tm = telephonyManager
+        if (tm == null) {
+            onResult("TelephonyManager unavailable")
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            onResult("Requires API 29+")
+            return
+        }
+        try {
+            val info = AvailableNetworkInfo(
+                subId,
+                AvailableNetworkInfo.PRIORITY_HIGH,
+                emptyList(),
+                emptyList()
+            )
+            tm.updateAvailableNetworks(
+                listOf(info),
+                context.mainExecutor,
+                Consumer { status -> onResult("updateAvailableNetworks -> status $status") }
+            )
+        } catch (t: Throwable) {
+            onResult("Blocked: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    private inline fun safeExec(label: String, block: (TelephonyManager) -> String): String {
+        val tm = telephonyManager ?: return "TelephonyManager unavailable"
+        return try {
+            block(tm)
+        } catch (se: SecurityException) {
+            "Permission/Privilege required ($label): ${se.message}"
+        } catch (uoe: UnsupportedOperationException) {
+            "Unsupported ($label): ${uoe.message}"
+        } catch (t: Throwable) {
+            "Error ($label): ${t.javaClass.simpleName}: ${t.message}"
+        }
+    }
+}

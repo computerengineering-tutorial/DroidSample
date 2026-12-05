@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -41,6 +42,7 @@ import com.example.droidsample.network.RealTimeTrafficRate
 import com.example.droidsample.network.TrafficSnapshot
 import com.example.droidsample.network.TrafficStatsHelper
 import com.example.droidsample.network.WifiDetails
+import com.example.droidsample.network.WifiExtendedApiManager
 import com.example.droidsample.network.WifiInfoManager
 import kotlinx.coroutines.delay
 
@@ -50,6 +52,7 @@ import kotlinx.coroutines.delay
 enum class NetworkTab(val title: String, val icon: ImageVector) {
     OVERVIEW("Overview", Icons.Default.Public),
     WIFI("Wi-Fi", Icons.Default.Wifi),
+    WIFI_LAB("Wi-Fi Lab", Icons.Default.Tune),
     TRAFFIC("Traffic Stats", Icons.Default.Speed),
     INTERFACES("Interfaces", Icons.Default.Lan),
     DIAGNOSTICS("Ping Lab", Icons.Default.Dns)
@@ -69,6 +72,7 @@ fun NetworkScreen(
     // Services
     val networkMonitor = remember(context) { NetworkMonitor(context) }
     val wifiInfoManager = remember(context) { WifiInfoManager(context) }
+    val wifiExtendedApiManager = remember(context) { WifiExtendedApiManager(context) }
 
     // State collections
     val networkState by networkMonitor.networkState.collectAsStateWithLifecycle(
@@ -177,6 +181,11 @@ fun NetworkScreen(
                             dhcpSummary = wifiDhcpSummary,
                             nearbyNetworks = nearbyWifiNetworks,
                             compareSignalLevels = { a, b -> wifiInfoManager.compareSignalLevels(a, b) }
+                        )
+                    }
+                    NetworkTab.WIFI_LAB -> {
+                        WifiExtendedToolsView(
+                            manager = wifiExtendedApiManager
                         )
                     }
                     NetworkTab.TRAFFIC -> {

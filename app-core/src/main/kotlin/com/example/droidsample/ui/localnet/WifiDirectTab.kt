@@ -1,6 +1,7 @@
 package com.example.droidsample.ui.localnet
 
 import android.Manifest
+import android.net.wifi.ScanResult
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,6 +80,7 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
     val isEnabled by manager.isP2pEnabled.collectAsState()
     val peers by manager.peers.collectAsState()
     val connectionState by manager.connectionState.collectAsState()
+    val serviceEvents by manager.serviceEvents.collectAsState()
     val chatMessages = remember { mutableStateListOf<WifiP2pMessage>() }
 
     LaunchedEffect(manager) {
@@ -103,6 +105,7 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
     var tcpServerRunning by remember { mutableStateOf(false) }
     var tcpPortInput by remember { mutableStateOf(WifiDirectP2pManager.DEFAULT_PORT.toString()) }
     var targetHostInput by remember { mutableStateOf("") }
+    var targetMacInput by remember { mutableStateOf("02:00:00:00:00:00") }
     var messageInput by remember { mutableStateOf("") }
 
     LaunchedEffect(connectionState) {
@@ -235,6 +238,102 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
                     Spacer(Modifier.width(6.dp))
                     Text("Remove Group")
                 }
+
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            actionFeedback = manager.stopPeerDiscovery().fold(
+                                onSuccess = { "Peer discovery stopped" },
+                                onFailure = { it.message ?: "Stop discovery failed" }
+                            )
+                        }
+                    },
+                    enabled = isSupported
+                ) { Text("Stop Discovery") }
+
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            actionFeedback = manager.cancelConnect().fold(
+                                onSuccess = { "Connection cancelled" },
+                                onFailure = { it.message ?: "Cancel connect failed" }
+                            )
+                        }
+                    },
+                    enabled = isSupported
+                ) { Text("Cancel Connect") }
+
+                FilledTonalButton(
+                    onClick = {
+                        scope.launch {
+                            actionFeedback = manager.discoverPeersOnSocialChannels().fold(
+                                onSuccess = { "Social channel discovery started" },
+                                onFailure = { it.message ?: "Social discovery failed" }
+                            )
+                        }
+                    },
+                    enabled = isSupported
+                ) { Text("Social Channels") }
+
+                FilledTonalButton(
+                    onClick = {
+                        scope.launch {
+                            actionFeedback = manager.discoverPeersOnSpecificFrequency(2437).fold(
+                                onSuccess = { "2437 MHz discovery started" },
+                                onFailure = { it.message ?: "Freq discovery failed" }
+                            )
+                        }
+                    },
+                    enabled = isSupported
+                ) { Text("Freq 2437 MHz") }
+
+                FilledTonalButton(
+                    onClick = {
+                        scope.launch {
+                            actionFeedback = manager.startPeerDiscovery().fold(
+                                onSuccess = { "Configured peer discovery started" },
+                                onFailure = { it.message ?: "Start peer discovery failed" }
+                            )
+                        }
+                    },
+                    enabled = isSupported
+                ) { Text("Start Discovery (Cfg)") }
+
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            actionFeedback = manager.startListening().fold(
+                                onSuccess = { "P2P listening started" },
+                                onFailure = { it.message ?: "Start listening failed" }
+                            )
+                        }
+                    },
+                    enabled = isSupported
+                ) { Text("Start Listening") }
+
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            actionFeedback = manager.stopListening().fold(
+                                onSuccess = { "P2P listening stopped" },
+                                onFailure = { it.message ?: "Stop listening failed" }
+                            )
+                        }
+                    },
+                    enabled = isSupported
+                ) { Text("Stop Listening") }
+
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            actionFeedback = manager.getListenState().fold(
+                                onSuccess = { "Listen state: $it" },
+                                onFailure = { it.message ?: "Get listen state failed" }
+                            )
+                        }
+                    },
+                    enabled = isSupported
+                ) { Text("Listen State") }
             }
         }
 
@@ -441,6 +540,308 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
             }
             items(chatMessages) { msg ->
                 WifiP2pMessageCard(msg)
+            }
+        }
+
+        item {
+            SectionHeader("Capabilities & State Diagnostics")
+            Spacer(modifier = Modifier.height(6.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    KeyValueRow("Channel-Constrained Discovery", "${manager.isChannelConstrainedDiscoverySupported()}")
+                    KeyValueRow("Group Client Removal", "${manager.isGroupClientRemovalSupported()}")
+                    KeyValueRow("GO IPv6 Link-Local", "${manager.isGroupOwnerIPv6LinkLocalAddressProvided()}")
+                    KeyValueRow("PCC Mode", "${manager.isPccModeSupported()}")
+                    KeyValueRow("Vendor Elements", "${manager.isSetVendorElementsSupported()}")
+                    KeyValueRow("Max Vendor IE Bytes", "${manager.getP2pMaxAllowedVendorElementsLengthBytes()}")
+                    KeyValueRow("Wi-Fi Direct R2", "${manager.isWiFiDirectR2Supported()}")
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.requestDeviceInfo().fold(
+                            onSuccess = { "Device: ${it?.deviceName ?: "none"}" },
+                            onFailure = { it.message ?: "Device info failed" }
+                        )
+                    }
+                }) { Text("Device Info") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.requestDiscoveryState().fold(
+                            onSuccess = { "Discovery state: $it" },
+                            onFailure = { it.message ?: "Discovery state failed" }
+                        )
+                    }
+                }) { Text("Discovery State") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.requestNetworkInfo().fold(
+                            onSuccess = { "NetworkInfo: ${it?.state}" },
+                            onFailure = { it.message ?: "NetworkInfo failed" }
+                        )
+                    }
+                }) { Text("Network Info") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.requestP2pState().fold(
+                            onSuccess = { "P2P state: $it" },
+                            onFailure = { it.message ?: "P2P state failed" }
+                        )
+                    }
+                }) { Text("P2P State") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.requestDirInfo().fold(
+                            onSuccess = { it },
+                            onFailure = { it.message ?: "Request DIR failed" }
+                        )
+                    }
+                }) { Text("Request DIR") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.validateDirInfo(targetMacInput.trim()).fold(
+                            onSuccess = { "DIR valid: $it" },
+                            onFailure = { it.message ?: "Validate DIR failed" }
+                        )
+                    }
+                }) { Text("Validate DIR") }
+
+                OutlinedButton(onClick = {
+                    actionFeedback = manager.registerWifiP2pListener().fold(
+                        onSuccess = { "WifiP2pListener registered" },
+                        onFailure = { it.message ?: "Register listener failed" }
+                    )
+                }) { Text("Register Listener") }
+
+                OutlinedButton(onClick = {
+                    actionFeedback = manager.unregisterWifiP2pListener().fold(
+                        onSuccess = { "WifiP2pListener unregistered" },
+                        onFailure = { it.message ?: "Unregister listener failed" }
+                    )
+                }) { Text("Unregister Listener") }
+            }
+        }
+
+        item {
+            SectionHeader("Service Discovery (DNS-SD / UPnP / USD)")
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.addLocalService().fold(
+                            onSuccess = { "Local service added" },
+                            onFailure = { it.message ?: "Add local service failed" }
+                        )
+                    }
+                }) { Text("Add Local Svc") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.removeLocalService().fold(
+                            onSuccess = { "Local service removed" },
+                            onFailure = { it.message ?: "Remove local service failed" }
+                        )
+                    }
+                }) { Text("Remove Local Svc") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.clearLocalServices().fold(
+                            onSuccess = { "Local services cleared" },
+                            onFailure = { it.message ?: "Clear local services failed" }
+                        )
+                    }
+                }) { Text("Clear Local Svcs") }
+
+                FilledTonalButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.addServiceRequest().fold(
+                            onSuccess = { "Service request added" },
+                            onFailure = { it.message ?: "Add service request failed" }
+                        )
+                    }
+                }) { Text("Add Svc Req") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.removeServiceRequest().fold(
+                            onSuccess = { "Service request removed" },
+                            onFailure = { it.message ?: "Remove service request failed" }
+                        )
+                    }
+                }) { Text("Remove Svc Req") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.clearServiceRequests().fold(
+                            onSuccess = { "Service requests cleared" },
+                            onFailure = { it.message ?: "Clear service requests failed" }
+                        )
+                    }
+                }) { Text("Clear Svc Reqs") }
+
+                Button(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.discoverServices().fold(
+                            onSuccess = { "Service discovery started" },
+                            onFailure = { it.message ?: "Discover services failed" }
+                        )
+                    }
+                }) { Text("Discover Svcs") }
+
+                OutlinedButton(onClick = {
+                    actionFeedback = manager.setServiceResponseListener().fold(
+                        onSuccess = { "ServiceResponseListener set" },
+                        onFailure = { it.message ?: "Set listener failed" }
+                    )
+                }) { Text("Svc Resp Listener") }
+
+                OutlinedButton(onClick = {
+                    actionFeedback = manager.setDnsSdResponseListeners().fold(
+                        onSuccess = { "DNS-SD listeners set" },
+                        onFailure = { it.message ?: "Set DNS-SD failed" }
+                    )
+                }) { Text("DNS-SD Listeners") }
+
+                OutlinedButton(onClick = {
+                    actionFeedback = manager.setUpnpServiceResponseListener().fold(
+                        onSuccess = { "UPnP listener set" },
+                        onFailure = { it.message ?: "Set UPnP failed" }
+                    )
+                }) { Text("UPnP Listener") }
+
+                FilledTonalButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.discoverUsdBasedServices().fold(
+                            onSuccess = { "USD service discovery started" },
+                            onFailure = { it.message ?: "USD discovery failed" }
+                        )
+                    }
+                }) { Text("USD Discover") }
+
+                FilledTonalButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.startUsdBasedLocalServiceAdvertisement().fold(
+                            onSuccess = { "USD local service advertised" },
+                            onFailure = { it.message ?: "USD advertise failed" }
+                        )
+                    }
+                }) { Text("USD Advertise") }
+            }
+        }
+
+        item {
+            SectionHeader("Approver, Client, WFD & Vendor IEs")
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedTextField(
+                value = targetMacInput,
+                onValueChange = { targetMacInput = it },
+                label = { Text("Peer MAC Address") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.removeClient(targetMacInput.trim()).fold(
+                            onSuccess = { "Client removed" },
+                            onFailure = { it.message ?: "Remove client failed" }
+                        )
+                    }
+                }) { Text("Remove Client") }
+
+                OutlinedButton(onClick = {
+                    actionFeedback = manager.addExternalApprover(targetMacInput.trim()).fold(
+                        onSuccess = { "External approver added" },
+                        onFailure = { it.message ?: "Add approver failed" }
+                    )
+                }) { Text("Add Approver") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.removeExternalApprover(targetMacInput.trim()).fold(
+                            onSuccess = { "External approver removed" },
+                            onFailure = { it.message ?: "Remove approver failed" }
+                        )
+                    }
+                }) { Text("Remove Approver") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.setConnectionRequestResult(targetMacInput.trim()).fold(
+                            onSuccess = { "Connection request result set" },
+                            onFailure = { it.message ?: "Set conn result failed" }
+                        )
+                    }
+                }) { Text("Accept Conn Req") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.setWfdInfo(enabled = true).fold(
+                            onSuccess = { "WFD info enabled" },
+                            onFailure = { it.message ?: "Set WFD failed" }
+                        )
+                    }
+                }) { Text("Enable WFD") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        actionFeedback = manager.setWfdInfo(enabled = false).fold(
+                            onSuccess = { "WFD info disabled" },
+                            onFailure = { it.message ?: "Disable WFD failed" }
+                        )
+                    }
+                }) { Text("Disable WFD") }
+
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val elements = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            listOf(ScanResult.InformationElement(221, 0, byteArrayOf(0x00, 0x50, 0xF2.toByte(), 0x09)))
+                        } else {
+                            emptyList()
+                        }
+                        actionFeedback = manager.setVendorElements(elements).fold(
+                            onSuccess = { "Vendor elements updated" },
+                            onFailure = { it.message ?: "Set vendor elements failed" }
+                        )
+                    }
+                }) { Text("Set Vendor IEs") }
+            }
+        }
+
+        if (serviceEvents.isNotEmpty()) {
+            item {
+                SectionHeader("P2P Service & Listener Log (${serviceEvents.size})")
+            }
+            items(serviceEvents) { event ->
+                Text(
+                    text = "• $event",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

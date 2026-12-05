@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.droidsample.audiopro.AudioTrackExtendedLab
 import com.example.droidsample.audiopro.DynamicsProcessingEngine
 import com.example.droidsample.audiopro.MidiDeviceLab
 import com.example.droidsample.audiopro.PcmSynthGenerator
@@ -43,6 +44,7 @@ private enum class AudioProTab(val title: String) {
     DYNAMICS_DSP("Dynamics DSP"),
     SPATIALIZER("Spatializer"),
     MIDI_LAB("MIDI Lab"),
+    TRACK_LAB("AudioTrack Lab"),
 }
 
 /** Top-level Audio Pro screen hosting PCM synthesis, dynamics DSP, spatializer, and MIDI lab tabs. */
@@ -72,10 +74,14 @@ fun AudioProScreen(
     val midiPacketLogs by midiLab.packetLogs.collectAsStateWithLifecycle()
     var isMidiDiscovering by remember { mutableStateOf(false) }
 
-    DisposableEffect(synth, midiLab) {
+    val trackLab = remember(context) { AudioTrackExtendedLab(context) }
+    val trackLabState by trackLab.state.collectAsStateWithLifecycle()
+
+    DisposableEffect(synth, midiLab, trackLab) {
         onDispose {
             synth.release()
             midiLab.release()
+            trackLab.release()
         }
     }
 
@@ -154,6 +160,12 @@ fun AudioProScreen(
                         }
                         isMidiDiscovering = enable
                     },
+                    onActionFeedback = showFeedback,
+                )
+
+                AudioProTab.TRACK_LAB -> AudioTrackExtendedTab(
+                    lab = trackLab,
+                    state = trackLabState,
                     onActionFeedback = showFeedback,
                 )
             }

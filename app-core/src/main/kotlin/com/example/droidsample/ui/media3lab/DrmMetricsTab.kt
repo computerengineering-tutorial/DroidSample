@@ -3,6 +3,8 @@ package com.example.droidsample.ui.media3lab
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,6 +15,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.media3lab.DrmOperationResult
 import com.example.droidsample.media3lab.DrmSchemeCapability
 import com.example.droidsample.media3lab.MediaDrmInspector
 import com.example.droidsample.media3lab.PlaybackSessionMetricsInfo
@@ -127,6 +131,257 @@ internal fun DrmMetricsTab(
                 }
             )
         }
+
+        // Interactive MediaDrm API Lab (wires all 37 MediaDrm operations)
+        MediaDrmApiLabCard(inspector = inspector)
+    }
+}
+
+/** Interactive card exposing all 37 [MediaDrmInspector] operations for the selected DRM scheme. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MediaDrmApiLabCard(inspector: MediaDrmInspector) {
+    val schemes = remember {
+        listOf(
+            "Widevine" to MediaDrmInspector.WIDEVINE_UUID,
+            "ClearKey" to MediaDrmInspector.CLEARKEY_UUID,
+            "PlayReady" to MediaDrmInspector.PLAYREADY_UUID
+        )
+    }
+    var selectedSchemeIndex by remember { mutableStateOf(0) }
+    val selectedUuid = schemes[selectedSchemeIndex].second
+    var activeSessionHex by remember { mutableStateOf(inspector.getActiveSessionHex()) }
+    var lastResult by remember { mutableStateOf<DrmOperationResult?>(null) }
+    var listenerEvents by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    fun execute(block: () -> DrmOperationResult) {
+        lastResult = block()
+        activeSessionHex = inspector.getActiveSessionHex()
+    }
+
+    fun appendEvent(event: String) {
+        listenerEvents = (listOf(event) + listenerEvents).take(10)
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("MediaDrm API Lab", style = MaterialTheme.typography.titleMedium)
+
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                schemes.forEachIndexed { index, (name, _) ->
+                    FilterChip(
+                        selected = selectedSchemeIndex == index,
+                        onClick = { selectedSchemeIndex = index },
+                        label = { Text(name) }
+                    )
+                }
+            }
+
+            TelemetryRow("Active Session", activeSessionHex ?: "None")
+
+            lastResult?.let { result ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "${result.operation}: ${if (result.success) "OK" else "Error/Info"}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (result.success) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                        )
+                        Text(result.summary, style = MaterialTheme.typography.bodySmall)
+                        result.details.forEach { (k, v) ->
+                            TelemetryRow(k, v)
+                        }
+                    }
+                }
+            }
+
+            Text("Platform & Capabilities", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                DrmActionButton("getSupportedCryptoSchemes") {
+                    execute { inspector.getSupportedCryptoSchemes() }
+                }
+                DrmActionButton("getMaxSecurityLevel") {
+                    execute { inspector.getMaxSecurityLevel() }
+                }
+                DrmActionButton("requiresSecureDecoder") {
+                    execute { inspector.requiresSecureDecoder(selectedUuid) }
+                }
+            }
+
+            Text("Session & Crypto", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                DrmActionButton("openSession") {
+                    execute { inspector.openSession(selectedUuid) }
+                }
+                DrmActionButton("closeSession") {
+                    execute { inspector.closeSession() }
+                }
+                DrmActionButton("getCryptoSession") {
+                    execute { inspector.getCryptoSession(selectedUuid) }
+                }
+                DrmActionButton("getPlaybackComponent") {
+                    execute { inspector.getPlaybackComponent(selectedUuid) }
+                }
+            }
+
+            Text("Keys & Provisioning", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                DrmActionButton("getKeyRequest") {
+                    execute { inspector.getKeyRequest(selectedUuid) }
+                }
+                DrmActionButton("provideKeyResponse") {
+                    execute { inspector.provideKeyResponse(selectedUuid) }
+                }
+                DrmActionButton("queryKeyStatus") {
+                    execute { inspector.queryKeyStatus(selectedUuid) }
+                }
+                DrmActionButton("removeKeys") {
+                    execute { inspector.removeKeys(selectedUuid) }
+                }
+                DrmActionButton("restoreKeys") {
+                    execute { inspector.restoreKeys(selectedUuid) }
+                }
+                DrmActionButton("getProvisionRequest") {
+                    execute { inspector.getProvisionRequest(selectedUuid) }
+                }
+                DrmActionButton("provideProvisionResponse") {
+                    execute { inspector.provideProvisionResponse(selectedUuid) }
+                }
+            }
+
+            Text("Properties, Metrics & Logs", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                DrmActionButton("getPropertyByteArray") {
+                    execute { inspector.getPropertyByteArray(selectedUuid) }
+                }
+                DrmActionButton("setPropertyByteArray") {
+                    execute { inspector.setPropertyByteArray(selectedUuid) }
+                }
+                DrmActionButton("setPropertyString") {
+                    execute { inspector.setPropertyString(selectedUuid) }
+                }
+                DrmActionButton("getMetrics") {
+                    execute { inspector.getMetrics(selectedUuid) }
+                }
+                DrmActionButton("getLogMessages") {
+                    execute { inspector.getLogMessages(selectedUuid) }
+                }
+            }
+
+            Text("Offline Licenses & Secure Stops", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                DrmActionButton("getOfflineLicenseKeySetIds") {
+                    execute { inspector.getOfflineLicenseKeySetIds(selectedUuid) }
+                }
+                DrmActionButton("getOfflineLicenseState") {
+                    execute { inspector.getOfflineLicenseState(selectedUuid) }
+                }
+                DrmActionButton("removeOfflineLicense") {
+                    execute { inspector.removeOfflineLicense(selectedUuid) }
+                }
+                DrmActionButton("getSecureStopIds") {
+                    execute { inspector.getSecureStopIds(selectedUuid) }
+                }
+                DrmActionButton("getSecureStops") {
+                    execute { inspector.getSecureStops(selectedUuid) }
+                }
+                DrmActionButton("getSecureStop") {
+                    execute { inspector.getSecureStop(selectedUuid) }
+                }
+                DrmActionButton("removeSecureStop") {
+                    execute { inspector.removeSecureStop(selectedUuid) }
+                }
+                DrmActionButton("removeAllSecureStops") {
+                    execute { inspector.removeAllSecureStops(selectedUuid) }
+                }
+                DrmActionButton("releaseSecureStops") {
+                    execute { inspector.releaseSecureStops(selectedUuid) }
+                }
+                DrmActionButton("releaseAllSecureStops") {
+                    execute { inspector.releaseAllSecureStops(selectedUuid) }
+                }
+            }
+
+            Text("Listeners", style = MaterialTheme.typography.labelLarge)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                DrmActionButton("setOnEventListener") {
+                    execute { inspector.setOnEventListener(selectedUuid, ::appendEvent) }
+                }
+                DrmActionButton("clearOnEventListener") {
+                    execute { inspector.clearOnEventListener() }
+                }
+                DrmActionButton("setOnExpirationUpdateListener") {
+                    execute { inspector.setOnExpirationUpdateListener(selectedUuid, ::appendEvent) }
+                }
+                DrmActionButton("clearOnExpirationUpdateListener") {
+                    execute { inspector.clearOnExpirationUpdateListener() }
+                }
+                DrmActionButton("setOnKeyStatusChangeListener") {
+                    execute { inspector.setOnKeyStatusChangeListener(selectedUuid, ::appendEvent) }
+                }
+                DrmActionButton("clearOnKeyStatusChangeListener") {
+                    execute { inspector.clearOnKeyStatusChangeListener() }
+                }
+                DrmActionButton("setOnSessionLostStateListener") {
+                    execute { inspector.setOnSessionLostStateListener(selectedUuid, ::appendEvent) }
+                }
+                DrmActionButton("clearOnSessionLostStateListener") {
+                    execute { inspector.clearOnSessionLostStateListener() }
+                }
+            }
+
+            if (listenerEvents.isNotEmpty()) {
+                Text("Listener Events", style = MaterialTheme.typography.labelLarge)
+                listenerEvents.forEach { event ->
+                    Text(
+                        text = event,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrmActionButton(
+    label: String,
+    onClick: () -> Unit
+) {
+    OutlinedButton(onClick = onClick) {
+        Text(label, style = MaterialTheme.typography.labelSmall)
     }
 }
 

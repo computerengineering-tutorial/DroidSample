@@ -49,6 +49,11 @@ class WebViewBridgeEngine(
         onEvent = ::emitEvent,
     )
 
+    /** Extended controller exposing all additional [WebView] SDK APIs. */
+    val extended: WebViewExtendedController = WebViewExtendedController(
+        onEvent = ::emitEvent,
+    )
+
     /**
      * Configures [webView] with JavaScript, Safe Browsing (API 26+), local asset interception,
      * [DroidSampleJsBridge], and instrumented [WebChromeClient] / [WebViewClient] callbacks.

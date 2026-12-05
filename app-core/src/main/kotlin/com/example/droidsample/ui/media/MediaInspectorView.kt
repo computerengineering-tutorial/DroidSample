@@ -310,6 +310,12 @@ fun MediaInspectorView(
             }
         }
 
+        // Advanced MediaPlayer Controls (all MediaPlayer APIs)
+        MediaPlayerControlsSection(
+            playerController = playerController,
+            selectedUri = selectedUri
+        )
+
         // Detailed Metadata Table
         mediaInfo?.let { info ->
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {

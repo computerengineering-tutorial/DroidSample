@@ -90,3 +90,13 @@ data class PlaybackSessionMetricsInfo(
     val logSessionId: String? = null,
     val note: String? = null
 )
+
+/**
+ * Structured result returned by interactive [MediaDrmInspector] operations.
+ */
+data class DrmOperationResult(
+    val operation: String,
+    val success: Boolean,
+    val summary: String,
+    val details: List<Pair<String, String>> = emptyList()
+)

@@ -53,9 +53,10 @@ fun Media3LabScreen(
     val transformerEngine = remember(appContext) { Media3TransformerEngine(appContext) }
     val drmInspector = remember(appContext) { MediaDrmInspector(appContext) }
 
-    DisposableEffect(playbackEngine) {
+    DisposableEffect(playbackEngine, drmInspector) {
         onDispose {
             playbackEngine.release()
+            drmInspector.release()
         }
     }
 

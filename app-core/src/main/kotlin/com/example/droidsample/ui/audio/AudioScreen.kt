@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.droidsample.audio.AudioEffectsManager
+import com.example.droidsample.audio.AudioExtendedManager
 import com.example.droidsample.audio.AudioRoutingManager
 import com.example.droidsample.audio.MediaAudioRecorder
 import com.example.droidsample.audio.PcmAudioRecorder
@@ -82,6 +84,7 @@ fun AudioScreen(
     val mediaRecorder = remember { MediaAudioRecorder(context) }
     val pcmRecorder = remember { PcmAudioRecorder(context) }
     val routingManager = remember { AudioRoutingManager(context) }
+    val extendedManager = remember { AudioExtendedManager(context) }
     val effectsManager = remember { AudioEffectsManager() }
 
     DisposableEffect(Unit) {
@@ -89,6 +92,7 @@ fun AudioScreen(
             mediaRecorder.release()
             pcmRecorder.stopRecording()
             routingManager.release()
+            extendedManager.release()
             effectsManager.release()
         }
     }
@@ -98,7 +102,8 @@ fun AudioScreen(
         "MediaRecorder" to Icons.Default.Mic,
         "PCM Stream" to Icons.Default.GraphicEq,
         "Effects Console" to Icons.Default.Equalizer,
-        "Routing & Mics" to Icons.Default.Router
+        "Routing & Mics" to Icons.Default.Router,
+        "AudioMgr" to Icons.Default.Settings
     )
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -168,6 +173,10 @@ fun AudioScreen(
                     activeAudioSessionId = pcmRecorder.audioSessionId
                 )
                 3 -> AudioRoutingView(routingManager = routingManager)
+                4 -> AudioExtendedView(
+                    extendedManager = extendedManager,
+                    routingManager = routingManager
+                )
             }
         }
     }
