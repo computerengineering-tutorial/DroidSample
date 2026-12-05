@@ -1,0 +1,497 @@
+package com.example.droidsample.ui.calling
+
+import android.telecom.TelecomManager
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Voicemail
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.droidsample.calling.CallingProControls
+import com.example.droidsample.calling.PhoneAccountInfo
+
+/**
+ * Extended Telecom & Calling API inspector tab covering TelecomManager state, TTY/Presentation
+ * constants, PhoneAccount capabilities, CallAudioState route decoding, and DisconnectCause codes.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CallingExtendedTab(
+    onShowMessage: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val proControls = remember(context) { CallingProControls(context) }
+
+    var telecomState by remember { mutableStateOf(proControls.getTelecomStateSnapshot()) }
+    var phoneAccountsResult by remember { mutableStateOf(proControls.getPhoneAccountsInfo()) }
+    var voicemailInput by remember { mutableStateOf("*86") }
+    var voicemailResult by remember { mutableStateOf<String?>(null) }
+
+    val audioRouteOptions = remember { proControls.getCallAudioRouteOptions() }
+    var selectedAudioRouteMask by remember { mutableIntStateOf(audioRouteOptions.firstOrNull()?.routeMask ?: 1) }
+
+    val disconnectCauses = remember { proControls.getDisconnectCauseReferences() }
+    val presentationRefs = remember { proControls.getPresentationReferences() }
+
+    val refreshAll = {
+        telecomState = proControls.getTelecomStateSnapshot()
+        phoneAccountsResult = proControls.getPhoneAccountsInfo()
+        onShowMessage("Telecom state refreshed")
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item { Spacer(modifier = Modifier.height(4.dp)) }
+
+        // 1. Telecom State & TTY / Dialer Info
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhoneInTalk,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Telecom State & TTY / Dialer",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = refreshAll) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh Telecom State")
+                        }
+                    }
+
+                    if (telecomState.permissionError != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                        ) {
+                            Text(
+                                text = "Permission notice: ${telecomState.permissionError}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+
+                    CallingKeyValueRow("isInCall()", telecomState.isInCall.toString())
+                    CallingKeyValueRow(
+                        "isInManagedCall()",
+                        telecomState.isInManagedCall?.toString() ?: "API 26+ / Unavailable"
+                    )
+                    CallingKeyValueRow("isTtySupported()", telecomState.isTtySupported.toString())
+                    CallingKeyValueRow("currentTtyMode", telecomState.currentTtyModeLabel)
+                    CallingKeyValueRow("defaultDialerPackage", telecomState.defaultDialerPackage ?: "None")
+                    CallingKeyValueRow("systemDialerPackage", telecomState.systemDialerPackage ?: "API 29+ / None")
+                    CallingKeyValueRow(
+                        "userSelectedOutgoingAccount",
+                        telecomState.userSelectedOutgoingAccountId ?: "Default / Prompt"
+                    )
+                    CallingKeyValueRow(
+                        "Accounts (Call / Self-Managed)",
+                        "${telecomState.callCapableAccountCount} / ${telecomState.selfManagedAccountCount}"
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                proControls.silenceRinger()
+                                    .onSuccess { onShowMessage("silenceRinger() invoked") }
+                                    .onFailure { onShowMessage("silenceRinger() denied: ${it.message}") }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Default.NotificationsOff,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Silence Ringer")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = voicemailInput,
+                            onValueChange = { voicemailInput = it },
+                            label = { Text("Check Voicemail Number") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                proControls.checkIsVoiceMailNumber(voicemailInput)
+                                    .onSuccess { isVm ->
+                                        voicemailResult = if (isVm) "Yes, voicemail number" else "Not voicemail"
+                                        onShowMessage("isVoiceMailNumber(\"$voicemailInput\") = $isVm")
+                                    }
+                                    .onFailure {
+                                        voicemailResult = "Denied: ${it.message}"
+                                        onShowMessage("Voicemail check failed: ${it.message}")
+                                    }
+                            }
+                        ) {
+                            Icon(Icons.Default.Voicemail, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Check")
+                        }
+                    }
+                    voicemailResult?.let { result ->
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = result,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                    Text(
+                        text = "TTY & Presentation Constants",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "TTY_MODE_OFF=0",
+                            "TTY_MODE_FULL=1",
+                            "TTY_MODE_HCO=2",
+                            "TTY_MODE_VCO=3"
+                        ).forEach { label ->
+                            AssistChip(onClick = {}, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    presentationRefs.forEach { ref ->
+                        Text(
+                            text = "${ref.name} (${ref.code}): ${ref.description}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. PhoneAccounts & Capabilities Inspector
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.AccountTree,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "PhoneAccounts & Capabilities",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    phoneAccountsResult.onSuccess { accounts ->
+                        if (accounts.isEmpty()) {
+                            Text(
+                                text = "No call-capable or self-managed PhoneAccounts returned.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            accounts.forEachIndexed { index, account ->
+                                if (index > 0) {
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                                }
+                                PhoneAccountCardContent(account)
+                            }
+                        }
+                    }.onFailure { error ->
+                        Text(
+                            text = "Unable to query PhoneAccounts: ${error.message}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. CallAudioState Route Decoder
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Hearing,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "CallAudioState Route Decoder",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Toggle route flags to inspect CallAudioState.audioRouteToString(mask):",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        audioRouteOptions.forEach { option ->
+                            val selected = (selectedAudioRouteMask and option.routeMask) == option.routeMask
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    selectedAudioRouteMask = if (selected) {
+                                        selectedAudioRouteMask and option.routeMask.inv()
+                                    } else {
+                                        selectedAudioRouteMask or option.routeMask
+                                    }
+                                },
+                                label = {
+                                    Text("${option.routeName} (${option.routeMask})")
+                                }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "Bitmask: $selectedAudioRouteMask (0x${selectedAudioRouteMask.toString(16)})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = "audioRouteToString() -> ${proControls.decodeAudioRouteMask(selectedAudioRouteMask)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. DisconnectCause Reference
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.CallEnd,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "DisconnectCause Reference",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    disconnectCauses.forEach { cause ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${cause.name} (${cause.code})",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(0.42f)
+                            )
+                            Text(
+                                text = cause.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(0.58f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(modifier = Modifier.height(16.dp)) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PhoneAccountCardContent(account: PhoneAccountInfo) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = account.label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = if (account.isEnabled) "Enabled" else "Disabled",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (account.isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            )
+        }
+        Text(
+            text = "ID: ${account.id} • Address: ${account.address}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (account.supportedUriSchemes.isNotEmpty()) {
+            Text(
+                text = "Schemes: ${account.supportedUriSchemes.joinToString()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            account.capabilityLabels.forEach { cap ->
+                AssistChip(
+                    onClick = {},
+                    label = { Text(cap, style = MaterialTheme.typography.labelSmall) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallingKeyValueRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.48f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.weight(0.52f)
+        )
+    }
+}

@@ -675,7 +675,7 @@ class MediaPlayerController(private val context: Context) {
         val player = mediaPlayer ?: return
         try {
             player.setOnDrmConfigHelper(
-                MediaPlayer.OnDrmConfigHelper { _, _ ->
+                MediaPlayer.OnDrmConfigHelper { _ ->
                     appendEvent("OnDrmConfigHelper invoked")
                 }
             )

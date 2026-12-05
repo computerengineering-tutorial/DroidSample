@@ -533,7 +533,7 @@ class MediaDrmInspector(context: Context) {
                 success = true,
                 summary = "Retrieved ${logs.size} log message(s)",
                 details = logs.take(10).mapIndexed { idx, msg ->
-                    "Log #${idx + 1} (P${msg.priority})" to "${msg.timestamp}: ${msg.message}"
+                    "Log #${idx + 1} (P${msg.priority})" to "${msg.timestampMillis}: ${msg.message}"
                 }
             )
         }

@@ -212,3 +212,27 @@ data object Platform36HealthNavKey : AppNavKey
  */
 @Serializable
 data object DeviceDnaNavKey : AppNavKey
+
+/**
+ * Module 33: Unified Ranging Lab (API 36 UWB, BLE CS, BLE RSSI, Wi-Fi NAN RTT)
+ */
+@Serializable
+data object RangingLabNavKey : AppNavKey
+
+/**
+ * Module 34: AppSearch, AppFunctions & ContentCapture
+ */
+@Serializable
+data object AppSearchAiNavKey : AppNavKey
+
+/**
+ * Module 35: Speech Recognition, TTS & MediaSession
+ */
+@Serializable
+data object SpeechMediaSessionNavKey : AppNavKey
+
+/**
+ * Module 36: Enterprise DevicePolicy, Backup & IMS Telephony
+ */
+@Serializable
+data object EnterpriseBackupImsNavKey : AppNavKey

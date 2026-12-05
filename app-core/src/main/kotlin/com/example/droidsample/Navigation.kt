@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import com.example.droidsample.ui.appsearch.AppSearchAiScreen
 import com.example.droidsample.ui.audio.AudioScreen
 import com.example.droidsample.ui.audiopro.AudioProScreen
 import com.example.droidsample.ui.blepro.BleProScreen
@@ -27,6 +28,7 @@ import com.example.droidsample.ui.connectivity.ConnectivityScreen
 import com.example.droidsample.ui.diagnostics.DeviceDnaScreen
 import com.example.droidsample.ui.display.DisplayFoldablesScreen
 import com.example.droidsample.ui.documents.DocumentsWebScreen
+import com.example.droidsample.ui.enterprise.EnterpriseBackupImsScreen
 import com.example.droidsample.ui.gnsspro.GnssProScreen
 import com.example.droidsample.ui.graphics.GraphicsAgslScreen
 import com.example.droidsample.ui.home.HomeScreen
@@ -40,9 +42,11 @@ import com.example.droidsample.ui.network.NetworkScreen
 import com.example.droidsample.ui.nfc.NfcHceScreen
 import com.example.droidsample.ui.persistence.PersistenceRoomScreen
 import com.example.droidsample.ui.platform36.Platform36HealthScreen
+import com.example.droidsample.ui.ranging.RangingLabScreen
 import com.example.droidsample.ui.security.SecurityKeystoreScreen
 import com.example.droidsample.ui.sensors.SensorsScreen
 import com.example.droidsample.ui.sms.SmsScreen
+import com.example.droidsample.ui.speech.SpeechMediaSessionScreen
 import com.example.droidsample.ui.storage.StorageSecurityScreen
 import com.example.droidsample.ui.storagepro.StorageProScreen
 import com.example.droidsample.ui.surfaces.SurfacesWidgetScreen
@@ -363,6 +367,38 @@ fun MainNavigation() {
             // Module 32: Device DNA Diagnostics
             entry<DeviceDnaNavKey> {
                 DeviceDnaScreen(
+                    onBack = { backStack.removeLastOrNull() },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Module 33: Unified Ranging Lab
+            entry<RangingLabNavKey> {
+                RangingLabScreen(
+                    onBack = { backStack.removeLastOrNull() },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Module 34: AppSearch, AppFunctions & ContentCapture
+            entry<AppSearchAiNavKey> {
+                AppSearchAiScreen(
+                    onBack = { backStack.removeLastOrNull() },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Module 35: Speech Recognition, TTS & MediaSession
+            entry<SpeechMediaSessionNavKey> {
+                SpeechMediaSessionScreen(
+                    onBack = { backStack.removeLastOrNull() },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Module 36: Enterprise DevicePolicy, Backup & IMS
+            entry<EnterpriseBackupImsNavKey> {
+                EnterpriseBackupImsScreen(
                     onBack = { backStack.removeLastOrNull() },
                     modifier = Modifier.fillMaxSize()
                 )

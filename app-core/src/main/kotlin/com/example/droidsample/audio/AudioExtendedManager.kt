@@ -477,7 +477,7 @@ class AudioExtendedManager(private val context: Context) {
         return try {
             val format = buildAudioFormat(encoding, sampleRate, channelMask)
             val attrs = buildAudioAttributes(usage, AudioAttributes.CONTENT_TYPE_MUSIC)
-            audioManager.getDirectPlaybackSupport(format, attrs)
+            AudioManager.getDirectPlaybackSupport(format, attrs)
         } catch (t: Throwable) {
             0
         }
@@ -514,7 +514,7 @@ class AudioExtendedManager(private val context: Context) {
         return try {
             val format = buildAudioFormat(encoding, sampleRate, channelMask)
             val attrs = buildAudioAttributes(usage, AudioAttributes.CONTENT_TYPE_MUSIC)
-            audioManager.getPlaybackOffloadSupport(format, attrs)
+            AudioManager.getPlaybackOffloadSupport(format, attrs)
         } catch (t: Throwable) {
             0
         }

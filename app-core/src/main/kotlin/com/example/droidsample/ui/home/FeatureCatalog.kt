@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.droidsample.AppNavKey
+import com.example.droidsample.AppSearchAiNavKey
 import com.example.droidsample.AudioNavKey
 import com.example.droidsample.AudioProNavKey
 import com.example.droidsample.BleProNavKey
@@ -41,6 +42,7 @@ import com.example.droidsample.ConnectivityNavKey
 import com.example.droidsample.DeviceDnaNavKey
 import com.example.droidsample.DisplayFoldablesNavKey
 import com.example.droidsample.DocumentsWebNavKey
+import com.example.droidsample.EnterpriseBackupImsNavKey
 import com.example.droidsample.GnssProNavKey
 import com.example.droidsample.GraphicsAgslNavKey
 import com.example.droidsample.IdentityPasskeysNavKey
@@ -53,9 +55,11 @@ import com.example.droidsample.NetworkNavKey
 import com.example.droidsample.NfcHceNavKey
 import com.example.droidsample.PersistenceRoomNavKey
 import com.example.droidsample.Platform36HealthNavKey
+import com.example.droidsample.RangingLabNavKey
 import com.example.droidsample.SecurityKeystoreNavKey
 import com.example.droidsample.SensorsNavKey
 import com.example.droidsample.SmsNavKey
+import com.example.droidsample.SpeechMediaSessionNavKey
 import com.example.droidsample.StorageProNavKey
 import com.example.droidsample.StorageSecurityNavKey
 import com.example.droidsample.SurfacesWidgetNavKey
@@ -764,6 +768,74 @@ object FeatureCatalog {
                 NativeApiItem("DeviceDnaReportManager", "9-domain hardware, OS, and capability snapshot collector", 24),
                 NativeApiItem("JSON & Markdown Exporter", "Structured diagnostic report serialization", 24),
                 NativeApiItem("Clipboard & ShareSheet", "One-tap copy and Intent.ACTION_SEND report export", 24)
+            )
+        ),
+
+        // 33: Unified Ranging Lab
+        ModuleDescriptor(
+            id = "ranging",
+            moduleNumber = 33,
+            name = "Unified Ranging Lab",
+            subtitle = "API 36 UWB, BLE CS, BLE RSSI & Wi-Fi RTT",
+            category = FeatureCategory.CONNECTIVITY,
+            description = "Android 16 unified RangingManager capabilities inspector and multi-technology ranging session telemetry.",
+            navKey = RangingLabNavKey,
+            icon = Icons.Default.Wifi,
+            keyApis = listOf(
+                NativeApiItem("RangingManager", "Unified API 36 UWB, BLE Channel Sounding, BLE RSSI, and Wi-Fi NAN RTT", 36),
+                NativeApiItem("RangingSession", "Initiator/responder session lifecycle and interval reconfiguration", 36),
+                NativeApiItem("RangingCapabilities", "Per-technology hardware and regulatory availability inspection", 36)
+            )
+        ),
+
+        // 34: AppSearch, AppFunctions & ContentCapture
+        ModuleDescriptor(
+            id = "appsearch",
+            moduleNumber = 34,
+            name = "AppSearch & AI Indexing",
+            subtitle = "AppSearch, AppFunctions & ContentCapture",
+            category = FeatureCategory.SYSTEM_OS,
+            description = "On-device structured search indexing, Android 16 AppFunctionManager controls, and ContentCaptureManager diagnostics.",
+            navKey = AppSearchAiNavKey,
+            icon = Icons.Default.AutoAwesome,
+            keyApis = listOf(
+                NativeApiItem("AppSearchManager", "Local AppSearchSession schema, indexing, prefix/ranking search", 31),
+                NativeApiItem("AppFunctionManager", "API 36 app function enablement and execution bridge", 36),
+                NativeApiItem("ContentCaptureManager", "Content capture status, conditions, and data removal", 29)
+            )
+        ),
+
+        // 35: Speech, TTS & MediaSession
+        ModuleDescriptor(
+            id = "speech",
+            moduleNumber = 35,
+            name = "Speech, TTS & MediaSession",
+            subtitle = "SpeechRecognizer, TextToSpeech & MediaController",
+            category = FeatureCategory.HARDWARE,
+            description = "On-device and cloud speech recognition, TextToSpeech synthesis controls, and active MediaSession inspection.",
+            navKey = SpeechMediaSessionNavKey,
+            icon = Icons.Default.Mic,
+            keyApis = listOf(
+                NativeApiItem("SpeechRecognizer", "Standard and on-device speech recognition with confidence scores", 24),
+                NativeApiItem("TextToSpeech", "Multi-engine voice synthesis with pitch and rate controls", 24),
+                NativeApiItem("MediaSessionManager", "Active MediaController playback state, metadata, and key session", 24)
+            )
+        ),
+
+        // 36: Enterprise DevicePolicy, Backup & IMS
+        ModuleDescriptor(
+            id = "enterprise",
+            moduleNumber = 36,
+            name = "Enterprise, Backup & IMS",
+            subtitle = "DevicePolicyManager, BackupManager & ImsManager",
+            category = FeatureCategory.TELEPHONY_COMMS,
+            description = "Enterprise device policy and encryption status, BackupManager triggers, and IMS VoLTE/VoWiFi/RCS diagnostics.",
+            navKey = EnterpriseBackupImsNavKey,
+            icon = Icons.Default.Security,
+            keyApis = listOf(
+                NativeApiItem("DevicePolicyManager", "Encryption status, active admins, and enterprise policy flags", 24),
+                NativeApiItem("BackupManager", "Backup dataChanged triggers and ancestral serial inspection", 24),
+                NativeApiItem("ImsManager", "ImsMmTelManager VoLTE/VoWiFi/VT and ImsRcsManager UCE state", 30)
             )
         )
     )

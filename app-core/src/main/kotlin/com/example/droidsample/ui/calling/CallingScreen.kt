@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -83,7 +84,8 @@ fun CallingScreen(
         "Dialer" to Icons.Default.Dialpad,
         "Call Log" to Icons.Default.History,
         "Screening" to Icons.Default.Security,
-        "VoIP & Audio" to Icons.Default.PhoneInTalk
+        "VoIP & Audio" to Icons.Default.PhoneInTalk,
+        "Pro Telecom" to Icons.Default.Tune
     )
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -144,6 +146,7 @@ fun CallingScreen(
                 1 -> CallLogView()
                 2 -> CallScreeningConfigView()
                 3 -> VoipCallSimulatorView()
+                4 -> CallingExtendedTab(onShowMessage = {})
             }
         }
     }

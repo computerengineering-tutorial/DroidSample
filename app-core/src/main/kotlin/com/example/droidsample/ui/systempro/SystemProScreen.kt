@@ -34,7 +34,8 @@ private enum class SystemProTab(val title: String) {
     PROCESS_EXITS("Process & ExitReasons"),
     POWER_THERMAL("Power & Thermal Lab"),
     RICH_NOTIFICATIONS("Rich Notifications"),
-    EXACT_ALARMS("Exact Alarms")
+    EXACT_ALARMS("Exact Alarms"),
+    SECURITY_PROFILING("Security & Profiling")
 }
 
 /**
@@ -116,6 +117,11 @@ fun SystemProScreen(
 
                 SystemProTab.EXACT_ALARMS -> ExactAlarmsTab(
                     scheduler = alarmScheduler,
+                    modifier = Modifier.weight(1f)
+                )
+
+                SystemProTab.SECURITY_PROFILING -> SystemProExtendedTab(
+                    onShowMessage = {},
                     modifier = Modifier.weight(1f)
                 )
             }

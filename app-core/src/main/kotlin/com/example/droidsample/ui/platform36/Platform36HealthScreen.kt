@@ -38,7 +38,8 @@ private enum class Platform36Tab(val title: String) {
     HEALTH_CONNECT("Health Connect"),
     PHOTO_PICKER("Photo Picker & Access"),
     PREDICTIVE_BACK("Predictive Back"),
-    LOCALE_AND_START_INFO("Locale, Grammar & StartInfo")
+    LOCALE_AND_START_INFO("Locale, Grammar & StartInfo"),
+    EXTENDED_PLATFORM("Locale & StartInfo Pro")
 }
 
 /**
@@ -121,6 +122,9 @@ fun Platform36HealthScreen(
                 )
                 Platform36Tab.LOCALE_AND_START_INFO -> LocaleAndStartInfoTab(
                     lab = deviceConfigLab,
+                    onShowMessage = showMessage
+                )
+                Platform36Tab.EXTENDED_PLATFORM -> Platform36ExtendedTab(
                     onShowMessage = showMessage
                 )
             }

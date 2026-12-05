@@ -55,7 +55,8 @@ enum class NetworkTab(val title: String, val icon: ImageVector) {
     WIFI_LAB("Wi-Fi Lab", Icons.Default.Tune),
     TRAFFIC("Traffic Stats", Icons.Default.Speed),
     INTERFACES("Interfaces", Icons.Default.Lan),
-    DIAGNOSTICS("Ping Lab", Icons.Default.Dns)
+    DIAGNOSTICS("Ping Lab", Icons.Default.Dns),
+    PRO_LAB("Pro Lab", Icons.Default.Tune)
 }
 
 /**
@@ -202,6 +203,9 @@ fun NetworkScreen(
                     }
                     NetworkTab.DIAGNOSTICS -> {
                         PingBenchmarkView()
+                    }
+                    NetworkTab.PRO_LAB -> {
+                        NetworkExtendedTab(onShowMessage = {})
                     }
                 }
             }

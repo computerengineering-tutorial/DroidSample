@@ -740,7 +740,7 @@ class AudioTrackExtendedLab(
         }
         if (enable) {
             val listener = codecFormatListener ?: AudioTrack.OnCodecFormatChangedListener { _, info: AudioMetadataReadMap? ->
-                appendLog("CodecFormatChanged -> keys=${info?.keySet()?.size ?: 0}")
+                appendLog("CodecFormatChanged -> keys=${info?.size() ?: 0}")
             }.also { codecFormatListener = it }
             track.addOnCodecFormatChangedListener(mainExecutor, listener)
         } else {

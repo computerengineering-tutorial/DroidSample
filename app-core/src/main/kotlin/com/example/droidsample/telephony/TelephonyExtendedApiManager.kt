@@ -238,9 +238,9 @@ class TelephonyExtendedApiManager(private val context: Context) {
     /**
      * Returns the maximum allowed call composer picture size in bytes (API 31+).
      */
-    fun getMaximumCallComposerPictureSize(): String = safeExec("getMaximumCallComposerPictureSize") { tm ->
+    fun getMaximumCallComposerPictureSize(): String = safeExec("getMaximumCallComposerPictureSize") { _ ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            "${tm.maximumCallComposerPictureSize} bytes"
+            "${TelephonyManager.getMaximumCallComposerPictureSize()} bytes"
         } else {
             "Requires API 31+"
         }
@@ -425,7 +425,7 @@ class TelephonyExtendedApiManager(private val context: Context) {
      */
     @SuppressLint("MissingPermission")
     fun isRadioInterfaceCapabilitySupported(
-        capability: String = TelephonyManager.CAPABILITY_SECONDARY_LINK_BANDWIDTH_VISIBLE
+        capability: String = TelephonyManager.CAPABILITY_SLICING_CONFIG_SUPPORTED
     ): String = safeExec("isRadioInterfaceCapabilitySupported") { tm ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             tm.isRadioInterfaceCapabilitySupported(capability).toString()

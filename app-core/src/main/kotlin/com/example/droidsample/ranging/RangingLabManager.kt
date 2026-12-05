@@ -1,0 +1,640 @@
+package com.example.droidsample.ranging
+
+import android.content.Context
+import android.os.Build
+import android.os.CancellationSignal
+import android.ranging.RangingCapabilities
+import android.ranging.RangingConfig
+import android.ranging.RangingData
+import android.ranging.RangingDevice
+import android.ranging.RangingManager
+import android.ranging.RangingPreference
+import android.ranging.RangingSession
+import android.ranging.SessionConfig
+import android.ranging.ble.cs.BleCsRangingCapabilities
+import android.ranging.ble.cs.BleCsRangingParams
+import android.ranging.ble.rssi.BleRssiRangingParams
+import android.ranging.oob.DeviceHandle
+import android.ranging.oob.OobInitiatorRangingConfig
+import android.ranging.oob.OobResponderRangingConfig
+import android.ranging.oob.TransportHandle
+import android.ranging.raw.RawInitiatorRangingConfig
+import android.ranging.raw.RawRangingDevice
+import android.ranging.raw.RawResponderRangingConfig
+import android.ranging.uwb.UwbAddress
+import android.ranging.uwb.UwbRangingCapabilities
+import android.ranging.uwb.UwbRangingParams
+import android.ranging.wifi.rtt.RttRangingCapabilities
+import android.ranging.wifi.rtt.RttRangingParams
+import androidx.annotation.RequiresApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.util.UUID
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+
+/**
+ * Supported ranging technologies exposed by Android 16 (`android.ranging.RangingManager`).
+ */
+enum class RangingTech(
+    val label: String,
+    val description: String
+) {
+    UWB("UWB", "Ultra-Wideband precise distance & AoA (azimuth/elevation)"),
+    BLE_CS("BLE CS", "Bluetooth LE Channel Sounding phase-based ranging"),
+    BLE_RSSI("BLE RSSI", "Bluetooth LE signal strength proximity estimation"),
+    WIFI_NAN_RTT("Wi-Fi NAN RTT", "Wi-Fi Neighbor Awareness Networking Round-Trip Time")
+}
+
+/**
+ * Device role in a ranging session (`RangingPreference.DEVICE_ROLE_*`).
+ */
+enum class RangingRole(val label: String) {
+    INITIATOR("Initiator"),
+    RESPONDER("Responder")
+}
+
+/**
+ * Ranging session configuration type (`RangingConfig.RANGING_SESSION_*`).
+ */
+enum class RangingSessionType(val label: String) {
+    RAW("Raw"),
+    OOB("OOB")
+}
+
+/**
+ * Availability state for a ranging technology from `RangingCapabilities`.
+ */
+enum class TechAvailability(val label: String) {
+    ENABLED("Enabled"),
+    NOT_SUPPORTED("Not Supported"),
+    DISABLED_USER("Disabled by User"),
+    DISABLED_REGULATORY("Disabled (Regulatory)"),
+    DISABLED_USER_RESTRICTIONS("Disabled (Restrictions)"),
+    UNKNOWN("Unknown")
+}
+
+/**
+ * Snapshot of UWB hardware capabilities (`UwbRangingCapabilities`).
+ */
+data class UwbCapabilityInfo(
+    val supportedChannels: List<Int>,
+    val isDistanceSupported: Boolean,
+    val isAzimuthSupported: Boolean,
+    val isElevationSupported: Boolean,
+    val isRangingIntervalReconfigureSupported: Boolean
+)
+
+/**
+ * Snapshot of BLE Channel Sounding capabilities (`BleCsRangingCapabilities`).
+ */
+data class CsCapabilityInfo(
+    val supportedSecurityLevels: Set<Int>
+)
+
+/**
+ * Snapshot of Wi-Fi NAN RTT capabilities (`RttRangingCapabilities`).
+ */
+data class RttCapabilityInfo(
+    val hasPeriodicRangingHardwareFeature: Boolean
+)
+
+/**
+ * Immutable snapshot of device ranging capabilities for UI rendering.
+ */
+data class RangingCapabilitiesSnapshot(
+    val isApi36Supported: Boolean = Build.VERSION.SDK_INT >= 36,
+    val availability: Map<RangingTech, TechAvailability> = emptyMap(),
+    val uwb: UwbCapabilityInfo? = null,
+    val cs: CsCapabilityInfo? = null,
+    val rtt: RttCapabilityInfo? = null,
+    val lastUpdatedMillis: Long = 0L,
+    val statusMessage: String = if (Build.VERSION.SDK_INT >= 36) {
+        "Tap Refresh to query RangingManager capabilities."
+    } else {
+        "Android 16 (API 36) required for android.ranging. Running on API ${Build.VERSION.SDK_INT}."
+    }
+)
+
+/**
+ * Single telemetry measurement derived from `android.ranging.RangingData`.
+ */
+data class RangingDataSample(
+    val technology: RangingTech,
+    val peerUuid: String,
+    val distanceMeters: Double?,
+    val azimuthDegrees: Double?,
+    val elevationDegrees: Double?,
+    val rssiDbm: Int?,
+    val timestampMillis: Long
+)
+
+/**
+ * UI state for the interactive Ranging Session Lab tab.
+ */
+data class RangingSessionUiState(
+    val isApi36Supported: Boolean = Build.VERSION.SDK_INT >= 36,
+    val sessionState: String = if (Build.VERSION.SDK_INT >= 36) "Idle" else "Unavailable (API < 36)",
+    val isSessionActive: Boolean = false,
+    val selectedTech: RangingTech = RangingTech.UWB,
+    val selectedRole: RangingRole = RangingRole.INITIATOR,
+    val selectedSessionType: RangingSessionType = RangingSessionType.RAW,
+    val rangingIntervalMs: Int = 200,
+    val latestSample: RangingDataSample? = null,
+    val sampleHistory: List<RangingDataSample> = emptyList(),
+    val eventLog: List<String> = emptyList()
+)
+
+/**
+ * Coordinates Android 16 (`android.ranging`) capability discovery and ranging session lifecycle
+ * with safe `Build.VERSION.SDK_INT >= 36` guards for `minSdk = 24`.
+ */
+class RangingLabManager(private val context: Context) {
+
+    private val _capabilitiesState = MutableStateFlow(RangingCapabilitiesSnapshot())
+    val capabilitiesState: StateFlow<RangingCapabilitiesSnapshot> = _capabilitiesState.asStateFlow()
+
+    private val _sessionState = MutableStateFlow(RangingSessionUiState())
+    val sessionState: StateFlow<RangingSessionUiState> = _sessionState.asStateFlow()
+
+    private val executor: Executor = Executors.newSingleThreadExecutor()
+
+    private var capabilitiesCallback: Any? = null
+    private var activeSession: Any? = null
+    private var cancellationSignal: CancellationSignal? = null
+    private var activePeerDevice: Any? = null
+
+    /**
+     * Queries `RangingManager` for current technology availability and hardware capabilities.
+     */
+    fun refreshCapabilities() {
+        if (Build.VERSION.SDK_INT < 36) {
+            _capabilitiesState.update {
+                it.copy(
+                    isApi36Supported = false,
+                    availability = RangingTech.entries.associateWith { TechAvailability.NOT_SUPPORTED },
+                    statusMessage = "android.ranging requires Android 16 (API 36). Current API: ${Build.VERSION.SDK_INT}."
+                )
+            }
+            return
+        }
+        registerCapabilitiesApi36()
+    }
+
+    /**
+     * Unregisters any active `RangingCapabilitiesCallback`.
+     */
+    fun unregisterCapabilities() {
+        if (Build.VERSION.SDK_INT >= 36) {
+            unregisterCapabilitiesApi36()
+        }
+    }
+
+    fun selectTechnology(tech: RangingTech) {
+        _sessionState.update { it.copy(selectedTech = tech) }
+    }
+
+    fun selectRole(role: RangingRole) {
+        _sessionState.update { it.copy(selectedRole = role) }
+    }
+
+    fun selectSessionType(sessionType: RangingSessionType) {
+        _sessionState.update { it.copy(selectedSessionType = sessionType) }
+    }
+
+    /**
+     * Creates and starts a `RangingSession` using the selected technology, role, and session type.
+     */
+    fun startSession() {
+        if (Build.VERSION.SDK_INT < 36) {
+            appendLog("Skipped start: android.ranging requires API 36 (device is API ${Build.VERSION.SDK_INT}).")
+            return
+        }
+        startSessionApi36()
+    }
+
+    /**
+     * Stops and closes any active `RangingSession`.
+     */
+    fun stopSession() {
+        if (Build.VERSION.SDK_INT < 36) {
+            _sessionState.update { it.copy(isSessionActive = false, sessionState = "Unavailable (API < 36)") }
+            return
+        }
+        stopSessionApi36()
+    }
+
+    /**
+     * Reconfigures the active session's ranging interval in milliseconds.
+     */
+    fun reconfigureInterval(intervalMs: Int) {
+        _sessionState.update { it.copy(rangingIntervalMs = intervalMs) }
+        if (Build.VERSION.SDK_INT >= 36) {
+            reconfigureIntervalApi36(intervalMs)
+        } else {
+            appendLog("Interval preference updated to ${intervalMs}ms (API < 36 fallback).")
+        }
+    }
+
+    /**
+     * Adds a peer device configuration to an already-open session (`addDeviceToRangingSession`).
+     */
+    fun addPeerDevice() {
+        if (Build.VERSION.SDK_INT < 36) {
+            appendLog("addDeviceToRangingSession requires API 36.")
+            return
+        }
+        addPeerDeviceApi36()
+    }
+
+    /**
+     * Removes the tracked peer device from an open session (`removeDeviceFromRangingSession`).
+     */
+    fun removePeerDevice() {
+        if (Build.VERSION.SDK_INT < 36) {
+            appendLog("removeDeviceFromRangingSession requires API 36.")
+            return
+        }
+        removePeerDeviceApi36()
+    }
+
+    /**
+     * Releases callbacks and closes any open ranging session.
+     */
+    fun dispose() {
+        unregisterCapabilities()
+        stopSession()
+    }
+
+    @RequiresApi(36)
+    private fun getRangingManager(): RangingManager? =
+        context.getSystemService(RangingManager::class.java)
+
+    @RequiresApi(36)
+    private fun registerCapabilitiesApi36() {
+        val manager = getRangingManager()
+        if (manager == null) {
+            _capabilitiesState.update {
+                it.copy(statusMessage = "RangingManager system service is unavailable on this device.")
+            }
+            return
+        }
+
+        unregisterCapabilitiesApi36()
+
+        val callback = RangingManager.RangingCapabilitiesCallback { capabilities ->
+            val mappedAvailability = mapAvailability(capabilities.technologyAvailability)
+            val uwbInfo = capabilities.uwbCapabilities?.toInfo()
+            val csInfo = capabilities.csCapabilities?.toInfo()
+            val rttInfo = capabilities.rttRangingCapabilities?.toInfo()
+
+            _capabilitiesState.update {
+                it.copy(
+                    isApi36Supported = true,
+                    availability = mappedAvailability,
+                    uwb = uwbInfo,
+                    cs = csInfo,
+                    rtt = rttInfo,
+                    lastUpdatedMillis = System.currentTimeMillis(),
+                    statusMessage = "Capabilities updated from RangingManager."
+                )
+            }
+        }
+
+        try {
+            manager.registerCapabilitiesCallback(executor, callback)
+            capabilitiesCallback = callback
+        } catch (se: SecurityException) {
+            _capabilitiesState.update {
+                it.copy(statusMessage = "Missing android.permission.RANGING: ${se.message}")
+            }
+        } catch (t: Throwable) {
+            _capabilitiesState.update {
+                it.copy(statusMessage = "Failed to register capabilities callback: ${t.message}")
+            }
+        }
+    }
+
+    @RequiresApi(36)
+    private fun unregisterCapabilitiesApi36() {
+        val existing = capabilitiesCallback as? RangingManager.RangingCapabilitiesCallback ?: return
+        try {
+            getRangingManager()?.unregisterCapabilitiesCallback(existing)
+        } catch (_: Throwable) {
+            // Ignore cleanup errors on teardown.
+        } finally {
+            capabilitiesCallback = null
+        }
+    }
+
+    @RequiresApi(36)
+    private fun startSessionApi36() {
+        val manager = getRangingManager()
+        if (manager == null) {
+            appendLog("RangingManager service not found.")
+            return
+        }
+
+        stopSessionApi36()
+
+        val current = _sessionState.value
+        val callback = object : RangingSession.Callback {
+            override fun onOpened() {
+                _sessionState.update { it.copy(isSessionActive = true, sessionState = "Opened") }
+                appendLog("Session opened (${current.selectedTech.label}, ${current.selectedRole.label}, ${current.selectedSessionType.label}).")
+            }
+
+            override fun onOpenFailed(reason: Int) {
+                _sessionState.update { it.copy(isSessionActive = false, sessionState = "Open Failed ($reason)") }
+                appendLog("Session open failed with reason code $reason.")
+            }
+
+            override fun onStarted(peer: RangingDevice, technology: Int) {
+                activePeerDevice = peer
+                val techLabel = technologyFromInt(technology).label
+                _sessionState.update { it.copy(isSessionActive = true, sessionState = "Ranging ($techLabel)") }
+                appendLog("Ranging started with peer ${peer.uuid} via $techLabel.")
+            }
+
+            override fun onResults(peer: RangingDevice, data: RangingData) {
+                val sample = data.toSample(peer)
+                _sessionState.update { state ->
+                    state.copy(
+                        latestSample = sample,
+                        sampleHistory = (listOf(sample) + state.sampleHistory).take(20)
+                    )
+                }
+            }
+
+            override fun onStopped(peer: RangingDevice, technology: Int) {
+                val techLabel = technologyFromInt(technology).label
+                appendLog("Ranging stopped with peer ${peer.uuid} ($techLabel).")
+            }
+
+            override fun onClosed(reason: Int) {
+                _sessionState.update { it.copy(isSessionActive = false, sessionState = "Closed ($reason)") }
+                appendLog("Session closed (reason=$reason).")
+            }
+        }
+
+        try {
+            val session = manager.createRangingSession(executor, callback)
+                ?: throw IllegalStateException("createRangingSession returned null")
+            val preference = buildRangingPreference(
+                tech = current.selectedTech,
+                role = current.selectedRole,
+                sessionType = current.selectedSessionType
+            )
+            activeSession = session
+            _sessionState.update { it.copy(sessionState = "Starting…") }
+            cancellationSignal = session.start(preference)
+            appendLog(
+                "Requested start: role=${preference.deviceRole}, sessionType=${preference.rangingParams?.rangingSessionType}"
+            )
+        } catch (se: SecurityException) {
+            _sessionState.update { it.copy(isSessionActive = false, sessionState = "Permission Denied") }
+            appendLog("SecurityException (grant android.permission.RANGING): ${se.message}")
+        } catch (t: Throwable) {
+            _sessionState.update { it.copy(isSessionActive = false, sessionState = "Error") }
+            appendLog("Failed to start RangingSession: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    @RequiresApi(36)
+    private fun stopSessionApi36() {
+        val session = activeSession as? RangingSession
+        try {
+            cancellationSignal?.cancel()
+            session?.stop()
+            session?.close()
+        } catch (t: Throwable) {
+            appendLog("Error stopping session: ${t.message}")
+        } finally {
+            cancellationSignal = null
+            activeSession = null
+            activePeerDevice = null
+            _sessionState.update { it.copy(isSessionActive = false, sessionState = "Idle") }
+        }
+    }
+
+    @RequiresApi(36)
+    private fun reconfigureIntervalApi36(intervalMs: Int) {
+        val session = activeSession as? RangingSession
+        if (session == null) {
+            appendLog("Interval set to ${intervalMs}ms (will apply when session starts).")
+            return
+        }
+        try {
+            session.reconfigureRangingInterval(intervalMs)
+            appendLog("Reconfigured ranging interval to ${intervalMs}ms.")
+        } catch (t: Throwable) {
+            appendLog("reconfigureRangingInterval failed: ${t.message}")
+        }
+    }
+
+    @RequiresApi(36)
+    private fun addPeerDeviceApi36() {
+        val session = activeSession as? RangingSession
+        if (session == null) {
+            appendLog("Start a session before adding a peer device.")
+            return
+        }
+        val state = _sessionState.value
+        try {
+            val config = buildRangingConfig(state.selectedTech, state.selectedRole, state.selectedSessionType)
+            session.addDeviceToRangingSession(config)
+            appendLog("Added peer device config (${state.selectedTech.label}).")
+        } catch (t: Throwable) {
+            appendLog("addDeviceToRangingSession failed: ${t.message}")
+        }
+    }
+
+    @RequiresApi(36)
+    private fun removePeerDeviceApi36() {
+        val session = activeSession as? RangingSession
+        val peer = activePeerDevice as? RangingDevice
+        if (session == null || peer == null) {
+            appendLog("No active peer device to remove.")
+            return
+        }
+        try {
+            session.removeDeviceFromRangingSession(peer)
+            appendLog("Removed peer device ${peer.uuid}.")
+        } catch (t: Throwable) {
+            appendLog("removeDeviceFromRangingSession failed: ${t.message}")
+        }
+    }
+
+    @RequiresApi(36)
+    private fun buildRangingPreference(
+        tech: RangingTech,
+        role: RangingRole,
+        sessionType: RangingSessionType
+    ): RangingPreference {
+        val deviceRole = when (role) {
+            RangingRole.INITIATOR -> RangingPreference.DEVICE_ROLE_INITIATOR
+            RangingRole.RESPONDER -> RangingPreference.DEVICE_ROLE_RESPONDER
+        }
+        val config = buildRangingConfig(tech, role, sessionType)
+        val sessionConfig = SessionConfig.Builder().build()
+        return RangingPreference.Builder(deviceRole, config)
+            .setSessionConfig(sessionConfig)
+            .build()
+    }
+
+    @RequiresApi(36)
+    private fun buildRangingConfig(
+        tech: RangingTech,
+        role: RangingRole,
+        sessionType: RangingSessionType
+    ): RangingConfig {
+        val peerDevice = RangingDevice.Builder()
+            .setUuid(UUID.randomUUID())
+            .build()
+        activePeerDevice = peerDevice
+
+        return when (sessionType) {
+            RangingSessionType.OOB -> {
+                val transport = DemoLoopbackTransportHandle()
+                val deviceHandle = DeviceHandle.Builder(peerDevice, transport).build()
+                when (role) {
+                    RangingRole.INITIATOR -> OobInitiatorRangingConfig.Builder()
+                        .addDeviceHandle(deviceHandle)
+                        .build()
+                    RangingRole.RESPONDER -> OobResponderRangingConfig.Builder(deviceHandle).build()
+                }
+            }
+            RangingSessionType.RAW -> {
+                val rawDevice = buildRawRangingDevice(peerDevice, tech)
+                when (role) {
+                    RangingRole.INITIATOR -> RawInitiatorRangingConfig.Builder()
+                        .addRawRangingDevice(rawDevice)
+                        .build()
+                    RangingRole.RESPONDER -> RawResponderRangingConfig.Builder()
+                        .setRawRangingDevice(rawDevice)
+                        .build()
+                }
+            }
+        }
+    }
+
+    @RequiresApi(36)
+    private fun buildRawRangingDevice(peerDevice: RangingDevice, tech: RangingTech): RawRangingDevice {
+        val builder = RawRangingDevice.Builder().setRangingDevice(peerDevice)
+        when (tech) {
+            RangingTech.UWB -> {
+                val localAddr = UwbAddress.fromBytes(byteArrayOf(0x01, 0x02))
+                val peerAddr = UwbAddress.fromBytes(byteArrayOf(0x03, 0x04))
+                val uwbParams = UwbRangingParams.Builder(
+                    1001,
+                    UwbRangingParams.CONFIG_UNICAST_DS_TWR,
+                    localAddr,
+                    peerAddr
+                ).build()
+                builder.setUwbRangingParams(uwbParams)
+            }
+            RangingTech.BLE_CS -> {
+                val csParams = BleCsRangingParams.Builder("AA:BB:CC:00:11:22").build()
+                builder.setCsRangingParams(csParams)
+            }
+            RangingTech.BLE_RSSI -> {
+                val rssiParams = BleRssiRangingParams.Builder("AA:BB:CC:00:11:22").build()
+                builder.setBleRssiRangingParams(rssiParams)
+            }
+            RangingTech.WIFI_NAN_RTT -> {
+                val rttParams = RttRangingParams.Builder("droidsample_rtt").build()
+                builder.setRttRangingParams(rttParams)
+            }
+        }
+        return builder.build()
+    }
+
+    @RequiresApi(36)
+    private fun mapAvailability(raw: Map<Int, Int>): Map<RangingTech, TechAvailability> {
+        return RangingTech.entries.associateWith { tech ->
+            when (raw[techToInt(tech)]) {
+                RangingCapabilities.ENABLED -> TechAvailability.ENABLED
+                RangingCapabilities.NOT_SUPPORTED -> TechAvailability.NOT_SUPPORTED
+                RangingCapabilities.DISABLED_USER -> TechAvailability.DISABLED_USER
+                RangingCapabilities.DISABLED_REGULATORY -> TechAvailability.DISABLED_REGULATORY
+                RangingCapabilities.DISABLED_USER_RESTRICTIONS -> TechAvailability.DISABLED_USER_RESTRICTIONS
+                else -> TechAvailability.UNKNOWN
+            }
+        }
+    }
+
+    @RequiresApi(36)
+    private fun techToInt(tech: RangingTech): Int = when (tech) {
+        RangingTech.UWB -> RangingManager.UWB
+        RangingTech.BLE_CS -> RangingManager.BLE_CS
+        RangingTech.BLE_RSSI -> RangingManager.BLE_RSSI
+        RangingTech.WIFI_NAN_RTT -> RangingManager.WIFI_NAN_RTT
+    }
+
+    @RequiresApi(36)
+    private fun technologyFromInt(value: Int): RangingTech = when (value) {
+        RangingManager.UWB -> RangingTech.UWB
+        RangingManager.BLE_CS -> RangingTech.BLE_CS
+        RangingManager.BLE_RSSI -> RangingTech.BLE_RSSI
+        RangingManager.WIFI_NAN_RTT -> RangingTech.WIFI_NAN_RTT
+        else -> RangingTech.UWB
+    }
+
+    @RequiresApi(36)
+    private fun UwbRangingCapabilities.toInfo() = UwbCapabilityInfo(
+        supportedChannels = supportedChannels.toList(),
+        isDistanceSupported = isDistanceMeasurementSupported,
+        isAzimuthSupported = isAzimuthalAngleSupported,
+        isElevationSupported = isElevationAngleSupported,
+        isRangingIntervalReconfigureSupported = isRangingIntervalReconfigurationSupported
+    )
+
+    @RequiresApi(36)
+    private fun BleCsRangingCapabilities.toInfo() = CsCapabilityInfo(
+        supportedSecurityLevels = supportedSecurityLevels.toSet()
+    )
+
+    @RequiresApi(36)
+    private fun RttRangingCapabilities.toInfo() = RttCapabilityInfo(
+        hasPeriodicRangingHardwareFeature = hasPeriodicRangingHardwareFeature()
+    )
+
+    @RequiresApi(36)
+    private fun RangingData.toSample(peer: RangingDevice) = RangingDataSample(
+        technology = technologyFromInt(rangingTechnology),
+        peerUuid = peer.uuid.toString().take(8),
+        distanceMeters = distance?.measurement,
+        azimuthDegrees = azimuth?.measurement,
+        elevationDegrees = elevation?.measurement,
+        rssiDbm = if (hasRssi()) rssi else null,
+        timestampMillis = timestampMillis
+    )
+
+    private fun appendLog(message: String) {
+        _sessionState.update { state ->
+            state.copy(eventLog = (listOf(message) + state.eventLog).take(30))
+        }
+    }
+
+    @RequiresApi(36)
+    private class DemoLoopbackTransportHandle : TransportHandle {
+        private var receiveCallback: TransportHandle.ReceiveCallback? = null
+
+        override fun sendData(data: ByteArray) {
+            // No-op loopback transport for OOB config construction in the lab.
+        }
+
+        override fun registerReceiveCallback(
+            executor: Executor,
+            callback: TransportHandle.ReceiveCallback
+        ) {
+            receiveCallback = callback
+        }
+
+        override fun close() {
+            receiveCallback = null
+        }
+    }
+}

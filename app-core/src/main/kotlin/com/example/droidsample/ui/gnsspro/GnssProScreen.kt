@@ -60,7 +60,8 @@ import com.example.droidsample.gnsspro.NmeaStreamParser
 private enum class GnssProTab(val title: String) {
     CAPABILITIES("Capabilities & Antenna"),
     NMEA("NMEA Live Stream"),
-    MEASUREMENTS("Raw Measurements & Fixes")
+    MEASUREMENTS("Raw Measurements & Fixes"),
+    EXTENDED_MATRIX("Capabilities Matrix")
 }
 
 /**
@@ -168,6 +169,10 @@ fun GnssProScreen(
                     hasFineLocationPermission = hasFineLocation,
                     hasAnyLocationPermission = hasFineLocation || hasCoarseLocation,
                     onRequestPermission = requestLocationPermissions,
+                    modifier = Modifier.fillMaxSize()
+                )
+                GnssProTab.EXTENDED_MATRIX -> GnssProExtendedTab(
+                    onShowMessage = {},
                     modifier = Modifier.fillMaxSize()
                 )
             }
