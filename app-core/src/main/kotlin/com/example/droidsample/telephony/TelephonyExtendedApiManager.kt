@@ -31,6 +31,10 @@ import android.telephony.CellSignalStrengthCdma
 import android.telephony.CellSignalStrengthNr
 import android.telephony.CellSignalStrengthTdscdma
 import android.telephony.ClosedSubscriberGroupInfo
+import android.telephony.DataFailCause
+import android.telephony.NetworkRegistrationInfo
+import android.telephony.NetworkScan
+import android.telephony.NetworkScanRequest
 import android.telephony.RadioAccessSpecifier
 import android.telephony.ServiceState
 import android.telephony.SignalStrength
@@ -42,6 +46,7 @@ import android.telephony.SubscriptionPlan
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
+import android.telephony.TelephonyScanManager
 import android.telephony.VisualVoicemailSmsFilterSettings
 import android.telephony.data.ApnSetting
 import android.telephony.data.NetworkSliceInfo
@@ -49,6 +54,13 @@ import android.telephony.data.NetworkSlicingConfig
 import android.telephony.data.RouteSelectionDescriptor
 import android.telephony.data.TrafficDescriptor
 import android.telephony.data.UrspRule
+import android.telephony.ims.ImsManager
+import android.telephony.ims.ImsRegistrationAttributes
+import android.telephony.ims.ImsStateCallback
+import android.telephony.ims.ProvisioningManager
+import android.telephony.ims.RcsUceAdapter
+import android.telephony.ims.RegistrationManager
+import android.telephony.ims.feature.MmTelFeature
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import java.io.ByteArrayInputStream
@@ -1546,6 +1558,186 @@ class TelephonyExtendedApiManager(private val context: Context) {
     fun inspectSubscriptionManagerExtended(subId: Int): String {
         val groupUuid = ParcelUuid(java.util.UUID.randomUUID())
         return SubscriptionInfoManager(context).inspectExtendedSubscriptionManager(subId, groupUuid)
+    }
+
+    /**
+     * Inspects IMS [ProvisioningManager], [RcsUceAdapter], [ImsStateCallback], and
+     * [ImsRegistrationAttributes] for [subId] on API 30–33+.
+     */
+    @SuppressLint("MissingPermission")
+    fun inspectImsProvisioningAndUce(subId: Int): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return "IMS Manager APIs require API 30+"
+        }
+        val imsManager = context.getSystemService(Context.TELEPHONY_IMS_SERVICE) as? ImsManager
+            ?: return "ImsManager unavailable"
+        val sb = StringBuilder()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                val rcsMgr = imsManager.getImsRcsManager(subId)
+                val uceAdapter: RcsUceAdapter = rcsMgr.uceAdapter
+                sb.append("RcsUceEnabled=${uceAdapter.isUceSettingEnabled}\n")
+            } catch (t: Throwable) {
+                sb.append("RcsUceAdapter: ${t.javaClass.simpleName}\n")
+            }
+
+            try {
+                val mmTel = imsManager.getImsMmTelManager(subId)
+                val regCallback = object : RegistrationManager.RegistrationCallback() {
+                    override fun onRegistered(attributes: ImsRegistrationAttributes) {
+                        val tags = attributes.featureTags.joinToString()
+                        val sipCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            attributes.sipDetails?.responseCode
+                        } else {
+                            null
+                        }
+                        sb.append(
+                            "ImsReg(transport=${attributes.transportType}, " +
+                                "flags=${attributes.attributeFlags}, tags=$tags, sip=$sipCode)\n"
+                        )
+                    }
+                }
+                mmTel.registerImsRegistrationCallback(context.mainExecutor, regCallback)
+                mmTel.unregisterImsRegistrationCallback(regCallback)
+                sb.append("ImsRegistrationAttributes callback probed\n")
+            } catch (t: Throwable) {
+                sb.append("ImsRegistrationCallback: ${t.javaClass.simpleName}\n")
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                val prov: ProvisioningManager = imsManager.getProvisioningManager(subId)
+                val capVoice = MmTelFeature.MmTelCapabilities.CAPABILITY_TYPE_VOICE
+                val regTech = ImsRegistrationAttributes.ATTR_EPDG_OVER_CELL_INTERNET
+                val provStatus = prov.getProvisioningStatusForCapability(capVoice, regTech)
+                val provReq = prov.isProvisioningRequiredForCapability(capVoice, regTech)
+                val rcsReq = prov.isRcsProvisioningRequiredForCapability(1, 0)
+                val rcsStatus = prov.getRcsProvisioningStatusForCapability(1, 0)
+                val provCb = object : ProvisioningManager.FeatureProvisioningCallback() {
+                    override fun onFeatureProvisioningChanged(capability: Int, tech: Int, isProvisioned: Boolean) {}
+                    override fun onRcsFeatureProvisioningChanged(capability: Int, tech: Int, isProvisioned: Boolean) {}
+                }
+                prov.registerFeatureProvisioningChangedCallback(context.mainExecutor, provCb)
+                prov.unregisterFeatureProvisioningChangedCallback(provCb)
+                sb.append("Provisioning(voice=$provStatus/req=$provReq, rcs=$rcsStatus/req=$rcsReq)\n")
+            } catch (t: Throwable) {
+                sb.append("ProvisioningManager: ${t.javaClass.simpleName}\n")
+            }
+
+            try {
+                val mmTel = imsManager.getImsMmTelManager(subId)
+                val stateCb = object : ImsStateCallback() {
+                    override fun onAvailable() {}
+                    override fun onUnavailable(reason: Int) {}
+                    override fun onError() {}
+                }
+                mmTel.registerImsStateCallback(context.mainExecutor, stateCb)
+                mmTel.unregisterImsStateCallback(stateCb)
+                sb.append("ImsStateCallback: registered & unregistered")
+            } catch (t: Throwable) {
+                sb.append("ImsStateCallback: ${t.javaClass.simpleName}")
+            }
+        }
+        return sb.toString().trim()
+    }
+
+    /**
+     * Probes [NetworkScanRequest], [NetworkScan], [ServiceState.getNetworkRegistrationInfoList]
+     * ([NetworkRegistrationInfo]), and [DataFailCause] decoding.
+     */
+    @SuppressLint("MissingPermission")
+    fun inspectNetworkScanAndRegistrationInfo(): String = safeExec("NetworkScan & RegInfo") { tm ->
+        val sb = StringBuilder()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val specifiers = arrayOf(
+                RadioAccessSpecifier(AccessNetworkConstants.AccessNetworkType.EUTRAN, intArrayOf(), intArrayOf())
+            )
+            val request = NetworkScanRequest(
+                NetworkScanRequest.SCAN_TYPE_ONE_SHOT,
+                specifiers,
+                5,
+                60,
+                false,
+                1,
+                arrayListOf()
+            )
+            val scanCb = object : TelephonyScanManager.NetworkScanCallback() {
+                override fun onResults(results: MutableList<CellInfo>?) {}
+                override fun onComplete() {}
+                override fun onError(error: Int) {}
+            }
+            try {
+                val scan: NetworkScan? = tm.requestNetworkScan(request, context.mainExecutor, scanCb)
+                scan?.stopScan()
+                sb.append("NetworkScan(type=${request.scanType}, maxTime=${request.maxSearchTime}s): stopped cleanly\n")
+            } catch (t: Throwable) {
+                sb.append("NetworkScan(${request.scanType}): ${t.javaClass.simpleName}\n")
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val regInfos: List<NetworkRegistrationInfo> = tm.serviceState?.networkRegistrationInfoList.orEmpty()
+            sb.append("NetworkRegistrationInfo count=${regInfos.size}\n")
+            regInfos.take(3).forEach { info ->
+                val ntn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    info.isNonTerrestrialNetwork
+                } else {
+                    false
+                }
+                sb.append(
+                    "  domain=${info.domain}, transport=${info.transportType}, " +
+                        "rat=${info.accessNetworkTechnology}, plmn=${info.registeredPlmn}, " +
+                        "reg=${info.isNetworkRegistered}, roam=${info.isNetworkRoaming}, " +
+                        "ntn=$ntn, reject=${info.rejectCause}, svcs=${info.availableServices}\n"
+                )
+            }
+            sb.append("Sample DataFailCause: ${decodeDataFailCause(DataFailCause.OPERATOR_BARRED)}")
+        } else {
+            sb.append("NetworkRegistrationInfo & DataFailCause require API 30+")
+        }
+        sb.toString().trim()
+    }
+
+    /**
+     * Decodes a [DataFailCause] code into a human-readable label on API 30+.
+     */
+    fun decodeDataFailCause(cause: Int): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return "DataFailCause($cause)"
+        return when (cause) {
+            DataFailCause.NONE -> "NONE (0)"
+            DataFailCause.OPERATOR_BARRED -> "OPERATOR_BARRED"
+            DataFailCause.INSUFFICIENT_RESOURCES -> "INSUFFICIENT_RESOURCES"
+            DataFailCause.MISSING_UNKNOWN_APN -> "MISSING_UNKNOWN_APN"
+            DataFailCause.USER_AUTHENTICATION -> "USER_AUTHENTICATION"
+            DataFailCause.SERVICE_OPTION_NOT_SUPPORTED -> "SERVICE_OPTION_NOT_SUPPORTED"
+            DataFailCause.NETWORK_FAILURE -> "NETWORK_FAILURE"
+            DataFailCause.SIGNAL_LOST -> "SIGNAL_LOST"
+            DataFailCause.DATA_REGISTRATION_FAIL -> "DATA_REGISTRATION_FAIL"
+            else -> "DataFailCause($cause)"
+        }
+    }
+
+    /**
+     * Exercises [SubscriptionManager] mutation APIs ([SubscriptionManager.switchToSubscription],
+     * [SubscriptionManager.setSubscriptionPlans], [SubscriptionManager.setSubscriptionOverrideUnmetered],
+     * [SubscriptionManager.setCarrierPhoneNumber]) via [SubscriptionInfoManager].
+     */
+    fun manageSubscriptionExtensions(subId: Int, callbackIntent: PendingIntent): String {
+        val plans = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val start = ZonedDateTime.now().minusDays(1)
+            listOf(
+                SubscriptionPlan.Builder
+                    .createRecurring(start, Period.ofMonths(1))
+                    .setTitle("DroidSample Plan")
+                    .build()
+            )
+        } else {
+            emptyList()
+        }
+        return SubscriptionInfoManager(context).manageSubscriptionOverridesAndNumber(subId, plans, callbackIntent)
     }
 
     private fun hasLocationPermission(): Boolean =

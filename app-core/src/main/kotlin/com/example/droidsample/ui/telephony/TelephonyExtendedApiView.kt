@@ -1,5 +1,7 @@
 package com.example.droidsample.ui.telephony
 
+import android.app.PendingIntent
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -24,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,6 +46,7 @@ fun TelephonyExtendedApiView(
     modifier: Modifier = Modifier
 ) {
     var snapshot by remember { mutableStateOf(manager.inspectAll()) }
+    val context = LocalContext.current
     var lastActionResult by remember { mutableStateOf("Tap any action below to invoke TelephonyManager API.") }
     var emergencyQuery by remember { mutableStateOf("911") }
     var dialerCode by remember { mutableStateOf("4636") }
@@ -468,6 +472,24 @@ fun TelephonyExtendedApiView(
                         }
                         ActionChipButton("SubManager Extended") {
                             lastActionResult = manager.inspectSubscriptionManagerExtended(defaultSubId)
+                        }
+                        ActionChipButton("IMS Provisioning & UCE") {
+                            lastActionResult = manager.inspectImsProvisioningAndUce(defaultSubId)
+                        }
+                        ActionChipButton("NetworkScan & RegInfo") {
+                            lastActionResult = manager.inspectNetworkScanAndRegistrationInfo()
+                        }
+                        ActionChipButton("Decode DataFailCause") {
+                            lastActionResult = manager.decodeDataFailCause(0)
+                        }
+                        ActionChipButton("Sub Overrides & Number") {
+                            val pi = PendingIntent.getBroadcast(
+                                context,
+                                0,
+                                Intent("com.example.droidsample.SUB_EXT_CALLBACK"),
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                            )
+                            lastActionResult = manager.manageSubscriptionExtensions(defaultSubId, pi)
                         }
                     }
                 }

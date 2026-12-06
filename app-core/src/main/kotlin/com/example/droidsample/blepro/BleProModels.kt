@@ -172,6 +172,7 @@ data class BleGattServiceNode(
     val uuid: String,
     val type: BleGattServiceType = BleGattServiceType.PRIMARY,
     val characteristics: List<BleGattCharacteristicNode> = emptyList(),
+    val includedServiceUuids: List<String> = emptyList(),
 )
 
 /**

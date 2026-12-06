@@ -248,6 +248,36 @@ object InCallManager {
         svc.requestCallEndpointChange(endpoint, svc.mainExecutor) { }
     }
 
+    /**
+     * Dispatches RTT actions ([Call.sendRttRequest], [Call.respondToRttRequest], [Call.stopRtt])
+     * and inspects [Call.isRttActive] / [Call.getRttCall] on API 28+.
+     */
+    fun manageRtt(action: String, requestId: Int = 0, accept: Boolean = true): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return "RTT requires API 28+"
+        }
+        val call = activeCall ?: return "No active Telecom Call for RTT ($action)"
+        when (action) {
+            "SEND_REQUEST" -> call.sendRttRequest()
+            "RESPOND" -> call.respondToRttRequest(requestId, accept)
+            "STOP" -> call.stopRtt()
+        }
+        return "RTT action=$action • isRttActive=${call.isRttActive} • rttCall=${call.rttCall != null}"
+    }
+
+    /**
+     * Inspects the active [Call.getVideoCall] ([InCallService.VideoCall]) if available.
+     */
+    fun inspectVideoCall(): String {
+        val call = activeCall ?: return "No active Telecom Call for VideoCall"
+        val videoCall = call.videoCall
+        return if (videoCall != null) {
+            "VideoCall active: ${videoCall::class.java.simpleName}"
+        } else {
+            "VideoCall: null (audio-only or unsupported)"
+        }
+    }
+
     fun answerCall() {
         activeCall?.answer(VideoProfile.STATE_AUDIO_ONLY)
             ?: run {

@@ -481,15 +481,18 @@ class UsbHostManager(private val context: Context) {
                 if (!request.initialize(connection, targetEndpoint)) {
                     return Result.failure(IllegalStateException("UsbRequest.initialize failed"))
                 }
+                request.clientData = "ep=0x%02X".format(endpointAddress)
                 val buffer = ByteBuffer.wrap(data)
                 if (!request.queue(buffer)) {
                     return Result.failure(IllegalStateException("UsbRequest.queue failed"))
                 }
                 val completed = connection.requestWait()
                 if (completed != null) {
-                    log("UsbRequest completed on endpoint 0x%02X (${data.size} B)".format(endpointAddress))
+                    val tag = completed.clientData
+                    log("UsbRequest completed (clientData=$tag) on endpoint 0x%02X (${data.size} B)".format(endpointAddress))
                     Result.success(data.size)
                 } else {
+                    request.cancel()
                     Result.failure(IllegalStateException("UsbDeviceConnection.requestWait returned null"))
                 }
             } finally {

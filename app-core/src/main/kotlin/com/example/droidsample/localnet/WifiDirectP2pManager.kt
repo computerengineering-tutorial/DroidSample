@@ -201,7 +201,9 @@ class WifiDirectP2pManager(
         deviceAddress: String,
         operatingBand: WifiP2pOperatingBand = WifiP2pOperatingBand.AUTO,
         ipProvisioningMode: WifiP2pIpProvisioningMode = WifiP2pIpProvisioningMode.IPV4_DHCP,
-        bootstrappingPassphrase: String? = null
+        bootstrappingPassphrase: String? = null,
+        enablePersistentMode: Boolean = false,
+        operatingFrequencyMhz: Int = 0
     ): Result<Unit> {
         val manager = wifiP2pManager ?: return unavailableResult()
         val ch = channel ?: return unavailableResult()
@@ -225,6 +227,12 @@ class WifiDirectP2pManager(
                 .setDeviceAddress(roundTripMac)
                 .setGroupOperatingBand(operatingBand.toPlatformBand())
                 .apply {
+                    if (operatingFrequencyMhz > 0) {
+                        setGroupOperatingFrequency(operatingFrequencyMhz)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        enablePersistentMode(enablePersistentMode)
+                    }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         setGroupClientIpProvisioningMode(ipProvisioningMode.toPlatformMode())
                     }
@@ -495,6 +503,7 @@ class WifiDirectP2pManager(
             builder.setFrequencyMhz(frequencyMhz)
         }
         val config = builder.build()
+        appendServiceEvent("DiscoveryConfig: scanType=${config.getScanType()}, freq=${config.getFrequencyMhz()}MHz")
         _connectionState.value = WifiP2pConnectionState.Discovering
         return awaitP2pAction("startPeerDiscovery") { listener ->
             manager.startPeerDiscovery(ch, config, listener)
@@ -635,7 +644,7 @@ class WifiDirectP2pManager(
                 object : OutcomeReceiver<WifiP2pDirInfo, Exception> {
                     override fun onResult(result: WifiP2pDirInfo) {
                         cachedDirInfo = result
-                        val summary = "DIR mac=${result.macAddress}, tag=${result.dirTag.size}B"
+                        val summary = "DIR mac=${result.macAddress}, tag=${result.dirTag.size}B, nonce=${result.getNonce().size}B"
                         appendServiceEvent("DIR info: $summary")
                         if (cont.isActive) cont.resume(Result.success(summary))
                     }
@@ -1005,7 +1014,8 @@ class WifiDirectP2pManager(
      */
     @SuppressLint("MissingPermission")
     suspend fun discoverUsdBasedServices(
-        frequenciesMhz: IntArray? = null
+        frequenciesMhz: IntArray? = null,
+        band: Int = -1
     ): Result<Unit> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
             return Result.failure(UnsupportedOperationException("Requires API 36+"))
@@ -1016,10 +1026,16 @@ class WifiDirectP2pManager(
             return Result.failure(SecurityException("Missing Wi-Fi Direct permission"))
         }
         val config = WifiP2pUsdBasedServiceDiscoveryConfig.Builder().apply {
+            if (band >= 0) {
+                setBand(band)
+            }
             if (frequenciesMhz != null && frequenciesMhz.isNotEmpty()) {
                 setFrequenciesMhz(frequenciesMhz)
             }
         }.build()
+        appendServiceEvent(
+            "USD DiscoveryConfig: band=${config.getBand()}, freqs=${config.getFrequenciesMhz()?.joinToString() ?: "any"}"
+        )
         return awaitP2pAction("discoverUsdBasedServices") { listener ->
             manager.discoverUsdBasedServices(ch, config, listener)
         }
@@ -1058,6 +1074,7 @@ class WifiDirectP2pManager(
         val advConfig = WifiP2pUsdBasedLocalServiceAdvertisementConfig.Builder()
             .setFrequencyMhz(frequencyMhz)
             .build()
+        appendServiceEvent("USD AdvConfig: freq=${advConfig.getFrequencyMhz()}MHz")
         return awaitP2pAction("startUsdBasedLocalServiceAdvertisement") { listener ->
             manager.startUsdBasedLocalServiceAdvertisement(ch, serviceInfo, advConfig, listener)
         }
@@ -1278,12 +1295,16 @@ class WifiDirectP2pManager(
             }
 
             override fun onPeerListChanged(peers: WifiP2pDeviceList) {
-                _peers.value = peers.deviceList.map { it.toModel() }
-                appendServiceEvent("Listener: peers=${peers.deviceList.size}")
+                val mapped = peers.deviceList.map { it.toModel() }
+                val firstLookup = mapped.firstOrNull()?.deviceAddress?.let { peers.get(it) }
+                _peers.value = mapped
+                appendServiceEvent("Listener: peers=${mapped.size}, first=${firstLookup?.deviceName ?: "none"}")
             }
 
             override fun onGroupCreated(info: WifiP2pInfo, group: WifiP2pGroup) {
-                appendServiceEvent("Listener: group created ${group.networkName}")
+                appendServiceEvent(
+                    "Listener: group created ${group.networkName} iface=${group.getInterface()} owner=${group.getOwner()?.deviceName}"
+                )
             }
 
             override fun onGroupRemoved() {
@@ -1677,13 +1698,20 @@ class WifiDirectP2pManager(
             null
         }
         val wfdText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            wfdInfo?.takeIf { it.isEnabled }?.let { wfd ->
+            getWfdInfo()?.takeIf { it.isEnabled }?.let { wfd ->
                 "WFD(${decodeWfdDeviceInfo(wfd.deviceInfo, wfd.deviceType)}, port=${wfd.controlPort}, max=${wfd.maxThroughput}Mbps)"
             }
         } else {
-            wfdInfo?.takeIf { it.isEnabled }?.let { wfd ->
+            getWfdInfo()?.takeIf { it.isEnabled }?.let { wfd ->
                 "WFD(type=${wfd.deviceType}, port=${wfd.controlPort}, max=${wfd.maxThroughput}Mbps)"
             }
+        }
+        val vendorIeSuffix = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val copy = WifiP2pDevice(this).apply { update(this@toModel) }
+            val count = copy.getVendorElements().size
+            if (count > 0) " | VendorIEs=$count" else ""
+        } else {
+            ""
         }
         return WifiP2pPeer(
             deviceName = deviceName.orEmpty(),
@@ -1692,7 +1720,7 @@ class WifiDirectP2pManager(
             secondaryDeviceType = secondaryDeviceType,
             isGroupOwner = isGroupOwner,
             status = mappedStatus,
-            wpsSummary = wpsSummary,
+            wpsSummary = wpsSummary + vendorIeSuffix,
             bootstrappingSummary = bootstrappingSummary,
             ipAddress = resolvedIp,
             wfdSummary = wfdText

@@ -303,6 +303,102 @@ class TransactionalVoipLab(private val context: Context) {
     }
 
     /**
+     * Answers an incoming transactional call with [videoState] via [CallControl.answer] (API 34+).
+     */
+    fun answerCall(videoState: Int = VideoProfile.STATE_AUDIO_ONLY, onResult: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            onResult("CallControl requires API 34+")
+            return
+        }
+        val control = activeCallControl ?: run {
+            onResult("No active transactional CallControl")
+            return
+        }
+        control.answer(videoState, context.mainExecutor, simpleOutcome(onResult, "answer($videoState)"))
+    }
+
+    /**
+     * Places the active transactional call on hold/inactive via [CallControl.setInactive] (API 34+).
+     */
+    fun setInactiveCall(onResult: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            onResult("CallControl requires API 34+")
+            return
+        }
+        val control = activeCallControl ?: run {
+            onResult("No active transactional CallControl")
+            return
+        }
+        control.setInactive(context.mainExecutor, simpleOutcome(onResult, "setInactive"))
+    }
+
+    /**
+     * Requests an audio endpoint change via [CallControl.requestCallEndpointChange] (API 34+).
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun requestCallEndpointChange(endpoint: CallEndpoint? = null, onResult: (String) -> Unit) {
+        val control = activeCallControl ?: run {
+            onResult("No active transactional CallControl")
+            return
+        }
+        val target = endpoint ?: latestEndpoints.firstOrNull() ?: run {
+            onResult("No CallEndpoint available")
+            return
+        }
+        control.requestCallEndpointChange(
+            target,
+            context.mainExecutor,
+            simpleOutcome(onResult, "requestCallEndpointChange(${target.endpointName})")
+        )
+    }
+
+    /**
+     * Requests a video state transition via [CallControl.requestVideoState] (API 34+).
+     */
+    fun requestVideoState(videoState: Int, onResult: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            onResult("CallControl requires API 34+")
+            return
+        }
+        val control = activeCallControl ?: run {
+            onResult("No active transactional CallControl")
+            return
+        }
+        control.requestVideoState(videoState, context.mainExecutor, simpleOutcome(onResult, "requestVideoState($videoState)"))
+    }
+
+    /**
+     * Sends a custom event on the active transactional call via [CallControl.sendEvent] (API 34+).
+     */
+    fun sendCallEvent(event: String, extras: Bundle = Bundle.EMPTY, onResult: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            onResult("CallControl requires API 34+")
+            return
+        }
+        val control = activeCallControl ?: run {
+            onResult("No active transactional CallControl")
+            return
+        }
+        control.sendEvent(event, extras)
+        onResult("CallControl.sendEvent($event) dispatched")
+    }
+
+    /**
+     * Starts call streaming on the active transactional call via [CallControl.startCallStreaming] (API 34+).
+     */
+    fun startCallStreaming(onResult: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            onResult("CallControl requires API 34+")
+            return
+        }
+        val control = activeCallControl ?: run {
+            onResult("No active transactional CallControl")
+            return
+        }
+        control.startCallStreaming(context.mainExecutor, simpleOutcome(onResult, "startCallStreaming"))
+    }
+
+    /**
      * Decodes a [VideoProfile] state bitmask and quality constant into [VideoProfileDecoded].
      */
     fun decodeVideoProfile(videoState: Int, quality: Int = VideoProfile.QUALITY_DEFAULT): VideoProfileDecoded {

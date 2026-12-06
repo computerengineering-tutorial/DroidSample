@@ -2,6 +2,7 @@ package com.example.droidsample.telephony
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -595,5 +596,57 @@ class SubscriptionInfoManager(private val context: Context) {
             )
         }
         return sb.toString().trim()
+    }
+
+    /**
+     * Exercises carrier/privileged [SubscriptionManager] mutation APIs:
+     * [SubscriptionManager.switchToSubscription] (API 31+),
+     * [SubscriptionManager.setSubscriptionPlans] (API 28+),
+     * [SubscriptionManager.setSubscriptionOverrideUnmetered] (API 28+), and
+     * [SubscriptionManager.setCarrierPhoneNumber] (API 33+).
+     */
+    @SuppressLint("MissingPermission")
+    fun manageSubscriptionOverridesAndNumber(
+        subId: Int,
+        plans: List<SubscriptionPlan>,
+        callbackIntent: PendingIntent
+    ): String {
+        val subManager = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
+            ?: return "SubscriptionManager unavailable"
+        val sb = StringBuilder()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                subManager.setSubscriptionPlans(subId, plans)
+                sb.append("setSubscriptionPlans: OK\n")
+            } catch (t: Throwable) {
+                sb.append("setSubscriptionPlans: ${t.javaClass.simpleName}\n")
+            }
+            try {
+                subManager.setSubscriptionOverrideUnmetered(subId, true, 60_000L)
+                sb.append("setSubscriptionOverrideUnmetered: OK\n")
+            } catch (t: Throwable) {
+                sb.append("setSubscriptionOverrideUnmetered: ${t.javaClass.simpleName}\n")
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                subManager.switchToSubscription(subId, callbackIntent)
+                sb.append("switchToSubscription: dispatched\n")
+            } catch (t: Throwable) {
+                sb.append("switchToSubscription: ${t.javaClass.simpleName}\n")
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                subManager.setCarrierPhoneNumber(subId, "+15550109999")
+                sb.append("setCarrierPhoneNumber: OK")
+            } catch (t: Throwable) {
+                sb.append("setCarrierPhoneNumber: ${t.javaClass.simpleName}")
+            }
+        }
+        return sb.toString().trim().ifEmpty { "Requires API 28+" }
     }
 }

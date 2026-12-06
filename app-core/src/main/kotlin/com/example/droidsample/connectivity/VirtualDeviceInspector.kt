@@ -46,6 +46,50 @@ class VirtualDeviceInspector(
     private val _state = MutableStateFlow(VirtualDeviceInspectorState())
     val state: StateFlow<VirtualDeviceInspectorState> = _state.asStateFlow()
 
+    private var registeredListener: Any? = null
+
+    /**
+     * Queries a single [VirtualDevice] by [deviceId] via [VirtualDeviceManager.getVirtualDevice] (API 34+).
+     */
+    fun inspectVirtualDeviceById(deviceId: Int): VirtualDeviceSummary? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        val manager = context.getSystemService(VirtualDeviceManager::class.java) ?: return null
+        val vd = manager.getVirtualDevice(deviceId) ?: return null
+        return summarizeVirtualDevice(vd)
+    }
+
+    /**
+     * Registers a [VirtualDeviceManager.VirtualDeviceListener] on API 35+ to observe virtual device lifecycle.
+     */
+    fun startListening(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return false
+        if (registeredListener != null) return true
+        val manager = context.getSystemService(VirtualDeviceManager::class.java) ?: return false
+        val listener = object : VirtualDeviceManager.VirtualDeviceListener {
+            override fun onVirtualDeviceCreated(deviceId: Int) {
+                refreshVirtualDevices()
+            }
+
+            override fun onVirtualDeviceClosed(deviceId: Int) {
+                refreshVirtualDevices()
+            }
+        }
+        manager.registerVirtualDeviceListener(context.mainExecutor, listener)
+        registeredListener = listener
+        return true
+    }
+
+    /**
+     * Unregisters the active [VirtualDeviceManager.VirtualDeviceListener] on API 35+.
+     */
+    fun stopListening() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        val listener = registeredListener as? VirtualDeviceManager.VirtualDeviceListener ?: return
+        val manager = context.getSystemService(VirtualDeviceManager::class.java) ?: return
+        manager.unregisterVirtualDeviceListener(listener)
+        registeredListener = null
+    }
+
     /**
      * Queries [VirtualDeviceManager.getVirtualDevices] and updates [state].
      */

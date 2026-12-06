@@ -1,8 +1,11 @@
 package com.example.droidsample.network
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.IpPrefix
+import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -26,6 +29,9 @@ data class VpnTunnelStatus(
     val protectedSocketOk: Boolean = false,
     val isAlwaysOn: Boolean = false,
     val isLockdownEnabled: Boolean = false,
+    val bypassAllowed: Boolean = false,
+    val appFilterMode: String = "None",
+    val httpProxySummary: String = "None",
     val lastEvent: String = "Idle"
 )
 
@@ -51,13 +57,37 @@ class DroidVpnService : VpnService() {
                 val session = intent?.getStringExtra(EXTRA_SESSION_NAME)?.ifBlank { null }
                     ?: "DroidSampleVPN"
                 val mtu = intent?.getIntExtra(EXTRA_MTU, 1400)?.coerceIn(1280, 1500) ?: 1400
-                startVpnTunnel(session, mtu)
+                val allowBypass = intent?.getBooleanExtra(EXTRA_ALLOW_BYPASS, false) ?: false
+                val allowedPkg = intent?.getStringExtra(EXTRA_ALLOWED_PACKAGE)?.ifBlank { null }
+                val disallowedPkg = intent?.getStringExtra(EXTRA_DISALLOWED_PACKAGE)?.ifBlank { null }
+                val proxyHost = intent?.getStringExtra(EXTRA_HTTP_PROXY_HOST)?.ifBlank { null }
+                val proxyPort = intent?.getIntExtra(EXTRA_HTTP_PROXY_PORT, 8080) ?: 8080
+                val bindUnderlying = intent?.getBooleanExtra(EXTRA_BIND_UNDERLYING, true) ?: true
+                startVpnTunnel(
+                    sessionName = session,
+                    mtu = mtu,
+                    allowBypass = allowBypass,
+                    allowedPackage = allowedPkg,
+                    disallowedPackage = disallowedPkg,
+                    proxyHost = proxyHost,
+                    proxyPort = proxyPort,
+                    bindUnderlying = bindUnderlying
+                )
                 START_STICKY
             }
         }
     }
 
-    private fun startVpnTunnel(sessionName: String, mtu: Int) {
+    private fun startVpnTunnel(
+        sessionName: String,
+        mtu: Int,
+        allowBypass: Boolean,
+        allowedPackage: String?,
+        disallowedPackage: String?,
+        proxyHost: String?,
+        proxyPort: Int,
+        bindUnderlying: Boolean
+    ) {
         stopVpnTunnel("Restarting tunnel")
         try {
             val builder = Builder()
@@ -70,8 +100,53 @@ class DroidVpnService : VpnService() {
                 .setBlocking(false)
                 .allowFamily(OsConstants.AF_INET)
 
+            if (allowBypass) {
+                builder.allowBypass()
+            }
+
+            // addAllowedApplication and addDisallowedApplication are mutually exclusive
+            var appFilterSummary = "None"
+            if (allowedPackage != null) {
+                runCatching {
+                    builder.addAllowedApplication(allowedPackage)
+                    appFilterSummary = "Allowed: $allowedPackage"
+                }.onFailure {
+                    appFilterSummary = "Allowed failed: ${it.message}"
+                }
+            } else if (disallowedPackage != null) {
+                runCatching {
+                    builder.addDisallowedApplication(disallowedPackage)
+                    appFilterSummary = "Disallowed: $disallowedPackage"
+                }.onFailure {
+                    appFilterSummary = "Disallowed failed: ${it.message}"
+                }
+            }
+
+            val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+            if (launchIntent != null) {
+                val configurePendingIntent = PendingIntent.getActivity(
+                    this,
+                    0,
+                    launchIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                builder.setConfigureIntent(configurePendingIntent)
+            }
+
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val underlying = if (bindUnderlying) cm?.activeNetwork?.let { arrayOf(it) } else null
+            if (underlying != null) {
+                builder.setUnderlyingNetworks(underlying)
+            }
+
+            var proxySummary = "None"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 builder.setMetered(false)
+                if (proxyHost != null) {
+                    val proxy = ProxyInfo.buildDirectProxy(proxyHost, proxyPort.coerceIn(1, 65535))
+                    builder.setHttpProxy(proxy)
+                    proxySummary = "$proxyHost:${proxyPort.coerceIn(1, 65535)}"
+                }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 runCatching {
@@ -81,6 +156,10 @@ class DroidVpnService : VpnService() {
 
             val established = builder.establish()
             tunInterface = established
+
+            if (established != null && underlying != null) {
+                runCatching { setUnderlyingNetworks(underlying) }
+            }
 
             val protectedOk = runCatching {
                 DatagramSocket().use { socket -> protect(socket) }
@@ -99,6 +178,9 @@ class DroidVpnService : VpnService() {
                 protectedSocketOk = protectedOk,
                 isAlwaysOn = alwaysOn,
                 isLockdownEnabled = lockdown,
+                bypassAllowed = allowBypass,
+                appFilterMode = appFilterSummary,
+                httpProxySummary = proxySummary,
                 lastEvent = if (established != null) {
                     "TUN established (fd=${established.fd}, protect=$protectedOk)"
                 } else {
@@ -140,6 +222,12 @@ class DroidVpnService : VpnService() {
         const val ACTION_STOP = "com.example.droidsample.network.VPN_STOP"
         const val EXTRA_SESSION_NAME = "extra_session_name"
         const val EXTRA_MTU = "extra_mtu"
+        const val EXTRA_ALLOW_BYPASS = "extra_allow_bypass"
+        const val EXTRA_ALLOWED_PACKAGE = "extra_allowed_package"
+        const val EXTRA_DISALLOWED_PACKAGE = "extra_disallowed_package"
+        const val EXTRA_HTTP_PROXY_HOST = "extra_http_proxy_host"
+        const val EXTRA_HTTP_PROXY_PORT = "extra_http_proxy_port"
+        const val EXTRA_BIND_UNDERLYING = "extra_bind_underlying"
 
         private val _statusFlow = MutableStateFlow(VpnTunnelStatus())
 
@@ -157,17 +245,29 @@ class DroidVpnService : VpnService() {
         fun prepareVpn(context: Context): Intent? = prepare(context)
 
         /**
-         * Starts [DroidVpnService] with the specified session name and MTU.
+         * Starts [DroidVpnService] with the specified session name, MTU, and [VpnService.Builder] options.
          */
         fun startTunnel(
             context: Context,
             sessionName: String = "DroidSampleVPN",
-            mtu: Int = 1400
+            mtu: Int = 1400,
+            allowBypass: Boolean = false,
+            allowedPackage: String? = null,
+            disallowedPackage: String? = null,
+            httpProxyHost: String? = null,
+            httpProxyPort: Int = 8080,
+            bindUnderlyingNetworks: Boolean = true
         ) {
             val intent = Intent(context, DroidVpnService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_SESSION_NAME, sessionName)
                 putExtra(EXTRA_MTU, mtu)
+                putExtra(EXTRA_ALLOW_BYPASS, allowBypass)
+                putExtra(EXTRA_ALLOWED_PACKAGE, allowedPackage)
+                putExtra(EXTRA_DISALLOWED_PACKAGE, disallowedPackage)
+                putExtra(EXTRA_HTTP_PROXY_HOST, httpProxyHost)
+                putExtra(EXTRA_HTTP_PROXY_PORT, httpProxyPort)
+                putExtra(EXTRA_BIND_UNDERLYING, bindUnderlyingNetworks)
             }
             context.startService(intent)
         }

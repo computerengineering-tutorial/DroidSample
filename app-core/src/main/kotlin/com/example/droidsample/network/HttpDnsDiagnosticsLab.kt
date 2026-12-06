@@ -17,6 +17,7 @@ import android.net.http.DnsOptions
 import android.net.http.HeaderBlock
 import android.net.http.HttpEngine
 import android.net.http.HttpException
+import android.net.http.HttpResponseCache
 import android.net.http.QuicOptions
 import android.net.http.UploadDataProvider
 import android.net.http.UploadDataSink
@@ -31,6 +32,7 @@ import android.os.Looper
 import android.os.Process
 import android.os.ext.SdkExtensions
 import androidx.annotation.RequiresApi
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -121,6 +123,7 @@ data class TrustManagerDiagResult(
     val acceptedIssuersCount: Int = 0,
     val sameTrustConfigForSubdomain: Boolean = false,
     val userAddedIssuersCount: Int = 0,
+    val checkServerTrustedSummary: String = "",
     val detail: String = ""
 )
 
@@ -928,12 +931,21 @@ class HttpDnsDiagnosticsLab(context: Context) {
             val issuers = tm.acceptedIssuers
             val userAddedCount = issuers.count { cert -> ext.isUserAddedCertificate(cert) }
             val sameTrust = ext.isSameTrustConfiguration("www.google.com", "google.com")
+            val chainCheck = if (issuers.isNotEmpty()) {
+                runCatching {
+                    val verified = ext.checkServerTrusted(arrayOf(issuers.first()), "RSA", "www.google.com")
+                    "Verified chain (${verified.size} certs)"
+                }.getOrElse { "${it::class.simpleName}: ${it.message}" }
+            } else {
+                "No issuers to probe"
+            }
 
             TrustManagerDiagResult(
                 trustManagerFound = true,
                 acceptedIssuersCount = issuers.size,
                 sameTrustConfigForSubdomain = sameTrust,
                 userAddedIssuersCount = userAddedCount,
+                checkServerTrustedSummary = chainCheck,
                 detail = "X509TrustManagerExtensions ready (${issuers.size} issuers, $userAddedCount user-added)"
             )
         } catch (t: Throwable) {
@@ -1107,6 +1119,47 @@ class HttpDnsDiagnosticsLab(context: Context) {
                 }
             }
         }
+    }
+
+    /**
+     * Inspects [HttpEngine.createUrlStreamHandlerFactory] on the active (or newly built) [HttpEngine]
+     * and verifies creation of an HTTPS `URLStreamHandler` (API 34+).
+     */
+    fun inspectHttpEngineUrlStreamHandlerFactory(): String {
+        if (!isHttpEngineSupported()) {
+            return "HttpEngine.createUrlStreamHandlerFactory requires API 34+ (or Extension S+7)"
+        }
+        return inspectHttpEngineUrlStreamHandlerFactoryApi34()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun inspectHttpEngineUrlStreamHandlerFactoryApi34(): String {
+        return runCatching {
+            val engine = activeHttpEngine ?: HttpEngine.Builder(appContext).build().also {
+                activeHttpEngine = it
+            }
+            val factory = engine.createUrlStreamHandlerFactory()
+            val httpsHandler = factory.createURLStreamHandler("https")
+            "createUrlStreamHandlerFactory() -> httpsHandler=${httpsHandler != null}"
+        }.getOrElse { "createUrlStreamHandlerFactory failed: ${it::class.simpleName}: ${it.message}" }
+    }
+
+    /**
+     * Installs (if not already installed) and inspects [HttpResponseCache] statistics
+     * (`size`, `maxSize`, `hitCount`, `networkCount`, `requestCount`) and flushes pending entries.
+     *
+     * @param maxSizeBytes Maximum cache size in bytes when installing a new cache.
+     */
+    fun installOrInspectHttpResponseCache(maxSizeBytes: Long = 512L * 1024L): String {
+        return runCatching {
+            val cache = HttpResponseCache.getInstalled() ?: HttpResponseCache.install(
+                File(appContext.cacheDir, "http_diag_cache"),
+                maxSizeBytes.coerceAtLeast(64L * 1024L)
+            )
+            cache.flush()
+            "HttpResponseCache: size=${cache.size()}/${cache.maxSize()}B, " +
+                "requests=${cache.requestCount}, hits=${cache.hitCount}, net=${cache.networkCount}"
+        }.getOrElse { "HttpResponseCache failed: ${it::class.simpleName}: ${it.message}" }
     }
 
     /**

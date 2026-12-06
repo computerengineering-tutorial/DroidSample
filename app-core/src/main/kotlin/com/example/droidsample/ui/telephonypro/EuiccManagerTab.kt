@@ -1,5 +1,7 @@
 package com.example.droidsample.ui.telephonypro
 
+import android.app.Activity
+import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -312,6 +314,81 @@ private fun EuiccManagerApi28Content(
                 intentLaunchNotice?.let { notice ->
                     InfoBanner(notice)
                 }
+            }
+        }
+
+        item {
+            SectionCard(
+                title = "eUICC Profile Operations (API 28+ / 33+)",
+                subtitle = "downloadSubscription, switchToSubscription, deleteSubscription, updateSubscriptionNickname, isSimPortAvailable, startResolutionActivity"
+            ) {
+                var opStatus by remember { mutableStateOf<String?>(null) }
+                val callbackIntent = remember(context) {
+                    PendingIntent.getBroadcast(
+                        context,
+                        0,
+                        Intent("com.example.droidsample.EUICC_CALLBACK"),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = {
+                        opStatus = manager.downloadSubscriptionProfile(
+                            activationCode = activationCodeInput,
+                            switchAfterDownload = false,
+                            callbackIntent = callbackIntent
+                        ).getOrElse { "Download failed: ${it.message}" }
+                    }) {
+                        Text("Download Profile")
+                    }
+                    OutlinedButton(onClick = {
+                        opStatus = manager.switchSubscriptionProfile(
+                            subscriptionId = 1,
+                            portIndex = 0,
+                            callbackIntent = callbackIntent
+                        ).getOrElse { "Switch failed: ${it.message}" }
+                    }) {
+                        Text("Switch Profile")
+                    }
+                    OutlinedButton(onClick = {
+                        opStatus = manager.deleteSubscriptionProfile(
+                            subscriptionId = 1,
+                            callbackIntent = callbackIntent
+                        ).getOrElse { "Delete failed: ${it.message}" }
+                    }) {
+                        Text("Delete Profile")
+                    }
+                    OutlinedButton(onClick = {
+                        opStatus = manager.updateSubscriptionNicknameCompat(
+                            subscriptionId = 1,
+                            nickname = "DroidSample eSIM",
+                            callbackIntent = callbackIntent
+                        ).getOrElse { "Nickname failed: ${it.message}" }
+                    }) {
+                        Text("Update Nickname")
+                    }
+                    OutlinedButton(onClick = {
+                        val avail = manager.isSimPortAvailableCompat(0)
+                        opStatus = "SIM port 0 available (API 33+): ${avail ?: "Unavailable"}"
+                    }) {
+                        Text("Check Port 0")
+                    }
+                    OutlinedButton(onClick = {
+                        opStatus = manager.startResolutionActivitySafely(
+                            activity = context as? Activity,
+                            requestCode = 9001,
+                            resultIntent = Intent(),
+                            callbackIntent = callbackIntent
+                        ).getOrElse { "Resolution guarded: ${it.message}" }
+                    }) {
+                        Text("Start Resolution")
+                    }
+                }
+                opStatus?.let { InfoBanner(it) }
             }
         }
     }

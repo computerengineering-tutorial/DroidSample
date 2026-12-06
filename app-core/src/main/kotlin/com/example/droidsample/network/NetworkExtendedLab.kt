@@ -1,8 +1,12 @@
 package com.example.droidsample.network
 
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.net.CaptivePortal
 import android.net.ConnectivityDiagnosticsManager
 import android.net.ConnectivityManager
+import android.net.EthernetNetworkSpecifier
 import android.net.IpSecManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -15,6 +19,8 @@ import android.net.wifi.ScanResult
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.system.OsConstants
@@ -148,6 +154,28 @@ class NetworkExtendedLab(private val context: Context) {
     private var activeDiagnosticsCallback: ConnectivityDiagnosticsManager.ConnectivityDiagnosticsCallback? = null
 
     /**
+     * Builds and inspects an [EthernetNetworkSpecifier] (API 33+) and attaches it to a
+     * [NetworkRequest.Builder] for `TRANSPORT_ETHERNET`.
+     *
+     * @param interfaceName Ethernet interface name (e.g. `"eth0"`).
+     */
+    fun inspectEthernetNetworkSpecifier(interfaceName: String = "eth0"): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return "EthernetNetworkSpecifier requires API 33+"
+        }
+        return runCatching {
+            val safeIface = interfaceName.ifBlank { "eth0" }
+            val spec = EthernetNetworkSpecifier(safeIface)
+            val other = EthernetNetworkSpecifier(safeIface)
+            val req = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .setNetworkSpecifier(spec)
+                .build()
+            "EthernetNetworkSpecifier(iface=${spec.interfaceName}, matches=${spec.canBeSatisfiedBy(other)}, request=$req)"
+        }.getOrElse { "EthernetNetworkSpecifier failed: ${it::class.simpleName}: ${it.message}" }
+    }
+
+    /**
      * Captures process network binding, active network link properties, background data restriction
      * status, and multipath preference.
      */
@@ -235,6 +263,237 @@ class NetworkExtendedLab(private val context: Context) {
                 "createSocketKeepalive: created & closed"
             }
         }.getOrElse { "createSocketKeepalive: ${it.javaClass.simpleName} (${it.message})" }
+    }
+
+    private var activeKeepalive: SocketKeepalive? = null
+    private var activeKeepaliveEncapSocket: IpSecManager.UdpEncapsulationSocket? = null
+    private var activeBestMatchingCallback: ConnectivityManager.NetworkCallback? = null
+
+    /**
+     * Creates and starts a [SocketKeepalive] session (API 29+) via [SocketKeepalive.start].
+     *
+     * @param intervalSeconds Keepalive interval in seconds (clamped to `10..3600`).
+     * @param executor Executor for [SocketKeepalive.Callback] events.
+     * @param onEvent Callback receiving keepalive lifecycle events.
+     */
+    fun startSocketKeepalive(
+        intervalSeconds: Int = 20,
+        executor: Executor,
+        onEvent: (String) -> Unit
+    ): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return "SocketKeepalive requires API 29+"
+        }
+        stopSocketKeepalive()
+        val cm = connectivityManager ?: return "ConnectivityManager unavailable"
+        val activeNetwork = cm.activeNetwork ?: return "No active network"
+        val ipSec = context.getSystemService(Context.IPSEC_SERVICE) as? IpSecManager
+            ?: return "IpSecManager unavailable"
+
+        return runCatching {
+            val encap = ipSec.openUdpEncapsulationSocket()
+            activeKeepaliveEncapSocket = encap
+            val callback = object : SocketKeepalive.Callback() {
+                override fun onStarted() = onEvent("SocketKeepalive started (${intervalSeconds}s)")
+                override fun onStopped() = onEvent("SocketKeepalive stopped")
+                override fun onError(error: Int) = onEvent("SocketKeepalive error=$error")
+                override fun onDataReceived() = onEvent("SocketKeepalive data received")
+            }
+            val keepalive = cm.createSocketKeepalive(
+                activeNetwork,
+                encap,
+                InetAddress.getLoopbackAddress(),
+                InetAddress.getLoopbackAddress(),
+                executor,
+                callback
+            )
+            activeKeepalive = keepalive
+            keepalive.start(intervalSeconds.coerceIn(10, 3600))
+            "SocketKeepalive.start(${intervalSeconds.coerceIn(10, 3600)}) invoked"
+        }.getOrElse {
+            stopSocketKeepalive()
+            "startSocketKeepalive: ${it.javaClass.simpleName} (${it.message})"
+        }
+    }
+
+    /**
+     * Stops and closes any active [SocketKeepalive] session via [SocketKeepalive.stop] (API 29+).
+     */
+    fun stopSocketKeepalive(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return "SocketKeepalive requires API 29+"
+        }
+        val ka = activeKeepalive
+        val encap = activeKeepaliveEncapSocket
+        activeKeepalive = null
+        activeKeepaliveEncapSocket = null
+        if (ka == null && encap == null) {
+            return "No active SocketKeepalive"
+        }
+        return runCatching {
+            ka?.stop()
+            ka?.close()
+            encap?.close()
+            "SocketKeepalive.stop() & close() completed"
+        }.getOrElse {
+            runCatching { ka?.close() }
+            runCatching { encap?.close() }
+            "stopSocketKeepalive: ${it.javaClass.simpleName} (${it.message})"
+        }
+    }
+
+    /**
+     * Invokes [CaptivePortal.reportCaptivePortalDismissed] or [CaptivePortal.ignoreNetwork]
+     * on a system-delivered [CaptivePortal] instance.
+     *
+     * @param captivePortal System-delivered [CaptivePortal] parcelable from `EXTRA_CAPTIVE_PORTAL`, or `null`.
+     * @param dismiss If `true`, calls `reportCaptivePortalDismissed()`; if `false`, calls `ignoreNetwork()`.
+     */
+    fun handleCaptivePortalAction(
+        captivePortal: CaptivePortal? = null,
+        dismiss: Boolean = true
+    ): String {
+        if (captivePortal == null) {
+            return "No system CaptivePortal instance attached (EXTRA_CAPTIVE_PORTAL); " +
+                if (dismiss) "would call reportCaptivePortalDismissed()" else "would call ignoreNetwork()"
+        }
+        return runCatching {
+            if (dismiss) {
+                captivePortal.reportCaptivePortalDismissed()
+                "CaptivePortal.reportCaptivePortalDismissed() invoked"
+            } else {
+                captivePortal.ignoreNetwork()
+                "CaptivePortal.ignoreNetwork() invoked"
+            }
+        }.getOrElse { "CaptivePortal action failed: ${it.javaClass.simpleName} (${it.message})" }
+    }
+
+    /**
+     * Exercises [ConnectivityManager.requestNetwork] and [ConnectivityManager.releaseNetworkRequest]
+     * (either via a [PendingIntent] or a transient [ConnectivityManager.NetworkCallback]).
+     *
+     * @param usePendingIntent When `true`, requests via [PendingIntent] and immediately releases via `releaseNetworkRequest`.
+     * @param onEvent Callback receiving network request events when using callback mode.
+     */
+    fun requestAndReleaseNetworkSample(
+        usePendingIntent: Boolean = false,
+        onEvent: (String) -> Unit = {}
+    ): String {
+        val cm = connectivityManager ?: return "ConnectivityManager unavailable"
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        return runCatching {
+            if (usePendingIntent) {
+                val intent = Intent(ConnectivityManager.ACTION_CAPTIVE_PORTAL_SIGN_IN)
+                val pi = PendingIntent.getActivity(
+                    context,
+                    0,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                cm.requestNetwork(request, pi)
+                cm.releaseNetworkRequest(pi)
+                "requestNetwork(PendingIntent) + releaseNetworkRequest() completed"
+            } else {
+                val cb = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        onEvent("requestNetwork onAvailable: $network")
+                        runCatching { cm.unregisterNetworkCallback(this) }
+                    }
+
+                    override fun onUnavailable() {
+                        onEvent("requestNetwork onUnavailable")
+                        runCatching { cm.unregisterNetworkCallback(this) }
+                    }
+                }
+                cm.requestNetwork(request, cb, 3000)
+                "requestNetwork(NetworkCallback, 3000ms) dispatched"
+            }
+        }.getOrElse { "requestNetwork failed: ${it.javaClass.simpleName} (${it.message})" }
+    }
+
+    /**
+     * Registers (or unregisters) a [ConnectivityManager.registerBestMatchingNetworkCallback] (API 31+)
+     * for an internet-capable [NetworkRequest].
+     *
+     * @param register When `true`, registers the callback; when `false`, unregisters any active callback.
+     * @param onEvent Callback receiving best-matching network updates.
+     */
+    fun toggleBestMatchingNetworkCallback(
+        register: Boolean = true,
+        onEvent: (String) -> Unit = {}
+    ): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return "registerBestMatchingNetworkCallback requires API 31+"
+        }
+        val cm = connectivityManager ?: return "ConnectivityManager unavailable"
+        activeBestMatchingCallback?.let { prev ->
+            runCatching { cm.unregisterNetworkCallback(prev) }
+            activeBestMatchingCallback = null
+        }
+        if (!register) {
+            return "Unregistered best-matching network callback"
+        }
+        return runCatching {
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = onEvent("BestMatching onAvailable: $network")
+                override fun onLost(network: Network) = onEvent("BestMatching onLost: $network")
+            }
+            cm.registerBestMatchingNetworkCallback(request, cb, Handler(Looper.getMainLooper()))
+            activeBestMatchingCallback = cb
+            "registerBestMatchingNetworkCallback registered"
+        }.getOrElse { "registerBestMatchingNetworkCallback: ${it.javaClass.simpleName} (${it.message})" }
+    }
+
+    /**
+     * Reports network connectivity feedback and requests a bandwidth update on the active [Network]
+     * using [ConnectivityManager.reportBadNetwork], [ConnectivityManager.reportNetworkConnectivity],
+     * and [ConnectivityManager.requestBandwidthUpdate].
+     *
+     * @param reportBad If `true`, calls `reportBadNetwork(activeNetwork)`; otherwise calls `reportNetworkConnectivity`.
+     * @param hasConnectivity Connectivity flag passed to `reportNetworkConnectivity`.
+     */
+    fun reportNetworkFeedback(
+        reportBad: Boolean = false,
+        hasConnectivity: Boolean = true
+    ): String {
+        val cm = connectivityManager ?: return "ConnectivityManager unavailable"
+        val activeNetwork = cm.activeNetwork ?: return "No active network"
+        return runCatching {
+            val bwRequested = cm.requestBandwidthUpdate(activeNetwork)
+            if (reportBad) {
+                @Suppress("DEPRECATION")
+                cm.reportBadNetwork(activeNetwork)
+                "reportBadNetwork($activeNetwork) + requestBandwidthUpdate=$bwRequested"
+            } else {
+                cm.reportNetworkConnectivity(activeNetwork, hasConnectivity)
+                "reportNetworkConnectivity($activeNetwork, $hasConnectivity) + requestBandwidthUpdate=$bwRequested"
+            }
+        }.getOrElse { "reportNetworkFeedback: ${it.javaClass.simpleName} (${it.message})" }
+    }
+
+    /**
+     * Binds or unbinds the process default network using the legacy [ConnectivityManager.setProcessDefaultNetwork]
+     * and reads [ConnectivityManager.getProcessDefaultNetwork] for comparison with `bindProcessToNetwork`.
+     *
+     * @param bindToActive When `true`, binds to `activeNetwork`; when `false`, clears the default network.
+     */
+    @Suppress("DEPRECATION")
+    fun setProcessDefaultNetworkLegacy(bindToActive: Boolean): String {
+        val cm = connectivityManager ?: return "ConnectivityManager unavailable"
+        return runCatching {
+            val target = if (bindToActive) cm.activeNetwork else null
+            if (bindToActive && target == null) {
+                return "No active network available"
+            }
+            val ok = ConnectivityManager.setProcessDefaultNetwork(target)
+            val current = ConnectivityManager.getProcessDefaultNetwork()
+            "setProcessDefaultNetwork($target)=$ok, current=$current"
+        }.getOrElse { "setProcessDefaultNetwork: ${it.javaClass.simpleName} (${it.message})" }
     }
 
     /**

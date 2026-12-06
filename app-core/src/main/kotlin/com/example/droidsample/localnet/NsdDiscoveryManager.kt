@@ -134,6 +134,10 @@ class NsdDiscoveryManager(
                 skipProbing = skipProbing,
                 subtypes = subtypes
             )
+            val advFlags = advRequest.getFlags()
+            if (advFlags != 0L) {
+                _registrationState.value = NsdRegistrationState.Registering(advRequest.serviceInfo.serviceName ?: serviceName)
+            }
             advRequest.serviceInfo to advRequest.protocolType
         } else {
             val info = NsdServiceInfo().apply {
@@ -279,6 +283,10 @@ class NsdDiscoveryManager(
                         setSubtype(subtype.trim())
                     }
                 }.build()
+                val activeSubtype = request.getSubtype()
+                if (!activeSubtype.isNullOrEmpty()) {
+                    _discoveryState.value = NsdDiscoveryState.Discovering("$serviceType ($activeSubtype)")
+                }
                 manager.discoverServices(request, executor, listener)
             } else {
                 manager.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)

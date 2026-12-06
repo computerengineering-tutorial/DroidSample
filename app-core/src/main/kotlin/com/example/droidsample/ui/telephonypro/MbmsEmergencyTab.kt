@@ -106,6 +106,15 @@ internal fun MbmsEmergencyTab(
                     KeyValueRow("Streaming Session", snap.streamingSessionStatus)
                 }
 
+                var streamingProbeStatus by remember { mutableStateOf<String?>(null) }
+                OutlinedButton(
+                    onClick = { streamingProbeStatus = lab.probeStreamingSessionLifecycle() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Probe StreamingService & Callback")
+                }
+                streamingProbeStatus?.let { InfoBanner(it) }
+
                 HorizontalDivider()
                 Text(
                     text = "DownloadRequest.Builder Inspector",

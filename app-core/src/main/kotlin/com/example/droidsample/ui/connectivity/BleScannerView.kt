@@ -175,6 +175,14 @@ fun BleScannerView(
                 Text(if (isScanning) "Stop Scan" else "Start Scan")
             }
 
+            if (isScanning) {
+                OutlinedButton(
+                    onClick = { scannerManager.flushPendingScanResults() },
+                ) {
+                    Text("Flush")
+                }
+            }
+
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { showRecordParser = !showRecordParser }) {
                     Icon(imageVector = Icons.Default.Code, contentDescription = "Toggle scan record parser")
@@ -394,6 +402,15 @@ fun BleDeviceCard(
                         }
                     }
                 }
+            }
+
+            if (record.serviceSolicitationUuids.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Solicitation UUIDs: ${record.serviceSolicitationUuids.joinToString { it.toString().take(8) }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
             }
 
             if (record.manufacturerSpecificData.isNotEmpty()) {

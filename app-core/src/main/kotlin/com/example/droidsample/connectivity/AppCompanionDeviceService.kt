@@ -2,9 +2,15 @@ package com.example.droidsample.connectivity
 
 import android.companion.AssociationInfo
 import android.companion.CompanionDeviceService
+import android.companion.DeviceNotAssociatedException
 import android.companion.DevicePresenceEvent
 import android.os.Build
 import androidx.annotation.RequiresApi
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,6 +68,70 @@ object CompanionDeviceServiceState {
  */
 @RequiresApi(Build.VERSION_CODES.S)
 class AppCompanionDeviceService : CompanionDeviceService() {
+
+    override fun onCreate() {
+        super.onCreate()
+        activeInstance = WeakReference(this)
+    }
+
+    override fun onDestroy() {
+        activeInstance = null
+        super.onDestroy()
+    }
+
+    /**
+     * Attaches a system data transport stream pair for [associationId] on API 34+
+     * via [CompanionDeviceService.attachSystemDataTransport].
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun attachTransport(
+        associationId: Int,
+        inputStream: InputStream = ByteArrayInputStream(ByteArray(0)),
+        outputStream: OutputStream = ByteArrayOutputStream(),
+    ): Boolean {
+        return try {
+            attachSystemDataTransport(associationId, inputStream, outputStream)
+            true
+        } catch (_: DeviceNotAssociatedException) {
+            false
+        }
+    }
+
+    /**
+     * Detaches the system data transport for [associationId] on API 34+
+     * via [CompanionDeviceService.detachSystemDataTransport].
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun detachTransport(associationId: Int): Boolean {
+        return try {
+            detachSystemDataTransport(associationId)
+            true
+        } catch (_: DeviceNotAssociatedException) {
+            false
+        }
+    }
+
+    companion object {
+        private var activeInstance: WeakReference<AppCompanionDeviceService>? = null
+
+        /**
+         * Attaches a loopback system data transport on the active [AppCompanionDeviceService]
+         * instance (API 34+), returning `false` if the service is not bound or not associated.
+         */
+        fun attachActiveTransport(associationId: Int): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+            return activeInstance?.get()?.attachTransport(associationId) == true
+        }
+
+        /**
+         * Detaches the system data transport on the active [AppCompanionDeviceService]
+         * instance (API 34+), returning `false` if the service is not bound or not associated.
+         */
+        fun detachActiveTransport(associationId: Int): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+            return activeInstance?.get()?.detachTransport(associationId) == true
+        }
+    }
 
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION")

@@ -52,6 +52,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import com.example.droidsample.connectivity.BluetoothAdapterCapabilities
 import com.example.droidsample.connectivity.BluetoothAdapterStatus
 import com.example.droidsample.connectivity.BluetoothClassicManager
@@ -92,6 +95,7 @@ fun BluetoothClassicView(
     var localNameInput by remember(localName) { mutableStateOf(localName.orEmpty()) }
     var serverSocketFeedback by remember { mutableStateOf<String?>(null) }
     var leLookupAddress by remember { mutableStateOf("00:11:22:33:44:55") }
+    val scope = rememberCoroutineScope()
 
     Column(
         modifier = modifier
@@ -202,6 +206,10 @@ fun BluetoothClassicView(
                 onRefreshHeadset = { classicManager.refreshHeadsetProfile() },
                 onStartVoiceRecognition = { classicManager.setHeadsetVoiceRecognition(true) },
                 onStopVoiceRecognition = { classicManager.setHeadsetVoiceRecognition(false) },
+                onSendHeadsetVendorCommand = {
+                    val sent = classicManager.sendHeadsetVendorCommand()
+                    serverSocketFeedback = if (sent) "Sent HFP AT+XEVENT" else "HFP AT command failed"
+                },
                 modifier = Modifier.padding(top = 8.dp)
             )
         }
@@ -372,6 +380,24 @@ fun BluetoothClassicView(
                                 enabled = adapterStatus == BluetoothAdapterStatus.ON
                             ) {
                                 Text("L2CAP Insecure", fontSize = 11.sp)
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch(Dispatchers.IO) {
+                                            val srv = classicManager.listenUsingSocketSettings(useL2cap = true)
+                                            val msg = if (srv != null) {
+                                                classicManager.acceptServerSocketOnce(srv, timeoutMs = 150)
+                                            } else {
+                                                "listenUsingSocketSettings failed"
+                                            }
+                                            serverSocketFeedback = msg
+                                        }
+                                    },
+                                    enabled = adapterStatus == BluetoothAdapterStatus.ON
+                                ) {
+                                    Text("Settings Listen", fontSize = 11.sp)
+                                }
                             }
                         }
                         OutlinedTextField(
@@ -717,6 +743,7 @@ fun AdapterCapabilitiesCard(
     onRefreshHeadset: () -> Unit,
     onStartVoiceRecognition: () -> Unit,
     onStopVoiceRecognition: () -> Unit,
+    onSendHeadsetVendorCommand: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     ElevatedCard(
@@ -792,6 +819,9 @@ fun AdapterCapabilitiesCard(
                     }
                     OutlinedButton(onClick = onStopVoiceRecognition) {
                         Text("Stop VR", fontSize = 10.sp)
+                    }
+                    OutlinedButton(onClick = onSendHeadsetVendorCommand) {
+                        Text("HFP AT", fontSize = 10.sp)
                     }
                 }
             }

@@ -121,6 +121,8 @@ fun HttpDnsSslTab(
         mutableStateOf(lab.inspectIpConfigurationAndBlockingOption())
     }
     var trustDiag by remember { mutableStateOf(lab.inspectTrustManagerExtensions()) }
+    var urlStreamFactorySummary by remember { mutableStateOf<String?>(null) }
+    var httpCacheSummary by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -279,6 +281,23 @@ fun HttpDnsSslTab(
                         ) {
                             Text("Run BidirectionalStream")
                         }
+                        OutlinedButton(
+                            onClick = { urlStreamFactorySummary = lab.inspectHttpEngineUrlStreamHandlerFactory() }
+                        ) {
+                            Text("URLStreamFactory")
+                        }
+                        OutlinedButton(
+                            onClick = { httpCacheSummary = lab.installOrInspectHttpResponseCache() }
+                        ) {
+                            Text("HttpResponseCache")
+                        }
+                    }
+
+                    urlStreamFactorySummary?.let {
+                        HttpDiagRow("URLStreamHandlerFactory", it)
+                    }
+                    httpCacheSummary?.let {
+                        HttpDiagRow("HttpResponseCache", it)
                     }
 
                     cancelNote?.let {
@@ -649,6 +668,9 @@ fun HttpDnsSslTab(
                     HttpDiagRow("BlockingOption", ipBlockingDiag.blockingOptionSummary)
                     HttpDiagRow("TrustManagerExt", trustDiag.detail)
                     HttpDiagRow("Same Trust Config", trustDiag.sameTrustConfigForSubdomain.toString())
+                    if (trustDiag.checkServerTrustedSummary.isNotEmpty()) {
+                        HttpDiagRow("checkServerTrusted", trustDiag.checkServerTrustedSummary)
+                    }
                 }
             }
         }

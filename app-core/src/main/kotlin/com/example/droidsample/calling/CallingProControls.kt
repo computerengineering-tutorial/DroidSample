@@ -17,6 +17,7 @@ import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.PhoneAccountSuggestion
 import android.telecom.RemoteConference
+import android.telecom.RemoteConnection
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import androidx.annotation.RequiresApi
@@ -549,6 +550,117 @@ class CallingProControls(private val context: Context) {
         val cause = remoteConference.disconnectCause?.description?.toString() ?: "none"
         val extrasCount = remoteConference.extras?.size() ?: 0
         return "RemoteConference(conns=$count, confable=$confCount, props=$props, cause=$cause, extras=$extrasCount)"
+    }
+
+    /**
+     * Executes a control action on a [RemoteConnection] if active, or returns a contract summary
+     * covering answer, hold, unhold, disconnect, reject, DTMF, pullExternalCall, and addConferenceParticipants.
+     */
+    fun controlRemoteConnection(
+        remoteConnection: RemoteConnection?,
+        action: String,
+        participantUris: List<Uri> = emptyList()
+    ): String {
+        if (remoteConnection == null) {
+            return "RemoteConnection (answer/hold/unhold/disconnect/reject/playDtmfTone/stopDtmfTone/pullExternalCall/addConferenceParticipants)"
+        }
+        val callback = object : RemoteConnection.Callback() {
+            override fun onStateChanged(connection: RemoteConnection, state: Int) {}
+        }
+        remoteConnection.registerCallback(callback)
+        when (action) {
+            "ANSWER" -> remoteConnection.answer()
+            "HOLD" -> remoteConnection.hold()
+            "UNHOLD" -> remoteConnection.unhold()
+            "DISCONNECT" -> remoteConnection.disconnect()
+            "REJECT" -> remoteConnection.reject()
+            "DTMF" -> {
+                remoteConnection.playDtmfTone('1')
+                remoteConnection.stopDtmfTone()
+            }
+            "PULL" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                remoteConnection.pullExternalCall()
+            }
+            "ADD_PARTICIPANTS" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && participantUris.isNotEmpty()) {
+                remoteConnection.addConferenceParticipants(participantUris)
+            }
+        }
+        remoteConnection.unregisterCallback(callback)
+        return "RemoteConnection(state=${remoteConnection.state}, action=$action)"
+    }
+
+    /**
+     * Accepts a ringing call via [TelecomManager.acceptRingingCall] (API 26+).
+     */
+    @Suppress("MissingPermission")
+    fun acceptRingingCallCompat(): Result<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return Result.failure(UnsupportedOperationException("acceptRingingCall requires API 26+"))
+        }
+        val tm = telecomManager ?: return Result.failure(IllegalStateException("TelecomManager unavailable"))
+        return runCatching {
+            tm.acceptRingingCall()
+            "TelecomManager.acceptRingingCall() dispatched"
+        }
+    }
+
+    /**
+     * Ends the foreground call via [TelecomManager.endCall] (API 28+).
+     */
+    @Suppress("DEPRECATION", "MissingPermission")
+    fun endCallCompat(): Result<Boolean> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return Result.failure(UnsupportedOperationException("endCall requires API 28+"))
+        }
+        val tm = telecomManager ?: return Result.failure(IllegalStateException("TelecomManager unavailable"))
+        return runCatching { tm.endCall() }
+    }
+
+    /**
+     * Starts an outgoing conference call via [TelecomManager.startConference] (API 31+).
+     */
+    @Suppress("MissingPermission")
+    fun startConferenceCompat(participants: List<Uri>, extras: Bundle = Bundle.EMPTY): Result<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return Result.failure(UnsupportedOperationException("startConference requires API 31+"))
+        }
+        val tm = telecomManager ?: return Result.failure(IllegalStateException("TelecomManager unavailable"))
+        return runCatching {
+            tm.startConference(participants, extras)
+            "TelecomManager.startConference(${participants.size} participants) dispatched"
+        }
+    }
+
+    /**
+     * Registers a new incoming conference via [TelecomManager.addNewIncomingConference] (API 31+).
+     */
+    fun addNewIncomingConferenceCompat(handle: PhoneAccountHandle, extras: Bundle = Bundle.EMPTY): Result<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return Result.failure(UnsupportedOperationException("addNewIncomingConference requires API 31+"))
+        }
+        val tm = telecomManager ?: return Result.failure(IllegalStateException("TelecomManager unavailable"))
+        return runCatching {
+            tm.addNewIncomingConference(handle, extras)
+            "TelecomManager.addNewIncomingConference(${handle.id}) dispatched"
+        }
+    }
+
+    /**
+     * Handles an MMI dial string via [TelecomManager.handleMmi].
+     */
+    @Suppress("MissingPermission")
+    fun handleMmiCode(dialString: String, handle: PhoneAccountHandle? = null): Result<Boolean> {
+        val tm = telecomManager ?: return Result.failure(IllegalStateException("TelecomManager unavailable"))
+        return runCatching {
+            if (handle != null) tm.handleMmi(dialString, handle) else tm.handleMmi(dialString)
+        }
+    }
+
+    /**
+     * Returns the current SIM call manager [PhoneAccountHandle] via [TelecomManager.getSimCallManager].
+     */
+    fun getSimCallManagerHandle(): PhoneAccountHandle? {
+        return runCatching { telecomManager?.simCallManager }.getOrNull()
     }
 
     /**

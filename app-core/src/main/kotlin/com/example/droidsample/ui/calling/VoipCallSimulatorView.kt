@@ -1,6 +1,10 @@
 package com.example.droidsample.ui.calling
 
+import android.content.ComponentName
+import android.net.Uri
 import android.os.Bundle
+import android.telecom.ConnectionRequest
+import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -59,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.calling.ActiveVoipCall
+import com.example.droidsample.calling.AppConference
 import com.example.droidsample.calling.AppConnectionService
 import com.example.droidsample.calling.CallRecordingAuditReport
 import com.example.droidsample.calling.CallRecordingAuditor
@@ -408,6 +413,36 @@ private fun VoipConnectionDiagnosticsCard(activeCall: ActiveVoipCall?) {
                         localSummary = VoipCallManager.createCanceledConnectionSample()
                     },
                     label = { Text("Test Canceled Connection") }
+                )
+                AssistChip(
+                    onClick = {
+                        val handle = PhoneAccountHandle(
+                            ComponentName(context, AppConnectionService::class.java),
+                            "droidsample_voip_account"
+                        )
+                        val conf = AppConference(handle)
+                        val conn = VoipConnection()
+                        val attached = conf.attachConnection(conn)
+                        conf.emitConferenceEvent("EVENT_CONF_PROBE", Bundle().apply { putString("temp_probe", "1") })
+                        conf.detachConnection(conn)
+                        val service = AppConnectionService()
+                        val confCount = runCatching { service.registerLocalConference(handle) }.getOrDefault(0)
+                        val connCount = runCatching { service.registerExistingVoipConnection(handle, conn) }.getOrDefault(0)
+                        val req = ConnectionRequest(handle, Uri.parse("tel:+15550101234"), Bundle())
+                        runCatching { service.mergeRemoteConnections(handle, req, req) }
+                        runCatching { service.releaseServiceFocus() }
+                        localSummary = "Conference attached=$attached • confs=$confCount • conns=$connCount"
+                    },
+                    label = { Text("Test Conference & Service") }
+                )
+                AssistChip(
+                    onClick = {
+                        val conn = VoipConnection()
+                        val rttMsg = conn.triggerRttInitiationResult(success = true)
+                        val videoMsg = conn.inspectAndBindVideoProvider(null)
+                        localSummary = "$rttMsg • $videoMsg"
+                    },
+                    label = { Text("Test RTT & VideoProvider") }
                 )
             }
         }

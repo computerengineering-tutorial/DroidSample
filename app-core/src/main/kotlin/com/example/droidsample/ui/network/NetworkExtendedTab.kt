@@ -225,14 +225,94 @@ fun NetworkExtendedTab(
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedButton(
-                        onClick = {
-                            val res = lab.tryCreateSocketKeepaliveProbe(ContextCompat.getMainExecutor(context))
-                            onShowMessage(res)
-                        },
-                        modifier = Modifier.fillMaxWidth()
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("Probe SocketKeepalive (API 29+)")
+                        OutlinedButton(
+                            onClick = {
+                                val res = lab.tryCreateSocketKeepaliveProbe(ContextCompat.getMainExecutor(context))
+                                onShowMessage(res)
+                            }
+                        ) {
+                            Text("Probe Keepalive")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val res = lab.startSocketKeepalive(
+                                    intervalSeconds = 20,
+                                    executor = ContextCompat.getMainExecutor(context),
+                                    onEvent = { onShowMessage(it) }
+                                )
+                                onShowMessage(res)
+                            }
+                        ) {
+                            Text("Start Keepalive")
+                        }
+                        OutlinedButton(
+                            onClick = { onShowMessage(lab.stopSocketKeepalive()) }
+                        ) {
+                            Text("Stop Keepalive")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onShowMessage(
+                                    lab.requestAndReleaseNetworkSample(
+                                        usePendingIntent = true,
+                                        onEvent = { onShowMessage(it) }
+                                    )
+                                )
+                            }
+                        ) {
+                            Text("Request+Release Net")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onShowMessage(
+                                    lab.toggleBestMatchingNetworkCallback(
+                                        register = true,
+                                        onEvent = { onShowMessage(it) }
+                                    )
+                                )
+                            }
+                        ) {
+                            Text("BestMatching CB")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onShowMessage(lab.reportNetworkFeedback(reportBad = false, hasConnectivity = true))
+                            }
+                        ) {
+                            Text("Report Conn+BW")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onShowMessage(lab.reportNetworkFeedback(reportBad = true, hasConnectivity = false))
+                            }
+                        ) {
+                            Text("Report Bad Net")
+                        }
+                        OutlinedButton(
+                            onClick = { onShowMessage(lab.setProcessDefaultNetworkLegacy(bindToActive = true)) }
+                        ) {
+                            Text("Legacy DefaultNet")
+                        }
+                        OutlinedButton(
+                            onClick = { onShowMessage(lab.handleCaptivePortalAction(dismiss = true)) }
+                        ) {
+                            Text("Captive Dismiss")
+                        }
+                        OutlinedButton(
+                            onClick = { onShowMessage(lab.handleCaptivePortalAction(dismiss = false)) }
+                        ) {
+                            Text("Captive Ignore")
+                        }
+                        OutlinedButton(
+                            onClick = { onShowMessage(lab.inspectEthernetNetworkSpecifier("eth0")) }
+                        ) {
+                            Text("Ethernet Specifier")
+                        }
                     }
                 }
             }

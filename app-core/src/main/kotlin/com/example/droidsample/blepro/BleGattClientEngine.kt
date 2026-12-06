@@ -194,6 +194,14 @@ class BleGattClientEngine(
             }
         }
 
+        override fun onServiceChanged(gatt: BluetoothGatt) {
+            val address = gatt.device?.address ?: "unknown"
+            log("CLIENT", "onServiceChanged on $address — re-discovering services")
+            if (hasBluetoothConnectPermission()) {
+                runCatching { gatt.discoverServices() }
+            }
+        }
+
         @Deprecated("Deprecated in API 33")
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
         override fun onCharacteristicRead(
@@ -888,10 +896,12 @@ class BleGattClientEngine(
                     descriptors = descriptors,
                 )
             }
+            val included = service.includedServices.orEmpty().map { it.uuid.toString() }
             BleGattServiceNode(
                 uuid = serviceUuid,
                 type = serviceType,
                 characteristics = chars,
+                includedServiceUuids = included,
             )
         }
     }

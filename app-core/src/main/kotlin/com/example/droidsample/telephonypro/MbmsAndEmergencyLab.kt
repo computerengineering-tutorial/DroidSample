@@ -22,6 +22,9 @@ import android.telephony.mbms.GroupCallCallback
 import android.telephony.mbms.MbmsDownloadSessionCallback
 import android.telephony.mbms.MbmsGroupCallSessionCallback
 import android.telephony.mbms.MbmsStreamingSessionCallback
+import android.telephony.mbms.StreamingService
+import android.telephony.mbms.StreamingServiceCallback
+import android.telephony.mbms.StreamingServiceInfo
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 
@@ -429,6 +432,15 @@ class MbmsAndEmergencyLab(private val context: Context) {
             )
             // Demonstrate GroupCallCallback & GroupCall contract safely
             events.add("GroupCallCallback & MbmsGroupCallSessionCallback wired (${groupCallCallback.hashCode()})")
+            if (session != null) {
+                activeGroupCall = runCatching {
+                    session.startGroupCall(1L, listOf(1), listOf(101), context.mainExecutor, groupCallCallback)
+                }.getOrNull()
+                activeGroupCall?.let { gc ->
+                    gc.updateGroupCall(listOf(1, 2), listOf(101, 102))
+                    events.add("GroupCall active tmgi=${gc.tmgi}")
+                }
+            }
             activeGroupCall?.close()
             session?.close()
             "GroupCall middleware bound & closed cleanly"
@@ -591,6 +603,57 @@ class MbmsAndEmergencyLab(private val context: Context) {
         MbmsDownloadSession.RESULT_OUT_OF_STORAGE -> "OUT_OF_STORAGE($code)"
         MbmsDownloadSession.RESULT_SERVICE_ID_NOT_DEFINED -> "SERVICE_ID_UNDEF($code)"
         else -> "RESULT_$code"
+    }
+
+    /**
+     * Probes [MbmsStreamingSession.requestUpdateStreamingServices], [MbmsStreamingSession.startStreaming],
+     * [StreamingService], and [StreamingServiceCallback] on API 28+.
+     */
+    fun probeStreamingSessionLifecycle(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return "MbmsStreamingSession requires API 28+"
+        }
+        return probeStreamingSessionLifecycleApi28()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun probeStreamingSessionLifecycleApi28(): String {
+        var activeStream: StreamingService? = null
+        val serviceCallback = object : StreamingServiceCallback() {
+            override fun onError(errorCode: Int, message: String?) {}
+            override fun onStreamStateUpdated(state: Int, reason: Int) {}
+            override fun onMediaDescriptionUpdated() {}
+            override fun onBroadcastSignalStrengthUpdated(signalStrength: Int) {}
+            override fun onStreamMethodUpdated(methodType: Int) {}
+        }
+        return try {
+            var sessionRef: MbmsStreamingSession? = null
+            val session = MbmsStreamingSession.create(
+                context,
+                context.mainExecutor,
+                object : MbmsStreamingSessionCallback() {
+                    override fun onError(errorCode: Int, message: String?) {}
+                    override fun onMiddlewareReady() {}
+                    override fun onStreamingServicesUpdated(services: MutableList<StreamingServiceInfo>) {
+                        val first = services.firstOrNull() ?: return
+                        activeStream = runCatching {
+                            sessionRef?.startStreaming(first, context.mainExecutor, serviceCallback)
+                        }.getOrNull()
+                    }
+                }
+            )
+            sessionRef = session
+            session.requestUpdateStreamingServices(listOf("video"))
+            val playback = activeStream?.playbackUri?.toString()
+            val svcName = activeStream?.info?.serviceId
+            activeStream?.close()
+            session.close()
+            "Streaming probed (svc=$svcName, uri=$playback)"
+        } catch (ise: IllegalStateException) {
+            "No MBMS streaming middleware: ${ise.message ?: "unavailable"}"
+        } catch (t: Throwable) {
+            "Streaming probe stopped (${t.javaClass.simpleName}: ${t.message})"
+        }
     }
 
     private fun hasReadPhoneStatePermission(): Boolean =

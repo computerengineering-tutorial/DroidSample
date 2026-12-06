@@ -230,6 +230,14 @@ class WifiAwareNanManager(
                         cont.resume(Result.failure(IllegalStateException("Wi-Fi Aware attach failed")))
                     }
                 }
+
+                override fun onAwareSessionTerminated() {
+                    awareSession = null
+                    publishSession = null
+                    subscribeSession = null
+                    _sessionState.value = WifiAwareSessionState.Idle
+                    appendNanEvent("Wi-Fi Aware session terminated")
+                }
             }
             if (useIdentityListener) {
                 val identityListener = object : IdentityChangedListener() {
@@ -882,7 +890,7 @@ class WifiAwareNanManager(
 
         return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                WifiAwareNetworkSpecifier.Builder(session, peerHandle).apply {
+                val specifier = WifiAwareNetworkSpecifier.Builder(session, peerHandle).apply {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && useSecurityConfig &&
                         (!passphrase.isNullOrEmpty() || (pmk != null && pmk.isNotEmpty()))
                     ) {
@@ -914,6 +922,19 @@ class WifiAwareNanManager(
                         setChannelFrequencyMhz(channelFrequencyMhz, isChannelRequired)
                     }
                 }.build()
+                val selfSatisfied = specifier.canBeSatisfiedBy(specifier)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val secSummary = specifier.getWifiAwareDataPathSecurityConfig()
+                        ?.let { inspectDataPathSecurityConfig(it) }
+                    val chReq = specifier.isChannelRequired()
+                    val chFreq = specifier.channelFrequencyMhz
+                    appendNanEvent(
+                        "Specifier: selfSatisfied=$selfSatisfied, chReq=$chReq, freq=${chFreq}MHz, sec=${secSummary ?: "none"}"
+                    )
+                } else {
+                    appendNanEvent("Specifier: selfSatisfied=$selfSatisfied")
+                }
+                specifier
             } else {
                 @Suppress("DEPRECATION")
                 if (!passphrase.isNullOrEmpty()) {

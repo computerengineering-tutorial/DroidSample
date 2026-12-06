@@ -407,7 +407,11 @@ class BluetoothClassicManager(private val context: Context) {
         }
         try {
             val connected = proxy.connectedDevices ?: emptyList()
+            val matching = proxy.getDevicesMatchingConnectionStates(
+                intArrayOf(BluetoothProfile.STATE_CONNECTED, BluetoothProfile.STATE_CONNECTING),
+            )
             val first = connected.firstOrNull()
+            val connState = if (first != null) proxy.getConnectionState(first) else BluetoothProfile.STATE_DISCONNECTED
             val audioConnected = first != null && proxy.isAudioConnected(first)
             val nrSupported = first != null && proxy.isNoiseReductionSupported(first)
             val vrSupported = first != null && proxy.isVoiceRecognitionSupported(first)
@@ -418,7 +422,8 @@ class BluetoothClassicManager(private val context: Context) {
                 isAudioConnected = audioConnected,
                 isNoiseReductionSupported = nrSupported,
                 isVoiceRecognitionSupported = vrSupported,
-                audioStateLabel = audioStateOverride ?: if (audioConnected) "Audio Connected" else "Audio Disconnected"
+                audioStateLabel = audioStateOverride
+                    ?: "${if (audioConnected) "Audio Connected" else "Audio Disconnected"} (state=$connState, match=${matching.size})"
             )
         } catch (e: SecurityException) {
             _lastError.value = "Missing BLUETOOTH_CONNECT permission for Headset: ${e.message}"
@@ -432,6 +437,19 @@ class BluetoothClassicManager(private val context: Context) {
         return try {
             val device = proxy.connectedDevices?.firstOrNull() ?: return false
             if (enable) proxy.startVoiceRecognition(device) else proxy.stopVoiceRecognition(device)
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
+            false
+        }
+    }
+
+    /** Sends a vendor-specific AT result code to the first connected [BluetoothHeadset] device. */
+    @SuppressLint("MissingPermission")
+    fun sendHeadsetVendorCommand(command: String = "+XEVENT", arg: String = "0"): Boolean {
+        val proxy = headsetProxy ?: return false
+        return try {
+            val device = proxy.connectedDevices?.firstOrNull() ?: return false
+            proxy.sendVendorSpecificResultCode(device, command, arg)
         } catch (e: SecurityException) {
             _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
             false
@@ -769,13 +787,80 @@ class BluetoothClassicManager(private val context: Context) {
                 builder.setRfcommUuid(serviceUuid)
                 builder.setRfcommServiceName("DroidSampleSocket")
             }
-            device.createUsingSocketSettings(builder.build())
+            val settings = builder.build()
+            summarizeSocketSettings(settings)
+            device.createUsingSocketSettings(settings)
         } catch (e: SecurityException) {
             _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
             null
         } catch (e: IOException) {
             _lastError.value = "createUsingSocketSettings failed: ${e.message}"
             null
+        }
+    }
+
+    /**
+     * Opens a listening [BluetoothServerSocket] using [BluetoothSocketSettings] on API 36+
+     * (`BluetoothAdapter.listenUsingSocketSettings`).
+     */
+    @SuppressLint("MissingPermission")
+    fun listenUsingSocketSettings(
+        useL2cap: Boolean = false,
+        serviceUuid: UUID? = null,
+        psm: Int = 0,
+    ): BluetoothServerSocket? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            _lastError.value = "listenUsingSocketSettings requires Android 16 (API 36)+"
+            return null
+        }
+        val adapter = bluetoothAdapter ?: return null
+        return try {
+            val builder = BluetoothSocketSettings.Builder()
+                .setSocketType(if (useL2cap) BluetoothSocket.TYPE_L2CAP else BluetoothSocket.TYPE_RFCOMM)
+                .setAuthenticationRequired(true)
+                .setEncryptionRequired(true)
+            if (useL2cap && psm > 0) {
+                builder.setL2capPsm(psm)
+            } else if (serviceUuid != null) {
+                builder.setRfcommUuid(serviceUuid)
+                builder.setRfcommServiceName("DroidSampleServerSocket")
+            }
+            val settings = builder.build()
+            summarizeSocketSettings(settings)
+            adapter.listenUsingSocketSettings(settings)
+        } catch (e: SecurityException) {
+            _lastError.value = "Missing BLUETOOTH_CONNECT permission: ${e.message}"
+            null
+        } catch (e: IOException) {
+            _lastError.value = "listenUsingSocketSettings failed: ${e.message}"
+            null
+        }
+    }
+
+    /**
+     * Formats all [BluetoothSocketSettings] properties for diagnostics on API 36+.
+     */
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    fun summarizeSocketSettings(settings: BluetoothSocketSettings): String {
+        return "type=${settings.socketType}, psm=${settings.l2capPsm}, " +
+            "rfcommName=${settings.rfcommServiceName}, rfcommUuid=${settings.rfcommUuid}, " +
+            "auth=${settings.isAuthenticationRequired}, enc=${settings.isEncryptionRequired}"
+    }
+
+    /**
+     * Accepts a single incoming connection on [serverSocket] with [timeoutMs] and reports its PSM.
+     */
+    fun acceptServerSocketOnce(serverSocket: BluetoothServerSocket, timeoutMs: Int = 250): String {
+        val psm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) serverSocket.psm else -1
+        return try {
+            val client = if (timeoutMs > 0) serverSocket.accept(timeoutMs) else serverSocket.accept()
+            val summary = "Accepted ${client.remoteDevice?.address ?: "client"} (PSM=$psm)"
+            runCatching { client.close() }
+            summary
+        } catch (e: IOException) {
+            "Listen PSM=$psm (${e.message ?: "timed out"})"
+        } finally {
+            runCatching { serverSocket.close() }
         }
     }
 

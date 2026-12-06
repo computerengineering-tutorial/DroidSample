@@ -2,8 +2,11 @@ package com.example.droidsample.telephonypro
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.TelephonyManager
@@ -182,6 +185,113 @@ class EuiccProfileManager(private val context: Context) {
             if (bytes == EuiccManager.EUICC_MEMORY_FIELD_UNAVAILABLE) null else bytes
         } catch (_: Throwable) {
             null
+        }
+    }
+
+    /**
+     * Initiates downloading an eSIM profile via [EuiccManager.downloadSubscription].
+     */
+    @SuppressLint("MissingPermission")
+    fun downloadSubscriptionProfile(
+        activationCode: String,
+        switchAfterDownload: Boolean,
+        callbackIntent: PendingIntent
+    ): Result<String> {
+        val manager = euiccManager ?: return Result.failure(IllegalStateException("EuiccManager unavailable"))
+        if (!manager.isEnabled) return Result.failure(IllegalStateException("eUICC is not enabled"))
+        return runCatching {
+            val sub = DownloadableSubscription.forActivationCode(activationCode.trim())
+            manager.downloadSubscription(sub, switchAfterDownload, callbackIntent)
+            "downloadSubscription dispatched (switch=$switchAfterDownload)"
+        }
+    }
+
+    /**
+     * Switches the active eSIM profile via [EuiccManager.switchToSubscription], using the port-indexed
+     * overload on API 33+ when [portIndex] is provided.
+     */
+    @SuppressLint("MissingPermission")
+    fun switchSubscriptionProfile(
+        subscriptionId: Int,
+        portIndex: Int? = null,
+        callbackIntent: PendingIntent
+    ): Result<String> {
+        val manager = euiccManager ?: return Result.failure(IllegalStateException("EuiccManager unavailable"))
+        if (!manager.isEnabled) return Result.failure(IllegalStateException("eUICC is not enabled"))
+        return runCatching {
+            if (portIndex != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                manager.switchToSubscription(subscriptionId, portIndex, callbackIntent)
+                "switchToSubscription(subId=$subscriptionId, port=$portIndex) dispatched"
+            } else {
+                manager.switchToSubscription(subscriptionId, callbackIntent)
+                "switchToSubscription(subId=$subscriptionId) dispatched"
+            }
+        }
+    }
+
+    /**
+     * Deletes an eSIM profile via [EuiccManager.deleteSubscription].
+     */
+    @SuppressLint("MissingPermission")
+    fun deleteSubscriptionProfile(
+        subscriptionId: Int,
+        callbackIntent: PendingIntent
+    ): Result<String> {
+        val manager = euiccManager ?: return Result.failure(IllegalStateException("EuiccManager unavailable"))
+        if (!manager.isEnabled) return Result.failure(IllegalStateException("eUICC is not enabled"))
+        return runCatching {
+            manager.deleteSubscription(subscriptionId, callbackIntent)
+            "deleteSubscription(subId=$subscriptionId) dispatched"
+        }
+    }
+
+    /**
+     * Updates an eSIM profile nickname via [EuiccManager.updateSubscriptionNickname].
+     */
+    @SuppressLint("MissingPermission")
+    fun updateSubscriptionNicknameCompat(
+        subscriptionId: Int,
+        nickname: String,
+        callbackIntent: PendingIntent
+    ): Result<String> {
+        val manager = euiccManager ?: return Result.failure(IllegalStateException("EuiccManager unavailable"))
+        if (!manager.isEnabled) return Result.failure(IllegalStateException("eUICC is not enabled"))
+        return runCatching {
+            manager.updateSubscriptionNickname(subscriptionId, nickname, callbackIntent)
+            "updateSubscriptionNickname(subId=$subscriptionId, '$nickname') dispatched"
+        }
+    }
+
+    /**
+     * Checks whether SIM port [portIndex] is available via [EuiccManager.isSimPortAvailable] (API 33+).
+     */
+    @SuppressLint("MissingPermission")
+    fun isSimPortAvailableCompat(portIndex: Int): Boolean? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        val manager = euiccManager ?: return null
+        if (!manager.isEnabled) return null
+        return runCatching { manager.isSimPortAvailable(portIndex) }.getOrNull()
+    }
+
+    /**
+     * Safely launches [EuiccManager.startResolutionActivity] when [activity] is non-null and eUICC is enabled.
+     */
+    fun startResolutionActivitySafely(
+        activity: Activity?,
+        requestCode: Int,
+        resultIntent: Intent,
+        callbackIntent: PendingIntent
+    ): Result<String> {
+        if (activity == null) return Result.failure(IllegalStateException("Host Activity unavailable"))
+        val manager = euiccManager ?: return Result.failure(IllegalStateException("EuiccManager unavailable"))
+        if (!manager.isEnabled) return Result.failure(IllegalStateException("eUICC is not enabled"))
+        return try {
+            manager.startResolutionActivity(activity, requestCode, resultIntent, callbackIntent)
+            Result.success("startResolutionActivity launched (req=$requestCode)")
+        } catch (e: IntentSender.SendIntentException) {
+            Result.failure(e)
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 

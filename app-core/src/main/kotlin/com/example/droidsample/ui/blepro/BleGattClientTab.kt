@@ -259,6 +259,16 @@ fun BleGattClientTab(
                             }
                         }
                     },
+                    onDecode = { char ->
+                        engine.decodeCharacteristic(
+                            UUID.fromString(char.serviceUuid),
+                            UUID.fromString(char.uuid),
+                        ).onSuccess { decoded ->
+                            onFeedback("Decoded ${char.uuid.take(8)}: ${decoded.entries.joinToString { "${it.key}=${it.value}" }}")
+                        }.onFailure {
+                            onFeedback(it.message ?: "Decode failed")
+                        }
+                    },
                     onWriteClick = { char -> writeTarget = char },
                     onToggleNotify = { char, enable ->
                         scope.launch {
@@ -741,6 +751,7 @@ private fun ReliableWriteCard(
 private fun GattServiceCard(
     service: BleGattServiceNode,
     onRead: (BleGattCharacteristicNode) -> Unit,
+    onDecode: (BleGattCharacteristicNode) -> Unit,
     onWriteClick: (BleGattCharacteristicNode) -> Unit,
     onToggleNotify: (BleGattCharacteristicNode, Boolean) -> Unit,
     onReadDescriptor: (BleGattCharacteristicNode, String) -> Unit,
@@ -779,6 +790,13 @@ private fun GattServiceCard(
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
             )
+            if (service.includedServiceUuids.isNotEmpty()) {
+                Text(
+                    text = "Included: ${service.includedServiceUuids.joinToString { it.take(8) }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             service.characteristics.forEach { char ->
                 Surface(
@@ -892,6 +910,11 @@ private fun GattServiceCard(
                             if (char.canRead) {
                                 OutlinedButton(onClick = { onRead(char) }) {
                                     Text("Read")
+                                }
+                            }
+                            if (char.rawValue.isNotEmpty()) {
+                                OutlinedButton(onClick = { onDecode(char) }) {
+                                    Text("Decode")
                                 }
                             }
                             if (char.canWrite) {

@@ -1,7 +1,11 @@
 package com.example.droidsample.ui.calling
 
 import android.content.ComponentName
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.ParcelUuid
+import android.telecom.CallEndpoint
 import android.telecom.DisconnectCause
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
@@ -521,6 +525,38 @@ fun CallingExtendedTab(
                         }) {
                             Text("Disconnect")
                         }
+                        OutlinedButton(onClick = {
+                            transactionalLab.answerCall(VideoProfile.STATE_AUDIO_ONLY) { transactionalStatus = it }
+                        }) {
+                            Text("Answer")
+                        }
+                        OutlinedButton(onClick = {
+                            transactionalLab.setInactiveCall { transactionalStatus = it }
+                        }) {
+                            Text("Set Inactive")
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            OutlinedButton(onClick = {
+                                transactionalLab.requestCallEndpointChange { transactionalStatus = it }
+                            }) {
+                                Text("Endpoint")
+                            }
+                        }
+                        OutlinedButton(onClick = {
+                            transactionalLab.requestVideoState(VideoProfile.STATE_BIDIRECTIONAL) { transactionalStatus = it }
+                        }) {
+                            Text("Video State")
+                        }
+                        OutlinedButton(onClick = {
+                            transactionalLab.sendCallEvent("EVENT_PING", Bundle()) { transactionalStatus = it }
+                        }) {
+                            Text("Send Event")
+                        }
+                        OutlinedButton(onClick = {
+                            transactionalLab.startCallStreaming { transactionalStatus = it }
+                        }) {
+                            Text("Stream Call")
+                        }
                     }
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     Text(
@@ -824,6 +860,80 @@ fun CallingExtendedTab(
                                 onShowMessage("Dispatched Call.splitFromConference()")
                             },
                             label = { Text("Split From Conf") }
+                        )
+                        AssistChip(
+                            onClick = {
+                                InCallManager.rejectWithReason(declined = true)
+                                onShowMessage("Dispatched Call.reject(REJECT_REASON_DECLINED)")
+                            },
+                            label = { Text("Reject (Declined)") }
+                        )
+                        AssistChip(
+                            onClick = {
+                                val ok = InCallManager.deflectCall(Uri.parse("tel:+15550109999"))
+                                onShowMessage(if (ok) "Deflected call to +15550109999" else "Deflect requires API 28+ & active call")
+                            },
+                            label = { Text("Deflect Call") }
+                        )
+                        AssistChip(
+                            onClick = {
+                                val extras = Bundle().apply { putString("temp_probe", "1") }
+                                InCallManager.sendCallEventAndExtras("EVENT_IN_CALL_PROBE", extras)
+                                onShowMessage("Sent Call event & extras")
+                            },
+                            label = { Text("Send Call Event") }
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            AssistChip(
+                                onClick = {
+                                    val endpoint = CallEndpoint(
+                                        "Speaker",
+                                        CallEndpoint.TYPE_SPEAKER,
+                                        ParcelUuid.fromString("00000000-0000-0000-0000-000000000002")
+                                    )
+                                    InCallManager.requestEndpointChange(endpoint)
+                                    onShowMessage("Requested CallEndpoint -> Speaker")
+                                },
+                                label = { Text("Request Endpoint") }
+                            )
+                        }
+                        AssistChip(
+                            onClick = {
+                                val rttSummary = InCallManager.manageRtt("SEND_REQUEST")
+                                onShowMessage(rttSummary)
+                            },
+                            label = { Text("RTT Request") }
+                        )
+                        AssistChip(
+                            onClick = {
+                                val videoSummary = InCallManager.inspectVideoCall()
+                                onShowMessage(videoSummary)
+                            },
+                            label = { Text("Inspect VideoCall") }
+                        )
+                        AssistChip(
+                            onClick = {
+                                val rcSummary = proControls.controlRemoteConnection(null, "ANSWER")
+                                remoteConfStatus = rcSummary
+                                onShowMessage(rcSummary)
+                            },
+                            label = { Text("RemoteConnection") }
+                        )
+                        AssistChip(
+                            onClick = {
+                                val simMgr = proControls.getSimCallManagerHandle()?.id ?: "none"
+                                val mmi = proControls.handleMmiCode("*#06#").getOrNull()
+                                val acceptRes = proControls.acceptRingingCallCompat().getOrElse { it.message }
+                                val endRes = proControls.endCallCompat().getOrElse { it.message }
+                                val handle = PhoneAccountHandle(
+                                    ComponentName(context, AppConnectionService::class.java),
+                                    "droidsample_conf"
+                                )
+                                val startConf = proControls.startConferenceCompat(listOf(Uri.parse("tel:+15550101"))).getOrElse { it.message }
+                                val inConf = proControls.addNewIncomingConferenceCompat(handle).getOrElse { it.message }
+                                onShowMessage("SIMMgr=$simMgr • MMI=$mmi • Accept=$acceptRes • End=$endRes • StartConf=$startConf • InConf=$inConf")
+                            },
+                            label = { Text("Telecom Actions") }
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))

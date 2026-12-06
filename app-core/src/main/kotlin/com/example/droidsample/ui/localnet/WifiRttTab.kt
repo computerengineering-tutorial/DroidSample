@@ -259,6 +259,34 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
                 ) {
                     Text("RTT Characteristics")
                 }
+
+                FilledTonalButton(
+                    onClick = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                            actionFeedback = manager.buildDiagnosticRangingResult("02:00:00:00:00:01").fold(
+                                onSuccess = { m ->
+                                    "Diag RangingResult: ${m.bssid} dist=${m.distanceMm}mm (802.11az=${m.is80211azNtb})"
+                                },
+                                onFailure = { it.message ?: "Diag RangingResult failed" }
+                            )
+                        } else {
+                            actionFeedback = "Diagnostic RangingResult.Builder requires API 35+"
+                        }
+                    }
+                ) {
+                    Text("Diag Result (API 35+)")
+                }
+
+                FilledTonalButton(
+                    onClick = {
+                        actionFeedback = manager.buildCustomRangingRequestDiagnostics().fold(
+                            onSuccess = { it },
+                            onFailure = { it.message ?: "Custom RangingRequest failed" }
+                        )
+                    }
+                ) {
+                    Text("Inspect RangingRequest")
+                }
             }
         }
 

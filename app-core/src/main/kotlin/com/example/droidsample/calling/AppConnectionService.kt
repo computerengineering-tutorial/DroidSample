@@ -357,6 +357,45 @@ class VoipConnection : Connection() {
         Log.i("VoipConnection", "onMuteStateChanged: $isMuted")
     }
 
+    @RequiresApi(Build.VERSION_CODES.P)
+    override fun onStartRtt(rttTextStream: RttTextStream) {
+        super.onStartRtt(rttTextStream)
+        Log.i("VoipConnection", "onStartRtt: $rttTextStream")
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    override fun onStopRtt() {
+        super.onStopRtt()
+        Log.i("VoipConnection", "onStopRtt")
+    }
+
+    /**
+     * Reports RTT initiation outcome ([sendRttInitiationSuccess] or [sendRttInitiationFailure]) on API 28+.
+     */
+    fun triggerRttInitiationResult(success: Boolean, failureReason: Int = 0): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return "RTT requires API 28+"
+        }
+        return if (success) {
+            sendRttInitiationSuccess()
+            "sendRttInitiationSuccess() dispatched"
+        } else {
+            sendRttInitiationFailure(failureReason)
+            "sendRttInitiationFailure($failureReason) dispatched"
+        }
+    }
+
+    /**
+     * Inspects the current [Connection.VideoProvider] via [getVideoProvider] and optionally binds a new one via [setVideoProvider].
+     */
+    fun inspectAndBindVideoProvider(provider: VideoProvider? = null): String {
+        if (provider != null) {
+            setVideoProvider(provider)
+        }
+        val current = getVideoProvider()
+        return if (current != null) "VideoProvider bound: ${current::class.java.simpleName}" else "VideoProvider: none"
+    }
+
     companion object {
         /**
          * Lists all [Connection] `AUDIO_CODEC_*` constants introduced in API 30.

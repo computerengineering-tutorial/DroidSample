@@ -145,6 +145,31 @@ class BleExtendedAdvertiser(
     }
 
     /**
+     * Updates scan response data on an active API 26+ [AdvertisingSet] (`setScanResponseData`).
+     */
+    @SuppressLint("MissingPermission")
+    fun updateScanResponseData(config: BleAdvertisingConfig): Result<Unit> {
+        if (!hasAdvertisePermission()) {
+            return Result.failure(SecurityException("Missing BLUETOOTH_ADVERTISE permission"))
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return Result.failure(UnsupportedOperationException("Dynamic scan response update requires API 26+"))
+        }
+        val set = activeAdvertisingSet as? AdvertisingSet
+            ?: return Result.failure(IllegalStateException("No active extended advertising set"))
+        return try {
+            val scanResponse = buildAdvertiseData(config)
+            set.setScanResponseData(scanResponse)
+            log("ADV", "Updated extended scan response data")
+            Result.success(Unit)
+        } catch (e: IllegalArgumentException) {
+            Result.failure(e)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        }
+    }
+
+    /**
      * Updates advertising parameters on an active API 26+ [AdvertisingSet] (`setAdvertisingParameters`).
      */
     @SuppressLint("MissingPermission")

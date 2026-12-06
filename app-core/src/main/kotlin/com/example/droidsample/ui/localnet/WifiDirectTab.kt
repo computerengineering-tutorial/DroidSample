@@ -113,6 +113,8 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
     var selectedBand by remember { mutableStateOf(WifiP2pOperatingBand.AUTO) }
     var selectedIpMode by remember { mutableStateOf(WifiP2pIpProvisioningMode.IPV4_DHCP) }
     var bootstrappingPassphrase by remember { mutableStateOf("") }
+    var persistentMode by remember { mutableStateOf(false) }
+    var operatingFreqInput by remember { mutableStateOf("") }
     var wfdContentProtection by remember { mutableStateOf(false) }
     var wfdCoupledSrc by remember { mutableStateOf(false) }
     var wfdCoupledSink by remember { mutableStateOf(false) }
@@ -933,6 +935,24 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = operatingFreqInput,
+                            onValueChange = { operatingFreqInput = it.filter(Char::isDigit) },
+                            label = { Text("Op Freq MHz (Opt)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = persistentMode,
+                            onClick = { persistentMode = !persistentMode },
+                            label = { Text("Persistent") }
+                        )
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -943,7 +963,9 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
                                     deviceAddress = targetMacInput.trim(),
                                     operatingBand = selectedBand,
                                     ipProvisioningMode = selectedIpMode,
-                                    bootstrappingPassphrase = bootstrappingPassphrase.trim().takeIf { it.isNotEmpty() }
+                                    bootstrappingPassphrase = bootstrappingPassphrase.trim().takeIf { it.isNotEmpty() },
+                                    enablePersistentMode = persistentMode,
+                                    operatingFrequencyMhz = operatingFreqInput.toIntOrNull() ?: 0
                                 ).fold(
                                     onSuccess = { "Connecting with Builder config" },
                                     onFailure = { it.message ?: "Builder connect failed" }

@@ -276,14 +276,18 @@ class WifiRttRangingManager(
      */
     fun inspectResponderConfig(config: ResponderConfig): String {
         val azPart = if (Build.VERSION.SDK_INT >= 36) {
-            ", 11az=${config.is80211azNtbSupported}, sec=${config.secureRangingConfig != null}"
+            val secInfo = config.secureRangingConfig?.let { sec ->
+                val pasn = sec.getPasnConfig()
+                "sec(rfp=${sec.isRangingFrameProtectionEnabled()}, heltf=${sec.isSecureHeLtfEnabled()}, pasnAkms=${pasn.akms})"
+            } ?: "sec=null"
+            ", 11az=${config.is80211azNtbSupported()}, $secInfo"
         } else {
             ""
         }
         return "Responder(mac=${config.macAddress}, type=${config.responderType}, " +
             "freq=${config.frequencyMhz}MHz, bw=${config.channelWidth}, " +
             "cf0=${config.centerFreq0Mhz}, cf1=${config.centerFreq1Mhz}, " +
-            "preamble=${config.preamble}, 11mc=${config.is80211mcSupported}$azPart)"
+            "preamble=${config.preamble}, 11mc=${config.is80211mcSupported()}$azPart)"
     }
 
     /**
@@ -327,6 +331,44 @@ class WifiRttRangingManager(
                 }
             }
             .build()
+    }
+
+    /**
+     * Builds and inspects a [RangingRequest] exercising single-AP, responder, non-802.11mc (API 33+),
+     * and Wi-Fi Aware peer MAC (API 28+) builder paths without transmitting a live frame.
+     */
+    @SuppressLint("MissingPermission")
+    fun buildCustomRangingRequestDiagnostics(
+        peerMacAddress: String = "02:00:00:00:00:02"
+    ): Result<String> {
+        return runCatching {
+            val scanTargets = scanRttCapableAccessPoints().getOrDefault(emptyList())
+            val builder = RangingRequest.Builder()
+            val addedParts = mutableListOf<String>()
+            scanTargets.firstOrNull()?.let { firstAp ->
+                builder.addAccessPoint(firstAp)
+                addedParts += "11mcAP=${firstAp.BSSID}"
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    builder.addResponder(ResponderConfig.fromScanResult(firstAp))
+                    addedParts += "responder=1"
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && scanTargets.isNotEmpty()) {
+                builder.addNon80211mcCapableAccessPoint(scanTargets.first())
+                builder.addNon80211mcCapableAccessPoints(scanTargets.take(2))
+                addedParts += "non11mc=${scanTargets.take(2).size}"
+            }
+            val peerMac = MacAddress.fromString(peerMacAddress)
+            builder.addWifiAwarePeer(peerMac)
+            addedParts += "awarePeer=$peerMac"
+
+            val request = builder.build()
+            val burst = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) request.getRttBurstSize() else getDefaultBurstSize()
+            val secMode = if (Build.VERSION.SDK_INT >= 36) request.getSecurityMode() else 0
+            val summary = "Custom RangingRequest(${addedParts.joinToString(", ")}, burst=$burst, secMode=$secMode)"
+            _configDiagnostics.value = summary
+            summary
+        }
     }
 
     /**
@@ -399,6 +441,11 @@ class WifiRttRangingManager(
             requestBuilder.addAccessPoints(targets)
         }
         val request = requestBuilder.build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val secStr = if (Build.VERSION.SDK_INT >= 36) ", secMode=${request.getSecurityMode()}" else ""
+            val reqInfo = "RangingRequest(burst=${request.getRttBurstSize()}$secStr)"
+            _configDiagnostics.value = listOfNotNull(_configDiagnostics.value, reqInfo).joinToString(" | ")
+        }
 
         _rttState.value = WifiRttState.Ranging
 

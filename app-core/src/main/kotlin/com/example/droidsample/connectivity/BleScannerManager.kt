@@ -25,6 +25,7 @@ import java.util.UUID
 data class BleParsedScanRecord(
     val advertiseFlags: Int = -1,
     val serviceUuids: List<UUID> = emptyList(),
+    val serviceSolicitationUuids: List<UUID> = emptyList(),
     val serviceData: Map<UUID, ByteArray> = emptyMap(),
     val manufacturerSpecificData: Map<Int, ByteArray> = emptyMap(),
     val advertisingDataMap: Map<Int, ByteArray> = emptyMap(),
@@ -355,6 +356,23 @@ class BleScannerManager(context: Context) {
         }
     }
 
+    /**
+     * Flushes pending batched BLE scan results from the controller via
+     * [BluetoothLeScanner.flushPendingScanResults].
+     */
+    @SuppressLint("MissingPermission")
+    fun flushPendingScanResults(): Boolean {
+        if (!_isScanning.value) return false
+        val scanner = bleScanner ?: return false
+        return try {
+            scanner.flushPendingScanResults(scanCallback)
+            true
+        } catch (e: Exception) {
+            _errorMessage.value = "Failed to flush pending scan results: ${e.message}"
+            false
+        }
+    }
+
     /** Clears the current list of discovered BLE devices. */
     fun clearResults() {
         _scanResults.value = emptyList()
@@ -436,10 +454,16 @@ class BleScannerManager(context: Context) {
         } else {
             emptyMap()
         }
+        val solicitationUuids = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            record.serviceSolicitationUuids.map { it.uuid }
+        } else {
+            emptyList()
+        }
 
         return BleParsedScanRecord(
             advertiseFlags = record.advertiseFlags,
             serviceUuids = uuids,
+            serviceSolicitationUuids = solicitationUuids,
             serviceData = serviceDataMap,
             manufacturerSpecificData = manufacturerData,
             advertisingDataMap = advertisingDataMap,

@@ -47,10 +47,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.droidsample.network.DroidVpnService
 import com.example.droidsample.network.IkeEapMode
 import com.example.droidsample.network.IkeExceptionDiagnostic
 import com.example.droidsample.network.IkeVpnAndVcnLab
+import com.example.droidsample.network.IpSecTransformLabResult
+import com.example.droidsample.network.ProvisionedVpnAction
+import com.example.droidsample.network.TlsKeyingMaterialResult
+import com.example.droidsample.network.VpnManagerProvisionResult
 
 /**
  * Interactive tab exercising Android's IKEv2/IPsec (`android.net.ipsec.ike`),
@@ -109,10 +114,22 @@ fun VpnIkeVcnTab(
     var sslResult by remember {
         mutableStateOf(lab.probeSslCapabilities(listOf("h2", "http/1.1")))
     }
+    var keyingMaterialResult by remember {
+        mutableStateOf<TlsKeyingMaterialResult?>(null)
+    }
+
+    var ipSecUseAead by remember { mutableStateOf(true) }
+    var ipSecResult by remember { mutableStateOf<IpSecTransformLabResult?>(null) }
+    var ipSecAsyncState by remember { mutableStateOf<String?>(null) }
+
+    var vpnManagerResult by remember { mutableStateOf<VpnManagerProvisionResult?>(null) }
 
     val vpnStatus by DroidVpnService.statusFlow.collectAsState()
     var vpnSessionInput by remember { mutableStateOf("DroidSampleVPN") }
     var vpnMtuInput by remember { mutableStateOf("1400") }
+    var vpnAllowBypass by remember { mutableStateOf(true) }
+    var vpnDisallowSelf by remember { mutableStateOf(false) }
+    var vpnBindUnderlying by remember { mutableStateOf(true) }
     var vpnConsentNote by remember { mutableStateOf<String?>(null) }
     val vpnPrepareLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -122,7 +139,12 @@ fun VpnIkeVcnTab(
             DroidVpnService.startTunnel(
                 context = context,
                 sessionName = vpnSessionInput,
-                mtu = vpnMtuInput.toIntOrNull() ?: 1400
+                mtu = vpnMtuInput.toIntOrNull() ?: 1400,
+                allowBypass = vpnAllowBypass,
+                disallowedPackage = if (vpnDisallowSelf) context.packageName else null,
+                httpProxyHost = "proxy.droidsample.local",
+                httpProxyPort = 8080,
+                bindUnderlyingNetworks = vpnBindUnderlying
             )
         } else {
             vpnConsentNote = "VPN consent denied by user"
@@ -191,6 +213,24 @@ fun VpnIkeVcnTab(
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = vpnAllowBypass,
+                            onClick = { vpnAllowBypass = !vpnAllowBypass },
+                            label = { Text("allowBypass") }
+                        )
+                        FilterChip(
+                            selected = vpnDisallowSelf,
+                            onClick = { vpnDisallowSelf = !vpnDisallowSelf },
+                            label = { Text("disallowSelf") }
+                        )
+                        FilterChip(
+                            selected = vpnBindUnderlying,
+                            onClick = { vpnBindUnderlying = !vpnBindUnderlying },
+                            label = { Text("underlyingNets") }
+                        )
+                    }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = {
@@ -203,7 +243,12 @@ fun VpnIkeVcnTab(
                                     DroidVpnService.startTunnel(
                                         context = context,
                                         sessionName = vpnSessionInput,
-                                        mtu = vpnMtuInput.toIntOrNull() ?: 1400
+                                        mtu = vpnMtuInput.toIntOrNull() ?: 1400,
+                                        allowBypass = vpnAllowBypass,
+                                        disallowedPackage = if (vpnDisallowSelf) context.packageName else null,
+                                        httpProxyHost = "proxy.droidsample.local",
+                                        httpProxyPort = 8080,
+                                        bindUnderlyingNetworks = vpnBindUnderlying
                                     )
                                 }
                             }
@@ -231,6 +276,8 @@ fun VpnIkeVcnTab(
                     IkeKeyValueRow("Local / DNS", "${vpnStatus.localAddress} / ${vpnStatus.dnsServer}")
                     IkeKeyValueRow("protect(socket)", vpnStatus.protectedSocketOk.toString())
                     IkeKeyValueRow("AlwaysOn / Lockdown", "${vpnStatus.isAlwaysOn} / ${vpnStatus.isLockdownEnabled}")
+                    IkeKeyValueRow("Bypass / Filter", "${vpnStatus.bypassAllowed} / ${vpnStatus.appFilterMode}")
+                    IkeKeyValueRow("HTTP Proxy", vpnStatus.httpProxySummary)
                     IkeKeyValueRow("Last Event", vpnStatus.lastEvent)
 
                     HorizontalDivider()
@@ -273,6 +320,44 @@ fun VpnIkeVcnTab(
                             "Auto IP / NAT-T",
                             "${ikev2ProfileResult.isAutomaticIpVersionSelectionEnabled} / ${ikev2ProfileResult.isAutomaticNattKeepaliveTimerEnabled}"
                         )
+                    }
+
+                    HorizontalDivider()
+                    Text(
+                        text = "VpnManager Provisioned Profile (API 30+/33+)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ProvisionedVpnAction.entries.forEach { action ->
+                            OutlinedButton(
+                                onClick = {
+                                    val res = lab.manageProvisionedVpnProfile(
+                                        action = action,
+                                        serverAddr = serverHost,
+                                        identity = localId
+                                    )
+                                    vpnManagerResult = res
+                                    res.consentIntent?.let { vpnPrepareLauncher.launch(it) }
+                                }
+                            ) {
+                                Text(action.label)
+                            }
+                        }
+                    }
+                    vpnManagerResult?.let { vmRes ->
+                        if (vmRes.error != null) {
+                            Text(
+                                text = "${vmRes.action.label}: ${vmRes.error}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            IkeKeyValueRow("VpnManager (${vmRes.action.label})", vmRes.detail)
+                        }
                     }
                 }
             }
@@ -594,13 +679,22 @@ fun VpnIkeVcnTab(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Button(
-                        onClick = {
-                            val protos = alpnInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                            sslResult = lab.probeSslCapabilities(protos)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val protos = alpnInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                                sslResult = lab.probeSslCapabilities(protos)
+                            }
+                        ) {
+                            Text("Probe SSLSockets & SSLEngines")
                         }
-                    ) {
-                        Text("Probe SSLSockets & SSLEngines")
+                        OutlinedButton(
+                            onClick = {
+                                keyingMaterialResult = lab.exportTlsKeyingMaterial()
+                            }
+                        ) {
+                            Text("Export Keying Material (API 33+)")
+                        }
                     }
 
                     if (sslResult.error != null) {
@@ -618,6 +712,70 @@ fun VpnIkeVcnTab(
                             sslResult.engineAlpnProtocolsConfigured.forEach { proto ->
                                 SuggestionChip(onClick = {}, label = { Text("ALPN: $proto") })
                             }
+                        }
+                    }
+                    keyingMaterialResult?.let { km ->
+                        HorizontalDivider()
+                        if (km.error != null) {
+                            Text(
+                                text = km.error ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            IkeKeyValueRow("SSLEngines.exportKeyingMaterial", km.engineResult)
+                            IkeKeyValueRow("SSLSockets.exportKeyingMaterial", km.socketResult)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. IpSecManager & IpSecTransform.Builder Lifecycle (API 28+/35+)
+        item {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "IpSecManager & IpSecTransform Lifecycle (API 28+/35+)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = ipSecUseAead,
+                            onClick = { ipSecUseAead = !ipSecUseAead },
+                            label = { Text(if (ipSecUseAead) "AEAD (AES-GCM)" else "Enc + Auth (CBC+HMAC)") }
+                        )
+                        Button(
+                            onClick = {
+                                ipSecAsyncState = null
+                                ipSecResult = lab.runIpSecTransformLifecycleLab(
+                                    destinationIp = "127.0.0.1",
+                                    useAuthenticatedEncryption = ipSecUseAead,
+                                    executor = ContextCompat.getMainExecutor(context),
+                                    onTransformState = { stateMsg -> ipSecAsyncState = stateMsg }
+                                )
+                            }
+                        ) {
+                            Text("Run IpSecTransform Probe")
+                        }
+                    }
+                    ipSecResult?.let { res ->
+                        if (res.error != null) {
+                            Text(
+                                text = res.error ?: "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            IkeKeyValueRow("Allocated SPI", res.allocatedSpi?.toString() ?: "None")
+                            IkeKeyValueRow("Supported Algos", res.supportedAlgorithms.size.toString())
+                            IkeKeyValueRow("OUT / IN", "${res.appliedOutStatus} | ${res.appliedInStatus}")
+                            IkeKeyValueRow("Remove", res.removedStatus)
+                            IkeKeyValueRow("State Query", ipSecAsyncState ?: res.stateQueryStatus)
                         }
                     }
                 }

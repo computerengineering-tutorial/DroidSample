@@ -1,6 +1,7 @@
 package com.example.droidsample.ui.localnet
 
 import android.Manifest
+import android.net.wifi.aware.WifiAwareManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -610,6 +611,23 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
                             enabled = isSupported
                         ) {
                             Text("Reset Paired")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    val initLabel = manager.describeDataPathRole(
+                                        WifiAwareManager.WIFI_AWARE_DATA_PATH_ROLE_INITIATOR
+                                    )
+                                    val respLabel = manager.describeDataPathRole(
+                                        WifiAwareManager.WIFI_AWARE_DATA_PATH_ROLE_RESPONDER
+                                    )
+                                    actionFeedback = "Data-path roles: $initLabel / $respLabel"
+                                } else {
+                                    actionFeedback = "Data-path roles require API 26+"
+                                }
+                            }
+                        ) {
+                            Text("Data-Path Roles")
                         }
                         OutlinedButton(
                             onClick = {

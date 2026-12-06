@@ -76,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.droidsample.connectivity.AppCompanionDeviceService
 import com.example.droidsample.connectivity.BleGattClientManager
 import com.example.droidsample.connectivity.BleGattServerManager
 import com.example.droidsample.connectivity.BleScannerManager
@@ -555,6 +556,19 @@ fun GattServerAndCompanionTab(
                         ) {
                             Text("Associate BLE", fontSize = 11.sp)
                         }
+                        FilledTonalButton(
+                            onClick = {
+                                companionHelper.requestWifiAssociation(
+                                    activityLauncher = companionLauncher,
+                                    namePattern = namePattern.ifBlank { null },
+                                    profile = selectedProfile
+                                )
+                            },
+                            enabled = isCdmSupported,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Associate Wi-Fi", fontSize = 11.sp)
+                        }
                     }
 
                     companionStatus?.let { status ->
@@ -576,12 +590,24 @@ fun GattServerAndCompanionTab(
                         OutlinedButton(
                             onClick = {
                                 companionHelper.inspectBleDeviceFilter(
-                                    namePattern = namePattern.ifBlank { null }
+                                    namePattern = namePattern.ifBlank { null },
+                                    rawDataFilter = byteArrayOf(0x02, 0x01),
+                                    rawDataFilterMask = byteArrayOf(0xFF.toByte(), 0x01),
                                 )
                             },
                             enabled = isCdmSupported
                         ) {
                             Text("Inspect BLE Filter", fontSize = 11.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                companionHelper.inspectWifiDeviceFilter(
+                                    namePattern = namePattern.ifBlank { null }
+                                )
+                            },
+                            enabled = isCdmSupported
+                        ) {
+                            Text("Inspect Wi-Fi Filter", fontSize = 11.sp)
                         }
                         if (presenceEvents.isNotEmpty()) {
                             OutlinedButton(onClick = { companionHelper.clearPresenceEvents() }) {
@@ -674,6 +700,7 @@ fun GattServerAndCompanionTab(
                                 onAttachTransport = {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                                         companionHelper.attachSystemDataTransportLoopback(assoc.id)
+                                        AppCompanionDeviceService.attachActiveTransport(assoc.id)
                                     }
                                 },
                                 onPermissionConsent = {
@@ -683,13 +710,21 @@ fun GattServerAndCompanionTab(
                                 },
                                 onObservePresence = {
                                     companionHelper.startObservingPresence(assoc.deviceAddress)
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                                        companionHelper.startObservingPresenceRequest(assoc.id)
+                                        companionHelper.setAssociationDeviceId(assoc.id, "droid-${assoc.id}")
+                                    }
                                 },
                                 onStopObservingPresence = {
                                     companionHelper.stopObservingPresence(assoc.deviceAddress)
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                                        companionHelper.stopObservingPresenceRequest(assoc.id)
+                                    }
                                 },
                                 onDetachTransport = {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                                         companionHelper.detachSystemDataTransport(assoc.id)
+                                        AppCompanionDeviceService.detachActiveTransport(assoc.id)
                                     }
                                 },
                                 onToggleCallSync = { enabled ->
@@ -736,9 +771,23 @@ fun GattServerAndCompanionTab(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        OutlinedButton(onClick = { virtualDeviceInspector.refreshVirtualDevices() }) {
-                            Text("Refresh", fontSize = 11.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = { virtualDeviceInspector.refreshVirtualDevices() }) {
+                                Text("Refresh", fontSize = 11.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val firstId = virtualState.devices.firstOrNull()?.deviceId ?: 0
+                                    virtualDeviceInspector.inspectVirtualDeviceById(firstId)
+                                }
+                            ) {
+                                Text("By ID", fontSize = 11.sp)
+                            }
                         }
+                    }
+                    DisposableEffect(virtualDeviceInspector) {
+                        virtualDeviceInspector.startListening()
+                        onDispose { virtualDeviceInspector.stopListening() }
                     }
                     if (virtualState.devices.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(8.dp))

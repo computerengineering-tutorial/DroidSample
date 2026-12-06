@@ -1,10 +1,15 @@
 package com.example.droidsample.network
 
 import android.content.Context
+import android.content.Intent
 import android.net.Ikev2VpnProfile
+import android.net.IpSecAlgorithm
+import android.net.IpSecManager
 import android.net.IpSecTransform
+import android.net.IpSecTransformState
 import android.net.NetworkCapabilities
 import android.net.ProxyInfo
+import android.net.VpnManager
 import android.net.eap.EapSessionConfig
 import android.net.ipsec.ike.ChildSaProposal
 import android.net.ipsec.ike.ChildSessionCallback
@@ -31,10 +36,13 @@ import android.net.vcn.VcnManager
 import android.net.vcn.VcnUnderlyingNetworkTemplate
 import android.net.vcn.VcnWifiUnderlyingNetworkTemplate
 import android.os.Build
+import android.os.OutcomeReceiver
 import android.system.OsConstants
 import androidx.annotation.RequiresApi
+import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.util.concurrent.Executor
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -136,6 +144,59 @@ data class SslCapabilityProbeResult(
     val socketSessionTicketsConfigured: Boolean = false,
     val socketAlpnProtocolsConfigured: List<String> = emptyList(),
     val enabledCipherSuitesCount: Int = 0,
+    val error: String? = null
+)
+
+/**
+ * Actions supported by [IkeVpnAndVcnLab.manageProvisionedVpnProfile] for `VpnManager` lifecycle.
+ */
+enum class ProvisionedVpnAction(val label: String) {
+    PROVISION("Provision Profile"),
+    START("Start Profile"),
+    START_SESSION("Start Session (API 33+)"),
+    STOP("Stop Profile"),
+    DELETE("Delete Profile"),
+    INSPECT_STATE("Inspect State (API 33+)")
+}
+
+/**
+ * Result of running an [IpSecManager] / [IpSecTransform.Builder] / [IpSecAlgorithm] lifecycle probe.
+ */
+data class IpSecTransformLabResult(
+    val isSupportedApi: Boolean,
+    val destinationIp: String = "",
+    val allocatedSpi: Int? = null,
+    val supportedAlgorithms: List<String> = emptyList(),
+    val transformBuilt: Boolean = false,
+    val appliedOutStatus: String = "",
+    val appliedInStatus: String = "",
+    val removedStatus: String = "",
+    val stateQueryStatus: String = "",
+    val error: String? = null
+)
+
+/**
+ * Result of executing a [VpnManager] provisioned-profile lifecycle operation (API 30+/33+).
+ */
+data class VpnManagerProvisionResult(
+    val isSupportedApi: Boolean,
+    val action: ProvisionedVpnAction,
+    val consentIntent: Intent? = null,
+    val sessionKey: String? = null,
+    val profileStateSummary: String = "",
+    val detail: String = "",
+    val error: String? = null
+)
+
+/**
+ * Result of probing `SSLEngines.exportKeyingMaterial` and `SSLSockets.exportKeyingMaterial` (API 33+).
+ */
+data class TlsKeyingMaterialResult(
+    val isSupportedApi: Boolean,
+    val label: String = "",
+    val requestedLength: Int = 0,
+    val engineResult: String = "",
+    val socketResult: String = "",
     val error: String? = null
 )
 
@@ -777,6 +838,366 @@ class IkeVpnAndVcnLab(context: Context) {
         } catch (t: Throwable) {
             SslCapabilityProbeResult(
                 isSupportedApi = true,
+                error = "${t::class.simpleName}: ${t.message}"
+            )
+        }
+    }
+
+    /**
+     * Exercises [IpSecManager], [IpSecTransform.Builder], [IpSecAlgorithm], and [IpSecTransform]
+     * transport-mode lifecycle (API 28+, with API 35+ [IpSecTransform.requestIpSecTransformState]).
+     *
+     * @param destinationIp Target IPv4/IPv6 address for SPI allocation and transform binding.
+     * @param useAuthenticatedEncryption When `true`, uses [IpSecAlgorithm.AUTH_CRYPT_AES_GCM] via
+     * `setAuthenticatedEncryption`; otherwise configures separate `setEncryption` and `setAuthentication`.
+     * @param executor Executor used for [IpSecTransform.requestIpSecTransformState] on API 35+.
+     * @param onTransformState Async callback receiving the [IpSecTransformState] summary on API 35+.
+     */
+    fun runIpSecTransformLifecycleLab(
+        destinationIp: String = "127.0.0.1",
+        useAuthenticatedEncryption: Boolean = true,
+        executor: Executor,
+        onTransformState: (String) -> Unit
+    ): IpSecTransformLabResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return IpSecTransformLabResult(
+                isSupportedApi = false,
+                destinationIp = destinationIp,
+                error = "IpSecManager & IpSecTransform require Android 9 (API 28+)"
+            )
+        }
+        return runIpSecTransformLifecycleLabApi28(
+            destinationIp = destinationIp,
+            useAuthenticatedEncryption = useAuthenticatedEncryption,
+            executor = executor,
+            onTransformState = onTransformState
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun runIpSecTransformLifecycleLabApi28(
+        destinationIp: String,
+        useAuthenticatedEncryption: Boolean,
+        executor: Executor,
+        onTransformState: (String) -> Unit
+    ): IpSecTransformLabResult {
+        val ipSecManager = appContext.getSystemService(Context.IPSEC_SERVICE) as? IpSecManager
+            ?: return IpSecTransformLabResult(
+                isSupportedApi = true,
+                destinationIp = destinationIp,
+                error = "IpSecManager system service unavailable"
+            )
+
+        val supportedAlgos = runCatching {
+            IpSecAlgorithm.getSupportedAlgorithms().sorted()
+        }.getOrDefault(emptyList())
+
+        val safeIp = destinationIp.ifBlank { "127.0.0.1" }
+        var spi: IpSecManager.SecurityParameterIndex? = null
+        var encapSocket: IpSecManager.UdpEncapsulationSocket? = null
+        var transform: IpSecTransform? = null
+        val socket = DatagramSocket()
+
+        return try {
+            val destAddr = InetAddress.getByName(safeIp)
+            spi = ipSecManager.allocateSecurityParameterIndex(destAddr)
+            encapSocket = ipSecManager.openUdpEncapsulationSocket()
+
+            val builder = IpSecTransform.Builder(appContext)
+                .setIpv4Encapsulation(encapSocket, 4500)
+
+            if (useAuthenticatedEncryption) {
+                val aeadKey = ByteArray(20) { idx -> (idx + 1).toByte() }
+                val aeadAlgo = IpSecAlgorithm(IpSecAlgorithm.AUTH_CRYPT_AES_GCM, aeadKey, 128)
+                builder.setAuthenticatedEncryption(aeadAlgo)
+            } else {
+                val encKey = ByteArray(16) { idx -> (idx + 1).toByte() }
+                val authKey = ByteArray(32) { idx -> (idx + 17).toByte() }
+                builder.setEncryption(IpSecAlgorithm(IpSecAlgorithm.CRYPT_AES_CBC, encKey))
+                builder.setAuthentication(IpSecAlgorithm(IpSecAlgorithm.AUTH_HMAC_SHA256, authKey, 128))
+            }
+
+            transform = builder.buildTransportModeTransform(destAddr, spi)
+
+            val outStatus = runCatching {
+                ipSecManager.applyTransportModeTransform(socket, IpSecManager.DIRECTION_OUT, transform)
+                "Applied DIRECTION_OUT"
+            }.getOrElse { "DIRECTION_OUT: ${it::class.simpleName} (${it.message})" }
+
+            val inStatus = runCatching {
+                ipSecManager.applyTransportModeTransform(socket, IpSecManager.DIRECTION_IN, transform)
+                "Applied DIRECTION_IN"
+            }.getOrElse { "DIRECTION_IN: ${it::class.simpleName} (${it.message})" }
+
+            val stateStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                requestTransformStateApi35(transform, executor, onTransformState)
+                "Requested IpSecTransformState (API 35+)"
+            } else {
+                "IpSecTransformState requires API 35+"
+            }
+
+            val removeStatus = runCatching {
+                ipSecManager.removeTransportModeTransforms(socket)
+                "Removed transport transforms"
+            }.getOrElse { "Remove: ${it::class.simpleName} (${it.message})" }
+
+            IpSecTransformLabResult(
+                isSupportedApi = true,
+                destinationIp = safeIp,
+                allocatedSpi = spi.spi,
+                supportedAlgorithms = supportedAlgos,
+                transformBuilt = true,
+                appliedOutStatus = outStatus,
+                appliedInStatus = inStatus,
+                removedStatus = removeStatus,
+                stateQueryStatus = stateStatus
+            )
+        } catch (t: Throwable) {
+            IpSecTransformLabResult(
+                isSupportedApi = true,
+                destinationIp = safeIp,
+                allocatedSpi = spi?.spi,
+                supportedAlgorithms = supportedAlgos,
+                error = "${t::class.simpleName}: ${t.message}"
+            )
+        } finally {
+            runCatching { ipSecManager.removeTransportModeTransforms(socket) }
+            runCatching { transform?.close() }
+            runCatching { spi?.close() }
+            runCatching { encapSocket?.close() }
+            runCatching { socket.close() }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun requestTransformStateApi35(
+        transform: IpSecTransform,
+        executor: Executor,
+        onTransformState: (String) -> Unit
+    ) {
+        runCatching {
+            transform.requestIpSecTransformState(
+                executor,
+                object : OutcomeReceiver<IpSecTransformState, RuntimeException> {
+                    override fun onResult(result: IpSecTransformState) {
+                        onTransformState(
+                            "IpSecTransformState: bytes=${result.byteCount}, pkts=${result.packetCount}, " +
+                                "txSeq=${result.txHighestSequenceNumber}, rxSeq=${result.rxHighestSequenceNumber}"
+                        )
+                    }
+
+                    override fun onError(error: RuntimeException) {
+                        onTransformState("IpSecTransformState error: ${error.message}")
+                    }
+                }
+            )
+        }.onFailure { t ->
+            onTransformState("requestIpSecTransformState failed: ${t::class.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * Executes a [VpnManager] provisioned-profile lifecycle operation (`provisionVpnProfile`,
+     * `startProvisionedVpnProfile`, `startProvisionedVpnProfileSession`, `stopProvisionedVpnProfile`,
+     * `deleteProvisionedVpnProfile`, and `getProvisionedVpnProfileState`) on API 30+/33+.
+     *
+     * @param action The [ProvisionedVpnAction] to execute.
+     * @param serverAddr VPN gateway hostname for provisioning.
+     * @param identity User identity string for provisioning.
+     * @param psk Pre-shared key for provisioning.
+     */
+    fun manageProvisionedVpnProfile(
+        action: ProvisionedVpnAction,
+        serverAddr: String = "vpn.example.com",
+        identity: String = "client@droidsample.local",
+        psk: String = "droidsample-psk"
+    ): VpnManagerProvisionResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return VpnManagerProvisionResult(
+                isSupportedApi = false,
+                action = action,
+                error = "VpnManager requires Android 11 (API 30+)"
+            )
+        }
+        return manageProvisionedVpnProfileApi30(action, serverAddr, identity, psk)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun manageProvisionedVpnProfileApi30(
+        action: ProvisionedVpnAction,
+        serverAddr: String,
+        identity: String,
+        psk: String
+    ): VpnManagerProvisionResult {
+        val vpnManager = appContext.getSystemService(Context.VPN_MANAGEMENT_SERVICE) as? VpnManager
+            ?: return VpnManagerProvisionResult(
+                isSupportedApi = true,
+                action = action,
+                error = "VpnManager system service unavailable"
+            )
+
+        return try {
+            when (action) {
+                ProvisionedVpnAction.PROVISION -> {
+                    val profile = Ikev2VpnProfile.Builder(
+                        serverAddr.ifBlank { "vpn.example.com" },
+                        identity.ifBlank { "client@droidsample.local" }
+                    )
+                        .setAuthPsk(psk.ifBlank { "droidsample-psk" }.toByteArray(Charsets.UTF_8))
+                        .setBypassable(true)
+                        .build()
+                    val consent = vpnManager.provisionVpnProfile(profile)
+                    VpnManagerProvisionResult(
+                        isSupportedApi = true,
+                        action = action,
+                        consentIntent = consent,
+                        detail = if (consent != null) {
+                            "provisionVpnProfile returned consent Intent"
+                        } else {
+                            "provisionVpnProfile succeeded (already consented)"
+                        }
+                    )
+                }
+
+                ProvisionedVpnAction.START -> {
+                    vpnManager.startProvisionedVpnProfile()
+                    VpnManagerProvisionResult(
+                        isSupportedApi = true,
+                        action = action,
+                        detail = "startProvisionedVpnProfile() invoked"
+                    )
+                }
+
+                ProvisionedVpnAction.START_SESSION -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        VpnManagerProvisionResult(
+                            isSupportedApi = true,
+                            action = action,
+                            error = "startProvisionedVpnProfileSession requires Android 13 (API 33+)"
+                        )
+                    } else {
+                        val key = vpnManager.startProvisionedVpnProfileSession()
+                        VpnManagerProvisionResult(
+                            isSupportedApi = true,
+                            action = action,
+                            sessionKey = key,
+                            detail = "startProvisionedVpnProfileSession() -> sessionKey=${key ?: "null"}"
+                        )
+                    }
+                }
+
+                ProvisionedVpnAction.STOP -> {
+                    vpnManager.stopProvisionedVpnProfile()
+                    VpnManagerProvisionResult(
+                        isSupportedApi = true,
+                        action = action,
+                        detail = "stopProvisionedVpnProfile() invoked"
+                    )
+                }
+
+                ProvisionedVpnAction.DELETE -> {
+                    vpnManager.deleteProvisionedVpnProfile()
+                    VpnManagerProvisionResult(
+                        isSupportedApi = true,
+                        action = action,
+                        detail = "deleteProvisionedVpnProfile() invoked"
+                    )
+                }
+
+                ProvisionedVpnAction.INSPECT_STATE -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        VpnManagerProvisionResult(
+                            isSupportedApi = true,
+                            action = action,
+                            error = "getProvisionedVpnProfileState requires Android 13 (API 33+)"
+                        )
+                    } else {
+                        val state = vpnManager.getProvisionedVpnProfileState()
+                        val summary = if (state == null) {
+                            "No provisioned VPN profile state"
+                        } else {
+                            "state=${state.state}, sessionId=${state.sessionId}, alwaysOn=${state.isAlwaysOn}, lockdown=${state.isLockdownEnabled}"
+                        }
+                        VpnManagerProvisionResult(
+                            isSupportedApi = true,
+                            action = action,
+                            profileStateSummary = summary,
+                            detail = summary
+                        )
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            VpnManagerProvisionResult(
+                isSupportedApi = true,
+                action = action,
+                error = "${t::class.simpleName}: ${t.message}"
+            )
+        }
+    }
+
+    /**
+     * Probes `SSLEngines.exportKeyingMaterial` and `SSLSockets.exportKeyingMaterial` (API 33+,
+     * RFC 5705 TLS keying material exporters).
+     *
+     * @param label Exporter label string (e.g. `"EXPERIMENTAL-DroidSample"`).
+     * @param length Number of bytes to export.
+     */
+    fun exportTlsKeyingMaterial(
+        label: String = "EXPERIMENTAL-DroidSample",
+        length: Int = 32
+    ): TlsKeyingMaterialResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return TlsKeyingMaterialResult(
+                isSupportedApi = false,
+                label = label,
+                requestedLength = length,
+                error = "exportKeyingMaterial requires Android 13 (API 33+)"
+            )
+        }
+        return exportTlsKeyingMaterialApi33(
+            label = label.ifBlank { "EXPERIMENTAL-DroidSample" },
+            length = length.coerceIn(1, 128)
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun exportTlsKeyingMaterialApi33(label: String, length: Int): TlsKeyingMaterialResult {
+        return try {
+            val sslContext = SSLContext.getDefault()
+            val engine = sslContext.createSSLEngine("example.com", 443)
+            val contextBytes = "droidsample-ctx".toByteArray(Charsets.UTF_8)
+
+            val engineRes = runCatching {
+                val bytes = SSLEngines.exportKeyingMaterial(engine, label, contextBytes, length)
+                if (bytes == null) "null (handshake not completed)"
+                else "${bytes.size} bytes exported"
+            }.getOrElse { "${it::class.simpleName}: ${it.message}" }
+
+            val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            val socket = factory.createSocket() as SSLSocket
+            val socketRes = try {
+                runCatching {
+                    val bytes = SSLSockets.exportKeyingMaterial(socket, label, contextBytes, length)
+                    if (bytes == null) "null (handshake not completed)"
+                    else "${bytes.size} bytes exported"
+                }.getOrElse { "${it::class.simpleName}: ${it.message}" }
+            } finally {
+                runCatching { socket.close() }
+            }
+
+            TlsKeyingMaterialResult(
+                isSupportedApi = true,
+                label = label,
+                requestedLength = length,
+                engineResult = engineRes,
+                socketResult = socketRes
+            )
+        } catch (t: Throwable) {
+            TlsKeyingMaterialResult(
+                isSupportedApi = true,
+                label = label,
+                requestedLength = length,
                 error = "${t::class.simpleName}: ${t.message}"
             )
         }

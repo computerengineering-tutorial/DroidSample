@@ -852,22 +852,36 @@ class RangingLabManager(private val context: Context) {
                     OobSecurityLevelOption.SECURE -> OobInitiatorRangingConfig.SECURITY_LEVEL_SECURE
                 }
                 when (role) {
-                    RangingRole.INITIATOR -> OobInitiatorRangingConfig.Builder()
-                        .addDeviceHandles(listOf(deviceHandle))
-                        .setRangingMode(oobMode)
-                        .setSecurityLevel(oobSecurity)
-                        .setFastestRangingInterval(Duration.ofMillis(state.oobFastestIntervalMs.toLong()))
-                        .setSlowestRangingInterval(Duration.ofMillis(state.oobSlowestIntervalMs.toLong()))
-                        .build()
+                    RangingRole.INITIATOR -> {
+                        val handles = listOf(deviceHandle)
+                        val oobBuilder = OobInitiatorRangingConfig.Builder()
+                            .setRangingMode(oobMode)
+                            .setSecurityLevel(oobSecurity)
+                            .setFastestRangingInterval(Duration.ofMillis(state.oobFastestIntervalMs.toLong()))
+                            .setSlowestRangingInterval(Duration.ofMillis(state.oobSlowestIntervalMs.toLong()))
+                        if (handles.size == 1) {
+                            oobBuilder.addDeviceHandle(handles.first())
+                        } else {
+                            oobBuilder.addDeviceHandles(handles)
+                        }
+                        oobBuilder.build()
+                    }
                     RangingRole.RESPONDER -> OobResponderRangingConfig.Builder(deviceHandle).build()
                 }
             }
             RangingSessionType.RAW -> {
                 val rawDevice = buildRawRangingDevice(peerDevice, tech)
                 when (role) {
-                    RangingRole.INITIATOR -> RawInitiatorRangingConfig.Builder()
-                        .addRawRangingDevices(listOf(rawDevice))
-                        .build()
+                    RangingRole.INITIATOR -> {
+                        val rawDevices = listOf(rawDevice)
+                        val rawBuilder = RawInitiatorRangingConfig.Builder()
+                        if (rawDevices.size == 1) {
+                            rawBuilder.addRawRangingDevice(rawDevices.first())
+                        } else {
+                            rawBuilder.addRawRangingDevices(rawDevices)
+                        }
+                        rawBuilder.build()
+                    }
                     RangingRole.RESPONDER -> RawResponderRangingConfig.Builder()
                         .setRawRangingDevice(rawDevice)
                         .build()

@@ -10,6 +10,9 @@ import android.bluetooth.BluetoothCodecStatus
 import android.bluetooth.BluetoothCodecType
 import android.bluetooth.BluetoothCsipSetCoordinator
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHearingAid
+import android.bluetooth.BluetoothHidDevice
+import android.bluetooth.BluetoothHidDeviceAppQosSettings
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
@@ -69,6 +72,8 @@ data class ProfileCodecInspectorState(
     val a2dpPlayingDevices: List<String> = emptyList(),
     val supportedA2dpCodecTypes: List<CodecTypeSummary> = emptyList(),
     val csipSummary: String = "CSIP Set Coordinator not queried",
+    val hearingAidSummary: String = "Hearing Aid not queried",
+    val hidDeviceSummary: String = "HID Device not queried",
     val activeCodecStatusSummary: String = "No BluetoothCodecStatus received yet.",
     val localCodecCapabilities: List<CodecConfigSummary> = emptyList(),
     val selectableCodecCapabilities: List<CodecConfigSummary> = emptyList(),
@@ -128,6 +133,12 @@ class BleProfileCodecInspector(
         }
 
         bindProfile(adapter, BluetoothProfile.A2DP, "A2DP")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            bindProfile(adapter, BluetoothProfile.HID_DEVICE, "HID Device")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            bindProfile(adapter, BluetoothProfile.HEARING_AID, "Hearing Aid")
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             bindProfile(adapter, BluetoothProfile.LE_AUDIO, "LE Audio")
             bindProfile(adapter, BluetoothProfile.CSIP_SET_COORDINATOR, "CSIP Set Coordinator")
@@ -205,6 +216,14 @@ class BleProfileCodecInspector(
                     action == BluetoothCsipSetCoordinator.ACTION_CSIS_CONNECTION_STATE_CHANGED
                 ) {
                     "CSIP connection: $prevState -> $state"
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    action == BluetoothHearingAid.ACTION_CONNECTION_STATE_CHANGED
+                ) {
+                    "Hearing Aid connection: $prevState -> $state"
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                    action == BluetoothHidDevice.ACTION_CONNECTION_STATE_CHANGED
+                ) {
+                    "HID Device connection: $prevState -> $state"
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                     intent.hasExtra(BluetoothCodecStatus.EXTRA_CODEC_STATUS)
                 ) {
@@ -236,6 +255,12 @@ class BleProfileCodecInspector(
     fun buildProfileBroadcastFilter(): IntentFilter = IntentFilter().apply {
         addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
         addAction(BluetoothA2dp.ACTION_PLAYING_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            addAction(BluetoothHidDevice.ACTION_CONNECTION_STATE_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            addAction(BluetoothHearingAid.ACTION_CONNECTION_STATE_CHANGED)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             addAction(BluetoothCsipSetCoordinator.ACTION_CSIS_CONNECTION_STATE_CHANGED)
         }
@@ -268,6 +293,18 @@ class BleProfileCodecInspector(
 
                 if (profile == BluetoothProfile.A2DP && proxy is BluetoothA2dp) {
                     inspectA2dpProxy(proxy)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                    profile == BluetoothProfile.HID_DEVICE &&
+                    proxy is BluetoothHidDevice
+                ) {
+                    inspectHidDeviceProxyApi28(proxy)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    profile == BluetoothProfile.HEARING_AID &&
+                    proxy is BluetoothHearingAid
+                ) {
+                    inspectHearingAidProxyApi29(proxy)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     profile == BluetoothProfile.CSIP_SET_COORDINATOR &&
@@ -364,6 +401,64 @@ class BleProfileCodecInspector(
         _state.update {
             it.copy(
                 csipSummary = summary,
+                lastUpdatedMillis = System.currentTimeMillis(),
+            )
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    @SuppressLint("MissingPermission")
+    private fun inspectHearingAidProxyApi29(hearingAid: BluetoothHearingAid) {
+        val summary = try {
+            val connected = hearingAid.connectedDevices
+            val matching = hearingAid.getDevicesMatchingConnectionStates(
+                intArrayOf(BluetoothProfile.STATE_CONNECTED, BluetoothProfile.STATE_CONNECTING),
+            )
+            val states = connected.joinToString { dev ->
+                "${safeDeviceName(dev) ?: dev.address}:${hearingAid.getConnectionState(dev)}"
+            }
+            "Hearing Aid bound · connected=${connected.size} · matching=${matching.size}" +
+                if (states.isNotEmpty()) " [$states]" else ""
+        } catch (e: SecurityException) {
+            "Hearing Aid SecurityException: ${e.message}"
+        }
+        _state.update {
+            it.copy(
+                hearingAidSummary = summary,
+                lastUpdatedMillis = System.currentTimeMillis(),
+            )
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    @SuppressLint("MissingPermission")
+    private fun inspectHidDeviceProxyApi28(hid: BluetoothHidDevice) {
+        val qos = BluetoothHidDeviceAppQosSettings(
+            BluetoothHidDeviceAppQosSettings.SERVICE_BEST_EFFORT,
+            800,
+            9,
+            0,
+            11250,
+            BluetoothHidDeviceAppQosSettings.MAX,
+        )
+        val qosSummary = "QoS(type=${qos.serviceType}, rate=${qos.tokenRate}, bucket=${qos.tokenBucketSize}, " +
+            "peak=${qos.peakBandwidth}, latency=${qos.latency}, delay=${qos.delayVariation})"
+        val summary = try {
+            val connected = hid.connectedDevices
+            val matching = hid.getDevicesMatchingConnectionStates(
+                intArrayOf(BluetoothProfile.STATE_CONNECTED, BluetoothProfile.STATE_CONNECTING),
+            )
+            val states = connected.joinToString { dev ->
+                "${safeDeviceName(dev) ?: dev.address}:${hid.getConnectionState(dev)}"
+            }
+            "HID Device bound · connected=${connected.size} · matching=${matching.size} · $qosSummary" +
+                if (states.isNotEmpty()) " [$states]" else ""
+        } catch (e: SecurityException) {
+            "HID Device SecurityException: ${e.message} · $qosSummary"
+        }
+        _state.update {
+            it.copy(
+                hidDeviceSummary = summary,
                 lastUpdatedMillis = System.currentTimeMillis(),
             )
         }
@@ -501,9 +596,23 @@ class BleProfileCodecInspector(
     }
 
     private fun buildInitialSnapshots(): List<BluetoothProfileSnapshot> {
+        val isApi28 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        val isApi29 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         val isApi33 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         return listOf(
             BluetoothProfileSnapshot(BluetoothProfile.A2DP, "A2DP", true, statusNote = "Binding…"),
+            BluetoothProfileSnapshot(
+                profileId = if (isApi28) BluetoothProfile.HID_DEVICE else 19,
+                profileName = "HID Device",
+                isSupportedOnApi = isApi28,
+                statusNote = if (isApi28) "Binding…" else "Requires API 28+",
+            ),
+            BluetoothProfileSnapshot(
+                profileId = if (isApi29) BluetoothProfile.HEARING_AID else 21,
+                profileName = "Hearing Aid",
+                isSupportedOnApi = isApi29,
+                statusNote = if (isApi29) "Binding…" else "Requires API 29+",
+            ),
             BluetoothProfileSnapshot(
                 profileId = if (isApi33) BluetoothProfile.LE_AUDIO else 22,
                 profileName = "LE Audio",
@@ -520,9 +629,23 @@ class BleProfileCodecInspector(
     }
 
     private fun buildUnavailableSnapshots(reason: String): List<BluetoothProfileSnapshot> {
+        val isApi28 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        val isApi29 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         val isApi33 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         return listOf(
             BluetoothProfileSnapshot(BluetoothProfile.A2DP, "A2DP", true, statusNote = reason),
+            BluetoothProfileSnapshot(
+                profileId = if (isApi28) BluetoothProfile.HID_DEVICE else 19,
+                profileName = "HID Device",
+                isSupportedOnApi = isApi28,
+                statusNote = reason,
+            ),
+            BluetoothProfileSnapshot(
+                profileId = if (isApi29) BluetoothProfile.HEARING_AID else 21,
+                profileName = "Hearing Aid",
+                isSupportedOnApi = isApi29,
+                statusNote = reason,
+            ),
             BluetoothProfileSnapshot(
                 profileId = if (isApi33) BluetoothProfile.LE_AUDIO else 22,
                 profileName = "LE Audio",

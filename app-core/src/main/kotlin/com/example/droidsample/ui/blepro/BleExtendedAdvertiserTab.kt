@@ -180,6 +180,15 @@ fun BleExtendedAdvertiserTab(
                         }
                         .onFailure { onFeedback(it.message ?: "Invalid configuration") }
                 },
+                onUpdateScanResponse = {
+                    buildConfig()
+                        .onSuccess { cfg ->
+                            advertiser.updateScanResponseData(cfg)
+                                .onSuccess { onFeedback("Updated extended scan response data") }
+                                .onFailure { onFeedback(it.message ?: "Failed to update scan response") }
+                        }
+                        .onFailure { onFeedback(it.message ?: "Invalid configuration") }
+                },
                 onStop = {
                     advertiser.stopAdvertising()
                         .onSuccess { onFeedback("Advertising stopped") }
@@ -656,6 +665,7 @@ private fun AdvertiserControlCard(
     isExtendedActive: Boolean,
     onStart: () -> Unit,
     onUpdateData: () -> Unit,
+    onUpdateScanResponse: () -> Unit,
     onStop: () -> Unit,
     onUpdateParameters: () -> Unit,
     onUpdatePeriodicParameters: () -> Unit,
@@ -749,6 +759,14 @@ private fun AdvertiserControlCard(
                     Icon(Icons.Filled.Sync, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text("Update Extended Payload Live")
+                }
+                OutlinedButton(
+                    onClick = onUpdateScanResponse,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.Sync, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Update Scan Response Live")
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
