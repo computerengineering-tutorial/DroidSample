@@ -8,9 +8,14 @@ import android.net.ConnectivityDiagnosticsManager
 import android.net.ConnectivityManager
 import android.net.EthernetNetworkSpecifier
 import android.net.IpSecManager
+import android.net.L2capNetworkSpecifier
+import android.net.LinkAddress
+import android.net.LinkProperties
+import android.net.MacAddress
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.RouteInfo
 import android.net.SocketKeepalive
 import android.net.TrafficStats
 import android.net.VpnManager
@@ -26,6 +31,8 @@ import android.os.Process
 import android.system.OsConstants
 import androidx.annotation.RequiresApi
 import java.net.DatagramSocket
+import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -123,6 +130,101 @@ data class WifiMloSnapshot(
 )
 
 /**
+ * Role options mapped to [L2capNetworkSpecifier] role constants (API 36+).
+ */
+enum class L2capRoleOption(val label: String) {
+    ANY("ROLE_ANY"),
+    CLIENT("ROLE_CLIENT"),
+    SERVER("ROLE_SERVER")
+}
+
+/**
+ * Header compression options mapped to [L2capNetworkSpecifier] header compression constants (API 36+).
+ */
+enum class L2capHeaderCompressionOption(val label: String) {
+    ANY("ANY"),
+    NONE("NONE"),
+    SIXLOWPAN("6LoWPAN")
+}
+
+/**
+ * Diagnostic snapshot of building and inspecting an [L2capNetworkSpecifier] (API 36+).
+ */
+data class L2capSpecifierSnapshot(
+    val isSupportedApi: Boolean,
+    val roleLabel: String = "",
+    val psm: Int = 0,
+    val headerCompressionLabel: String = "",
+    val remoteAddress: String = "",
+    val canBeSatisfiedBySame: Boolean = false,
+    val redactedSummary: String = "",
+    val networkRequestSummary: String = "",
+    val error: String? = null
+)
+
+/**
+ * Detailed breakdown of a [LinkAddress] entry including scope, flags, IP family, and global-preferred status.
+ */
+data class LinkAddressDetail(
+    val address: String,
+    val prefixLength: Int,
+    val scope: Int,
+    val scopeLabel: String,
+    val flags: Int,
+    val flagsLabels: List<String>,
+    val isGlobalPreferred: Boolean,
+    val isIpv4: Boolean,
+    val isIpv6: Boolean
+)
+
+/**
+ * Summary of a [RouteInfo] entry from [LinkProperties.getRoutes].
+ */
+data class RouteSummary(
+    val destination: String,
+    val gateway: String?,
+    val interfaceName: String?,
+    val typeLabel: String,
+    val hasGateway: Boolean,
+    val isDefaultRoute: Boolean
+)
+
+/**
+ * Detailed [LinkProperties] inspection covering domains, MTU, routes, Wake-on-LAN support,
+ * stacked interface summary, address-family flags, and per-[LinkAddress] breakdown.
+ */
+data class LinkPropertiesDetailSnapshot(
+    val interfaceName: String? = null,
+    val domains: String? = null,
+    val mtu: Int? = null,
+    val isWakeOnLanSupported: Boolean? = null,
+    val stackedLinksInterfaces: List<String> = emptyList(),
+    val hasGlobalIpv6Address: Boolean = false,
+    val hasIpv4Address: Boolean = false,
+    val hasIpv4DefaultRoute: Boolean = false,
+    val hasIpv6DefaultRoute: Boolean = false,
+    val linkAddresses: List<LinkAddressDetail> = emptyList(),
+    val routes: List<RouteSummary> = emptyList(),
+    val dnsServers: List<String> = emptyList(),
+    val error: String? = null
+)
+
+/**
+ * Result of building a customized [NetworkRequest] via [NetworkRequest.Builder] options
+ * (`addCapability`, `removeCapability`, `setNetworkSpecifier`, `setIncludeOtherUidNetworks`)
+ * alongside active [NetworkCapabilities.getSignalStrength] (API 29+).
+ */
+data class NetworkRequestPreviewResult(
+    val summary: String = "",
+    val addedCapabilities: List<String> = emptyList(),
+    val removedCapabilities: List<String> = emptyList(),
+    val includeOtherUidNetworks: Boolean = false,
+    val specifierSummary: String = "None",
+    val activeSignalStrengthDbm: Int? = null,
+    val error: String? = null
+)
+
+/**
  * Snapshot of [VpnManager] provisioned profile state and [ConnectivityDiagnosticsManager] availability.
  */
 data class VpnAndDiagnosticsSnapshot(
@@ -173,6 +275,315 @@ class NetworkExtendedLab(private val context: Context) {
                 .build()
             "EthernetNetworkSpecifier(iface=${spec.interfaceName}, matches=${spec.canBeSatisfiedBy(other)}, request=$req)"
         }.getOrElse { "EthernetNetworkSpecifier failed: ${it::class.simpleName}: ${it.message}" }
+    }
+
+    /**
+     * Builds and inspects an [L2capNetworkSpecifier] (API 36 / [Build.VERSION_CODES.BAKLAVA]+)
+     * and attaches it to a [NetworkRequest.Builder] for `TRANSPORT_BLUETOOTH`.
+     *
+     * @param psm Bluetooth L2CAP Protocol/Service Multiplexer (e.g. `0x1001`), or [L2capNetworkSpecifier.PSM_ANY].
+     * @param remoteMac Remote Bluetooth MAC address string (e.g. `"02:00:00:00:01:02"`).
+     * @param role L2CAP role ([L2capRoleOption]).
+     * @param headerCompression Header compression mode ([L2capHeaderCompressionOption]).
+     */
+    fun inspectL2capNetworkSpecifier(
+        psm: Int = 0x1001,
+        remoteMac: String = "02:00:00:00:01:02",
+        role: L2capRoleOption = L2capRoleOption.CLIENT,
+        headerCompression: L2capHeaderCompressionOption = L2capHeaderCompressionOption.NONE
+    ): L2capSpecifierSnapshot {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            return L2capSpecifierSnapshot(
+                isSupportedApi = false,
+                error = "L2capNetworkSpecifier requires Android 16 (API 36 / BAKLAVA)"
+            )
+        }
+        return inspectL2capNetworkSpecifierApi36(psm, remoteMac, role, headerCompression)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun inspectL2capNetworkSpecifierApi36(
+        psm: Int,
+        remoteMac: String,
+        role: L2capRoleOption,
+        headerCompression: L2capHeaderCompressionOption
+    ): L2capSpecifierSnapshot {
+        return runCatching {
+            val sdkRole = when (role) {
+                L2capRoleOption.ANY -> L2capNetworkSpecifier.ROLE_ANY
+                L2capRoleOption.CLIENT -> L2capNetworkSpecifier.ROLE_CLIENT
+                L2capRoleOption.SERVER -> L2capNetworkSpecifier.ROLE_SERVER
+            }
+            val sdkCompression = when (headerCompression) {
+                L2capHeaderCompressionOption.ANY -> L2capNetworkSpecifier.HEADER_COMPRESSION_ANY
+                L2capHeaderCompressionOption.NONE -> L2capNetworkSpecifier.HEADER_COMPRESSION_NONE
+                L2capHeaderCompressionOption.SIXLOWPAN -> L2capNetworkSpecifier.HEADER_COMPRESSION_6LOWPAN
+            }
+            val mac = MacAddress.fromString(remoteMac.ifBlank { "02:00:00:00:01:02" })
+            val spec = L2capNetworkSpecifier.Builder()
+                .setRole(sdkRole)
+                .setHeaderCompression(sdkCompression)
+                .setPsm(psm)
+                .setRemoteAddress(mac)
+                .build()
+            val other = L2capNetworkSpecifier.Builder()
+                .setRole(sdkRole)
+                .setHeaderCompression(sdkCompression)
+                .setPsm(psm)
+                .setRemoteAddress(mac)
+                .build()
+            val req = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_BLUETOOTH)
+                .setNetworkSpecifier(spec)
+                .build()
+
+            L2capSpecifierSnapshot(
+                isSupportedApi = true,
+                roleLabel = "${role.label} (${spec.role})",
+                psm = spec.psm,
+                headerCompressionLabel = "${headerCompression.label} (${spec.headerCompression})",
+                remoteAddress = spec.remoteAddress?.toString() ?: "None",
+                canBeSatisfiedBySame = spec.canBeSatisfiedBy(other),
+                redactedSummary = spec.redact().toString(),
+                networkRequestSummary = req.toString()
+            )
+        }.getOrElse {
+            L2capSpecifierSnapshot(
+                isSupportedApi = true,
+                error = "L2capNetworkSpecifier failed: ${it::class.simpleName}: ${it.message}"
+            )
+        }
+    }
+
+    /**
+     * Reads extended [LinkProperties] getters (`domains`, `mtu`, `routes`, `isWakeOnLanSupported`,
+     * derived stacked-route interfaces, IPv4/global-IPv6 address and default-route indicators) and
+     * detailed [LinkAddress] metadata (`address`, `prefixLength`, `scope`, `flags`, `isGlobalPreferred`,
+     * `isIpv4`, `isIpv6`) for the active network.
+     *
+     * Note: `LinkProperties.getStackedLinks()` / `hasGlobalIpv6Address()` / `hasIpv4Address()` /
+     * `hasIpv4DefaultRoute()` / `hasIpv6DefaultRoute()` and `LinkAddress.isGlobalPreferred()` /
+     * `isIpv4()` / `isIpv6()` are `@SystemApi` in the public SDK, so their boolean flags and
+     * stacked interface list are derived from public [LinkAddress] and [RouteInfo] APIs.
+     */
+    fun getLinkPropertiesDetails(): LinkPropertiesDetailSnapshot {
+        val cm = connectivityManager ?: return LinkPropertiesDetailSnapshot(
+            error = "ConnectivityManager unavailable"
+        )
+        return try {
+            val activeNetwork = cm.activeNetwork
+                ?: return LinkPropertiesDetailSnapshot(error = "No active network")
+            val linkProps: LinkProperties = cm.getLinkProperties(activeNetwork)
+                ?: return LinkPropertiesDetailSnapshot(error = "LinkProperties unavailable")
+
+            val addressDetails = linkProps.linkAddresses.map { summarizeLinkAddress(it) }
+            val routeSummaries = linkProps.routes.map { summarizeRouteInfo(it) }
+            val stackedIfaces = linkProps.routes
+                .mapNotNull { it.`interface` }
+                .filter { it.isNotBlank() && it != linkProps.interfaceName }
+                .distinct()
+
+            val mtu = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                linkProps.mtu
+            } else {
+                null
+            }
+            val wolSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                linkProps.isWakeOnLanSupported
+            } else {
+                null
+            }
+
+            LinkPropertiesDetailSnapshot(
+                interfaceName = linkProps.interfaceName,
+                domains = linkProps.domains,
+                mtu = mtu,
+                isWakeOnLanSupported = wolSupported,
+                stackedLinksInterfaces = stackedIfaces,
+                hasGlobalIpv6Address = addressDetails.any { it.isIpv6 && it.isGlobalPreferred },
+                hasIpv4Address = addressDetails.any { it.isIpv4 },
+                hasIpv4DefaultRoute = linkProps.routes.any {
+                    it.isDefaultRoute && it.destination.address is Inet4Address
+                },
+                hasIpv6DefaultRoute = linkProps.routes.any {
+                    it.isDefaultRoute && it.destination.address is Inet6Address
+                },
+                linkAddresses = addressDetails,
+                routes = routeSummaries,
+                dnsServers = linkProps.dnsServers.mapNotNull { it.hostAddress }
+            )
+        } catch (se: SecurityException) {
+            LinkPropertiesDetailSnapshot(error = se.message ?: "Missing ACCESS_NETWORK_STATE")
+        }
+    }
+
+    /**
+     * Builds a custom [NetworkRequest] exercising [NetworkRequest.Builder.addCapability],
+     * [NetworkRequest.Builder.removeCapability], [NetworkRequest.Builder.setNetworkSpecifier] (API 26+/33+),
+     * and [NetworkRequest.Builder.setIncludeOtherUidNetworks] (API 31+), and reads the active network's
+     * [NetworkCapabilities.getSignalStrength] (API 29+, since `NetworkRequest.Builder.setSignalStrength`
+     * is `@SystemApi` in the public SDK).
+     *
+     * @param requireValidated Adds `NET_CAPABILITY_VALIDATED`.
+     * @param requireNotMetered Adds `NET_CAPABILITY_NOT_METERED`.
+     * @param removeNotRestricted Removes `NET_CAPABILITY_NOT_RESTRICTED` from the request.
+     * @param includeOtherUidNetworks Enables `setIncludeOtherUidNetworks` on API 31+.
+     * @param useEthernetSpecifier Attaches an [EthernetNetworkSpecifier] (API 33+) or string specifier.
+     * @param ethernetInterface Interface name used when [useEthernetSpecifier] is `true`.
+     */
+    fun buildNetworkRequestPreview(
+        requireValidated: Boolean = true,
+        requireNotMetered: Boolean = false,
+        removeNotRestricted: Boolean = false,
+        includeOtherUidNetworks: Boolean = false,
+        useEthernetSpecifier: Boolean = false,
+        ethernetInterface: String = "eth0"
+    ): NetworkRequestPreviewResult {
+        return runCatching {
+            val addedCaps = mutableListOf("INTERNET")
+            val removedCaps = mutableListOf<String>()
+            val builder = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+
+            if (requireValidated) {
+                builder.addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                addedCaps.add("VALIDATED")
+            }
+            if (requireNotMetered) {
+                builder.addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                addedCaps.add("NOT_METERED")
+            }
+            if (removeNotRestricted) {
+                builder.removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+                removedCaps.add("NOT_RESTRICTED")
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setIncludeOtherUidNetworks(includeOtherUidNetworks)
+            }
+
+            val specSummary = if (useEthernetSpecifier) {
+                val safeIface = ethernetInterface.ifBlank { "eth0" }
+                builder.addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val spec = EthernetNetworkSpecifier(safeIface)
+                    builder.setNetworkSpecifier(spec)
+                    "EthernetNetworkSpecifier($safeIface)"
+                } else {
+                    @Suppress("DEPRECATION")
+                    builder.setNetworkSpecifier(safeIface)
+                    "StringSpecifier($safeIface)"
+                }
+            } else {
+                "None"
+            }
+
+            val request = builder.build()
+            val signalStrength = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                connectivityManager?.activeNetwork
+                    ?.let { connectivityManager?.getNetworkCapabilities(it) }
+                    ?.signalStrength
+                    ?.takeIf { it != NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED }
+            } else {
+                null
+            }
+
+            NetworkRequestPreviewResult(
+                summary = request.toString(),
+                addedCapabilities = addedCaps,
+                removedCapabilities = removedCaps,
+                includeOtherUidNetworks = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && includeOtherUidNetworks,
+                specifierSummary = specSummary,
+                activeSignalStrengthDbm = signalStrength
+            )
+        }.getOrElse {
+            NetworkRequestPreviewResult(
+                error = "NetworkRequest.Builder failed: ${it::class.simpleName}: ${it.message}"
+            )
+        }
+    }
+
+    private fun summarizeLinkAddress(linkAddr: LinkAddress): LinkAddressDetail {
+        val inetAddr = linkAddr.address
+        val scope = linkAddr.scope
+        val flags = linkAddr.flags
+        val isIpv4 = inetAddr is Inet4Address
+        val isIpv6 = inetAddr is Inet6Address
+        val isIpv6Ula = (inetAddr as? Inet6Address)?.let { addr ->
+            val firstByte = addr.address.firstOrNull()?.toInt()?.and(0xFE) ?: 0
+            firstByte == 0xFC
+        } ?: false
+        val notPreferredMask = OsConstants.IFA_F_DADFAILED or
+            OsConstants.IFA_F_DEPRECATED or
+            OsConstants.IFA_F_TENTATIVE
+        val isGlobalPreferred = scope == OsConstants.RT_SCOPE_UNIVERSE &&
+            !isIpv6Ula &&
+            (flags and notPreferredMask) == 0
+
+        return LinkAddressDetail(
+            address = inetAddr?.hostAddress ?: "unknown",
+            prefixLength = linkAddr.prefixLength,
+            scope = scope,
+            scopeLabel = decodeScope(scope),
+            flags = flags,
+            flagsLabels = decodeAddressFlags(flags),
+            isGlobalPreferred = isGlobalPreferred,
+            isIpv4 = isIpv4,
+            isIpv6 = isIpv6
+        )
+    }
+
+    private fun summarizeRouteInfo(route: RouteInfo): RouteSummary {
+        val typeLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            when (route.type) {
+                RouteInfo.RTN_UNICAST -> "UNICAST"
+                RouteInfo.RTN_THROW -> "THROW"
+                RouteInfo.RTN_UNREACHABLE -> "UNREACHABLE"
+                else -> "TYPE(${route.type})"
+            }
+        } else {
+            "UNICAST"
+        }
+        val hasGw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            route.hasGateway()
+        } else {
+            route.gateway != null
+        }
+        return RouteSummary(
+            destination = route.destination.toString(),
+            gateway = route.gateway?.hostAddress,
+            interfaceName = route.`interface`,
+            typeLabel = typeLabel,
+            hasGateway = hasGw,
+            isDefaultRoute = route.isDefaultRoute
+        )
+    }
+
+    private fun decodeScope(scope: Int): String = when (scope) {
+        OsConstants.RT_SCOPE_UNIVERSE -> "UNIVERSE (global)"
+        OsConstants.RT_SCOPE_SITE -> "SITE"
+        OsConstants.RT_SCOPE_LINK -> "LINK"
+        OsConstants.RT_SCOPE_HOST -> "HOST"
+        OsConstants.RT_SCOPE_NOWHERE -> "NOWHERE"
+        else -> "SCOPE($scope)"
+    }
+
+    private fun decodeAddressFlags(flags: Int): List<String> {
+        val result = mutableListOf<String>()
+        if (flags and OsConstants.IFA_F_PERMANENT != 0) result.add("PERMANENT")
+        if (flags and OsConstants.IFA_F_SECONDARY != 0) result.add("SECONDARY")
+        if (flags and OsConstants.IFA_F_DEPRECATED != 0) result.add("DEPRECATED")
+        if (flags and OsConstants.IFA_F_TENTATIVE != 0) result.add("TENTATIVE")
+        if (flags and OsConstants.IFA_F_DADFAILED != 0) result.add("DADFAILED")
+        if (flags and OsConstants.IFA_F_TEMPORARY != 0) result.add("TEMPORARY")
+        if (flags and OsConstants.IFA_F_NODAD != 0) result.add("NODAD")
+        if (flags and OsConstants.IFA_F_OPTIMISTIC != 0) result.add("OPTIMISTIC")
+        if (flags and OsConstants.IFA_F_HOMEADDRESS != 0) result.add("HOMEADDRESS")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (flags and OsConstants.IFA_F_MANAGETEMPADDR != 0) result.add("MANAGETEMPADDR")
+            if (flags and OsConstants.IFA_F_NOPREFIXROUTE != 0) result.add("NOPREFIXROUTE")
+        }
+        if (result.isEmpty()) result.add("NONE (0x${flags.toString(16)})")
+        return result
     }
 
     /**

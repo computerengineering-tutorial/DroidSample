@@ -24,6 +24,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,7 +48,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.droidsample.network.L2capHeaderCompressionOption
+import com.example.droidsample.network.L2capRoleOption
+import com.example.droidsample.network.L2capSpecifierSnapshot
 import com.example.droidsample.network.NetworkExtendedLab
+import com.example.droidsample.network.NetworkRequestPreviewResult
 import kotlinx.coroutines.delay
 
 /**
@@ -65,11 +70,29 @@ fun NetworkExtendedTab(
     val lab = remember(context) { NetworkExtendedLab(context) }
 
     var bindingSnapshot by remember { mutableStateOf(lab.getConnectivityBindingSnapshot()) }
+    var linkDetailsSnapshot by remember { mutableStateOf(lab.getLinkPropertiesDetails()) }
     var trafficSnapshot by remember { mutableStateOf(lab.getTrafficStatsSnapshot()) }
     var wifiMloSnapshot by remember { mutableStateOf(lab.getWifiMloSnapshot()) }
     val diagnosticsEvents = remember { mutableStateListOf<String>() }
     var vpnDiagSnapshot by remember { mutableStateOf(lab.getVpnAndDiagnosticsSnapshot()) }
     var isDiagRegistered by remember { mutableStateOf(false) }
+
+    var reqRequireValidated by remember { mutableStateOf(true) }
+    var reqRequireNotMetered by remember { mutableStateOf(false) }
+    var reqRemoveNotRestricted by remember { mutableStateOf(false) }
+    var reqIncludeOtherUid by remember { mutableStateOf(false) }
+    var reqUseEthSpecifier by remember { mutableStateOf(false) }
+    var networkRequestPreview by remember {
+        mutableStateOf<NetworkRequestPreviewResult?>(lab.buildNetworkRequestPreview())
+    }
+
+    var l2capPsmInput by remember { mutableStateOf("4097") }
+    var l2capMacInput by remember { mutableStateOf("02:00:00:00:01:02") }
+    var l2capRole by remember { mutableStateOf(L2capRoleOption.CLIENT) }
+    var l2capCompression by remember { mutableStateOf(L2capHeaderCompressionOption.NONE) }
+    var l2capSnapshot by remember {
+        mutableStateOf<L2capSpecifierSnapshot?>(lab.inspectL2capNetworkSpecifier())
+    }
 
     var threadTagInput by remember { mutableStateOf("0x1001") }
     var threadUidInput by remember { mutableStateOf(trafficSnapshot.uid.toString()) }
@@ -91,6 +114,7 @@ fun NetworkExtendedTab(
 
     val refreshAll = {
         bindingSnapshot = lab.getConnectivityBindingSnapshot()
+        linkDetailsSnapshot = lab.getLinkPropertiesDetails()
         trafficSnapshot = lab.getTrafficStatsSnapshot()
         wifiMloSnapshot = lab.getWifiMloSnapshot()
         vpnDiagSnapshot = lab.getVpnAndDiagnosticsSnapshot(diagnosticsEvents.toList())
@@ -709,6 +733,264 @@ fun NetworkExtendedTab(
                             Text(
                                 text = "• $ev",
                                 style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. LinkProperties, LinkAddress Details & NetworkRequest.Builder
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lan,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "LinkProperties, LinkAddress & NetworkRequest",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { linkDetailsSnapshot = lab.getLinkPropertiesDetails() }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh LinkProperties")
+                        }
+                    }
+
+                    linkDetailsSnapshot.error?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    NetworkKeyValueRow("Interface / Domains", "${linkDetailsSnapshot.interfaceName ?: "-"} / ${linkDetailsSnapshot.domains ?: "None"}")
+                    NetworkKeyValueRow("MTU / WakeOnLAN", "${linkDetailsSnapshot.mtu ?: "-"} / ${linkDetailsSnapshot.isWakeOnLanSupported ?: "-"}")
+                    NetworkKeyValueRow(
+                        "IPv4 / Global IPv6",
+                        "${linkDetailsSnapshot.hasIpv4Address} / ${linkDetailsSnapshot.hasGlobalIpv6Address}"
+                    )
+                    NetworkKeyValueRow(
+                        "Default Route (v4/v6)",
+                        "${linkDetailsSnapshot.hasIpv4DefaultRoute} / ${linkDetailsSnapshot.hasIpv6DefaultRoute}"
+                    )
+                    NetworkKeyValueRow(
+                        "Stacked Route Ifaces",
+                        linkDetailsSnapshot.stackedLinksInterfaces.joinToString().ifBlank { "None" }
+                    )
+
+                    if (linkDetailsSnapshot.linkAddresses.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "LinkAddresses (${linkDetailsSnapshot.linkAddresses.size}):",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        linkDetailsSnapshot.linkAddresses.forEach { la ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(8.dp)) {
+                                    Text(
+                                        text = "${la.address}/${la.prefixLength} • v4=${la.isIpv4} v6=${la.isIpv6} • globalPref=${la.isGlobalPreferred}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                    Text(
+                                        text = "scope=${la.scopeLabel} (${la.scope}) • flags=${la.flagsLabels.joinToString()} (${la.flags})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (linkDetailsSnapshot.routes.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Routes (${linkDetailsSnapshot.routes.size}):",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        linkDetailsSnapshot.routes.take(6).forEach { rt ->
+                            Text(
+                                text = "• ${rt.destination} via ${rt.gateway ?: "direct"} (${rt.interfaceName ?: "?"}) [${rt.typeLabel}, def=${rt.isDefaultRoute}, gw=${rt.hasGateway}]",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                    Text(
+                        text = "NetworkRequest.Builder Options",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = reqRequireValidated,
+                            onClick = { reqRequireValidated = !reqRequireValidated },
+                            label = { Text("VALIDATED") }
+                        )
+                        FilterChip(
+                            selected = reqRequireNotMetered,
+                            onClick = { reqRequireNotMetered = !reqRequireNotMetered },
+                            label = { Text("NOT_METERED") }
+                        )
+                        FilterChip(
+                            selected = reqRemoveNotRestricted,
+                            onClick = { reqRemoveNotRestricted = !reqRemoveNotRestricted },
+                            label = { Text("rm NOT_RESTRICTED") }
+                        )
+                        FilterChip(
+                            selected = reqIncludeOtherUid,
+                            onClick = { reqIncludeOtherUid = !reqIncludeOtherUid },
+                            label = { Text("OtherUidNets") }
+                        )
+                        FilterChip(
+                            selected = reqUseEthSpecifier,
+                            onClick = { reqUseEthSpecifier = !reqUseEthSpecifier },
+                            label = { Text("EthSpecifier") }
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Button(
+                        onClick = {
+                            networkRequestPreview = lab.buildNetworkRequestPreview(
+                                requireValidated = reqRequireValidated,
+                                requireNotMetered = reqRequireNotMetered,
+                                removeNotRestricted = reqRemoveNotRestricted,
+                                includeOtherUidNetworks = reqIncludeOtherUid,
+                                useEthernetSpecifier = reqUseEthSpecifier
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Build NetworkRequest Preview")
+                    }
+                    networkRequestPreview?.let { reqRes ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        if (reqRes.error != null) {
+                            Text(
+                                text = reqRes.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            NetworkKeyValueRow("Added Caps", reqRes.addedCapabilities.joinToString())
+                            NetworkKeyValueRow("Removed Caps", reqRes.removedCapabilities.joinToString().ifBlank { "None" })
+                            NetworkKeyValueRow("Other UID Nets (API 31+)", reqRes.includeOtherUidNetworks.toString())
+                            NetworkKeyValueRow("Specifier", reqRes.specifierSummary)
+                            NetworkKeyValueRow("Active Signal (dBm)", reqRes.activeSignalStrengthDbm?.toString() ?: "Unspecified")
+                            Text(
+                                text = reqRes.summary,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                    Text(
+                        text = "L2capNetworkSpecifier (API 36 / BAKLAVA+)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = l2capPsmInput,
+                            onValueChange = { l2capPsmInput = it },
+                            label = { Text("PSM") },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.35f)
+                        )
+                        OutlinedTextField(
+                            value = l2capMacInput,
+                            onValueChange = { l2capMacInput = it },
+                            label = { Text("Remote MAC") },
+                            singleLine = true,
+                            modifier = Modifier.weight(0.65f)
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        L2capRoleOption.entries.forEach { opt ->
+                            FilterChip(
+                                selected = l2capRole == opt,
+                                onClick = { l2capRole = opt },
+                                label = { Text(opt.label) }
+                            )
+                        }
+                        L2capHeaderCompressionOption.entries.forEach { comp ->
+                            FilterChip(
+                                selected = l2capCompression == comp,
+                                onClick = { l2capCompression = comp },
+                                label = { Text("Hdr:${comp.label}") }
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            l2capSnapshot = lab.inspectL2capNetworkSpecifier(
+                                psm = l2capPsmInput.trim().toIntOrNull() ?: 0x1001,
+                                remoteMac = l2capMacInput,
+                                role = l2capRole,
+                                headerCompression = l2capCompression
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Inspect L2capNetworkSpecifier")
+                    }
+                    l2capSnapshot?.let { l2 ->
+                        if (l2.error != null) {
+                            Text(
+                                text = l2.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            NetworkKeyValueRow("Role / PSM", "${l2.roleLabel} / ${l2.psm}")
+                            NetworkKeyValueRow("Header Compression", l2.headerCompressionLabel)
+                            NetworkKeyValueRow("Remote MAC / Matches", "${l2.remoteAddress} / ${l2.canBeSatisfiedBySame}")
+                            NetworkKeyValueRow("Redacted", l2.redactedSummary)
+                            Text(
+                                text = l2.networkRequestSummary,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

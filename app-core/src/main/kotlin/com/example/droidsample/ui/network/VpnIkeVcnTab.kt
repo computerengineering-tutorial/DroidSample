@@ -35,9 +35,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +53,8 @@ import androidx.core.content.ContextCompat
 import com.example.droidsample.network.DroidVpnService
 import com.example.droidsample.network.IkeEapMode
 import com.example.droidsample.network.IkeExceptionDiagnostic
+import com.example.droidsample.network.IkeIdentificationType
+import com.example.droidsample.network.IkeSessionLifecycleResult
 import com.example.droidsample.network.IkeVpnAndVcnLab
 import com.example.droidsample.network.IpSecTransformLabResult
 import com.example.droidsample.network.ProvisionedVpnAction
@@ -75,6 +79,7 @@ fun VpnIkeVcnTab(
     var remoteId by remember { mutableStateOf("vpn.example.com") }
     var eapUser by remember { mutableStateOf("droidsample-user") }
     var selectedEapMode by remember { mutableStateOf(IkeEapMode.EAP_MSCHAPV2) }
+    var selectedIdType by remember { mutableStateOf(IkeIdentificationType.FQDN) }
 
     var ikeResult by remember {
         mutableStateOf(
@@ -83,9 +88,25 @@ fun VpnIkeVcnTab(
                 localIdentity = localId,
                 remoteIdentity = remoteId,
                 eapMode = selectedEapMode,
-                username = eapUser
+                username = eapUser,
+                localIdType = selectedIdType
             )
         )
+    }
+    var ikeSessionResult by remember {
+        mutableStateOf<IkeSessionLifecycleResult?>(
+            lab.previewIkeSessionBuilder(
+                serverHostname = serverHost,
+                localIdentity = localId,
+                remoteIdentity = remoteId,
+                localIdType = selectedIdType
+            )
+        )
+    }
+    val ikeSessionEvents = remember { mutableStateListOf<String>() }
+
+    DisposableEffect(lab) {
+        onDispose { lab.closeOrKillIkeSession(forceKill = true) }
     }
 
     var vcnGatewayName by remember { mutableStateOf("DroidSampleVcnGateway") }
@@ -153,13 +174,15 @@ fun VpnIkeVcnTab(
 
     var profileBypassable by remember { mutableStateOf(true) }
     var profileMetered by remember { mutableStateOf(false) }
+    var profileUseUserPass by remember { mutableStateOf(false) }
     var ikev2ProfileResult by remember {
         mutableStateOf(
             lab.buildAndInspectIkev2VpnProfile(
                 serverAddr = serverHost,
                 identity = localId,
                 bypassable = profileBypassable,
-                metered = profileMetered
+                metered = profileMetered,
+                useUsernamePasswordAuth = profileUseUserPass
             )
         )
     }
@@ -292,6 +315,11 @@ fun VpnIkeVcnTab(
                             onClick = { profileMetered = !profileMetered },
                             label = { Text("Metered") }
                         )
+                        FilterChip(
+                            selected = profileUseUserPass,
+                            onClick = { profileUseUserPass = !profileUseUserPass },
+                            label = { Text(if (profileUseUserPass) "Auth: User/Pass" else "Auth: PSK") }
+                        )
                     }
                     OutlinedButton(
                         onClick = {
@@ -300,7 +328,8 @@ fun VpnIkeVcnTab(
                                 identity = localId,
                                 bypassable = profileBypassable,
                                 metered = profileMetered,
-                                maxMtu = vpnMtuInput.toIntOrNull() ?: 1360
+                                maxMtu = vpnMtuInput.toIntOrNull() ?: 1360,
+                                useUsernamePasswordAuth = profileUseUserPass
                             )
                         }
                     ) {
@@ -314,11 +343,19 @@ fun VpnIkeVcnTab(
                             color = MaterialTheme.colorScheme.error
                         )
                     } else {
-                        IkeKeyValueRow("Profile Server", ikev2ProfileResult.serverAddr)
+                        IkeKeyValueRow("Profile Server / Mode", "${ikev2ProfileResult.serverAddr} (${ikev2ProfileResult.authMode})")
                         IkeKeyValueRow("Profile MTU / Proxy", "${ikev2ProfileResult.maxMtu} / ${ikev2ProfileResult.proxySummary}")
                         IkeKeyValueRow(
                             "Auto IP / NAT-T",
                             "${ikev2ProfileResult.isAutomaticIpVersionSelectionEnabled} / ${ikev2ProfileResult.isAutomaticNattKeepaliveTimerEnabled}"
+                        )
+                        IkeKeyValueRow(
+                            "PSK / User / Pass",
+                            "psk=${ikev2ProfileResult.presharedKeyLength ?: "-"}B, user=${ikev2ProfileResult.username ?: "-"}, hasPass=${ikev2ProfileResult.hasPassword}"
+                        )
+                        IkeKeyValueRow(
+                            "Keys/Certs (RSA/User/CA)",
+                            "${ikev2ProfileResult.hasRsaPrivateKey} / ${ikev2ProfileResult.hasUserCert} / ${ikev2ProfileResult.hasServerRootCaCert}"
                         )
                     }
 
@@ -431,6 +468,19 @@ fun VpnIkeVcnTab(
                         }
                     }
 
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IkeIdentificationType.entries.forEach { idType ->
+                            FilterChip(
+                                selected = selectedIdType == idType,
+                                onClick = { selectedIdType = idType },
+                                label = { Text(idType.label) }
+                            )
+                        }
+                    }
+
                     Button(
                         onClick = {
                             ikeResult = lab.buildAndInspectIkeParams(
@@ -438,7 +488,8 @@ fun VpnIkeVcnTab(
                                 localIdentity = localId,
                                 remoteIdentity = remoteId,
                                 eapMode = selectedEapMode,
-                                username = eapUser
+                                username = eapUser,
+                                localIdType = selectedIdType
                             )
                         }
                     ) {
@@ -455,6 +506,7 @@ fun VpnIkeVcnTab(
                         )
                     } else {
                         IkeKeyValueRow("Server", ikeResult.serverHostname)
+                        IkeKeyValueRow("Local ID (${ikeResult.localIdType.label})", ikeResult.localIdentity)
                         IkeKeyValueRow("IKE Proposal", ikeResult.ikeProposalSummary)
                         IkeKeyValueRow("Child Proposal", ikeResult.childProposalSummary)
                         IkeKeyValueRow("EAP Config", ikeResult.eapSummary)
@@ -470,6 +522,21 @@ fun VpnIkeVcnTab(
                         )
                         IkeKeyValueRow("IPv4 ID / Callback", "${ikeResult.ipv4IdentificationSummary} / ready=${ikeResult.childCallbackReady}")
 
+                        if (ikeResult.allIdentificationsSummary.isNotEmpty()) {
+                            Text(
+                                text = "All IkeIdentification Subtypes:",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            ikeResult.allIdentificationsSummary.forEach { idSummary ->
+                                Text(
+                                    text = "• $idSummary",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+
                         if (ikeResult.supportedEncryptionAlgos.isNotEmpty()) {
                             Text(
                                 text = "Supported IKE Enc: ${ikeResult.supportedEncryptionAlgos.joinToString()}",
@@ -482,6 +549,109 @@ fun VpnIkeVcnTab(
                                 text = "Supported DH Groups: ${ikeResult.supportedDhGroups.joinToString()}",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+
+                    HorizontalDivider()
+                    Text(
+                        text = "IkeSession Lifecycle Wrapper (API 31+/35+)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                ikeSessionResult = lab.previewIkeSessionBuilder(
+                                    serverHostname = serverHost,
+                                    localIdentity = localId,
+                                    remoteIdentity = remoteId,
+                                    localIdType = selectedIdType
+                                )
+                            }
+                        ) {
+                            Text("Preview IkeSession")
+                        }
+                        Button(
+                            onClick = {
+                                val exec = ContextCompat.getMainExecutor(context)
+                                ikeSessionResult = lab.startIkeSession(
+                                    serverHostname = serverHost,
+                                    localIdentity = localId,
+                                    remoteIdentity = remoteId,
+                                    localIdType = selectedIdType,
+                                    executor = exec,
+                                    onEvent = { ev ->
+                                        ikeSessionEvents.add(0, ev)
+                                        if (ikeSessionEvents.size > 8) {
+                                            ikeSessionEvents.removeAt(ikeSessionEvents.lastIndex)
+                                        }
+                                    }
+                                )
+                            }
+                        ) {
+                            Text("Start IkeSession")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                ikeSessionResult = lab.openAdditionalIkeChildSession { ev ->
+                                    ikeSessionEvents.add(0, ev)
+                                }
+                            }
+                        ) {
+                            Text("Open Child")
+                        }
+                        OutlinedButton(
+                            onClick = { ikeSessionResult = lab.closeAdditionalIkeChildSession() }
+                        ) {
+                            Text("Close Child")
+                        }
+                        OutlinedButton(
+                            onClick = { ikeSessionResult = lab.dumpActiveIkeSession() }
+                        ) {
+                            Text("Dump (API 35+)")
+                        }
+                        OutlinedButton(
+                            onClick = { ikeSessionResult = lab.closeOrKillIkeSession(forceKill = false) }
+                        ) {
+                            Text("Close")
+                        }
+                        OutlinedButton(
+                            onClick = { ikeSessionResult = lab.closeOrKillIkeSession(forceKill = true) }
+                        ) {
+                            Text("Kill")
+                        }
+                    }
+                    ikeSessionResult?.let { sess ->
+                        IkeKeyValueRow("IkeSession State", sess.state)
+                        if (sess.previewSummary.isNotEmpty()) {
+                            IkeKeyValueRow("Summary", sess.previewSummary)
+                        }
+                        if (sess.dumpOutput.isNotEmpty()) {
+                            Text(
+                                text = "Dump: ${sess.dumpOutput}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        sess.error?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                    if (ikeSessionEvents.isNotEmpty()) {
+                        ikeSessionEvents.forEach { ev ->
+                            Text(
+                                text = "• $ev",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

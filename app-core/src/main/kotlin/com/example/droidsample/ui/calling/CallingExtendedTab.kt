@@ -105,6 +105,7 @@ fun CallingExtendedTab(
     var simulateNumberInput by remember { mutableStateOf("8005550100") }
 
     var suggestionsResult by remember { mutableStateOf(proControls.inspectPhoneAccountSuggestions()) }
+    var phoneAccountBuilderSummary by remember { mutableStateOf(proControls.inspectPhoneAccountBuilderMetadata()) }
     var gatewayConferenceSummary by remember { mutableStateOf(proControls.inspectGatewayAndConferenceMetadata()) }
     val inCallDiag by InCallManager.diagnostics.collectAsState()
     var remoteConfStatus by remember { mutableStateOf(proControls.controlRemoteConference(null, "STATUS")) }
@@ -113,6 +114,7 @@ fun CallingExtendedTab(
     val refreshAll = {
         telecomState = proControls.getTelecomStateSnapshot()
         phoneAccountsResult = proControls.getPhoneAccountsInfo()
+        phoneAccountBuilderSummary = proControls.inspectPhoneAccountBuilderMetadata()
         suggestionsResult = proControls.inspectPhoneAccountSuggestions()
         gatewayConferenceSummary = proControls.inspectGatewayAndConferenceMetadata()
         onShowMessage("Telecom state refreshed")
@@ -332,6 +334,30 @@ fun CallingExtendedTab(
                             color = MaterialTheme.colorScheme.error
                         )
                     }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                    Text(
+                        text = "PhoneAccount.Builder Probe",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    CallingKeyValueRow("Label / ID", "${phoneAccountBuilderSummary.label} (${phoneAccountBuilderSummary.accountId})")
+                    CallingKeyValueRow("Address", phoneAccountBuilderSummary.address)
+                    CallingKeyValueRow("Subscription Addr", phoneAccountBuilderSummary.subscriptionAddress)
+                    CallingKeyValueRow("Short Desc", phoneAccountBuilderSummary.shortDescription)
+                    CallingKeyValueRow(
+                        "Icon / Color",
+                        "hasIcon=${phoneAccountBuilderSummary.hasIcon} • ${phoneAccountBuilderSummary.highlightColorHex}"
+                    )
+                    CallingKeyValueRow("Extras", phoneAccountBuilderSummary.extrasSummary)
+                    CallingKeyValueRow("URI Schemes", phoneAccountBuilderSummary.supportedUriSchemes.joinToString())
+                    CallingKeyValueRow("supportsUriScheme", phoneAccountBuilderSummary.supportsTelAndSip)
+                    CallingKeyValueRow(
+                        "Capabilities",
+                        "selfManaged=${phoneAccountBuilderSummary.isSelfManaged}, " +
+                            "callProvider=${phoneAccountBuilderSummary.hasCallProviderCap}, enabled=${phoneAccountBuilderSummary.isEnabled}"
+                    )
                 }
             }
         }
@@ -795,6 +821,9 @@ fun CallingExtendedTab(
                     CallingKeyValueRow("Original Address", gatewayConferenceSummary.originalAddress)
                     CallingKeyValueRow("Gateway isEmpty", gatewayConferenceSummary.isGatewayEmpty.toString())
                     CallingKeyValueRow("ConnectionRequest", "${gatewayConferenceSummary.connectionRequestAddress} (${gatewayConferenceSummary.connectionRequestVideoState})")
+                    CallingKeyValueRow("Request Extras", "${gatewayConferenceSummary.connectionRequestExtrasCount} keys")
+                    CallingKeyValueRow("Request RTT (28+)", gatewayConferenceSummary.connectionRequestRttSummary)
+                    CallingKeyValueRow("Request Participants (30+)", gatewayConferenceSummary.connectionRequestParticipantsSummary)
                     CallingKeyValueRow("Conference State", gatewayConferenceSummary.conferenceStateLabel)
                     CallingKeyValueRow("Conference Caps", gatewayConferenceSummary.conferenceCapabilitiesSummary)
                     CallingKeyValueRow("Conferenceable", gatewayConferenceSummary.conferenceableTypeSummary)
@@ -978,9 +1007,21 @@ private fun PhoneAccountCardContent(account: PhoneAccountInfo) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Text(
+            text = "SubAddr: ${account.subscriptionAddress} • SelfManaged=${account.isSelfManaged} • Extras=${account.extrasCount}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (account.shortDescription.isNotBlank()) {
+            Text(
+                text = "Desc: ${account.shortDescription}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         if (account.supportedUriSchemes.isNotEmpty()) {
             Text(
-                text = "Schemes: ${account.supportedUriSchemes.joinToString()}",
+                text = "Schemes: ${account.supportedUriSchemes.joinToString()} (tel=${account.supportsTelScheme}, sip=${account.supportsSipScheme})",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

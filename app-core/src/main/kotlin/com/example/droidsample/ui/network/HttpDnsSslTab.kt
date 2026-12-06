@@ -45,6 +45,7 @@ import com.example.droidsample.network.DnsRecordType
 import com.example.droidsample.network.DnsResolverResult
 import com.example.droidsample.network.HttpDnsDiagnosticsLab
 import com.example.droidsample.network.HttpEngineProbeResult
+import com.example.droidsample.network.LocalSocketProbeResult
 import com.example.droidsample.network.NetworkBoundProbeResult
 
 /**
@@ -123,6 +124,11 @@ fun HttpDnsSslTab(
     var trustDiag by remember { mutableStateOf(lab.inspectTrustManagerExtensions()) }
     var urlStreamFactorySummary by remember { mutableStateOf<String?>(null) }
     var httpCacheSummary by remember { mutableStateOf<String?>(null) }
+
+    var localSocketNameInput by remember { mutableStateOf("droidsample.unix.probe") }
+    var localSocketPayloadInput by remember { mutableStateOf("PING-LOCAL-SOCKET") }
+    var localSocketRunning by remember { mutableStateOf(false) }
+    var localSocketResult by remember { mutableStateOf<LocalSocketProbeResult?>(null) }
 
     LazyColumn(
         modifier = modifier
@@ -670,6 +676,90 @@ fun HttpDnsSslTab(
                     HttpDiagRow("Same Trust Config", trustDiag.sameTrustConfigForSubdomain.toString())
                     if (trustDiag.checkServerTrustedSummary.isNotEmpty()) {
                         HttpDiagRow("checkServerTrusted", trustDiag.checkServerTrustedSummary)
+                    }
+                }
+            }
+        }
+
+        // 5. LocalSocket & LocalServerSocket UNIX-Domain Loopback Probe
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Dns,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "LocalSocket & LocalServerSocket Probe",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = localSocketNameInput,
+                        onValueChange = { localSocketNameInput = it },
+                        label = { Text("Abstract Socket Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = localSocketPayloadInput,
+                        onValueChange = { localSocketPayloadInput = it },
+                        label = { Text("Loopback Echo Payload") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Button(
+                        enabled = !localSocketRunning,
+                        onClick = {
+                            localSocketRunning = true
+                            lab.runLocalSocketLoopbackProbe(
+                                socketName = localSocketNameInput,
+                                payload = localSocketPayloadInput
+                            ) { res ->
+                                localSocketResult = res
+                                localSocketRunning = false
+                            }
+                        }
+                    ) {
+                        Text("Run LocalSocket Loopback")
+                    }
+
+                    if (localSocketRunning) {
+                        CircularProgressIndicator()
+                    }
+
+                    localSocketResult?.let { ls ->
+                        HorizontalDivider()
+                        if (ls.error != null) {
+                            Text(
+                                text = "LocalSocket Error: ${ls.error}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else {
+                            HttpDiagRow("Namespace", ls.namespace)
+                            HttpDiagRow("Server Addr", ls.serverAddress)
+                            HttpDiagRow("Client Remote", ls.clientRemoteAddress)
+                            HttpDiagRow("Bound/Conn/Closed", "${ls.isBound} / ${ls.isConnected} / ${ls.isClosedAfterCleanup}")
+                            HttpDiagRow("Buffers (Snd/Rcv)", "${ls.sendBufferSize}B / ${ls.receiveBufferSize}B (to=${ls.soTimeoutMs}ms)")
+                            HttpDiagRow("Peer Credentials", ls.peerCredentialsSummary)
+                            HttpDiagRow("Echo Match / Latency", "${ls.roundTripMatched} (${ls.latencyMs}ms)")
+                            HttpDiagRow("Echo Payload", ls.receivedEcho)
+                        }
                     }
                 }
             }

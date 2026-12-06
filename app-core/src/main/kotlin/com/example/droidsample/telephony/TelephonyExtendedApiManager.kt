@@ -32,9 +32,12 @@ import android.telephony.CellSignalStrengthNr
 import android.telephony.CellSignalStrengthTdscdma
 import android.telephony.ClosedSubscriberGroupInfo
 import android.telephony.DataFailCause
+import android.telephony.DisconnectCause as TelephonyDisconnectCause
 import android.telephony.NetworkRegistrationInfo
 import android.telephony.NetworkScan
 import android.telephony.NetworkScanRequest
+import android.telephony.PhysicalChannelConfig
+import android.telephony.PreciseDataConnectionState
 import android.telephony.RadioAccessSpecifier
 import android.telephony.ServiceState
 import android.telephony.SignalStrength
@@ -47,6 +50,8 @@ import android.telephony.TelephonyCallback
 import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
 import android.telephony.TelephonyScanManager
+import android.telephony.UiccCardInfo
+import android.telephony.UiccPortInfo
 import android.telephony.VisualVoicemailSmsFilterSettings
 import android.telephony.data.ApnSetting
 import android.telephony.data.NetworkSliceInfo
@@ -64,6 +69,7 @@ import android.telephony.ims.feature.MmTelFeature
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import java.io.ByteArrayInputStream
+import java.net.InetAddress
 import java.time.Period
 import java.time.ZonedDateTime
 import java.util.function.Consumer
@@ -1332,6 +1338,7 @@ class TelephonyExtendedApiManager(private val context: Context) {
     @RequiresApi(Build.VERSION_CODES.P)
     private fun inspectApnSettingDetailsApi28(apnName: String, entryName: String): String {
         return try {
+            val proxyAddr = InetAddress.getByAddress(byteArrayOf(10, 0, 0, 172.toByte()))
             val builder = ApnSetting.Builder()
                 .setEntryName(entryName)
                 .setApnName(apnName)
@@ -1341,23 +1348,36 @@ class TelephonyExtendedApiManager(private val context: Context) {
                 .setAuthType(ApnSetting.AUTH_TYPE_PAP_OR_CHAP)
                 .setOperatorNumeric("310260")
                 .setMvnoType(ApnSetting.MVNO_TYPE_SPN)
+                .setMmsc(Uri.parse("http://mmsc.example.net/mms/wapenc"))
+                .setMmsProxyAddress(proxyAddr)
+                .setMmsProxyPort(8080)
+                .setUser("apn_user")
+                .setPassword("apn_pass")
+                .setCarrierEnabled(true)
                 .setNetworkTypeBitmask(TelephonyManager.NETWORK_TYPE_BITMASK_LTE.toInt())
                 .setProfileId(1)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                builder.setMmsProxyAddress("10.0.0.172")
                 builder.setCarrierId(1)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 builder.setMtuV4(1500).setMtuV6(1420).setPersistent(true)
             }
             val apn = builder.build() ?: return "ApnSetting.Builder.build() returned null"
-            val carrierPart = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "carrierId=${apn.carrierId}, " else ""
+            val carrierPart = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                "carrierId=${apn.carrierId}, mmsProxyStr=${apn.mmsProxyAddressAsString}, "
+            } else {
+                ""
+            }
             val mtuPart = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 "mtuV4=${apn.mtuV4}, mtuV6=${apn.mtuV6}, persistent=${apn.isPersistent}"
             } else {
                 "mtu=${apn.mtu}"
             }
-            "ApnSetting(entry=${apn.entryName}, apn=${apn.apnName}, ${carrierPart}auth=${apn.authType}, " +
-                "mvno=${apn.mvnoType}, profile=${apn.profileId}, enabled=${apn.isEnabled}, $mtuPart)"
+            "ApnSetting(entry=${apn.entryName}, apn=${apn.apnName}, ${carrierPart}mmsc=${apn.mmsc}, " +
+                "mmsProxy=${apn.mmsProxyAddress?.hostAddress}:${apn.mmsProxyPort}, user=${apn.user}, " +
+                "pwSet=${!apn.password.isNullOrEmpty()}, auth=${apn.authType}, mvno=${apn.mvnoType}, " +
+                "profile=${apn.profileId}, enabled=${apn.isEnabled}, $mtuPart)"
         } catch (t: Throwable) {
             "ApnSetting error: ${t.javaClass.simpleName}: ${t.message}"
         }
@@ -1699,6 +1719,309 @@ class TelephonyExtendedApiManager(private val context: Context) {
             sb.append("NetworkRegistrationInfo & DataFailCause require API 30+")
         }
         sb.toString().trim()
+    }
+
+    /**
+     * Registers a one-shot [TelephonyCallback.PhysicalChannelConfigListener] to inspect
+     * [PhysicalChannelConfig] carrier aggregation and bandwidth metrics (API 31+).
+     */
+    @SuppressLint("MissingPermission")
+    fun inspectPhysicalChannelConfigOnce(onResult: (String) -> Unit) {
+        val tm = telephonyManager
+        if (tm == null) {
+            onResult("TelephonyManager unavailable")
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            onResult("PhysicalChannelConfigListener requires API 31+")
+            return
+        }
+        inspectPhysicalChannelConfigApi31(tm, onResult)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    @SuppressLint("MissingPermission")
+    private fun inspectPhysicalChannelConfigApi31(tm: TelephonyManager, onResult: (String) -> Unit) {
+        lateinit var callback: TelephonyCallback
+        callback = object : TelephonyCallback(), TelephonyCallback.PhysicalChannelConfigListener {
+            override fun onPhysicalChannelConfigChanged(configs: List<PhysicalChannelConfig>) {
+                try {
+                    tm.unregisterTelephonyCallback(callback)
+                } catch (_: Throwable) {
+                }
+                if (configs.isEmpty()) {
+                    onResult("PhysicalChannelConfig: empty (0 active channels)")
+                    return
+                }
+                val summary = configs.joinToString(" | ") { formatPhysicalChannelConfig(it) }
+                onResult("PhysicalChannelConfig(${configs.size}): $summary")
+            }
+        }
+        try {
+            tm.registerTelephonyCallback(context.mainExecutor, callback)
+        } catch (t: Throwable) {
+            onResult("PhysicalChannelConfig blocked: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * Formats a [PhysicalChannelConfig] instance covering connection status, network type, band,
+     * DL/UL channel numbers, DL/UL bandwidths in kHz, and physical cell ID (API 31+).
+     */
+    @RequiresApi(Build.VERSION_CODES.S)
+    fun formatPhysicalChannelConfig(config: PhysicalChannelConfig): String {
+        val statusLabel = when (config.connectionStatus) {
+            PhysicalChannelConfig.CONNECTION_PRIMARY_SERVING -> "PRIMARY"
+            PhysicalChannelConfig.CONNECTION_SECONDARY_SERVING -> "SECONDARY"
+            PhysicalChannelConfig.CONNECTION_UNKNOWN -> "UNKNOWN"
+            else -> "STATUS_${config.connectionStatus}"
+        }
+        return "PCC(status=$statusLabel, netType=${config.networkType}, band=${config.band}, " +
+            "dlCh=${config.downlinkChannelNumber}, ulCh=${config.uplinkChannelNumber}, " +
+            "dlBwKhz=${config.cellBandwidthDownlinkKhz}, ulBwKhz=${config.cellBandwidthUplinkKhz}, " +
+            "pci=${config.physicalCellId})"
+    }
+
+    /**
+     * Registers a one-shot [TelephonyCallback.PreciseDataConnectionStateListener] to inspect
+     * [PreciseDataConnectionState] fields (API 30+ model, API 31+ callback).
+     */
+    @SuppressLint("MissingPermission")
+    fun inspectPreciseDataConnectionStateOnce(onResult: (String) -> Unit) {
+        val tm = telephonyManager
+        if (tm == null) {
+            onResult("TelephonyManager unavailable")
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            onResult("PreciseDataConnectionStateListener requires API 31+")
+            return
+        }
+        inspectPreciseDataConnectionStateApi31(tm, onResult)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    @SuppressLint("MissingPermission")
+    private fun inspectPreciseDataConnectionStateApi31(tm: TelephonyManager, onResult: (String) -> Unit) {
+        lateinit var callback: TelephonyCallback
+        callback = object : TelephonyCallback(), TelephonyCallback.PreciseDataConnectionStateListener {
+            override fun onPreciseDataConnectionStateChanged(dataState: PreciseDataConnectionState) {
+                try {
+                    tm.unregisterTelephonyCallback(callback)
+                } catch (_: Throwable) {
+                }
+                onResult(formatPreciseDataConnectionState(dataState))
+            }
+        }
+        try {
+            tm.registerTelephonyCallback(context.mainExecutor, callback)
+        } catch (t: Throwable) {
+            onResult("PreciseDataConnectionState blocked: ${t.javaClass.simpleName}: ${t.message}")
+        }
+    }
+
+    /**
+     * Formats a [PreciseDataConnectionState] instance including state, network type, APN setting,
+     * link properties, fail cause ([PreciseDataConnectionState.getLastCauseCode]), and transport type (API 30+/31+).
+     */
+    @RequiresApi(Build.VERSION_CODES.R)
+    fun formatPreciseDataConnectionState(dataState: PreciseDataConnectionState): String {
+        val stateLabel = when (dataState.state) {
+            TelephonyManager.DATA_DISCONNECTED -> "DISCONNECTED"
+            TelephonyManager.DATA_CONNECTING -> "CONNECTING"
+            TelephonyManager.DATA_CONNECTED -> "CONNECTED"
+            TelephonyManager.DATA_SUSPENDED -> "SUSPENDED"
+            TelephonyManager.DATA_DISCONNECTING -> "DISCONNECTING"
+            else -> "STATE_${dataState.state}"
+        }
+        val apnName = dataState.apnSetting?.apnName ?: "none"
+        val linkProps = dataState.linkProperties
+        val linkSummary = if (linkProps != null) {
+            "${linkProps.interfaceName ?: "iface"}(addrs=${linkProps.linkAddresses.size})"
+        } else {
+            "none"
+        }
+        val failCause = decodeDataFailCause(dataState.lastCauseCode)
+        val transportPart = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val transportLabel = when (dataState.transportType) {
+                AccessNetworkConstants.TRANSPORT_TYPE_WWAN -> "WWAN"
+                AccessNetworkConstants.TRANSPORT_TYPE_WLAN -> "WLAN"
+                else -> "TRANSPORT_${dataState.transportType}"
+            }
+            ", transport=$transportLabel, id=${dataState.id}"
+        } else {
+            ""
+        }
+        val validationPart = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            ", validation=${dataState.networkValidationStatus}"
+        } else {
+            ""
+        }
+        return "PreciseData(state=$stateLabel, netType=${dataState.networkType}, apn=$apnName, " +
+            "link=$linkSummary, failCause=$failCause$transportPart$validationPart)"
+    }
+
+    /**
+     * Inspects [UiccPortInfo] entries across all [UiccCardInfo.getPorts] collections (API 33+).
+     */
+    @SuppressLint("MissingPermission")
+    fun inspectUiccPortInfo(): String = safeExec("inspectUiccPortInfo") { tm ->
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return@safeExec "UiccPortInfo requires API 33+"
+        }
+        inspectUiccPortInfoApi33(tm)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    @SuppressLint("MissingPermission")
+    private fun inspectUiccPortInfoApi33(tm: TelephonyManager): String {
+        val cards: List<UiccCardInfo> = tm.uiccCardsInfo
+        if (cards.isEmpty()) {
+            return "UiccPortInfo: 0 UICC cards reported"
+        }
+        return cards.joinToString(" | ") { card ->
+            val ports: Collection<UiccPortInfo> = card.ports
+            val portSummary = if (ports.isEmpty()) {
+                "ports=0"
+            } else {
+                ports.joinToString(", ") { port ->
+                    "Port(slot=${port.logicalSlotIndex}, idx=${port.portIndex}, " +
+                        "active=${port.isActive}, iccId=${port.iccId})"
+                }
+            }
+            "Card(id=${card.cardId}, euicc=${card.isEuicc}, [$portSummary])"
+        }
+    }
+
+    /**
+     * Decodes an [android.telephony.DisconnectCause] integer code into its constant name (API 31+).
+     */
+    fun decodeTelephonyDisconnectCause(cause: Int): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return "DisconnectCause($cause) (Requires API 31+)"
+        }
+        return decodeTelephonyDisconnectCauseApi31(cause)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun decodeTelephonyDisconnectCauseApi31(cause: Int): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+            cause == TelephonyDisconnectCause.SATELLITE_ENABLED
+        ) {
+            return "SATELLITE_ENABLED"
+        }
+        return when (cause) {
+            TelephonyDisconnectCause.NOT_DISCONNECTED -> "NOT_DISCONNECTED"
+            TelephonyDisconnectCause.INCOMING_MISSED -> "INCOMING_MISSED"
+            TelephonyDisconnectCause.NORMAL -> "NORMAL"
+            TelephonyDisconnectCause.LOCAL -> "LOCAL"
+            TelephonyDisconnectCause.BUSY -> "BUSY"
+            TelephonyDisconnectCause.CONGESTION -> "CONGESTION"
+            TelephonyDisconnectCause.MMI -> "MMI"
+            TelephonyDisconnectCause.INVALID_NUMBER -> "INVALID_NUMBER"
+            TelephonyDisconnectCause.LOST_SIGNAL -> "LOST_SIGNAL"
+            TelephonyDisconnectCause.LIMIT_EXCEEDED -> "LIMIT_EXCEEDED"
+            TelephonyDisconnectCause.INCOMING_REJECTED -> "INCOMING_REJECTED"
+            TelephonyDisconnectCause.POWER_OFF -> "POWER_OFF"
+            TelephonyDisconnectCause.OUT_OF_SERVICE -> "OUT_OF_SERVICE"
+            TelephonyDisconnectCause.ICC_ERROR -> "ICC_ERROR"
+            TelephonyDisconnectCause.CALL_BARRED -> "CALL_BARRED"
+            TelephonyDisconnectCause.FDN_BLOCKED -> "FDN_BLOCKED"
+            TelephonyDisconnectCause.CS_RESTRICTED -> "CS_RESTRICTED"
+            TelephonyDisconnectCause.CS_RESTRICTED_NORMAL -> "CS_RESTRICTED_NORMAL"
+            TelephonyDisconnectCause.CS_RESTRICTED_EMERGENCY -> "CS_RESTRICTED_EMERGENCY"
+            TelephonyDisconnectCause.UNOBTAINABLE_NUMBER -> "UNOBTAINABLE_NUMBER"
+            TelephonyDisconnectCause.CDMA_LOCKED_UNTIL_POWER_CYCLE -> "CDMA_LOCKED_UNTIL_POWER_CYCLE"
+            TelephonyDisconnectCause.CDMA_DROP -> "CDMA_DROP"
+            TelephonyDisconnectCause.CDMA_INTERCEPT -> "CDMA_INTERCEPT"
+            TelephonyDisconnectCause.CDMA_REORDER -> "CDMA_REORDER"
+            TelephonyDisconnectCause.CDMA_SO_REJECT -> "CDMA_SO_REJECT"
+            TelephonyDisconnectCause.CDMA_RETRY_ORDER -> "CDMA_RETRY_ORDER"
+            TelephonyDisconnectCause.CDMA_ACCESS_FAILURE -> "CDMA_ACCESS_FAILURE"
+            TelephonyDisconnectCause.CDMA_PREEMPTED -> "CDMA_PREEMPTED"
+            TelephonyDisconnectCause.CDMA_NOT_EMERGENCY -> "CDMA_NOT_EMERGENCY"
+            TelephonyDisconnectCause.CDMA_ACCESS_BLOCKED -> "CDMA_ACCESS_BLOCKED"
+            TelephonyDisconnectCause.ERROR_UNSPECIFIED -> "ERROR_UNSPECIFIED"
+            TelephonyDisconnectCause.OUTGOING_FAILURE -> "OUTGOING_FAILURE"
+            TelephonyDisconnectCause.OUTGOING_CANCELED -> "OUTGOING_CANCELED"
+            TelephonyDisconnectCause.IMS_MERGED_SUCCESSFULLY -> "IMS_MERGED_SUCCESSFULLY"
+            TelephonyDisconnectCause.DIALED_MMI -> "DIALED_MMI"
+            TelephonyDisconnectCause.NUMBER_UNREACHABLE -> "NUMBER_UNREACHABLE"
+            TelephonyDisconnectCause.SERVER_UNREACHABLE -> "SERVER_UNREACHABLE"
+            TelephonyDisconnectCause.INVALID_CREDENTIALS -> "INVALID_CREDENTIALS"
+            TelephonyDisconnectCause.OUT_OF_NETWORK -> "OUT_OF_NETWORK"
+            TelephonyDisconnectCause.SERVER_ERROR -> "SERVER_ERROR"
+            TelephonyDisconnectCause.TIMED_OUT -> "TIMED_OUT"
+            TelephonyDisconnectCause.MEDIA_TIMEOUT -> "MEDIA_TIMEOUT"
+            TelephonyDisconnectCause.WIFI_LOST -> "WIFI_LOST"
+            TelephonyDisconnectCause.ANSWERED_ELSEWHERE -> "ANSWERED_ELSEWHERE"
+            TelephonyDisconnectCause.CALL_PULLED -> "CALL_PULLED"
+            TelephonyDisconnectCause.MAXIMUM_NUMBER_OF_CALLS_REACHED -> "MAXIMUM_NUMBER_OF_CALLS_REACHED"
+            TelephonyDisconnectCause.DATA_DISABLED -> "DATA_DISABLED"
+            TelephonyDisconnectCause.DATA_LIMIT_REACHED -> "DATA_LIMIT_REACHED"
+            TelephonyDisconnectCause.LOW_BATTERY -> "LOW_BATTERY"
+            TelephonyDisconnectCause.DIAL_LOW_BATTERY -> "DIAL_LOW_BATTERY"
+            TelephonyDisconnectCause.EMERGENCY_TEMP_FAILURE -> "EMERGENCY_TEMP_FAILURE"
+            TelephonyDisconnectCause.EMERGENCY_PERM_FAILURE -> "EMERGENCY_PERM_FAILURE"
+            TelephonyDisconnectCause.NORMAL_UNSPECIFIED -> "NORMAL_UNSPECIFIED"
+            TelephonyDisconnectCause.WFC_SERVICE_NOT_AVAILABLE_IN_THIS_LOCATION -> "WFC_SERVICE_NOT_AVAILABLE_IN_THIS_LOCATION"
+            TelephonyDisconnectCause.OUTGOING_EMERGENCY_CALL_PLACED -> "OUTGOING_EMERGENCY_CALL_PLACED"
+            TelephonyDisconnectCause.IMS_ACCESS_BLOCKED -> "IMS_ACCESS_BLOCKED"
+            TelephonyDisconnectCause.CALLING_DISABLED -> "CALLING_DISABLED"
+            TelephonyDisconnectCause.CANT_CALL_WHILE_RINGING -> "CANT_CALL_WHILE_RINGING"
+            TelephonyDisconnectCause.TOO_MANY_ONGOING_CALLS -> "TOO_MANY_ONGOING_CALLS"
+            TelephonyDisconnectCause.INCOMING_AUTO_REJECTED -> "INCOMING_AUTO_REJECTED"
+            TelephonyDisconnectCause.IMEI_NOT_ACCEPTED -> "IMEI_NOT_ACCEPTED"
+            TelephonyDisconnectCause.NO_PHONE_NUMBER_SUPPLIED -> "NO_PHONE_NUMBER_SUPPLIED"
+            TelephonyDisconnectCause.NOT_VALID -> "NOT_VALID"
+            TelephonyDisconnectCause.ALREADY_DIALING -> "ALREADY_DIALING"
+            TelephonyDisconnectCause.VOICEMAIL_NUMBER_MISSING -> "VOICEMAIL_NUMBER_MISSING"
+            TelephonyDisconnectCause.OTASP_PROVISIONING_IN_PROCESS -> "OTASP_PROVISIONING_IN_PROCESS"
+            TelephonyDisconnectCause.DIAL_MODIFIED_TO_DIAL -> "DIAL_MODIFIED_TO_DIAL"
+            TelephonyDisconnectCause.DIAL_MODIFIED_TO_DIAL_VIDEO -> "DIAL_MODIFIED_TO_DIAL_VIDEO"
+            TelephonyDisconnectCause.DIAL_MODIFIED_TO_SS -> "DIAL_MODIFIED_TO_SS"
+            TelephonyDisconnectCause.DIAL_MODIFIED_TO_USSD -> "DIAL_MODIFIED_TO_USSD"
+            TelephonyDisconnectCause.DIAL_VIDEO_MODIFIED_TO_DIAL -> "DIAL_VIDEO_MODIFIED_TO_DIAL"
+            TelephonyDisconnectCause.DIAL_VIDEO_MODIFIED_TO_DIAL_VIDEO -> "DIAL_VIDEO_MODIFIED_TO_DIAL_VIDEO"
+            TelephonyDisconnectCause.DIAL_VIDEO_MODIFIED_TO_SS -> "DIAL_VIDEO_MODIFIED_TO_SS"
+            TelephonyDisconnectCause.DIAL_VIDEO_MODIFIED_TO_USSD -> "DIAL_VIDEO_MODIFIED_TO_USSD"
+            TelephonyDisconnectCause.DIALED_CALL_FORWARDING_WHILE_ROAMING -> "DIALED_CALL_FORWARDING_WHILE_ROAMING"
+            TelephonyDisconnectCause.VIDEO_CALL_NOT_ALLOWED_WHILE_TTY_ENABLED -> "VIDEO_CALL_NOT_ALLOWED_WHILE_TTY_ENABLED"
+            TelephonyDisconnectCause.EMERGENCY_CALL_OVER_WFC_NOT_AVAILABLE -> "EMERGENCY_CALL_OVER_WFC_NOT_AVAILABLE"
+            TelephonyDisconnectCause.IMS_SIP_ALTERNATE_EMERGENCY_CALL -> "IMS_SIP_ALTERNATE_EMERGENCY_CALL"
+            TelephonyDisconnectCause.CDMA_ALREADY_ACTIVATED -> "CDMA_ALREADY_ACTIVATED"
+            else -> "DISCONNECT_CAUSE_$cause"
+        }
+    }
+
+    /**
+     * Returns a formatted summary of key [android.telephony.DisconnectCause] constants (API 31+).
+     */
+    fun inspectTelephonyDisconnectCauses(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return "android.telephony.DisconnectCause requires API 31+"
+        }
+        val keyCauses = listOf(
+            TelephonyDisconnectCause.NOT_DISCONNECTED,
+            TelephonyDisconnectCause.NORMAL,
+            TelephonyDisconnectCause.LOCAL,
+            TelephonyDisconnectCause.BUSY,
+            TelephonyDisconnectCause.CONGESTION,
+            TelephonyDisconnectCause.INVALID_NUMBER,
+            TelephonyDisconnectCause.LOST_SIGNAL,
+            TelephonyDisconnectCause.OUT_OF_SERVICE,
+            TelephonyDisconnectCause.CALL_BARRED,
+            TelephonyDisconnectCause.FDN_BLOCKED,
+            TelephonyDisconnectCause.OUTGOING_CANCELED,
+            TelephonyDisconnectCause.OUTGOING_FAILURE,
+            TelephonyDisconnectCause.INCOMING_MISSED,
+            TelephonyDisconnectCause.INCOMING_REJECTED,
+            TelephonyDisconnectCause.IMS_ACCESS_BLOCKED,
+            TelephonyDisconnectCause.ERROR_UNSPECIFIED
+        )
+        return "DisconnectCause: " + keyCauses.joinToString(", ") { code ->
+            "$code=${decodeTelephonyDisconnectCause(code)}"
+        }
     }
 
     /**

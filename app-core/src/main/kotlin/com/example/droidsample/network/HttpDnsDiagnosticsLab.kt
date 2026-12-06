@@ -6,6 +6,9 @@ import android.net.ConnectivityManager
 import android.net.DnsResolver
 import android.net.InetAddresses
 import android.net.IpConfiguration
+import android.net.LocalServerSocket
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.ProxyInfo
@@ -189,6 +192,30 @@ data class ProxyAndSocketDiagnostics(
     val bindSocketTarget: String = "",
     val bindSocketSucceeded: Boolean = false,
     val bindSocketDetail: String = ""
+)
+
+/**
+ * Result of a UNIX-domain loopback probe using [LocalServerSocket], [LocalSocket],
+ * and [LocalSocketAddress] in `LocalSocketAddress.Namespace.ABSTRACT`.
+ */
+data class LocalSocketProbeResult(
+    val socketName: String,
+    val namespace: String = "",
+    val serverAddress: String = "",
+    val clientLocalAddress: String = "",
+    val clientRemoteAddress: String = "",
+    val isBound: Boolean = false,
+    val isConnected: Boolean = false,
+    val isClosedAfterCleanup: Boolean = false,
+    val sendBufferSize: Int = 0,
+    val receiveBufferSize: Int = 0,
+    val soTimeoutMs: Int = 0,
+    val peerCredentialsSummary: String = "",
+    val sentMessage: String = "",
+    val receivedEcho: String = "",
+    val roundTripMatched: Boolean = false,
+    val latencyMs: Long = 0L,
+    val error: String? = null
 )
 
 /**
@@ -880,8 +907,9 @@ class HttpDnsDiagnosticsLab(context: Context) {
             } else {
                 ""
             }
-            "iface=${linkProps.interfaceName ?: "?"}, addrs=${linkProps.linkAddresses.size}, " +
-                "routes=${linkProps.routes.size}, dns=${linkProps.dnsServers.size}$mtu$privDns$rProps"
+            "iface=${linkProps.interfaceName ?: "?"}, domains=${linkProps.domains ?: "none"}, " +
+                "addrs=${linkProps.linkAddresses.size}, routes=${linkProps.routes.size}, " +
+                "dns=${linkProps.dnsServers.size}$mtu$privDns$rProps"
         } else {
             "No LinkProperties available"
         }
@@ -1160,6 +1188,117 @@ class HttpDnsDiagnosticsLab(context: Context) {
             "HttpResponseCache: size=${cache.size()}/${cache.maxSize()}B, " +
                 "requests=${cache.requestCount}, hits=${cache.hitCount}, net=${cache.networkCount}"
         }.getOrElse { "HttpResponseCache failed: ${it::class.simpleName}: ${it.message}" }
+    }
+
+    /**
+     * Runs a loopback echo probe over an abstract UNIX-domain socket using [LocalServerSocket],
+     * [LocalSocket], and [LocalSocketAddress], inspecting socket state, buffer sizes,
+     * [LocalSocket.getPeerCredentials], and round-trip latency.
+     *
+     * @param socketName Base abstract socket name (a monotonic suffix is appended to avoid collisions).
+     * @param payload UTF-8 message sent from the client [LocalSocket] to [LocalServerSocket].
+     * @param onComplete Callback invoked on the main thread with [LocalSocketProbeResult].
+     */
+    fun runLocalSocketLoopbackProbe(
+        socketName: String = "droidsample.unix.probe",
+        payload: String = "PING-LOCAL-SOCKET",
+        onComplete: (LocalSocketProbeResult) -> Unit
+    ) {
+        val baseName = socketName.trim().ifBlank { "droidsample.unix.probe" }
+        val uniqueName = "$baseName.${System.nanoTime()}"
+        val message = payload.ifBlank { "PING-LOCAL-SOCKET" }
+        val expectedEcho = "ECHO:$message"
+
+        ioExecutor.execute {
+            val startNs = System.nanoTime()
+            var serverSocket: LocalServerSocket? = null
+            var clientSocket: LocalSocket? = null
+            val serverExecutor = Executors.newSingleThreadExecutor()
+            try {
+                serverSocket = LocalServerSocket(uniqueName)
+                val serverAddr = serverSocket.localSocketAddress
+                val srvRef = serverSocket
+                val serverFuture = serverExecutor.submit {
+                    srvRef.accept().use { accepted ->
+                        accepted.soTimeout = 1500
+                        val incoming = accepted.inputStream.readBytes().toString(Charsets.UTF_8)
+                        accepted.outputStream.write("ECHO:$incoming".toByteArray(Charsets.UTF_8))
+                        accepted.outputStream.flush()
+                    }
+                }
+
+                clientSocket = LocalSocket(LocalSocket.SOCKET_STREAM)
+                val targetAddr = LocalSocketAddress(uniqueName, LocalSocketAddress.Namespace.ABSTRACT)
+                clientSocket.connect(targetAddr)
+                clientSocket.soTimeout = 1500
+                clientSocket.sendBufferSize = 4096
+                clientSocket.receiveBufferSize = 4096
+
+                val bound = clientSocket.isBound
+                val connected = clientSocket.isConnected
+                val sendBuf = clientSocket.sendBufferSize
+                val recvBuf = clientSocket.receiveBufferSize
+                val timeoutMs = clientSocket.soTimeout
+                val localAddrStr = clientSocket.localSocketAddress?.let { "${it.namespace}:${it.name}" } ?: "unbound"
+                val remoteAddrStr = clientSocket.remoteSocketAddress?.let { "${it.namespace}:${it.name}" } ?: targetAddr.name
+                val creds = runCatching {
+                    val peer = clientSocket.peerCredentials
+                    "pid=${peer.pid}, uid=${peer.uid}, gid=${peer.gid}, fd=${clientSocket.fileDescriptor != null}"
+                }.getOrElse { "unavailable (${it::class.simpleName})" }
+
+                clientSocket.outputStream.write(message.toByteArray(Charsets.UTF_8))
+                clientSocket.outputStream.flush()
+                clientSocket.shutdownOutput()
+
+                val received = clientSocket.inputStream.readBytes().toString(Charsets.UTF_8)
+                runCatching { clientSocket.shutdownInput() }
+                serverFuture.get()
+
+                clientSocket.close()
+                serverSocket.close()
+                val closedAfter = clientSocket.isClosed
+                val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+
+                mainHandler.post {
+                    onComplete(
+                        LocalSocketProbeResult(
+                            socketName = uniqueName,
+                            namespace = targetAddr.namespace.name,
+                            serverAddress = "${serverAddr.namespace}:${serverAddr.name}",
+                            clientLocalAddress = localAddrStr,
+                            clientRemoteAddress = remoteAddrStr,
+                            isBound = bound,
+                            isConnected = connected,
+                            isClosedAfterCleanup = closedAfter,
+                            sendBufferSize = sendBuf,
+                            receiveBufferSize = recvBuf,
+                            soTimeoutMs = timeoutMs,
+                            peerCredentialsSummary = creds,
+                            sentMessage = message,
+                            receivedEcho = received,
+                            roundTripMatched = received == expectedEcho,
+                            latencyMs = elapsedMs
+                        )
+                    )
+                }
+            } catch (t: Throwable) {
+                runCatching { clientSocket?.close() }
+                runCatching { serverSocket?.close() }
+                val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                mainHandler.post {
+                    onComplete(
+                        LocalSocketProbeResult(
+                            socketName = uniqueName,
+                            sentMessage = message,
+                            latencyMs = elapsedMs,
+                            error = "${t::class.simpleName}: ${t.message}"
+                        )
+                    )
+                }
+            } finally {
+                serverExecutor.shutdown()
+            }
+        }
     }
 
     /**

@@ -15,9 +15,17 @@ import android.net.ipsec.ike.ChildSaProposal
 import android.net.ipsec.ike.ChildSessionCallback
 import android.net.ipsec.ike.ChildSessionConfiguration
 import android.net.ipsec.ike.ChildSessionParams
+import android.net.ipsec.ike.IkeDerAsn1DnIdentification
 import android.net.ipsec.ike.IkeFqdnIdentification
+import android.net.ipsec.ike.IkeIdentification
 import android.net.ipsec.ike.IkeIpv4AddrIdentification
+import android.net.ipsec.ike.IkeIpv6AddrIdentification
+import android.net.ipsec.ike.IkeKeyIdIdentification
+import android.net.ipsec.ike.IkeRfc822AddrIdentification
 import android.net.ipsec.ike.IkeSaProposal
+import android.net.ipsec.ike.IkeSession
+import android.net.ipsec.ike.IkeSessionCallback
+import android.net.ipsec.ike.IkeSessionConfiguration
 import android.net.ipsec.ike.IkeSessionParams
 import android.net.ipsec.ike.IkeTunnelConnectionParams
 import android.net.ipsec.ike.SaProposal
@@ -39,13 +47,17 @@ import android.os.Build
 import android.os.OutcomeReceiver
 import android.system.OsConstants
 import androidx.annotation.RequiresApi
+import java.io.PrintWriter
+import java.io.StringWriter
 import java.net.DatagramSocket
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.util.concurrent.Executor
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
+import javax.security.auth.x500.X500Principal
 
 /**
  * EAP authentication mode options supported by [IkeVpnAndVcnLab] for building [EapSessionConfig].
@@ -57,6 +69,30 @@ enum class IkeEapMode(val label: String) {
 }
 
 /**
+ * Supported [IkeIdentification] subtypes in [IkeVpnAndVcnLab].
+ */
+enum class IkeIdentificationType(val label: String) {
+    FQDN("FQDN"),
+    IPV4_ADDR("IPv4 Addr"),
+    IPV6_ADDR("IPv6 Addr"),
+    KEY_ID("Key ID"),
+    DER_ASN1_DN("DER ASN.1 DN"),
+    RFC822_ADDR("RFC822 Email")
+}
+
+/**
+ * Snapshot of [IkeSession] lifecycle preview, active session state, child session management,
+ * and [IkeSession.dump] output (API 31+/35+).
+ */
+data class IkeSessionLifecycleResult(
+    val isSupportedApi: Boolean,
+    val state: String = "",
+    val previewSummary: String = "",
+    val dumpOutput: String = "",
+    val error: String? = null
+)
+
+/**
  * Snapshot of supported IKEv2 SA algorithms and a built [IkeSessionParams] / [TunnelModeChildSessionParams]
  * diagnostic summary.
  */
@@ -65,6 +101,7 @@ data class IkeSaInspectionResult(
     val serverHostname: String = "",
     val localIdentity: String = "",
     val remoteIdentity: String = "",
+    val localIdType: IkeIdentificationType = IkeIdentificationType.FQDN,
     val eapMode: IkeEapMode = IkeEapMode.EAP_MSCHAPV2,
     val ikeProposalSummary: String = "",
     val childProposalSummary: String = "",
@@ -78,6 +115,7 @@ data class IkeSaInspectionResult(
     val childSoftLifetimeSeconds: Int = 0,
     val childCallbackReady: Boolean = false,
     val ipv4IdentificationSummary: String = "",
+    val allIdentificationsSummary: List<String> = emptyList(),
     val dpdDelaySeconds: Int = 0,
     val nattKeepAliveSeconds: Int = 0,
     val eapSummary: String = "",
@@ -91,6 +129,7 @@ data class Ikev2VpnProfileInspectionResult(
     val isSupportedApi: Boolean,
     val serverAddr: String = "",
     val userIdentity: String = "",
+    val authMode: String = "PSK",
     val maxMtu: Int = 0,
     val isBypassable: Boolean = false,
     val isMetered: Boolean = false,
@@ -99,6 +138,12 @@ data class Ikev2VpnProfileInspectionResult(
     val allowedAlgorithmsCount: Int = 0,
     val hasTunnelConnectionParams: Boolean = false,
     val proxySummary: String = "",
+    val presharedKeyLength: Int? = null,
+    val username: String? = null,
+    val hasPassword: Boolean = false,
+    val hasRsaPrivateKey: Boolean = false,
+    val hasUserCert: Boolean = false,
+    val hasServerRootCaCert: Boolean = false,
     val error: String? = null
 )
 
@@ -210,23 +255,27 @@ data class TlsKeyingMaterialResult(
 class IkeVpnAndVcnLab(context: Context) {
 
     private val appContext = context.applicationContext
+    private var activeIkeSession: IkeSession? = null
+    private var activeExtraChildCallback: ChildSessionCallback? = null
 
     /**
      * Builds and inspects [IkeSaProposal], [ChildSaProposal], [EapSessionConfig],
-     * [IkeSessionParams], and [TunnelModeChildSessionParams] (API 31+).
+     * [IkeSessionParams], [TunnelModeChildSessionParams], and all [IkeIdentification] subtypes (API 31+).
      *
      * @param serverHostname VPN gateway hostname.
-     * @param localIdentity Local FQDN identity string.
+     * @param localIdentity Local identity value string.
      * @param remoteIdentity Remote FQDN identity string.
      * @param eapMode EAP method to construct inside [EapSessionConfig].
      * @param username Username for MSCHAPv2 or identity for EAP.
+     * @param localIdType Selected [IkeIdentificationType] subtype for `setLocalIdentification`.
      */
     fun buildAndInspectIkeParams(
         serverHostname: String = "vpn.example.com",
         localIdentity: String = "client@droidsample.local",
         remoteIdentity: String = "vpn.example.com",
         eapMode: IkeEapMode = IkeEapMode.EAP_MSCHAPV2,
-        username: String = "droidsample-user"
+        username: String = "droidsample-user",
+        localIdType: IkeIdentificationType = IkeIdentificationType.FQDN
     ): IkeSaInspectionResult {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             return IkeSaInspectionResult(
@@ -234,6 +283,7 @@ class IkeVpnAndVcnLab(context: Context) {
                 serverHostname = serverHostname,
                 localIdentity = localIdentity,
                 remoteIdentity = remoteIdentity,
+                localIdType = localIdType,
                 eapMode = eapMode,
                 error = "IKEv2/EAP APIs require Android 12 (API 31+)"
             )
@@ -243,7 +293,8 @@ class IkeVpnAndVcnLab(context: Context) {
             localIdentity = localIdentity,
             remoteIdentity = remoteIdentity,
             eapMode = eapMode,
-            username = username
+            username = username,
+            localIdType = localIdType
         )
     }
 
@@ -253,7 +304,8 @@ class IkeVpnAndVcnLab(context: Context) {
         localIdentity: String,
         remoteIdentity: String,
         eapMode: IkeEapMode,
-        username: String
+        username: String,
+        localIdType: IkeIdentificationType
     ): IkeSaInspectionResult {
         return try {
             val ikeProposal = IkeSaProposal.Builder()
@@ -271,10 +323,11 @@ class IkeVpnAndVcnLab(context: Context) {
                 .build()
 
             val eapConfig = buildEapSessionConfig(eapMode, username)
+            val (localIdentification, localIdLabel) = buildIkeIdentification(localIdType, localIdentity)
 
             val ikeParamsBuilder = IkeSessionParams.Builder()
                 .setServerHostname(serverHostname.ifBlank { "vpn.example.com" })
-                .setLocalIdentification(IkeFqdnIdentification(localIdentity.ifBlank { "client@droidsample.local" }))
+                .setLocalIdentification(localIdentification)
                 .setRemoteIdentification(IkeFqdnIdentification(remoteIdentity.ifBlank { "vpn.example.com" }))
                 .addIkeSaProposal(ikeProposal)
                 .setAuthEap(null, eapConfig)
@@ -297,6 +350,7 @@ class IkeVpnAndVcnLab(context: Context) {
 
             val baseChildParams: ChildSessionParams = childParams
             val ipv4Id = IkeIpv4AddrIdentification(InetAddress.getByName("10.0.0.1") as Inet4Address)
+            val allIds = inspectAllIkeIdentificationSubtypes(localIdentity)
             val childCallback = createDiagnosticChildSessionCallback {}
 
             val optionsList = buildList {
@@ -309,8 +363,9 @@ class IkeVpnAndVcnLab(context: Context) {
             IkeSaInspectionResult(
                 isSupportedApi = true,
                 serverHostname = ikeParams.serverHostname,
-                localIdentity = (ikeParams.localIdentification as? IkeFqdnIdentification)?.fqdn ?: localIdentity,
-                remoteIdentity = (ikeParams.remoteIdentification as? IkeFqdnIdentification)?.fqdn ?: remoteIdentity,
+                localIdentity = describeIkeIdentification(ikeParams.localIdentification) ?: localIdLabel,
+                remoteIdentity = describeIkeIdentification(ikeParams.remoteIdentification) ?: remoteIdentity,
+                localIdType = localIdType,
                 eapMode = eapMode,
                 ikeProposalSummary = "Enc=${ikeProposal.encryptionAlgorithms.size}, Int=${ikeProposal.integrityAlgorithms.size}, PRF=${ikeProposal.pseudorandomFunctions.size}, DH=${ikeProposal.dhGroups.size}",
                 childProposalSummary = "Enc=${childProposal.encryptionAlgorithms.size}, Int=${childProposal.integrityAlgorithms.size}, DH=${childProposal.dhGroups.size}",
@@ -324,6 +379,7 @@ class IkeVpnAndVcnLab(context: Context) {
                 childSoftLifetimeSeconds = baseChildParams.softLifetimeSeconds,
                 childCallbackReady = childCallback != null,
                 ipv4IdentificationSummary = ipv4Id.ipv4Address.hostAddress ?: "10.0.0.1",
+                allIdentificationsSummary = allIds,
                 dpdDelaySeconds = ikeParams.dpdDelaySeconds,
                 nattKeepAliveSeconds = ikeParams.nattKeepAliveDelaySeconds,
                 eapSummary = describeEapConfig(eapConfig)
@@ -334,10 +390,71 @@ class IkeVpnAndVcnLab(context: Context) {
                 serverHostname = serverHostname,
                 localIdentity = localIdentity,
                 remoteIdentity = remoteIdentity,
+                localIdType = localIdType,
                 eapMode = eapMode,
                 error = "${t::class.simpleName}: ${t.message}"
             )
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun buildIkeIdentification(
+        type: IkeIdentificationType,
+        rawValue: String
+    ): Pair<IkeIdentification, String> {
+        val trimmed = rawValue.trim()
+        return when (type) {
+            IkeIdentificationType.FQDN -> {
+                val fqdn = trimmed.ifBlank { "client@droidsample.local" }
+                IkeFqdnIdentification(fqdn) to "FQDN($fqdn)"
+            }
+            IkeIdentificationType.IPV4_ADDR -> {
+                val addr = runCatching { InetAddress.getByName(trimmed) as? Inet4Address }.getOrNull()
+                    ?: (InetAddress.getByName("10.0.0.2") as Inet4Address)
+                IkeIpv4AddrIdentification(addr) to "IPv4(${addr.hostAddress})"
+            }
+            IkeIdentificationType.IPV6_ADDR -> {
+                val addr = runCatching { InetAddress.getByName(trimmed) as? Inet6Address }.getOrNull()
+                    ?: (InetAddress.getByName("2001:db8::2") as Inet6Address)
+                IkeIpv6AddrIdentification(addr) to "IPv6(${addr.hostAddress})"
+            }
+            IkeIdentificationType.KEY_ID -> {
+                val keyBytes = trimmed.ifBlank { "droidsample-key-id" }.toByteArray(Charsets.UTF_8)
+                IkeKeyIdIdentification(keyBytes) to "KeyId(${keyBytes.size}B)"
+            }
+            IkeIdentificationType.DER_ASN1_DN -> {
+                val dn = runCatching { X500Principal(trimmed) }.getOrElse {
+                    X500Principal("CN=DroidSample,O=Example,C=US")
+                }
+                IkeDerAsn1DnIdentification(dn) to "DN(${dn.name})"
+            }
+            IkeIdentificationType.RFC822_ADDR -> {
+                val rfc = if (trimmed.contains("@")) trimmed else "user@droidsample.local"
+                IkeRfc822AddrIdentification(rfc) to "RFC822($rfc)"
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun inspectAllIkeIdentificationSubtypes(seed: String): List<String> {
+        val fqdn = IkeFqdnIdentification(seed.ifBlank { "client.droidsample.local" })
+        val ipv4 = IkeIpv4AddrIdentification(InetAddress.getByName("10.0.0.1") as Inet4Address)
+        val ipv6 = IkeIpv6AddrIdentification(InetAddress.getByName("2001:db8::1") as Inet6Address)
+        val keyId = IkeKeyIdIdentification("droidsample-key".toByteArray(Charsets.UTF_8))
+        val asn1Dn = IkeDerAsn1DnIdentification(X500Principal("CN=DroidSample,O=Example,C=US"))
+        val rfc822 = IkeRfc822AddrIdentification(if (seed.contains("@")) seed else "client@droidsample.local")
+        return listOf(fqdn, ipv4, ipv6, keyId, asn1Dn, rfc822).mapNotNull(::describeIkeIdentification)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun describeIkeIdentification(id: IkeIdentification?): String? = when (id) {
+        is IkeFqdnIdentification -> "FQDN: ${id.fqdn}"
+        is IkeIpv4AddrIdentification -> "IPv4: ${id.ipv4Address.hostAddress}"
+        is IkeIpv6AddrIdentification -> "IPv6: ${id.ipv6Address.hostAddress}"
+        is IkeKeyIdIdentification -> "KeyId: ${id.keyId.size}B (${String(id.keyId, Charsets.UTF_8)})"
+        is IkeDerAsn1DnIdentification -> "DER_ASN1_DN: ${id.derAsn1Dn.name}"
+        is IkeRfc822AddrIdentification -> "RFC822: ${id.rfc822Name}"
+        else -> id?.toString()
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
@@ -643,7 +760,9 @@ class IkeVpnAndVcnLab(context: Context) {
     }
 
     /**
-     * Builds and inspects an [Ikev2VpnProfile] using [Ikev2VpnProfile.Builder] (API 30+/33+).
+     * Builds and inspects an [Ikev2VpnProfile] using [Ikev2VpnProfile.Builder] (API 30+/33+),
+     * reading all profile getters including `presharedKey`, `username`, `password`,
+     * `rsaPrivateKey`, `userCert`, and `serverRootCaCert`.
      *
      * @param serverAddr VPN gateway hostname or IP address.
      * @param identity User identity string for IKEv2 authentication.
@@ -651,6 +770,7 @@ class IkeVpnAndVcnLab(context: Context) {
      * @param bypassable Whether the VPN allows apps to bypass it.
      * @param metered Whether the VPN connection is marked metered.
      * @param maxMtu Maximum transmission unit in bytes.
+     * @param useUsernamePasswordAuth When `true`, configures `setAuthUsernamePassword`; otherwise uses `setAuthPsk`.
      */
     fun buildAndInspectIkev2VpnProfile(
         serverAddr: String = "vpn.example.com",
@@ -658,7 +778,8 @@ class IkeVpnAndVcnLab(context: Context) {
         psk: String = "droidsample-psk",
         bypassable: Boolean = true,
         metered: Boolean = false,
-        maxMtu: Int = 1360
+        maxMtu: Int = 1360,
+        useUsernamePasswordAuth: Boolean = false
     ): Ikev2VpnProfileInspectionResult {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return Ikev2VpnProfileInspectionResult(
@@ -672,7 +793,8 @@ class IkeVpnAndVcnLab(context: Context) {
             psk = psk,
             bypassable = bypassable,
             metered = metered,
-            maxMtu = maxMtu
+            maxMtu = maxMtu,
+            useUsernamePasswordAuth = useUsernamePasswordAuth
         )
     }
 
@@ -683,13 +805,20 @@ class IkeVpnAndVcnLab(context: Context) {
         psk: String,
         bypassable: Boolean,
         metered: Boolean,
-        maxMtu: Int
+        maxMtu: Int,
+        useUsernamePasswordAuth: Boolean
     ): Ikev2VpnProfileInspectionResult {
         return try {
             val safeServer = serverAddr.ifBlank { "vpn.example.com" }
             val safeId = identity.ifBlank { "client@droidsample.local" }
             val builder = Ikev2VpnProfile.Builder(safeServer, safeId)
-                .setAuthPsk(psk.ifBlank { "droidsample-psk" }.toByteArray(Charsets.UTF_8))
+                .apply {
+                    if (useUsernamePasswordAuth) {
+                        setAuthUsernamePassword(safeId, "sample-pass", null)
+                    } else {
+                        setAuthPsk(psk.ifBlank { "droidsample-psk" }.toByteArray(Charsets.UTF_8))
+                    }
+                }
                 .setBypassable(bypassable)
                 .setMetered(metered)
                 .setMaxMtu(maxMtu.coerceIn(1280, 1500))
@@ -724,6 +853,7 @@ class IkeVpnAndVcnLab(context: Context) {
                 isSupportedApi = true,
                 serverAddr = profile.serverAddr,
                 userIdentity = profile.userIdentity,
+                authMode = if (useUsernamePasswordAuth) "Username/Password" else "PSK",
                 maxMtu = profile.maxMtu,
                 isBypassable = profile.isBypassable,
                 isMetered = profile.isMetered,
@@ -731,7 +861,13 @@ class IkeVpnAndVcnLab(context: Context) {
                 isAutomaticNattKeepaliveTimerEnabled = autoNatt,
                 allowedAlgorithmsCount = profile.allowedAlgorithms.size,
                 hasTunnelConnectionParams = hasTunnelParams,
-                proxySummary = profile.proxyInfo?.let { "${it.host}:${it.port}" } ?: "None"
+                proxySummary = profile.proxyInfo?.let { "${it.host}:${it.port}" } ?: "None",
+                presharedKeyLength = profile.presharedKey?.size,
+                username = profile.username,
+                hasPassword = !profile.password.isNullOrEmpty(),
+                hasRsaPrivateKey = profile.rsaPrivateKey != null,
+                hasUserCert = profile.userCert != null,
+                hasServerRootCaCert = profile.serverRootCaCert != null
             )
         } catch (t: Throwable) {
             Ikev2VpnProfileInspectionResult(
@@ -739,6 +875,360 @@ class IkeVpnAndVcnLab(context: Context) {
                 error = "${t::class.simpleName}: ${t.message}"
             )
         }
+    }
+
+    /**
+     * Creates a diagnostic [IkeSessionCallback] (API 31+) that reports [IkeSessionConfiguration]
+     * connection info, remote vendor/app metadata, extension flags (MOBIKE/Fragmentation),
+     * and EAP info (API 33+).
+     */
+    @RequiresApi(Build.VERSION_CODES.S)
+    fun createDiagnosticIkeSessionCallback(
+        onEvent: (String) -> Unit
+    ): IkeSessionCallback = object : IkeSessionCallback {
+        override fun onOpened(sessionConfiguration: IkeSessionConfiguration) {
+            val connInfo = sessionConfiguration.ikeSessionConnectionInfo
+            val mobike = sessionConfiguration.isIkeExtensionEnabled(IkeSessionConfiguration.EXTENSION_TYPE_MOBIKE)
+            val frag = sessionConfiguration.isIkeExtensionEnabled(IkeSessionConfiguration.EXTENSION_TYPE_FRAGMENTATION)
+            val eapMethod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                sessionConfiguration.eapInfo?.eapMethodType?.toString() ?: "none"
+            } else {
+                "n/a"
+            }
+            onEvent(
+                "IkeSession opened: local=${connInfo.localAddress.hostAddress}, " +
+                    "remote=${connInfo.remoteAddress.hostAddress}, mobike=$mobike, frag=$frag, " +
+                    "appVer=${sessionConfiguration.remoteApplicationVersion}, " +
+                    "vendors=${sessionConfiguration.remoteVendorIds.size}, eap=$eapMethod"
+            )
+        }
+
+        override fun onClosed() {
+            onEvent("IkeSession closed")
+        }
+
+        override fun onClosedWithException(exception: IkeException) {
+            val diag = diagnoseIkeException(exception)
+            onEvent("IkeSession closedWithException: ${diag.codeName}")
+        }
+
+        override fun onError(exception: IkeException) {
+            val diag = diagnoseIkeException(exception)
+            onEvent("IkeSession error: ${diag.codeName}")
+        }
+    }
+
+    /**
+     * Validates and previews the [IkeSessionParams], [TunnelModeChildSessionParams],
+     * [IkeSessionCallback], and [ChildSessionCallback] inputs required to construct an [IkeSession] (API 31+)
+     * without opening a live socket.
+     *
+     * @param serverHostname VPN gateway hostname.
+     * @param localIdentity Local identity string.
+     * @param remoteIdentity Remote FQDN identity string.
+     * @param localIdType Selected [IkeIdentificationType] subtype.
+     */
+    fun previewIkeSessionBuilder(
+        serverHostname: String = "vpn.example.com",
+        localIdentity: String = "client@droidsample.local",
+        remoteIdentity: String = "vpn.example.com",
+        localIdType: IkeIdentificationType = IkeIdentificationType.FQDN
+    ): IkeSessionLifecycleResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return IkeSessionLifecycleResult(
+                isSupportedApi = false,
+                state = "Unsupported",
+                error = "IkeSession requires Android 12 (API 31+)"
+            )
+        }
+        return previewIkeSessionBuilderApi31(serverHostname, localIdentity, remoteIdentity, localIdType)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun previewIkeSessionBuilderApi31(
+        serverHostname: String,
+        localIdentity: String,
+        remoteIdentity: String,
+        localIdType: IkeIdentificationType
+    ): IkeSessionLifecycleResult {
+        return runCatching {
+            val (ikeParams, childParams) = buildPskIkeAndChildParams(
+                serverHostname = serverHostname,
+                localIdentity = localIdentity,
+                remoteIdentity = remoteIdentity,
+                localIdType = localIdType
+            )
+            IkeSessionLifecycleResult(
+                isSupportedApi = true,
+                state = "Preview Ready",
+                previewSummary = "IkeSession(host=${ikeParams.serverHostname}, " +
+                    "localId=${describeIkeIdentification(ikeParams.localIdentification)}, " +
+                    "proposals=${ikeParams.ikeSaProposals.size}, " +
+                    "childReqs=${childParams.configurationRequests.size})"
+            )
+        }.getOrElse {
+            IkeSessionLifecycleResult(
+                isSupportedApi = true,
+                state = "Preview Error",
+                error = "${it::class.simpleName}: ${it.message}"
+            )
+        }
+    }
+
+    /**
+     * Instantiates and starts an [IkeSession] (API 31+) with diagnostic [IkeSessionCallback]
+     * and [ChildSessionCallback] listeners.
+     *
+     * @param serverHostname VPN gateway hostname.
+     * @param localIdentity Local identity string.
+     * @param remoteIdentity Remote FQDN identity string.
+     * @param localIdType Selected [IkeIdentificationType] subtype.
+     * @param executor Executor for IKE and Child session callbacks.
+     * @param onEvent Callback receiving asynchronous session lifecycle events.
+     */
+    fun startIkeSession(
+        serverHostname: String = "vpn.example.com",
+        localIdentity: String = "client@droidsample.local",
+        remoteIdentity: String = "vpn.example.com",
+        localIdType: IkeIdentificationType = IkeIdentificationType.FQDN,
+        executor: Executor,
+        onEvent: (String) -> Unit
+    ): IkeSessionLifecycleResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return IkeSessionLifecycleResult(
+                isSupportedApi = false,
+                state = "Unsupported",
+                error = "IkeSession requires Android 12 (API 31+)"
+            )
+        }
+        return startIkeSessionApi31(serverHostname, localIdentity, remoteIdentity, localIdType, executor, onEvent)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun startIkeSessionApi31(
+        serverHostname: String,
+        localIdentity: String,
+        remoteIdentity: String,
+        localIdType: IkeIdentificationType,
+        executor: Executor,
+        onEvent: (String) -> Unit
+    ): IkeSessionLifecycleResult {
+        closeOrKillIkeSession(forceKill = true)
+        return runCatching {
+            val (ikeParams, childParams) = buildPskIkeAndChildParams(
+                serverHostname = serverHostname,
+                localIdentity = localIdentity,
+                remoteIdentity = remoteIdentity,
+                localIdType = localIdType
+            )
+            val ikeCb = createDiagnosticIkeSessionCallback(onEvent)
+            val childCb = createDiagnosticChildSessionCallback(onEvent)
+            val session = IkeSession(appContext, ikeParams, childParams, executor, ikeCb, childCb)
+            activeIkeSession = session
+            IkeSessionLifecycleResult(
+                isSupportedApi = true,
+                state = "Started",
+                previewSummary = "IkeSession started for ${ikeParams.serverHostname}",
+                dumpOutput = dumpIkeSessionIfSupported(session)
+            )
+        }.getOrElse {
+            IkeSessionLifecycleResult(
+                isSupportedApi = true,
+                state = "Start Failed",
+                error = "${it::class.simpleName}: ${it.message}"
+            )
+        }
+    }
+
+    /**
+     * Opens a secondary Child SA on the active [IkeSession] via [IkeSession.openChildSession] (API 31+).
+     */
+    fun openAdditionalIkeChildSession(onEvent: (String) -> Unit): IkeSessionLifecycleResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return IkeSessionLifecycleResult(
+                isSupportedApi = false,
+                state = "Unsupported",
+                error = "IkeSession.openChildSession requires API 31+"
+            )
+        }
+        val session = activeIkeSession ?: return IkeSessionLifecycleResult(
+            isSupportedApi = true,
+            state = "Idle",
+            error = "No active IkeSession; start one first"
+        )
+        return runCatching {
+            val childProposal = ChildSaProposal.Builder()
+                .addEncryptionAlgorithm(SaProposal.ENCRYPTION_ALGORITHM_AES_GCM_16, SaProposal.KEY_LEN_AES_256)
+                .build()
+            val childParams = TunnelModeChildSessionParams.Builder()
+                .addChildSaProposal(childProposal)
+                .addInternalAddressRequest(OsConstants.AF_INET)
+                .build()
+            val cb = createDiagnosticChildSessionCallback(onEvent)
+            activeExtraChildCallback = cb
+            session.openChildSession(childParams, cb)
+            IkeSessionLifecycleResult(
+                isSupportedApi = true,
+                state = "Child Requested",
+                previewSummary = "openChildSession() invoked on active IkeSession"
+            )
+        }.getOrElse {
+            IkeSessionLifecycleResult(
+                isSupportedApi = true,
+                state = "Child Open Failed",
+                error = "${it::class.simpleName}: ${it.message}"
+            )
+        }
+    }
+
+    /**
+     * Closes the secondary Child SA via [IkeSession.closeChildSession] (API 31+).
+     */
+    fun closeAdditionalIkeChildSession(): IkeSessionLifecycleResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return IkeSessionLifecycleResult(
+                isSupportedApi = false,
+                state = "Unsupported",
+                error = "IkeSession.closeChildSession requires API 31+"
+            )
+        }
+        val session = activeIkeSession ?: return IkeSessionLifecycleResult(
+            isSupportedApi = true,
+            state = "Idle",
+            error = "No active IkeSession"
+        )
+        val cb = activeExtraChildCallback ?: return IkeSessionLifecycleResult(
+            isSupportedApi = true,
+            state = "No Extra Child",
+            error = "No secondary ChildSessionCallback opened"
+        )
+        return runCatching {
+            session.closeChildSession(cb)
+            activeExtraChildCallback = null
+            IkeSessionLifecycleResult(
+                isSupportedApi = true,
+                state = "Child Closed",
+                previewSummary = "closeChildSession() invoked"
+            )
+        }.getOrElse {
+            IkeSessionLifecycleResult(
+                isSupportedApi = true,
+                state = "Child Close Failed",
+                error = "${it::class.simpleName}: ${it.message}"
+            )
+        }
+    }
+
+    /**
+     * Dumps diagnostic state from the active [IkeSession] via [IkeSession.dump] (API 35+).
+     */
+    fun dumpActiveIkeSession(): IkeSessionLifecycleResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return IkeSessionLifecycleResult(
+                isSupportedApi = false,
+                state = "Unsupported",
+                error = "IkeSession requires API 31+"
+            )
+        }
+        val session = activeIkeSession ?: return IkeSessionLifecycleResult(
+            isSupportedApi = true,
+            state = "Idle",
+            error = "No active IkeSession"
+        )
+        val dumpStr = dumpIkeSessionIfSupported(session)
+        return IkeSessionLifecycleResult(
+            isSupportedApi = true,
+            state = "Dumped",
+            previewSummary = "IkeSession.dump() completed",
+            dumpOutput = dumpStr
+        )
+    }
+
+    /**
+     * Gracefully closes ([IkeSession.close]) or forcefully terminates ([IkeSession.kill])
+     * the active [IkeSession] (API 31+).
+     */
+    fun closeOrKillIkeSession(forceKill: Boolean = false): IkeSessionLifecycleResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return IkeSessionLifecycleResult(
+                isSupportedApi = false,
+                state = "Unsupported",
+                error = "IkeSession requires API 31+"
+            )
+        }
+        val session = activeIkeSession ?: return IkeSessionLifecycleResult(
+            isSupportedApi = true,
+            state = "Idle",
+            previewSummary = "No active IkeSession"
+        )
+        activeIkeSession = null
+        activeExtraChildCallback = null
+        return runCatching {
+            if (forceKill) {
+                session.kill()
+                IkeSessionLifecycleResult(
+                    isSupportedApi = true,
+                    state = "Killed",
+                    previewSummary = "IkeSession.kill() completed"
+                )
+            } else {
+                session.close()
+                IkeSessionLifecycleResult(
+                    isSupportedApi = true,
+                    state = "Closed",
+                    previewSummary = "IkeSession.close() completed"
+                )
+            }
+        }.getOrElse {
+            IkeSessionLifecycleResult(
+                isSupportedApi = true,
+                state = "Close Error",
+                error = "${it::class.simpleName}: ${it.message}"
+            )
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun buildPskIkeAndChildParams(
+        serverHostname: String,
+        localIdentity: String,
+        remoteIdentity: String,
+        localIdType: IkeIdentificationType
+    ): Pair<IkeSessionParams, TunnelModeChildSessionParams> {
+        val ikeProposal = IkeSaProposal.Builder()
+            .addEncryptionAlgorithm(SaProposal.ENCRYPTION_ALGORITHM_AES_GCM_16, SaProposal.KEY_LEN_AES_256)
+            .addPseudorandomFunction(SaProposal.PSEUDORANDOM_FUNCTION_SHA2_256)
+            .addDhGroup(SaProposal.DH_GROUP_2048_BIT_MODP)
+            .build()
+        val childProposal = ChildSaProposal.Builder()
+            .addEncryptionAlgorithm(SaProposal.ENCRYPTION_ALGORITHM_AES_GCM_16, SaProposal.KEY_LEN_AES_256)
+            .build()
+        val (localId, _) = buildIkeIdentification(localIdType, localIdentity)
+        val ikeParams = IkeSessionParams.Builder()
+            .setServerHostname(serverHostname.ifBlank { "vpn.example.com" })
+            .setLocalIdentification(localId)
+            .setRemoteIdentification(IkeFqdnIdentification(remoteIdentity.ifBlank { "vpn.example.com" }))
+            .addIkeSaProposal(ikeProposal)
+            .setAuthPsk("droidsample-ike-psk".toByteArray(Charsets.UTF_8))
+            .addIkeOption(IkeSessionParams.IKE_OPTION_MOBIKE)
+            .build()
+        val childParams = TunnelModeChildSessionParams.Builder()
+            .addChildSaProposal(childProposal)
+            .addInternalAddressRequest(OsConstants.AF_INET)
+            .build()
+        return ikeParams to childParams
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun dumpIkeSessionIfSupported(session: IkeSession): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            return "IkeSession.dump(PrintWriter) requires API 35+"
+        }
+        return runCatching {
+            val sw = StringWriter()
+            session.dump(PrintWriter(sw))
+            sw.toString().ifBlank { "(empty IkeSession dump)" }
+        }.getOrElse { "dump() failed: ${it::class.simpleName}: ${it.message}" }
     }
 
     /**

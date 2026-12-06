@@ -482,6 +482,18 @@ fun TelephonyExtendedApiView(
                         ActionChipButton("Decode DataFailCause") {
                             lastActionResult = manager.decodeDataFailCause(0)
                         }
+                        ActionChipButton("PhysicalChannelConfig (31+)") {
+                            manager.inspectPhysicalChannelConfigOnce { lastActionResult = it }
+                        }
+                        ActionChipButton("PreciseDataState (30+)") {
+                            manager.inspectPreciseDataConnectionStateOnce { lastActionResult = it }
+                        }
+                        ActionChipButton("UiccPortInfo (33+)") {
+                            lastActionResult = manager.inspectUiccPortInfo()
+                        }
+                        ActionChipButton("Telephony DisconnectCause (31+)") {
+                            lastActionResult = manager.inspectTelephonyDisconnectCauses()
+                        }
                         ActionChipButton("Sub Overrides & Number") {
                             val pi = PendingIntent.getBroadcast(
                                 context,

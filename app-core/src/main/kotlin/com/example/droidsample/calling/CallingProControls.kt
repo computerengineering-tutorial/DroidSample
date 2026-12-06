@@ -2,6 +2,7 @@ package com.example.droidsample.calling
 
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -47,12 +48,37 @@ data class PhoneAccountInfo(
     val label: String,
     val shortDescription: String,
     val address: String,
+    val subscriptionAddress: String = "N/A",
     val isEnabled: Boolean,
+    val isSelfManaged: Boolean = false,
     val highlightColor: Int = 0,
     val hasVideoCalling: Boolean = false,
+    val extrasCount: Int = 0,
+    val supportsTelScheme: Boolean = false,
+    val supportsSipScheme: Boolean = false,
     val capabilitiesBitmask: Int,
     val capabilityLabels: List<String>,
     val supportedUriSchemes: List<String>
+)
+
+/**
+ * Inspected output of building a [PhoneAccount] via [PhoneAccount.Builder] and reading back
+ * address, subscription address, short description, icon, highlight color, extras, schemes, and capabilities.
+ */
+data class PhoneAccountBuilderSummary(
+    val accountId: String,
+    val label: String,
+    val address: String,
+    val subscriptionAddress: String,
+    val shortDescription: String,
+    val hasIcon: Boolean,
+    val highlightColorHex: String,
+    val extrasSummary: String,
+    val supportedUriSchemes: List<String>,
+    val supportsTelAndSip: String,
+    val hasCallProviderCap: Boolean,
+    val isSelfManaged: Boolean,
+    val isEnabled: Boolean
 )
 
 /**
@@ -76,6 +102,9 @@ data class GatewayAndConferenceSummary(
     val isGatewayEmpty: Boolean,
     val connectionRequestAddress: String,
     val connectionRequestVideoState: String,
+    val connectionRequestExtrasCount: Int = 0,
+    val connectionRequestRttSummary: String = "N/A",
+    val connectionRequestParticipantsSummary: String = "N/A",
     val conferenceStateLabel: String,
     val conferenceCapabilitiesSummary: String,
     val conferenceableTypeSummary: String,
@@ -231,14 +260,24 @@ class CallingProControls(private val context: Context) {
                     null
                 }
                 if (account != null) {
+                    val isSelfManaged = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        account.hasCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
+                    } else {
+                        false
+                    }
                     PhoneAccountInfo(
                         id = handle.id,
                         label = account.label?.toString()?.ifBlank { "Unnamed Account" } ?: "Unnamed Account",
                         shortDescription = account.shortDescription?.toString().orEmpty(),
                         address = account.address?.toString() ?: "N/A",
+                        subscriptionAddress = account.subscriptionAddress?.toString() ?: "N/A",
                         isEnabled = account.isEnabled,
+                        isSelfManaged = isSelfManaged,
                         highlightColor = account.highlightColor,
                         hasVideoCalling = account.hasCapabilities(PhoneAccount.CAPABILITY_VIDEO_CALLING),
+                        extrasCount = account.extras?.size() ?: 0,
+                        supportsTelScheme = account.supportsUriScheme(PhoneAccount.SCHEME_TEL),
+                        supportsSipScheme = account.supportsUriScheme(PhoneAccount.SCHEME_SIP),
                         capabilitiesBitmask = account.capabilities,
                         capabilityLabels = decodePhoneAccountCapabilities(account.capabilities),
                         supportedUriSchemes = account.supportedUriSchemes ?: emptyList()
@@ -260,6 +299,65 @@ class CallingProControls(private val context: Context) {
         } catch (se: SecurityException) {
             Result.failure(se)
         }
+    }
+
+    /**
+     * Builds a sample [PhoneAccount] using [PhoneAccount.Builder] and inspects all address,
+     * subscription address, short description, icon, highlight color, extras, URI schemes, and capability APIs.
+     */
+    fun inspectPhoneAccountBuilderMetadata(): PhoneAccountBuilderSummary {
+        val handle = PhoneAccountHandle(
+            ComponentName(context, AppConnectionService::class.java),
+            "droidsample_builder_probe"
+        )
+        val extras = Bundle().apply {
+            putString("carrier_tag", "droidsample")
+            putBoolean("hd_voice", true)
+        }
+        val capabilities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PhoneAccount.CAPABILITY_SELF_MANAGED or PhoneAccount.CAPABILITY_VIDEO_CALLING
+        } else {
+            PhoneAccount.CAPABILITY_CALL_PROVIDER or PhoneAccount.CAPABILITY_VIDEO_CALLING
+        }
+        val built = PhoneAccount.Builder(handle, "DroidSample VoIP")
+            .setAddress(Uri.parse("tel:+18005550155"))
+            .setSubscriptionAddress(Uri.parse("tel:+18005550100"))
+            .setShortDescription("DroidSample VoIP & SIP Account")
+            .setIcon(Icon.createWithResource(context, android.R.drawable.sym_call_outgoing))
+            .setHighlightColor(0xFF1565C0.toInt())
+            .setExtras(extras)
+            .setSupportedUriSchemes(listOf(PhoneAccount.SCHEME_TEL))
+            .addSupportedUriScheme(PhoneAccount.SCHEME_SIP)
+            .setCapabilities(capabilities)
+            .build()
+        val roundTrip = built.toBuilder().build()
+        val selfManaged = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            roundTrip.hasCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
+        } else {
+            false
+        }
+        val readExtras = roundTrip.extras
+        val extrasSummary = if (readExtras != null) {
+            "keys=${readExtras.size()} (carrier=${readExtras.getString("carrier_tag")})"
+        } else {
+            "none"
+        }
+        return PhoneAccountBuilderSummary(
+            accountId = roundTrip.accountHandle.id,
+            label = roundTrip.label?.toString().orEmpty(),
+            address = roundTrip.address?.toString() ?: "N/A",
+            subscriptionAddress = roundTrip.subscriptionAddress?.toString() ?: "N/A",
+            shortDescription = roundTrip.shortDescription?.toString().orEmpty(),
+            hasIcon = roundTrip.icon != null,
+            highlightColorHex = "0x${Integer.toHexString(roundTrip.highlightColor)}",
+            extrasSummary = extrasSummary,
+            supportedUriSchemes = roundTrip.supportedUriSchemes ?: emptyList(),
+            supportsTelAndSip = "tel=${roundTrip.supportsUriScheme(PhoneAccount.SCHEME_TEL)}, " +
+                "sip=${roundTrip.supportsUriScheme(PhoneAccount.SCHEME_SIP)}",
+            hasCallProviderCap = roundTrip.hasCapabilities(PhoneAccount.CAPABILITY_CALL_PROVIDER),
+            isSelfManaged = selfManaged,
+            isEnabled = roundTrip.isEnabled
+        )
     }
 
     /**
@@ -471,6 +569,18 @@ class CallingProControls(private val context: Context) {
         )
         val extras = Bundle().apply { putBoolean("droidsample_conference_probe", true) }
         val request = ConnectionRequest(handle, origUri, extras, VideoProfile.STATE_AUDIO_ONLY)
+        val reqExtrasCount = request.extras?.size() ?: 0
+        val reqRttSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            "isRequestingRtt=${request.isRequestingRtt}, rttStream=${request.rttTextStream != null}"
+        } else {
+            "Requires API 28+"
+        }
+        val reqParticipantsSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val count = request.participants?.size ?: 0
+            "participants=$count, adhoc=${request.isAdhocConferenceCall}"
+        } else {
+            "Requires API 30+"
+        }
 
         val conference = AppConference(handle).apply {
             setActive()
@@ -491,6 +601,9 @@ class CallingProControls(private val context: Context) {
             isGatewayEmpty = gatewayInfo.isEmpty,
             connectionRequestAddress = request.address?.toString() ?: "N/A",
             connectionRequestVideoState = VideoProfile.videoStateToString(request.videoState),
+            connectionRequestExtrasCount = reqExtrasCount,
+            connectionRequestRttSummary = reqRttSummary,
+            connectionRequestParticipantsSummary = reqParticipantsSummary,
             conferenceStateLabel = "$confStateLabel ($callStateSample, elapsed=${confDiag.startElapsedRealtimeMillis}, failedSample=${failedSample != null})",
             conferenceCapabilitiesSummary = confCaps,
             conferenceableTypeSummary = "${asConferenceable::class.java.superclass?.simpleName ?: "Conference"} : Conferenceable (props=${confDiag.connectionProperties})",
