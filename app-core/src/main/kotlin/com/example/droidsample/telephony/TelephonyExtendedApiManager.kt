@@ -279,7 +279,7 @@ class TelephonyExtendedApiManager(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun getManualNetworkSelectionPlmn(): String = safeExec("getManualNetworkSelectionPlmn") { tm ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            tm.manualNetworkSelectionPlmn?.ifEmpty { "(none)" } ?: "null"
+            tm.manualNetworkSelectionPlmn.ifEmpty { "(none)" }
         } else {
             "Requires API 30+"
         }
@@ -381,7 +381,7 @@ class TelephonyExtendedApiManager(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun getPrimaryImei(): String = safeExec("getPrimaryImei") { tm ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            tm.primaryImei ?: "null"
+            tm.primaryImei
         } else {
             "Requires API 33+"
         }

@@ -617,6 +617,7 @@ class SubscriptionInfoManager(private val context: Context) {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
+                @Suppress("DEPRECATION")
                 subManager.setSubscriptionPlans(subId, plans)
                 sb.append("setSubscriptionPlans: OK\n")
             } catch (t: Throwable) {
@@ -632,6 +633,7 @@ class SubscriptionInfoManager(private val context: Context) {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
+                @Suppress("DEPRECATION")
                 subManager.switchToSubscription(subId, callbackIntent)
                 sb.append("switchToSubscription: dispatched\n")
             } catch (t: Throwable) {

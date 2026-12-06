@@ -541,7 +541,7 @@ class BleExtendedAdvertiser(
         val svcDataCount = data.serviceData?.size ?: 0
         val mfgCount = data.manufacturerSpecificData?.size() ?: 0
         val solCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            data.serviceSolicitationUuids?.size ?: 0
+            data.serviceSolicitationUuids.size
         } else {
             0
         }

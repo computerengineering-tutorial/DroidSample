@@ -166,6 +166,7 @@ class AppCompanionDeviceService : CompanionDeviceService() {
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun onDeviceAppeared(associationInfo: AssociationInfo) {
         CompanionDeviceServiceState.recordEvent(
             associationInfo.toPresenceEvent(eventLabel = "Device Appeared")
@@ -173,6 +174,7 @@ class AppCompanionDeviceService : CompanionDeviceService() {
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun onDeviceDisappeared(associationInfo: AssociationInfo) {
         CompanionDeviceServiceState.recordEvent(
             associationInfo.toPresenceEvent(eventLabel = "Device Disappeared")

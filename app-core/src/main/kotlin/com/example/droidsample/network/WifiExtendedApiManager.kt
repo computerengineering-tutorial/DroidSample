@@ -6,7 +6,6 @@ import android.net.wifi.BlockingOption
 import android.net.wifi.ScanResult
 import android.net.wifi.SoftApConfiguration
 import android.net.wifi.WifiAvailableChannel
-import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiEnterpriseConfig
 import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSuggestion
@@ -917,7 +916,7 @@ class WifiExtendedApiManager(context: Context) {
     }
 
     /** Starts WPS via [WifiManager.startWps] (deprecated in API 28). */
-    @Suppress("DEPRECATION")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     fun startWps(pin: String? = null, onStatus: (String) -> Unit) {
         try {
             val wpsInfo = WpsInfo().apply {
@@ -947,7 +946,7 @@ class WifiExtendedApiManager(context: Context) {
     }
 
     /** Cancels WPS via [WifiManager.cancelWps] (deprecated in API 28). */
-    @Suppress("DEPRECATION")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     fun cancelWps(onStatus: (String) -> Unit) {
         try {
             wifiManager?.cancelWps(object : WifiManager.WpsCallback() {
@@ -1308,6 +1307,7 @@ class WifiExtendedApiManager(context: Context) {
     // -------------------------------------------------------------------------
 
     /** Returns Passpoint configurations via [WifiManager.getPasspointConfigurations] (API 26+). */
+    @Suppress("DEPRECATION")
     fun getPasspointConfigurations(): List<String> = safeCall(emptyList()) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             wifiManager?.passpointConfigurations?.mapNotNull { it.homeSp?.fqdn } ?: emptyList()
@@ -1381,6 +1381,7 @@ class WifiExtendedApiManager(context: Context) {
     }
 
     /** Removes a Passpoint profile via [WifiManager.removePasspointConfiguration] (API 26+). */
+    @Suppress("DEPRECATION")
     fun removePasspointConfiguration(fqdn: String): Boolean = safeCall(false) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             wifiManager?.removePasspointConfiguration(fqdn)
@@ -1516,8 +1517,8 @@ class WifiExtendedApiManager(context: Context) {
     }
 
     @Suppress("DEPRECATION")
-    private fun buildWifiConfiguration(ssid: String, preSharedKey: String?): WifiConfiguration {
-        return WifiConfiguration().apply {
+    private fun buildWifiConfiguration(ssid: String, preSharedKey: String?): android.net.wifi.WifiConfiguration {
+        return android.net.wifi.WifiConfiguration().apply {
             SSID = "\"$ssid\""
             if (!preSharedKey.isNullOrBlank()) {
                 preSharedKey.let { this.preSharedKey = "\"$it\"" }

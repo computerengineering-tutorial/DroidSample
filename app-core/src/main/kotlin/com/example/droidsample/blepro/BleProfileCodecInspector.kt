@@ -1529,6 +1529,7 @@ class BleProfileCodecInspector(
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
+    @Suppress("DEPRECATION")
     private fun summarizeCodecConfig(config: BluetoothCodecConfig): CodecConfigSummary {
         val codecName = when (config.codecType) {
             BluetoothCodecConfig.SOURCE_CODEC_TYPE_SBC -> "SBC"

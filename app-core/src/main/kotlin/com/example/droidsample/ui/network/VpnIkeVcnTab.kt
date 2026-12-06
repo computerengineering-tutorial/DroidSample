@@ -888,7 +888,7 @@ fun VpnIkeVcnTab(
                         HorizontalDivider()
                         if (km.error != null) {
                             Text(
-                                text = km.error ?: "",
+                                text = km.error,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -936,7 +936,7 @@ fun VpnIkeVcnTab(
                     ipSecResult?.let { res ->
                         if (res.error != null) {
                             Text(
-                                text = res.error ?: "",
+                                text = res.error,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )

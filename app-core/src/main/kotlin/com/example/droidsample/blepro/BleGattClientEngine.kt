@@ -951,6 +951,7 @@ class BleGattClientEngine(
      * Decodes all supported [BluetoothGattCharacteristic] typed formats (`FORMAT_UINT8/16/32`,
      * `FORMAT_SINT8/16/32`, `FORMAT_FLOAT/SFLOAT`, and `getStringValue`) at [offset].
      */
+    @Suppress("DEPRECATION")
     fun decodeCharacteristicFormats(
         characteristic: BluetoothGattCharacteristic,
         offset: Int = 0,

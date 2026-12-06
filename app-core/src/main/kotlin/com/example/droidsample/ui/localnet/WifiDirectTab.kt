@@ -609,6 +609,7 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
 
                 OutlinedButton(onClick = {
                     scope.launch {
+                        @Suppress("DEPRECATION")
                         actionFeedback = manager.requestNetworkInfo().fold(
                             onSuccess = { "NetworkInfo: ${it?.state}" },
                             onFailure = { it.message ?: "NetworkInfo failed" }

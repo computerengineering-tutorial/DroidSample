@@ -510,12 +510,12 @@ class WifiRttRangingManager(
                                     null
                                 }
                                 val lciHex = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                    result.lci?.takeIf { it.isNotEmpty() }?.joinToString("") { "%02x".format(it) }
+                                    result.lci.takeIf { it.isNotEmpty() }?.joinToString("") { "%02x".format(it) }
                                 } else {
                                     null
                                 }
                                 val lcrHex = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                    result.lcr?.takeIf { it.isNotEmpty() }?.joinToString("") { "%02x".format(it) }
+                                    result.lcr.takeIf { it.isNotEmpty() }?.joinToString("") { "%02x".format(it) }
                                 } else {
                                     null
                                 }

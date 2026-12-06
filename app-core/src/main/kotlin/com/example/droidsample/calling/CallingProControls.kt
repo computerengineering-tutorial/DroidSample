@@ -705,7 +705,7 @@ class CallingProControls(private val context: Context) {
     /**
      * Accepts a ringing call via [TelecomManager.acceptRingingCall] (API 26+).
      */
-    @Suppress("MissingPermission")
+    @Suppress("DEPRECATION", "MissingPermission")
     fun acceptRingingCallCompat(): Result<String> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return Result.failure(UnsupportedOperationException("acceptRingingCall requires API 26+"))

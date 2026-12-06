@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.MacAddress
-import android.net.NetworkInfo
 import android.net.wifi.ScanResult
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
@@ -576,10 +575,10 @@ class WifiDirectP2pManager(
     }
 
     /**
-     * Requests the current Wi-Fi Direct [NetworkInfo] on API 29+.
+     * Requests the current Wi-Fi Direct [android.net.NetworkInfo] on API 29+.
      */
     @Suppress("DEPRECATION")
-    suspend fun requestNetworkInfo(): Result<NetworkInfo?> {
+    suspend fun requestNetworkInfo(): Result<android.net.NetworkInfo?> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return Result.failure(UnsupportedOperationException("Requires API 29+"))
         }
@@ -588,7 +587,7 @@ class WifiDirectP2pManager(
         return suspendCancellableCoroutine { cont ->
             try {
                 manager.requestNetworkInfo(ch) { info ->
-                    appendServiceEvent("NetworkInfo: ${info?.state} / ${info?.detailedState}")
+                    appendServiceEvent("NetworkInfo: ${info.state} / ${info.detailedState}")
                     if (cont.isActive) cont.resume(Result.success(info))
                 }
             } catch (t: Throwable) {

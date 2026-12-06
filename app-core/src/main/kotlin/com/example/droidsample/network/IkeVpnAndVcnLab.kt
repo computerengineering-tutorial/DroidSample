@@ -377,7 +377,7 @@ class IkeVpnAndVcnLab(context: Context) {
                 childConfigRequestCount = childParams.configurationRequests.size,
                 childHardLifetimeSeconds = baseChildParams.hardLifetimeSeconds,
                 childSoftLifetimeSeconds = baseChildParams.softLifetimeSeconds,
-                childCallbackReady = childCallback != null,
+                childCallbackReady = true,
                 ipv4IdentificationSummary = ipv4Id.ipv4Address.hostAddress ?: "10.0.0.1",
                 allIdentificationsSummary = allIds,
                 dpdDelaySeconds = ikeParams.dpdDelaySeconds,
@@ -483,10 +483,10 @@ class IkeVpnAndVcnLab(context: Context) {
     @RequiresApi(Build.VERSION_CODES.S)
     private fun describeEapConfig(config: EapSessionConfig): String {
         val parts = mutableListOf<String>()
-        config.eapIdentity?.let { parts.add("id=${String(it, Charsets.UTF_8)}") }
+        config.eapIdentity.let { parts.add("id=${String(it, Charsets.UTF_8)}") }
         config.eapMsChapV2Config?.let { parts.add("MSCHAPv2(user=${it.username})") }
         config.eapAkaConfig?.let { parts.add("AKA(subId=${it.subId}, appType=${it.appType})") }
-        config.eapTtlsConfig?.let { parts.add("TTLS(inner=${it.innerEapSessionConfig != null})") }
+        config.eapTtlsConfig?.let { parts.add("TTLS(inner=true)") }
         return parts.joinToString(", ")
     }
 
@@ -736,7 +736,7 @@ class IkeVpnAndVcnLab(context: Context) {
                 category = "I/O",
                 codeName = "IkeIOException",
                 isRetryable = true,
-                guidance = "Socket I/O failure (${exception.cause?.message ?: exception.message}); check UDP 500/4500."
+                guidance = "Socket I/O failure (${exception.cause.message ?: exception.message}); check UDP 500/4500."
             )
             is IkeInternalException -> IkeExceptionDiagnostic(
                 category = "Internal",
@@ -1550,6 +1550,7 @@ class IkeVpnAndVcnLab(context: Context) {
                 }
 
                 ProvisionedVpnAction.START -> {
+                    @Suppress("DEPRECATION")
                     vpnManager.startProvisionedVpnProfile()
                     VpnManagerProvisionResult(
                         isSupportedApi = true,
@@ -1571,7 +1572,7 @@ class IkeVpnAndVcnLab(context: Context) {
                             isSupportedApi = true,
                             action = action,
                             sessionKey = key,
-                            detail = "startProvisionedVpnProfileSession() -> sessionKey=${key ?: "null"}"
+                            detail = "startProvisionedVpnProfileSession() -> sessionKey=$key"
                         )
                     }
                 }

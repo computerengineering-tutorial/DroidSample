@@ -892,9 +892,9 @@ class HttpDnsDiagnosticsLab(context: Context) {
         val sysProxy = connectivityManager?.defaultProxy
 
         val activeNetwork: Network? = connectivityManager?.activeNetwork
-        val caps = activeNetwork?.let { connectivityManager?.getNetworkCapabilities(it) }
+        val caps = activeNetwork?.let { connectivityManager.getNetworkCapabilities(it) }
         val hasCaptivePortal = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
-        val linkProps = activeNetwork?.let { connectivityManager?.getLinkProperties(it) }
+        val linkProps = activeNetwork?.let { connectivityManager.getLinkProperties(it) }
         val linkPropsSummary = if (linkProps != null) {
             val privDns = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 ", privDns=${linkProps.isPrivateDnsActive}(${linkProps.privateDnsServerName ?: "auto"})"

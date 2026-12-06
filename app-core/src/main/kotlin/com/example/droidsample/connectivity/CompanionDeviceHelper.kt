@@ -318,6 +318,7 @@ class CompanionDeviceHelper(private val context: Context) {
      * on API 31+, routing callbacks to [AppCompanionDeviceService].
      */
     @SuppressLint("NewApi")
+    @Suppress("DEPRECATION")
     fun startObservingPresence(deviceAddress: String): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             _statusMessage.value = "Presence observation requires Android 12 (API 31)+"
@@ -338,6 +339,7 @@ class CompanionDeviceHelper(private val context: Context) {
      * Stops observing device presence for [deviceAddress] on API 31+.
      */
     @SuppressLint("NewApi")
+    @Suppress("DEPRECATION")
     fun stopObservingPresence(deviceAddress: String): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
         val cdm = companionManager ?: return false
