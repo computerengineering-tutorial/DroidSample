@@ -193,12 +193,11 @@ class WifiRttRangingManager(
     fun buildDiagnosticRangingResult(bssid: String, distanceMm: Int = 1500): Result<RttMeasurement> {
         return runCatching {
             val mac = MacAddress.fromString(bssid)
-            val result = RangingResult.Builder(
-                RangingResult.STATUS_SUCCESS,
-                mac,
-                System.currentTimeMillis(),
-                distanceMm
-            )
+            val result = RangingResult.Builder()
+                .setStatus(RangingResult.STATUS_SUCCESS)
+                .setMacAddress(mac)
+                .setRangingTimestampMillis(System.currentTimeMillis())
+                .setDistanceMm(distanceMm)
                 .set80211mcMeasurement(false)
                 .set80211azNtbMeasurement(true)
                 .set80211azInitiatorTxLtfRepetitionsCount(2)
@@ -278,7 +277,7 @@ class WifiRttRangingManager(
         val azPart = if (Build.VERSION.SDK_INT >= 36) {
             val secInfo = config.secureRangingConfig?.let { sec ->
                 val pasn = sec.getPasnConfig()
-                "sec(rfp=${sec.isRangingFrameProtectionEnabled()}, heltf=${sec.isSecureHeLtfEnabled()}, pasnAkms=${pasn.akms})"
+                "sec(rfp=${sec.isRangingFrameProtectionEnabled()}, heltf=${sec.isSecureHeLtfEnabled()}, pasnAkms=${pasn.baseAkms})"
             } ?: "sec=null"
             ", 11az=${config.is80211azNtbSupported()}, $secInfo"
         } else {
@@ -758,7 +757,6 @@ class WifiRttRangingManager(
             val civicKeys = listOf(
                 CivicLocationKeys.LANGUAGE,
                 CivicLocationKeys.SCRIPT,
-                CivicLocationKeys.COUNTRY,
                 CivicLocationKeys.STATE,
                 CivicLocationKeys.COUNTY,
                 CivicLocationKeys.CITY,
@@ -774,7 +772,6 @@ class WifiRttRangingManager(
                 CivicLocationKeys.STS,
                 CivicLocationKeys.STREET_NAME_POST_MODIFIER,
                 CivicLocationKeys.POD,
-                CivicLocationKeys.HOUSE_NUMBER,
                 CivicLocationKeys.HNO,
                 CivicLocationKeys.HNS,
                 CivicLocationKeys.LMK,

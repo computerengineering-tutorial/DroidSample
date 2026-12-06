@@ -472,7 +472,7 @@ class HttpDnsDiagnosticsLab(context: Context) {
                             requestStatusCode = lastStatusCode,
                             requestDone = request.isDone,
                             uploadBytesSent = uploadBytes?.size?.toLong() ?: 0L,
-                            httpMethod = request.httpMethod,
+                            httpMethod = request.httpMethod.orEmpty(),
                             priority = request.priority,
                             trafficStatsTag = if (request.hasTrafficStatsTag()) request.trafficStatsTag else null,
                             trafficStatsUid = if (request.hasTrafficStatsUid()) request.trafficStatsUid else null,

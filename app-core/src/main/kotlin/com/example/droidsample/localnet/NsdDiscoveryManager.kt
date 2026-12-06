@@ -134,10 +134,7 @@ class NsdDiscoveryManager(
                 skipProbing = skipProbing,
                 subtypes = subtypes
             )
-            val advFlags = advRequest.getFlags()
-            if (advFlags != 0L) {
-                _registrationState.value = NsdRegistrationState.Registering(advRequest.serviceInfo.serviceName ?: serviceName)
-            }
+            advRequest.getFlags()
             advRequest.serviceInfo to advRequest.protocolType
         } else {
             val info = NsdServiceInfo().apply {

@@ -725,7 +725,7 @@ class RangingLabManager(private val context: Context) {
         val sessionCfg = preference.sessionConfig
         val dataNotif = sessionCfg.dataNotificationConfig
         val fusion = sessionCfg.sensorFusionParams
-        val paramsDetail = summarizeRangingConfig(preference.rangingParams)
+        val paramsDetail = preference.rangingParams?.let(::summarizeRangingConfig) ?: "none"
         val summary = buildString {
             append("Role=${preference.deviceRole}, ")
             append("AoA=${sessionCfg.isAngleOfArrivalNeeded}, ")

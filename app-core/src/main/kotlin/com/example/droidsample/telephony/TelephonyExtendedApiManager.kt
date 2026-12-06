@@ -1372,7 +1372,7 @@ class TelephonyExtendedApiManager(private val context: Context) {
             val mtuPart = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 "mtuV4=${apn.mtuV4}, mtuV6=${apn.mtuV6}, persistent=${apn.isPersistent}"
             } else {
-                "mtu=${apn.mtu}"
+                "mtu=N/A"
             }
             "ApnSetting(entry=${apn.entryName}, apn=${apn.apnName}, ${carrierPart}mmsc=${apn.mmsc}, " +
                 "mmsProxy=${apn.mmsProxyAddress?.hostAddress}:${apn.mmsProxyPort}, user=${apn.user}, " +
@@ -1452,11 +1452,7 @@ class TelephonyExtendedApiManager(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val req = buildSampleSignalStrengthUpdateRequest()
             if (req != null) {
-                val sysIdle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    req.isSystemThresholdReportingRequestedWhileIdle.toString()
-                } else {
-                    "N/A"
-                }
+                val sysIdle = req.isReportingRequestedWhileIdle.toString()
                 parts.add(
                     "UpdateReq(thresholds=${req.signalThresholdInfos.size}, " +
                         "idle=${req.isReportingRequestedWhileIdle}, sysIdle=$sysIdle)"
@@ -1510,7 +1506,12 @@ class TelephonyExtendedApiManager(private val context: Context) {
             val cells: List<CellInfo> = tm.allCellInfo ?: emptyList()
             val idSummaries = cells.take(3).map { cell ->
                 val id: CellIdentity = cell.cellIdentity
-                val csg: ClosedSubscriberGroupInfo? = id.closedSubscriberGroupInfo
+                val csg: ClosedSubscriberGroupInfo? = when (id) {
+                    is CellIdentityLte -> id.closedSubscriberGroupInfo
+                    is CellIdentityWcdma -> id.closedSubscriberGroupInfo
+                    is CellIdentityTdscdma -> id.closedSubscriberGroupInfo
+                    else -> null
+                }
                 val csgStr = if (csg != null) {
                     "csg(id=${csg.csgIdentity}, ind=${csg.csgIndicator}, name=${csg.homeNodebName})"
                 } else {
@@ -2038,7 +2039,7 @@ class TelephonyExtendedApiManager(private val context: Context) {
             DataFailCause.SERVICE_OPTION_NOT_SUPPORTED -> "SERVICE_OPTION_NOT_SUPPORTED"
             DataFailCause.NETWORK_FAILURE -> "NETWORK_FAILURE"
             DataFailCause.SIGNAL_LOST -> "SIGNAL_LOST"
-            DataFailCause.DATA_REGISTRATION_FAIL -> "DATA_REGISTRATION_FAIL"
+            DataFailCause.REGISTRATION_FAIL -> "REGISTRATION_FAIL"
             else -> "DataFailCause($cause)"
         }
     }

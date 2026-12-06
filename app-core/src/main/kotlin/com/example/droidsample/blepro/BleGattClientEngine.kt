@@ -197,7 +197,7 @@ class BleGattClientEngine(
         override fun onServiceChanged(gatt: BluetoothGatt) {
             val address = gatt.device?.address ?: "unknown"
             log("CLIENT", "onServiceChanged on $address — re-discovering services")
-            if (hasBluetoothConnectPermission()) {
+            if (hasConnectPermission()) {
                 runCatching { gatt.discoverServices() }
             }
         }

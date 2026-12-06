@@ -508,7 +508,8 @@ class BleExtendedAdvertiser(
         }
 
         if (config.includeTransportDiscoveryData && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val payload = parseHexBytes(config.transportDataHex).ifEmpty { byteArrayOf(0x01, 0x02) }
+            val parsedPayload = parseHexBytes(config.transportDataHex)
+            val payload = if (parsedPayload.isEmpty()) byteArrayOf(0x01, 0x02) else parsedPayload
             val block = TransportBlock(
                 config.transportOrgId.coerceIn(0, 255),
                 0,
@@ -551,9 +552,9 @@ class BleExtendedAdvertiser(
             } else {
                 tdsList.joinToString("; ") { tds ->
                     val blocks = tds.transportBlocks.joinToString { b ->
-                        "Block(org=${b.orgId}, flags=0x${b.tdsFlags.toString(16)}, len=${b.transportDataLength}, data=${b.transportData.size}B, total=${b.totalBytes()}B, raw=${b.toByteArray().size}B)"
+                        "Block(org=${b.orgId}, flags=0x${b.tdsFlags.toString(16)}, len=${b.transportDataLength}, data=${b.transportData?.size ?: 0}B, total=${b.totalBytes()}B, raw=${b.toByteArray()?.size ?: 0}B)"
                     }
-                    "TDS(type=${tds.transportDataType}, total=${tds.totalBytes()}B, raw=${tds.toByteArray().size}B, blocks=[$blocks])"
+                    "TDS(type=${tds.transportDataType}, total=${tds.totalBytes()}B, raw=${tds.toByteArray()?.size ?: 0}B, blocks=[$blocks])"
                 }
             }
         } else {

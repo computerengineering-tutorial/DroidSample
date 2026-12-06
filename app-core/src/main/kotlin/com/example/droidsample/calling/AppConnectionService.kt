@@ -1,5 +1,6 @@
 package com.example.droidsample.calling
 
+import android.content.ComponentName
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -700,9 +701,15 @@ class AppConference(phoneAccount: PhoneAccountHandle) : Conference(phoneAccount)
         /**
          * Creates a failed [Conference] on API 31+ or returns null on older API levels.
          */
-        fun createFailedSample(reason: String = "Simulated failure"): Conference? {
+        fun createFailedSample(
+            reason: String = "Simulated failure",
+            phoneAccountHandle: PhoneAccountHandle = PhoneAccountHandle(
+                ComponentName("com.example.droidsample", AppConnectionService::class.java.name),
+                "failed-sample"
+            )
+        ): Conference? {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                createFailedConference(DisconnectCause(DisconnectCause.ERROR, reason))
+                createFailedConference(DisconnectCause(DisconnectCause.ERROR, reason), phoneAccountHandle)
             } else {
                 null
             }
@@ -913,8 +920,8 @@ class AppConnectionService : ConnectionService() {
 
     @RequiresApi(Build.VERSION_CODES.S)
     override fun onCreateIncomingConferenceFailed(
-        connectionManagerPhoneAccount: PhoneAccountHandle,
-        request: ConnectionRequest
+        connectionManagerPhoneAccount: PhoneAccountHandle?,
+        request: ConnectionRequest?
     ) {
         super.onCreateIncomingConferenceFailed(connectionManagerPhoneAccount, request)
         Log.e("AppConnectionService", "onCreateIncomingConferenceFailed")

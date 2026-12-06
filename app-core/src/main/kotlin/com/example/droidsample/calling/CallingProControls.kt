@@ -595,7 +595,7 @@ class CallingProControls(private val context: Context) {
         val remoteContract = describeRemoteConferenceContract(null)
 
         return GatewayAndConferenceSummary(
-            gatewayPackageName = gatewayInfo.gatewayPackageName ?: "N/A",
+            gatewayPackageName = gatewayInfo.gatewayProviderPackageName ?: "N/A",
             gatewayAddress = gatewayInfo.gatewayAddress?.toString() ?: "N/A",
             originalAddress = gatewayInfo.originalAddress?.toString() ?: "N/A",
             isGatewayEmpty = gatewayInfo.isEmpty,
