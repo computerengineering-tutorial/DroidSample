@@ -12,10 +12,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Launch
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Launch
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AssistChip
@@ -480,7 +480,7 @@ private fun ShortcutRow(
             if (!route.isNullOrBlank()) {
                 IconButton(onClick = { onLaunch(route) }) {
                     Icon(
-                        imageVector = Icons.Filled.Launch,
+                        imageVector = Icons.AutoMirrored.Filled.Launch,
                         contentDescription = "Launch shortcut route",
                     )
                 }

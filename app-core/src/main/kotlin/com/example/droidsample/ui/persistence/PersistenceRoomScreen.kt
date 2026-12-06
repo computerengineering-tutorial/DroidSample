@@ -5,9 +5,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,7 +43,7 @@ private enum class PersistenceTab(
 ) {
     ROOM_FTS("Room & FTS4", Icons.Filled.Storage),
     DATASTORE("DataStore", Icons.Filled.Tune),
-    PAGING_LOGS("Paging 3 Logs", Icons.Filled.ViewList),
+    PAGING_LOGS("Paging 3 Logs", Icons.AutoMirrored.Filled.ViewList),
 }
 
 /**

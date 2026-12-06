@@ -100,12 +100,14 @@ class EnterpriseAndBackupLab(private val context: Context) {
                 false
             }
 
+        @Suppress("DEPRECATION")
         val passwordQuality = runCatching { dpm.getPasswordQuality(targetAdmin) }
             .getOrElse {
                 diagnostics += "getPasswordQuality: ${it.javaClass.simpleName}: ${it.message}"
                 DevicePolicyManager.PASSWORD_QUALITY_UNSPECIFIED
             }
 
+        @Suppress("DEPRECATION")
         val passwordMinLength = runCatching { dpm.getPasswordMinimumLength(targetAdmin) }
             .getOrElse {
                 diagnostics += "getPasswordMinimumLength: ${it.javaClass.simpleName}: ${it.message}"
@@ -208,6 +210,7 @@ class EnterpriseAndBackupLab(private val context: Context) {
     /**
      * Maps [DevicePolicyManager] encryption status constants to human-readable labels.
      */
+    @Suppress("DEPRECATION")
     fun encryptionStatusLabel(status: Int): String = when (status) {
         DevicePolicyManager.ENCRYPTION_STATUS_UNSUPPORTED -> "Unsupported"
         DevicePolicyManager.ENCRYPTION_STATUS_INACTIVE -> "Inactive"

@@ -198,17 +198,21 @@ fun AudioExtendedView(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedButton(onClick = {
+                        @Suppress("DEPRECATION")
                         val setting = extendedManager.getVibrateSetting(AudioManager.VIBRATE_TYPE_RINGER)
+                        @Suppress("DEPRECATION")
                         val should = extendedManager.shouldVibrate(AudioManager.VIBRATE_TYPE_RINGER)
                         vibrateSettingResult = "setting=$setting, shouldVibrate=$should"
                     }) { Text("Query Vibrate") }
                     OutlinedButton(onClick = {
+                        @Suppress("DEPRECATION")
                         extendedManager.setVibrateSetting(
                             AudioManager.VIBRATE_TYPE_RINGER,
                             AudioManager.VIBRATE_SETTING_ON
                         )
                     }) { Text("Vibrate On") }
                     OutlinedButton(onClick = {
+                        @Suppress("DEPRECATION")
                         extendedManager.setVibrateSetting(
                             AudioManager.VIBRATE_TYPE_RINGER,
                             AudioManager.VIBRATE_SETTING_OFF
@@ -293,6 +297,7 @@ fun AudioExtendedView(
                         routingBitmaskResult = "0x${extendedManager.getRouting(AudioManager.MODE_NORMAL).toString(16)}"
                     }) { Text("Get Routing") }
                     OutlinedButton(onClick = {
+                        @Suppress("DEPRECATION")
                         extendedManager.setRouting(
                             AudioManager.MODE_NORMAL,
                             AudioManager.ROUTE_SPEAKER,

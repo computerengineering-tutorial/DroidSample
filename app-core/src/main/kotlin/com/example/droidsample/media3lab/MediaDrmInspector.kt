@@ -627,6 +627,7 @@ class MediaDrmInspector(context: Context) {
             return apiUnavailableResult("getSecureStopIds", Build.VERSION_CODES.P)
         }
         return runWithDrm("getSecureStopIds", schemeUuid) { drm ->
+            @Suppress("DEPRECATION")
             val ids = drm.secureStopIds
             DrmOperationResult(
                 operation = "getSecureStopIds",
@@ -675,6 +676,7 @@ class MediaDrmInspector(context: Context) {
             return apiUnavailableResult("removeSecureStop", Build.VERSION_CODES.P)
         }
         return runWithDrm("removeSecureStop", schemeUuid) { drm ->
+            @Suppress("DEPRECATION")
             drm.removeSecureStop(ssid)
             DrmOperationResult(
                 operation = "removeSecureStop",
@@ -690,6 +692,7 @@ class MediaDrmInspector(context: Context) {
             return apiUnavailableResult("removeAllSecureStops", Build.VERSION_CODES.P)
         }
         return runWithDrm("removeAllSecureStops", schemeUuid) { drm ->
+            @Suppress("DEPRECATION")
             drm.removeAllSecureStops()
             DrmOperationResult(
                 operation = "removeAllSecureStops",

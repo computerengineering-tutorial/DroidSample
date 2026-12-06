@@ -229,7 +229,7 @@ class MediaSessionInspector(context: Context) {
             val playbackInfo = controller.playbackInfo
 
             val stateCode = playbackState?.state ?: PlaybackState.STATE_NONE
-            val playbackTypeLabel = when (playbackInfo?.playbackType) {
+            val playbackTypeLabel = when (playbackInfo.playbackType) {
                 MediaController.PlaybackInfo.PLAYBACK_TYPE_LOCAL -> "Local"
                 MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE -> "Remote"
                 else -> "Unknown"
@@ -247,8 +247,8 @@ class MediaSessionInspector(context: Context) {
                 playbackSpeed = playbackState?.playbackSpeed ?: 0f,
                 queueTitle = controller.queueTitle?.toString(),
                 flags = controller.flags,
-                currentVolume = playbackInfo?.currentVolume ?: 0,
-                maxVolume = playbackInfo?.maxVolume ?: 0,
+                currentVolume = playbackInfo.currentVolume,
+                maxVolume = playbackInfo.maxVolume,
                 playbackTypeLabel = playbackTypeLabel
             )
         }

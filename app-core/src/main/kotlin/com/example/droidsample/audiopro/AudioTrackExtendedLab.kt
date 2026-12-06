@@ -319,6 +319,7 @@ class AudioTrackExtendedLab(
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build()
+            @Suppress("DEPRECATION")
             AudioTrack.isDirectPlaybackSupported(format, attributes)
         }.getOrDefault(false)
     }
@@ -380,6 +381,7 @@ class AudioTrackExtendedLab(
     fun getMetrics(): Result<PersistableBundle?> = withTrack { track ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val bundle = track.metrics
+            @Suppress("DEPRECATION")
             val summary = bundle?.keySet()?.joinToString { key -> "$key=${bundle.get(key)}" } ?: "Empty"
             _state.value = _state.value.copy(metricsSummary = summary)
             setResult("getMetrics(): ${bundle?.size() ?: 0} keys")

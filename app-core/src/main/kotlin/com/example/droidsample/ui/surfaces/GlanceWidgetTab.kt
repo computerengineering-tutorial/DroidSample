@@ -18,9 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Launch
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
-import androidx.compose.material.icons.filled.Launch
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SimCard
@@ -433,7 +433,7 @@ private fun WidgetActionsCard(
                 onClick = onTestDeepLink,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(Icons.Filled.Launch, contentDescription = null)
+                Icon(Icons.AutoMirrored.Filled.Launch, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Launch Widget Deep Link (droidsample://route/surfaces)")
             }

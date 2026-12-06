@@ -425,6 +425,7 @@ class MediaPlayerController(private val context: Context) {
     }
 
     /** Adds an external timed text source (e.g., SRT) to the active [MediaPlayer]. */
+    @Suppress("DEPRECATION")
     fun addTimedTextSource(
         uri: Uri,
         mimeType: String = MediaPlayer.MEDIA_MIMETYPE_TEXT_SUBRIP

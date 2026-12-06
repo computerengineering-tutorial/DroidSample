@@ -12,8 +12,6 @@ import android.media.AudioMixerAttributes
 import android.media.AudioPlaybackConfiguration
 import android.media.AudioProfile
 import android.media.AudioRecordingConfiguration
-import android.media.RemoteControlClient
-import android.media.RemoteController
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -69,8 +67,10 @@ class AudioExtendedManager(private val context: Context) {
     private var recordingCallback: Any? = null
     private var preferredMixerListener: Any? = null
     private var mediaButtonReceiverComponent: ComponentName? = null
-    private var remoteControlClient: RemoteControlClient? = null
-    private var remoteController: RemoteController? = null
+    @Suppress("DEPRECATION")
+    private var remoteControlClient: android.media.RemoteControlClient? = null
+    @Suppress("DEPRECATION")
+    private var remoteController: android.media.RemoteController? = null
 
     init {
         refreshStatus()
@@ -869,8 +869,9 @@ class AudioExtendedManager(private val context: Context) {
     }
 
     /**
-     * Registers a legacy [RemoteControlClient] (deprecated in API 21).
+     * Registers a legacy [android.media.RemoteControlClient] (deprecated in API 21).
      */
+    @Suppress("DEPRECATION")
     fun registerRemoteControlClient() {
         runAction("registerRemoteControlClient()") {
             val intent = Intent(Intent.ACTION_MEDIA_BUTTON)
@@ -880,7 +881,7 @@ class AudioExtendedManager(private val context: Context) {
                 intent,
                 PendingIntent.FLAG_IMMUTABLE
             )
-            val client = RemoteControlClient(pendingIntent)
+            val client = android.media.RemoteControlClient(pendingIntent)
             audioManager.registerRemoteControlClient(client)
             remoteControlClient = client
             _state.value = _state.value.copy(remoteControlClientRegistered = true)
@@ -888,8 +889,9 @@ class AudioExtendedManager(private val context: Context) {
     }
 
     /**
-     * Unregisters the legacy [RemoteControlClient] (deprecated in API 21).
+     * Unregisters the legacy [android.media.RemoteControlClient] (deprecated in API 21).
      */
+    @Suppress("DEPRECATION")
     fun unregisterRemoteControlClient() {
         runAction("unregisterRemoteControlClient()") {
             remoteControlClient?.let { audioManager.unregisterRemoteControlClient(it) }
@@ -899,13 +901,14 @@ class AudioExtendedManager(private val context: Context) {
     }
 
     /**
-     * Registers a legacy [RemoteController] (deprecated in API 21).
+     * Registers a legacy [android.media.RemoteController] (deprecated in API 21).
      */
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     fun registerRemoteController(): Boolean {
         return try {
-            val controller = RemoteController(
+            val controller = android.media.RemoteController(
                 context,
-                object : RemoteController.OnClientUpdateListener {
+                object : android.media.RemoteController.OnClientUpdateListener {
                     override fun onClientChange(clearing: Boolean) {}
                     override fun onClientPlaybackStateUpdate(state: Int) {}
                     override fun onClientPlaybackStateUpdate(
@@ -915,7 +918,7 @@ class AudioExtendedManager(private val context: Context) {
                         speed: Float
                     ) {}
                     override fun onClientTransportControlUpdate(transportControlFlags: Int) {}
-                    override fun onClientMetadataUpdate(metadataEditor: RemoteController.MetadataEditor?) {}
+                    override fun onClientMetadataUpdate(metadataEditor: android.media.RemoteController.MetadataEditor?) {}
                 }
             )
             val ok = audioManager.registerRemoteController(controller)
@@ -930,8 +933,9 @@ class AudioExtendedManager(private val context: Context) {
     }
 
     /**
-     * Unregisters the legacy [RemoteController] (deprecated in API 21).
+     * Unregisters the legacy [android.media.RemoteController] (deprecated in API 21).
      */
+    @Suppress("DEPRECATION")
     fun unregisterRemoteController() {
         runAction("unregisterRemoteController()") {
             remoteController?.let { audioManager.unregisterRemoteController(it) }

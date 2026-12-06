@@ -598,7 +598,7 @@ class AppConference(phoneAccount: PhoneAccountHandle) : Conference(phoneAccount)
             CONNECT_TIME_NOT_SPECIFIED
         }
         val audioRoute = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            currentCallEndpoint.endpointName?.toString()
+            currentCallEndpoint.endpointName.toString()
         } else {
             callAudioState?.let { CallAudioState.audioRouteToString(it.route) }
         }
