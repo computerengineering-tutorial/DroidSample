@@ -3,24 +3,12 @@ package com.example.droidsample.ui.telephonypro
 import android.os.Build
 import android.telephony.NetworkScanRequest
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,21 +29,36 @@ import com.example.droidsample.telephonypro.SimApduChannelLab
 import com.example.droidsample.telephonypro.SimApduResult
 import com.example.droidsample.telephonypro.SimLogicalChannelOpenResult
 import com.example.droidsample.telephonypro.UssdResponse
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Tab for opening SIM logical channels, transmitting APDUs, and running USSD or cell scan actions. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Tab for opening SIM logical channels, transmitting APDUs, and running USSD or cellular network scan actions.
+ */
 @Composable
 internal fun SimApduUssdScanTab(
     lab: SimApduChannelLab,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
 
-    // APDU state
     var aidInput by rememberSaveable { mutableStateOf("A0000000871002FF49FFFF89040B00FF") }
     var openP2Input by rememberSaveable { mutableStateOf("0") }
     var channelIdInput by rememberSaveable { mutableStateOf("1") }
@@ -71,13 +74,11 @@ internal fun SimApduUssdScanTab(
     var apduErrorMessage by remember { mutableStateOf<String?>(null) }
     val apduHistory = remember { mutableStateListOf<SimApduResult>() }
 
-    // USSD state
     var ussdInput by rememberSaveable { mutableStateOf("*#06#") }
     var ussdBusy by remember { mutableStateOf(false) }
     var ussdResult by remember { mutableStateOf<UssdResponse?>(null) }
     var ussdError by remember { mutableStateOf<String?>(null) }
 
-    // NetworkScan state
     var isPeriodicScan by rememberSaveable { mutableStateOf(false) }
     var searchPeriodicitySec by rememberSaveable { mutableFloatStateOf(5f) }
     var maxSearchTimeSec by rememberSaveable { mutableFloatStateOf(30f) }
@@ -86,62 +87,30 @@ internal fun SimApduUssdScanTab(
     var scanSnapshot by remember { mutableStateOf<NetworkScanSnapshot?>(null) }
     var scanJob by remember { mutableStateOf<Job?>(null) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            scanJob?.cancel()
-        }
-    }
+    DisposableEffect(Unit) { onDispose { scanJob?.cancel() } }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // 1. SIM APDU Logical Channel Lab
+    LabTabPage(modifier = modifier) {
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "SIM APDU Logical Channel Lab",
-                subtitle = "Open, transmit APDU & close UICC channels (requires carrier privileges or MODIFY_PHONE_STATE)"
+                subtitle = "Open, transmit APDU & close UICC channels (requires carrier privileges or MODIFY_PHONE_STATE)",
             ) {
-                OutlinedTextField(
-                    value = aidInput,
-                    onValueChange = { aidInput = it },
-                    label = { Text("Application ID (AID Hex)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                LabTextField(value = aidInput, onValueChange = { aidInput = it }, label = "Application ID (AID Hex)", monospace = true)
+                LabQuickActions(
+                    "USIM AID" to { aidInput = "A0000000871002FF49FFFF89040B00FF" },
+                    "ISIM AID" to { aidInput = "A0000000871004FF49FFFF89040B00FF" },
+                    style = LabActionStyle.OUTLINED,
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    AssistChip(
-                        onClick = { aidInput = "A0000000871002FF49FFFF89040B00FF" },
-                        label = { Text("USIM AID") }
-                    )
-                    AssistChip(
-                        onClick = { aidInput = "A0000000871004FF49FFFF89040B00FF" },
-                        label = { Text("ISIM AID") }
-                    )
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedTextField(
-                        value = openP2Input,
-                        onValueChange = { openP2Input = it },
-                        label = { Text("Open P2") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
+                    LabTextField(value = openP2Input, onValueChange = { openP2Input = it }, label = "Open P2", monospace = true, modifier = Modifier.weight(1f))
                     Button(
                         onClick = {
-                            val p2 = parseFlexibleInt(openP2Input) ?: 0
-                            apduBusy = true
-                            apduErrorMessage = null
-                            apduStatusMessage = null
+                            val p2 = LabFormatters.parseFlexibleInt(openP2Input) ?: 0
+                            apduBusy = true; apduErrorMessage = null; apduStatusMessage = null
                             scope.launch {
                                 val res = lab.openLogicalChannel(aidInput.trim(), p2)
                                 apduBusy = false
@@ -149,362 +118,186 @@ internal fun SimApduUssdScanTab(
                                     openChannelResult = opened
                                     channelIdInput = opened.channelId.toString()
                                     apduStatusMessage = "Opened channel ${opened.channelId} (status=${opened.status})"
-                                }.onFailure { err ->
-                                    apduErrorMessage = err.message ?: err.javaClass.simpleName
-                                }
+                                }.onFailure { apduErrorMessage = it.message ?: it.javaClass.simpleName }
                             }
                         },
-                        enabled = !apduBusy && aidInput.isNotBlank()
-                    ) {
-                        Text("Open Channel")
-                    }
+                        enabled = !apduBusy && aidInput.isNotBlank(),
+                    ) { Text("Open Channel") }
                 }
 
                 openChannelResult?.let { opened ->
-                    KeyValueRow("Opened Channel ID", opened.channelId.toString(), monospace = true)
-                    KeyValueRow("Open Status", opened.status.toString(), monospace = true)
-                    KeyValueRow("Select Response", opened.selectResponseHex ?: "None", monospace = true)
+                    LabKeyValueList(
+                        "Opened Channel ID" to "${opened.channelId}",
+                        "Open Status" to "${opened.status}",
+                        "Select Response" to (opened.selectResponseHex ?: "None"),
+                        monospace = true,
+                    )
                 }
 
                 HorizontalDivider()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = channelIdInput,
-                        onValueChange = { channelIdInput = it },
-                        label = { Text("Ch ID") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = claInput,
-                        onValueChange = { claInput = it },
-                        label = { Text("CLA") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = insInput,
-                        onValueChange = { insInput = it },
-                        label = { Text("INS") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LabTextField(channelIdInput, { channelIdInput = it }, "Ch ID", monospace = true, modifier = Modifier.weight(1f))
+                    LabTextField(claInput, { claInput = it }, "CLA", monospace = true, modifier = Modifier.weight(1f))
+                    LabTextField(insInput, { insInput = it }, "INS", monospace = true, modifier = Modifier.weight(1f))
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = p1Input,
-                        onValueChange = { p1Input = it },
-                        label = { Text("P1") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = p2Input,
-                        onValueChange = { p2Input = it },
-                        label = { Text("P2") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = p3Input,
-                        onValueChange = { p3Input = it },
-                        label = { Text("P3") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LabTextField(p1Input, { p1Input = it }, "P1", monospace = true, modifier = Modifier.weight(1f))
+                    LabTextField(p2Input, { p2Input = it }, "P2", monospace = true, modifier = Modifier.weight(1f))
+                    LabTextField(p3Input, { p3Input = it }, "P3", monospace = true, modifier = Modifier.weight(1f))
                 }
+                LabTextField(value = dataHexInput, onValueChange = { dataHexInput = it }, label = "APDU Data Hex (optional)", monospace = true)
 
-                OutlinedTextField(
-                    value = dataHexInput,
-                    onValueChange = { dataHexInput = it },
-                    label = { Text("APDU Data Hex (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            val ch = parseFlexibleInt(channelIdInput)
-                            val cla = parseFlexibleInt(claInput)
-                            val ins = parseFlexibleInt(insInput)
-                            val p1 = parseFlexibleInt(p1Input)
-                            val p2 = parseFlexibleInt(p2Input)
-                            val p3 = parseFlexibleInt(p3Input)
+                LabActionRow(
+                    listOf(
+                        LabAction("Transmit APDU", {
+                            val ch = LabFormatters.parseFlexibleInt(channelIdInput)
+                            val cla = LabFormatters.parseFlexibleInt(claInput)
+                            val ins = LabFormatters.parseFlexibleInt(insInput)
+                            val p1 = LabFormatters.parseFlexibleInt(p1Input)
+                            val p2 = LabFormatters.parseFlexibleInt(p2Input)
+                            val p3 = LabFormatters.parseFlexibleInt(p3Input)
                             if (ch == null || cla == null || ins == null || p1 == null || p2 == null || p3 == null) {
                                 apduErrorMessage = "Invalid integer/hex APDU parameters."
-                                return@Button
-                            }
-                            apduBusy = true
-                            apduErrorMessage = null
-                            apduStatusMessage = null
-                            scope.launch {
-                                val res = lab.transmitApdu(ch, cla, ins, p1, p2, p3, dataHexInput.trim())
-                                apduBusy = false
-                                res.onSuccess { apduRes ->
-                                    apduHistory.add(0, apduRes)
-                                    if (apduHistory.size > 10) {
-                                        apduHistory.removeAt(apduHistory.lastIndex)
-                                    }
-                                    apduStatusMessage = "SW=${apduRes.statusWordHex} (success=${apduRes.isSuccess})"
-                                }.onFailure { err ->
-                                    apduErrorMessage = err.message ?: err.javaClass.simpleName
+                            } else {
+                                apduBusy = true; apduErrorMessage = null; apduStatusMessage = null
+                                scope.launch {
+                                    val res = lab.transmitApdu(ch, cla, ins, p1, p2, p3, dataHexInput.trim())
+                                    apduBusy = false
+                                    res.onSuccess { apduRes ->
+                                        apduHistory.add(0, apduRes)
+                                        if (apduHistory.size > 10) apduHistory.removeAt(apduHistory.lastIndex)
+                                        apduStatusMessage = "SW=${apduRes.statusWordHex} (success=${apduRes.isSuccess})"
+                                    }.onFailure { apduErrorMessage = it.message ?: it.javaClass.simpleName }
                                 }
                             }
-                        },
-                        enabled = !apduBusy,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Transmit APDU")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            val ch = parseFlexibleInt(channelIdInput)
+                        }, enabled = !apduBusy),
+                        LabAction("Close Ch", {
+                            val ch = LabFormatters.parseFlexibleInt(channelIdInput)
                             if (ch == null) {
                                 apduErrorMessage = "Invalid channel ID."
-                                return@OutlinedButton
-                            }
-                            apduBusy = true
-                            apduErrorMessage = null
-                            apduStatusMessage = null
-                            scope.launch {
-                                val res = lab.closeLogicalChannel(ch)
-                                apduBusy = false
-                                res.onSuccess { closed ->
-                                    apduStatusMessage = "Close channel $ch returned $closed"
-                                }.onFailure { err ->
-                                    apduErrorMessage = err.message ?: err.javaClass.simpleName
+                            } else {
+                                apduBusy = true; apduErrorMessage = null; apduStatusMessage = null
+                                scope.launch {
+                                    val res = lab.closeLogicalChannel(ch)
+                                    apduBusy = false
+                                    res.onSuccess { apduStatusMessage = "Close channel $ch returned $it" }
+                                        .onFailure { apduErrorMessage = it.message ?: it.javaClass.simpleName }
                                 }
                             }
-                        },
-                        enabled = !apduBusy
-                    ) {
-                        Text("Close Ch")
-                    }
-                }
+                        }, style = LabActionStyle.OUTLINED, enabled = !apduBusy),
+                    ),
+                )
 
-                if (apduErrorMessage != null) {
-                    ErrorBanner(apduErrorMessage!!)
-                }
-                if (apduStatusMessage != null) {
-                    InfoBanner(apduStatusMessage!!)
-                }
+                apduErrorMessage?.let { LabBanner(it, tone = LabTone.ERROR) }
+                apduStatusMessage?.let { LabBanner(it) }
 
                 apduHistory.firstOrNull()?.let { latest ->
                     HorizontalDivider()
-                    KeyValueRow("Latest Channel", latest.channelId.toString(), monospace = true)
-                    KeyValueRow("Status Word", "${latest.statusWordHex} (SW1=${latest.statusWord1}, SW2=${latest.statusWord2})", monospace = true)
-                    KeyValueRow("APDU Success", latest.isSuccess.toString())
-                    KeyValueRow("Payload Hex", latest.payloadHex.ifEmpty { "(empty)" }, monospace = true)
-                    KeyValueRow("Raw Response", latest.responseHex.ifEmpty { "(empty)" }, monospace = true)
+                    LabKeyValueList(
+                        "Latest Channel" to "${latest.channelId}",
+                        "Status Word" to "${latest.statusWordHex} (SW1=${latest.statusWord1}, SW2=${latest.statusWord2})",
+                        "APDU Success" to latest.isSuccess.toString(),
+                        "Payload Hex" to latest.payloadHex.ifEmpty { "(empty)" },
+                        "Raw Response" to latest.responseHex.ifEmpty { "(empty)" },
+                        monospace = true,
+                    )
                 }
             }
         }
 
-        // 2. USSD Request (API 26+)
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "USSD Request Runner",
-                subtitle = "TelephonyManager.sendUssdRequest (API 26+, requires CALL_PHONE)"
+                subtitle = "TelephonyManager.sendUssdRequest (API 26+, requires CALL_PHONE)",
             ) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-                    InfoBanner("USSD requests require Android 8.0 (API 26+). Current SDK: ${Build.VERSION.SDK_INT}.")
+                    LabBanner("USSD requests require Android 8.0 (API 26+). Current SDK: ${Build.VERSION.SDK_INT}.")
                 } else {
-                    OutlinedTextField(
-                        value = ussdInput,
-                        onValueChange = { ussdInput = it },
-                        label = { Text("USSD Code") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                    LabTextField(value = ussdInput, onValueChange = { ussdInput = it }, label = "USSD Code", monospace = true)
+                    LabQuickActions(
+                        *listOf("*#06#", "*#21#", "*123#").map { preset -> preset to { ussdInput = preset } }.toTypedArray(),
+                        style = LabActionStyle.OUTLINED,
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        listOf("*#06#", "*#21#", "*123#").forEach { preset ->
-                            AssistChip(
-                                onClick = { ussdInput = preset },
-                                label = { Text(preset) }
-                            )
-                        }
-                    }
-                    Button(
-                        onClick = {
-                            ussdBusy = true
-                            ussdError = null
-                            ussdResult = null
-                            scope.launch {
-                                val res = lab.sendUssdRequest(ussdInput.trim())
-                                ussdBusy = false
-                                res.onSuccess { response ->
-                                    ussdResult = response
-                                }.onFailure { err ->
-                                    ussdError = err.message ?: err.javaClass.simpleName
+                    LabActionRow(
+                        listOf(
+                            LabAction(if (ussdBusy) "Sending USSD..." else "Send USSD Request", {
+                                ussdBusy = true; ussdError = null; ussdResult = null
+                                scope.launch {
+                                    val res = lab.sendUssdRequest(ussdInput.trim())
+                                    ussdBusy = false
+                                    res.onSuccess { ussdResult = it }
+                                        .onFailure { ussdError = it.message ?: it.javaClass.simpleName }
                                 }
-                            }
-                        },
-                        enabled = !ussdBusy && ussdInput.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (ussdBusy) "Sending USSD..." else "Send USSD Request")
-                    }
-
-                    if (ussdError != null) {
-                        ErrorBanner(ussdError!!)
-                    }
-
+                            }, enabled = !ussdBusy && ussdInput.isNotBlank()),
+                        ),
+                    )
+                    ussdError?.let { LabBanner(it, tone = LabTone.ERROR) }
                     when (val resp = ussdResult) {
-                        is UssdResponse.Success -> {
-                            InfoBanner("USSD Success (${resp.request}): ${resp.response}")
-                        }
-                        is UssdResponse.Failure -> {
-                            ErrorBanner("USSD Failure (${resp.request}) code=${resp.failureCode}: ${resp.message}")
-                        }
+                        is UssdResponse.Success -> LabBanner("USSD Success (${resp.request}): ${resp.response}", tone = LabTone.SUCCESS)
+                        is UssdResponse.Failure -> LabBanner("USSD Failure (${resp.request}) code=${resp.failureCode}: ${resp.message}", tone = LabTone.ERROR)
                         null -> Unit
                     }
                 }
             }
         }
 
-        // 3. Cellular Network Scan (API 28+)
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "Cellular Network Scan",
-                subtitle = "TelephonyManager.requestNetworkScan (API 28+, requires ACCESS_FINE_LOCATION)"
+                subtitle = "TelephonyManager.requestNetworkScan (API 28+, requires ACCESS_FINE_LOCATION)",
             ) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-                    InfoBanner("NetworkScan requires Android 9 (API 28+). Current SDK: ${Build.VERSION.SDK_INT}.")
+                    LabBanner("NetworkScan requires Android 9 (API 28+). Current SDK: ${Build.VERSION.SDK_INT}.")
                 } else {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = !isPeriodicScan,
-                            onClick = { isPeriodicScan = false },
-                            label = { Text("One-Shot") }
-                        )
-                        FilterChip(
-                            selected = isPeriodicScan,
-                            onClick = { isPeriodicScan = true },
-                            label = { Text("Periodic") }
-                        )
-                    }
-
-                    Column {
-                        Text(
-                            text = "Search Periodicity: ${searchPeriodicitySec.roundToInt()}s",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Slider(
-                            value = searchPeriodicitySec,
-                            onValueChange = { searchPeriodicitySec = it },
-                            valueRange = 5f..30f
-                        )
-                        Text(
-                            text = "Max Search Time: ${maxSearchTimeSec.roundToInt()}s",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Slider(
-                            value = maxSearchTimeSec,
-                            onValueChange = { maxSearchTimeSec = it },
-                            valueRange = 10f..120f
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Incremental Results", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = incrementalResults,
-                            onCheckedChange = { incrementalResults = it }
-                        )
-                    }
-
+                    LabChipSelector(
+                        options = listOf(false, true),
+                        selected = isPeriodicScan,
+                        onSelect = { isPeriodicScan = it },
+                        labelProvider = { if (it) "Periodic" else "One-Shot" },
+                    )
+                    LabLabeledSlider("Search Periodicity", searchPeriodicitySec, { searchPeriodicitySec = it }, "${searchPeriodicitySec.roundToInt()}s", valueRange = 5f..30f)
+                    LabLabeledSlider("Max Search Time", maxSearchTimeSec, { maxSearchTimeSec = it }, "${maxSearchTimeSec.roundToInt()}s", valueRange = 10f..120f)
+                    LabSwitchRow("Incremental Results", incrementalResults, { incrementalResults = it })
                     if (incrementalResults) {
-                        Text(
-                            text = "Incremental Periodicity: ${incrementalPeriodicitySec.roundToInt()}s",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Slider(
-                            value = incrementalPeriodicitySec,
-                            onValueChange = { incrementalPeriodicitySec = it },
-                            valueRange = 1f..10f
-                        )
+                        LabLabeledSlider("Incremental Periodicity", incrementalPeriodicitySec, { incrementalPeriodicitySec = it }, "${incrementalPeriodicitySec.roundToInt()}s", valueRange = 1f..10f)
                     }
 
                     val isScanning = scanJob?.isActive == true
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
+                    LabActionRow(
+                        buildList {
+                            add(LabAction(if (isScanning) "Scanning..." else "Start Network Scan", {
                                 scanJob?.cancel()
-                                val scanType = if (isPeriodicScan) {
-                                    NetworkScanRequest.SCAN_TYPE_PERIODIC
-                                } else {
-                                    NetworkScanRequest.SCAN_TYPE_ONE_SHOT
-                                }
+                                val scanType = if (isPeriodicScan) NetworkScanRequest.SCAN_TYPE_PERIODIC else NetworkScanRequest.SCAN_TYPE_ONE_SHOT
                                 scanJob = scope.launch {
                                     lab.observeNetworkScan(
                                         scanType = scanType,
                                         searchPeriodicitySec = searchPeriodicitySec.roundToInt(),
                                         maxSearchTimeSec = maxSearchTimeSec.roundToInt(),
                                         incrementalResults = incrementalResults,
-                                        incrementalResultsPeriodicitySec = incrementalPeriodicitySec.roundToInt()
+                                        incrementalResultsPeriodicitySec = incrementalPeriodicitySec.roundToInt(),
                                     ).catch { err ->
-                                        scanSnapshot = NetworkScanSnapshot(
-                                            status = NetworkScanStatus.ERROR,
-                                            errorMessage = err.message ?: "Scan flow failed."
-                                        )
-                                    }.collect { snapshot ->
-                                        scanSnapshot = snapshot
-                                    }
+                                        scanSnapshot = NetworkScanSnapshot(status = NetworkScanStatus.ERROR, errorMessage = err.message ?: "Scan flow failed.")
+                                    }.collect { scanSnapshot = it }
                                 }
-                            },
-                            enabled = !isScanning,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(if (isScanning) "Scanning..." else "Start Network Scan")
-                        }
-                        if (isScanning) {
-                            OutlinedButton(
-                                onClick = {
-                                    scanJob?.cancel()
-                                    scanJob = null
-                                }
-                            ) {
-                                Text("Stop")
+                            }, enabled = !isScanning))
+                            if (isScanning) {
+                                add(LabAction("Stop", { scanJob?.cancel(); scanJob = null }, style = LabActionStyle.OUTLINED))
                             }
-                        }
-                    }
+                        },
+                    )
 
                     scanSnapshot?.let { snap ->
                         HorizontalDivider()
-                        KeyValueRow("Scan Status", snap.status.name, monospace = true)
-                        KeyValueRow("Cells Found", snap.cells.size.toString(), monospace = true)
-                        KeyValueRow("Updated", formatTimestamp(snap.timestampMs), monospace = true)
-                        if (snap.errorCode != null) {
-                            KeyValueRow("Error Code", snap.errorCode.toString(), monospace = true)
-                        }
-                        if (snap.errorMessage != null) {
-                            ErrorBanner(snap.errorMessage)
-                        }
+                        LabKeyValueList(
+                            *buildList {
+                                add("Scan Status" to snap.status.name)
+                                add("Cells Found" to "${snap.cells.size}")
+                                add("Updated" to LabFormatters.formatTimestamp(snap.timestampMs))
+                                snap.errorCode?.let { add("Error Code" to "$it") }
+                            }.toTypedArray(),
+                            monospace = true,
+                        )
+                        snap.errorMessage?.let { LabBanner(it, tone = LabTone.ERROR) }
                     }
                 }
             }
@@ -512,28 +305,15 @@ internal fun SimApduUssdScanTab(
 
         val cells = scanSnapshot?.cells.orEmpty()
         if (cells.isNotEmpty()) {
-            item {
-                Text(
-                    text = "Scanned Cells (${cells.size})",
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
+            item { Text("Scanned Cells (${cells.size})", style = MaterialTheme.typography.titleMedium) }
             items(cells) { cell ->
-                SectionCard(
-                    title = "${cell.radioType} • ${cell.operatorAlphaLong ?: "Unknown Operator"}",
-                    subtitle = if (cell.isRegistered) "Registered" else "Neighbor / Available"
-                ) {
-                    KeyValueRow(
-                        label = "PLMN (MCC-MNC)",
-                        value = "${cell.mcc ?: "?"}-${cell.mnc ?: "?"}",
-                        monospace = true
-                    )
-                    KeyValueRow(
-                        label = "Signal Strength",
-                        value = cell.signalStrengthDbm?.let { "$it dBm" } ?: "N/A",
-                        monospace = true
-                    )
-                }
+                LabInfoSection(
+                    "${cell.radioType} • ${cell.operatorAlphaLong ?: "Unknown Operator"}",
+                    "PLMN (MCC-MNC)" to "${cell.mcc ?: "?"}-${cell.mnc ?: "?"}",
+                    "Signal Strength" to (cell.signalStrengthDbm?.let { "$it dBm" } ?: "N/A"),
+                    subtitle = if (cell.isRegistered) "Registered" else "Neighbor / Available",
+                    monospace = true,
+                )
             }
         }
     }

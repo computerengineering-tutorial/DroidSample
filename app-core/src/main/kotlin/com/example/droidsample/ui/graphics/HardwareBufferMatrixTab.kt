@@ -2,34 +2,23 @@ package com.example.droidsample.ui.graphics
 
 import android.hardware.HardwareBuffer
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,17 +34,39 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.graphics.HardwareBufferInspector
 import com.example.droidsample.graphics.HardwareBufferProbeResult
 import com.example.droidsample.graphics.HardwareBufferSupportEntry
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 
-/** Predefined buffer dimension presets for probing `HardwareBuffer` support. */
+/**
+ * Predefined buffer dimension presets for probing `HardwareBuffer` support.
+ *
+ * @property label Human-readable resolution label.
+ * @property width Buffer width in pixels.
+ * @property height Buffer height in pixels.
+ */
 private enum class BufferDimensionPreset(val label: String, val width: Int, val height: Int) {
+    /** 64x64 small tile buffer. */
     SMALL("64 x 64", 64, 64),
+
+    /** 256x256 medium texture buffer. */
     DEFAULT("256 x 256", 256, 256),
+
+    /** 1280x720 HD frame buffer. */
     HD("1280 x 720", 1280, 720),
+
+    /** 1920x1080 Full HD frame buffer. */
     FHD("1920 x 1080", 1920, 1080),
 }
 
 /** Tab displaying a capability matrix of `HardwareBuffer` format and usage support. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HardwareBufferMatrixTab(
     modifier: Modifier = Modifier,
@@ -73,12 +84,19 @@ internal fun HardwareBufferMatrixTab(
     }
 
     if (probeResult is HardwareBufferProbeResult.UnsupportedApiLevel) {
-        ApiRequirementCard(
-            title = "HardwareBuffer.isSupported Requires API 29+",
-            description = "HardwareBuffer capability probing was introduced in Android 10 (API 29). " +
-                "This device is running API ${Build.VERSION.SDK_INT}.",
-            modifier = modifier.padding(16.dp),
-        )
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(DroidSpacing.lg),
+        ) {
+            LabBanner(
+                title = "HardwareBuffer.isSupported Requires API 29+",
+                message = "HardwareBuffer capability probing was introduced in Android 10 (API 29). " +
+                    "This device is running API ${Build.VERSION.SDK_INT}.",
+                tone = LabTone.WARNING,
+                icon = Icons.Default.WarningAmber,
+            )
+        }
         return
     }
 
@@ -87,97 +105,56 @@ internal fun HardwareBufferMatrixTab(
     val formats = entries.map { it.formatName }.distinct()
     val usages = entries.map { it.usageName }.distinct()
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        // Probe Configuration
+    LabTabPage(modifier = modifier) {
         item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                ),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "HardwareBuffer Probe Dimensions",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
+            LabSectionCard(
+                title = "HardwareBuffer Probe Dimensions",
+                badge = {
+                    LabStatusBadge(
+                        text = "$supportedCount / ${entries.size} supported",
+                        tone = LabTone.PRIMARY,
                     )
+                },
+            ) {
+                LabChipSelector(
+                    options = BufferDimensionPreset.entries,
+                    selected = selectedPreset,
+                    onSelect = { selectedPreset = it },
+                    labelProvider = { it.label },
+                )
 
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        BufferDimensionPreset.entries.forEach { preset ->
-                            FilterChip(
-                                selected = selectedPreset == preset,
-                                onClick = { selectedPreset = preset },
-                                label = { Text(preset.label) },
-                            )
-                        }
-                    }
+                Text(
+                    text = "Layers",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                LabChipSelector(
+                    options = listOf(1, 2, 4),
+                    selected = layers,
+                    onSelect = { layers = it },
+                    labelProvider = { "$it" },
+                )
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Layers:",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                        listOf(1, 2, 4).forEach { count ->
-                            FilterChip(
-                                selected = layers == count,
-                                onClick = { layers = count },
-                                label = { Text("$count") },
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "$supportedCount / ${entries.size} combinations supported",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Button(onClick = { probeTrigger++ }) {
-                            Icon(Icons.Default.Refresh, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Re-Probe")
-                        }
-                    }
-                }
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = "Re-Probe",
+                            icon = Icons.Default.Refresh,
+                            onClick = { probeTrigger++ },
+                        ),
+                    ),
+                )
             }
         }
 
-        // Format x Usage Support Matrix Table
         item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            LabSectionCard(title = "Format × Usage Support Matrix") {
                 Column(
-                    modifier = Modifier
-                        .horizontalScroll(rememberScrollState())
-                        .padding(12.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
                 ) {
-                    // Header row
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        modifier = Modifier.padding(bottom = DroidSpacing.sm),
                     ) {
                         Text(
                             text = "Format \\ Usage",
@@ -198,11 +175,10 @@ internal fun HardwareBufferMatrixTab(
 
                     HorizontalDivider()
 
-                    // Data rows
                     formats.forEach { format ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 8.dp),
+                            modifier = Modifier.padding(vertical = DroidSpacing.sm),
                         ) {
                             val firstEntry = entries.firstOrNull { it.formatName == format }
                             Column(modifier = Modifier.width(130.dp)) {
@@ -236,7 +212,6 @@ internal fun HardwareBufferMatrixTab(
             }
         }
 
-        // Direct HardwareBufferInspector.isSupported Custom Check
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             item {
                 CustomHardwareBufferCheckCard(
@@ -261,41 +236,16 @@ private fun SupportCell(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = if (supported) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
-            },
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = if (supported) Icons.Default.CheckCircle else Icons.Default.Cancel,
-                    contentDescription = if (supported) "Supported" else "Unsupported",
-                    tint = if (supported) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = if (supported) "YES" else "NO",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
+        LabStatusBadge(
+            text = if (supported) "YES" else "NO",
+            tone = if (supported) LabTone.SUCCESS else LabTone.ERROR,
+            icon = if (supported) Icons.Default.CheckCircle else Icons.Default.Cancel,
+        )
     }
 }
 
 /** Card checking combined GPU sampled/color-output `HardwareBuffer` support on API 29+. */
-@androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+@RequiresApi(Build.VERSION_CODES.Q)
 @Composable
 private fun CustomHardwareBufferCheckCard(
     width: Int,
@@ -313,45 +263,13 @@ private fun CustomHardwareBufferCheckCard(
         )
     }
 
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+    LabSectionCard(
+        title = "Combined GPU Sampled + Color Output",
+        subtitle = "RGBA_8888 @ ${width}x$height ($layers layers)",
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = "Combined GPU Sampled + Color Output",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "RGBA_8888 @ ${width}x$height ($layers layers)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = if (combinedSupported) "Supported" else "Unsupported",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = if (combinedSupported) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.error
-                },
-            )
-        }
+        LabBooleanRow(
+            label = "Hardware Support",
+            enabled = combinedSupported,
+        )
     }
 }

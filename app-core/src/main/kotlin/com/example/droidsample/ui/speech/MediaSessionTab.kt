@@ -4,37 +4,40 @@ import android.content.ActivityNotFoundException
 import android.media.AudioManager
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.droidsample.speech.MediaControllerSnapshot
 import com.example.droidsample.speech.MediaSessionInspector
 import com.example.droidsample.speech.MediaSessionInspectorState
 import com.example.droidsample.speech.MediaTransportAction
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 
 /**
  * Tab showcasing [android.media.session.MediaSessionManager] and
@@ -44,7 +47,7 @@ import com.example.droidsample.speech.MediaTransportAction
 fun MediaSessionTab(
     inspector: MediaSessionInspector,
     onShowMessage: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val state by inspector.state.collectAsState()
     val context = LocalContext.current
@@ -53,53 +56,40 @@ fun MediaSessionTab(
         state.lastActionMessage?.let(onShowMessage)
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        MediaSessionOverviewCard(
-            state = state,
-            onRefresh = inspector::refresh
-        )
+    LabTabPage(modifier = modifier) {
+        item(key = "overview") {
+            MediaSessionOverviewCard(
+                state = state,
+                onRefresh = inspector::refresh,
+            )
+        }
 
         if (!state.hasAccess) {
-            NotificationListenerPromptCard(
-                errorMessage = state.accessError,
-                onOpenSettings = {
-                    try {
-                        context.startActivity(inspector.createNotificationListenerSettingsIntent())
-                    } catch (_: ActivityNotFoundException) {
-                        onShowMessage("Notification Listener Settings unavailable on this device")
-                    }
-                },
-                onRetry = inspector::refresh
-            )
+            item(key = "permission_prompt") {
+                NotificationListenerPromptCard(
+                    errorMessage = state.accessError,
+                    onOpenSettings = {
+                        try {
+                            context.startActivity(inspector.createNotificationListenerSettingsIntent())
+                        } catch (_: ActivityNotFoundException) {
+                            onShowMessage("Notification Listener Settings unavailable on this device")
+                        }
+                    },
+                    onRetry = inspector::refresh,
+                )
+            }
         } else if (state.activeSessions.isEmpty()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "No Active Media Sessions",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Start playback in any media app and tap Refresh to inspect its MediaController.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            item(key = "empty") {
+                LabEmptyState(
+                    icon = Icons.Default.MusicNote,
+                    title = "No Active Media Sessions",
+                    subtitle = "Start playback in any media app and tap Refresh to inspect its MediaController.",
+                    actionLabel = "Refresh",
+                    onAction = inspector::refresh,
+                )
             }
         } else {
-            state.activeSessions.forEach { session ->
+            items(state.activeSessions, key = { it.packageName }) { session ->
                 MediaControllerCard(
                     session = session,
                     onTransportAction = { action ->
@@ -107,7 +97,7 @@ fun MediaSessionTab(
                     },
                     onAdjustVolume = { direction ->
                         inspector.adjustSessionVolume(session.packageName, direction)
-                    }
+                    },
                 )
             }
         }
@@ -118,56 +108,52 @@ fun MediaSessionTab(
 @Composable
 private fun MediaSessionOverviewCard(
     state: MediaSessionInspectorState,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "MediaSessionManager",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+    val mediaKeyText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        state.mediaKeyEventPackageName ?: "None"
+    } else {
+        "Requires API 31+"
+    }
+    val session2Text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        "${state.session2TokensCount} (${state.session2TokenPackages.ifEmpty { listOf("none") }.joinToString()})"
+    } else {
+        "Requires API 29+"
+    }
+
+    LabSectionCard(
+        title = "MediaSessionManager",
+        icon = Icons.Default.MusicNote,
+        badge = {
+            LabStatusBadge(
+                text = "${state.activeSessions.size} Active",
+                tone = if (state.activeSessions.isNotEmpty()) LabTone.SUCCESS else LabTone.NEUTRAL,
+            )
+        },
+        headerAction = {
+            IconButton(onClick = onRefresh) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Refresh sessions",
                 )
-                OutlinedButton(onClick = onRefresh) {
-                    Text("Refresh")
-                }
             }
-
-            val mediaKeyText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                state.mediaKeyEventPackageName ?: "None"
-            } else {
-                "Requires API 31+"
-            }
-            Text(
-                text = "Media Key Event Session Package: $mediaKeyText",
-                style = MaterialTheme.typography.bodyMedium
-            )
-
-            val session2Text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                "${state.session2TokensCount} (${state.session2TokenPackages.ifEmpty { listOf("none") }.joinToString()})"
-            } else {
-                "Requires API 29+"
-            }
-            Text(
-                text = "Session2Tokens: $session2Text",
-                style = MaterialTheme.typography.bodyMedium
-            )
-
-            Text(
-                text = "Active Controllers: ${state.activeSessions.size}",
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
+        },
+    ) {
+        LabKeyValueRow(
+            label = "Media Key Session",
+            value = mediaKeyText,
+            monospace = true,
+            copyable = state.mediaKeyEventPackageName != null,
+        )
+        LabKeyValueRow(
+            label = "Session2Tokens",
+            value = session2Text,
+        )
+        LabKeyValueRow(
+            label = "Active Controllers",
+            value = state.activeSessions.size.toString(),
+            monospace = true,
+        )
     }
 }
 
@@ -176,37 +162,33 @@ private fun MediaSessionOverviewCard(
 private fun NotificationListenerPromptCard(
     errorMessage: String?,
     onOpenSettings: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    LabSectionCard(
+        title = "Notification Listener Access",
+        tone = LabTone.ERROR,
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "Notification Listener Access Required",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
-            Text(
-                text = errorMessage
-                    ?: "MediaSessionManager.getActiveSessions() requires Notification Listener access or MEDIA_CONTENT_CONTROL.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onOpenSettings) {
-                    Text("Open Listener Settings")
-                }
-                OutlinedButton(onClick = onRetry) {
-                    Text("Retry")
-                }
-            }
-        }
+        LabBanner(
+            title = "Notification Listener Access Required",
+            message = errorMessage
+                ?: "MediaSessionManager.getActiveSessions() requires Notification Listener access or MEDIA_CONTENT_CONTROL.",
+            tone = LabTone.ERROR,
+        )
+        LabActionRow(
+            actions = listOf(
+                LabAction(
+                    label = "Open Listener Settings",
+                    onClick = onOpenSettings,
+                    style = LabActionStyle.FILLED,
+                ),
+                LabAction(
+                    label = "Retry",
+                    onClick = onRetry,
+                    icon = Icons.Default.Refresh,
+                    style = LabActionStyle.OUTLINED,
+                ),
+            ),
+        )
     }
 }
 
@@ -216,96 +198,82 @@ private fun NotificationListenerPromptCard(
 private fun MediaControllerCard(
     session: MediaControllerSnapshot,
     onTransportAction: (MediaTransportAction) -> Unit,
-    onAdjustVolume: (Int) -> Unit
+    onAdjustVolume: (Int) -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    val subtitle = listOfNotNull(session.artist, session.album)
+        .filter { it.isNotBlank() }
+        .joinToString(" • ")
+        .ifBlank { null }
+
+    LabSectionCard(
+        title = session.title ?: "Untitled Media",
+        subtitle = subtitle ?: session.packageName,
+        badge = {
+            LabStatusBadge(
+                text = session.playbackStateLabel,
+                tone = LabTone.PRIMARY,
+            )
+        },
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        LabKeyValueRow(
+            label = "Package",
+            value = session.packageName,
+            monospace = true,
+            copyable = true,
+        )
+        LabKeyValueRow(
+            label = "Position / Duration",
+            value = "${session.positionMs} ms / ${session.durationMs} ms",
+            monospace = true,
+        )
+        LabKeyValueRow(
+            label = "Speed",
+            value = "${session.playbackSpeed}x",
+            monospace = true,
+        )
+        LabKeyValueRow(
+            label = "Queue",
+            value = session.queueTitle ?: "None",
+        )
+        LabKeyValueRow(
+            label = "Flags",
+            value = "0x${session.flags.toString(16)}",
+            monospace = true,
+        )
+
+        HorizontalDivider()
+
+        LabKeyValueRow(
+            label = "Volume (${session.playbackTypeLabel})",
+            value = "${session.currentVolume} / ${session.maxVolume}",
+            monospace = true,
+        )
+        LabActionRow(
+            actions = listOf(
+                LabAction(
+                    label = "Vol -",
+                    onClick = { onAdjustVolume(AudioManager.ADJUST_LOWER) },
+                    icon = Icons.Default.VolumeDown,
+                    style = LabActionStyle.OUTLINED,
+                ),
+                LabAction(
+                    label = "Vol +",
+                    onClick = { onAdjustVolume(AudioManager.ADJUST_RAISE) },
+                    icon = Icons.Default.VolumeUp,
+                    style = LabActionStyle.OUTLINED,
+                ),
+            ),
+        )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = session.packageName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
+            MediaTransportAction.entries.forEach { action ->
+                AssistChip(
+                    onClick = { onTransportAction(action) },
+                    label = { Text(action.label) },
                 )
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = MaterialTheme.shapes.small
-                ) {
-                    Text(
-                        text = session.playbackStateLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = session.title ?: "Untitled Media",
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium
-            )
-            if (!session.artist.isNullOrBlank() || !session.album.isNullOrBlank()) {
-                Text(
-                    text = listOfNotNull(session.artist, session.album)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" • "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Text(
-                text = "Position: ${session.positionMs} ms / ${session.durationMs} ms | Speed: ${session.playbackSpeed}x",
-                style = MaterialTheme.typography.bodySmall
-            )
-            Text(
-                text = "Queue: ${session.queueTitle ?: "None"} | Flags: 0x${session.flags.toString(16)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            HorizontalDivider()
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Volume (${session.playbackTypeLabel}): ${session.currentVolume}/${session.maxVolume}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onAdjustVolume(AudioManager.ADJUST_LOWER) }) {
-                        Text("Vol -")
-                    }
-                    OutlinedButton(onClick = { onAdjustVolume(AudioManager.ADJUST_RAISE) }) {
-                        Text("Vol +")
-                    }
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                MediaTransportAction.entries.forEach { action ->
-                    AssistChip(
-                        onClick = { onTransportAction(action) },
-                        label = { Text(action.label) }
-                    )
-                }
             }
         }
     }

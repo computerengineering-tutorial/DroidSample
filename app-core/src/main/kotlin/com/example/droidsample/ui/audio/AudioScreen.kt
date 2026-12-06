@@ -1,49 +1,31 @@
 package com.example.droidsample.ui.audio
 
 import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.example.droidsample.audio.AudioEffectsManager
 import com.example.droidsample.audio.AudioExtendedManager
 import com.example.droidsample.audio.AudioRoutingManager
 import com.example.droidsample.audio.MediaAudioRecorder
 import com.example.droidsample.audio.PcmAudioRecorder
+import com.example.droidsample.ui.common.DroidLabScaffold
+import com.example.droidsample.ui.common.LabPermissionBanner
+import com.example.droidsample.ui.common.LabTab
+import com.example.droidsample.ui.common.rememberLabPermissionState
 
 /**
  * Main audio playground screen that requests audio permissions and hosts tabbed views for
@@ -51,34 +33,16 @@ import com.example.droidsample.audio.PcmAudioRecorder
  */
 @Composable
 fun AudioScreen(
-    modifier: Modifier = Modifier
+    onBack: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-
-    var hasRecordPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        hasRecordPermission = permissions[Manifest.permission.RECORD_AUDIO] == true
-    }
+    val permissionState = rememberLabPermissionState(
+        listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.MODIFY_AUDIO_SETTINGS),
+    )
 
     LaunchedEffect(Unit) {
-        if (!hasRecordPermission) {
-            permissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.RECORD_AUDIO,
-                    Manifest.permission.MODIFY_AUDIO_SETTINGS
-                )
-            )
-        }
+        if (!permissionState.allGranted) permissionState.launchRequest()
     }
 
     val mediaRecorder = remember { MediaAudioRecorder(context) }
@@ -97,87 +61,39 @@ fun AudioScreen(
         }
     }
 
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
-    val tabs = listOf(
-        "MediaRecorder" to Icons.Default.Mic,
-        "PCM Stream" to Icons.Default.GraphicEq,
-        "Effects Console" to Icons.Default.Equalizer,
-        "Routing & Mics" to Icons.Default.Router,
-        "AudioMgr" to Icons.Default.Settings
-    )
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val tabs = remember {
+        listOf(
+            LabTab("MediaRecorder", Icons.Default.Mic),
+            LabTab("PCM Stream", Icons.Default.GraphicEq),
+            LabTab("Effects Console", Icons.Default.Equalizer),
+            LabTab("Routing & Mics", Icons.Default.Router),
+            LabTab("AudioMgr", Icons.Default.Settings),
+        )
+    }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        if (!hasRecordPermission) {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Microphone Permission Required",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Audio recording and live PCM analysis require RECORD_AUDIO permission.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = {
-                            permissionLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.RECORD_AUDIO,
-                                    Manifest.permission.MODIFY_AUDIO_SETTINGS
-                                )
-                            )
-                        }
-                    ) {
-                        Text("Grant Permission")
-                    }
-                }
-            }
-        }
-
-        PrimaryTabRow(
-            selectedTabIndex = selectedTabIndex,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            tabs.forEachIndexed { index, (title, icon) ->
-                Tab(
-                    selected = selectedTabIndex == index,
-                    onClick = { selectedTabIndex = index },
-                    text = { Text(title) },
-                    icon = { Icon(icon, contentDescription = null) }
-                )
-            }
-        }
-
-        Box(modifier = Modifier.weight(1f)) {
-            when (selectedTabIndex) {
-                0 -> MediaRecorderView(
-                    recorder = mediaRecorder,
-                    routingManager = routingManager
-                )
-                1 -> PcmRecorderView(
-                    pcmRecorder = pcmRecorder,
-                    routingManager = routingManager
-                )
-                2 -> AudioEffectsView(
-                    effectsManager = effectsManager,
-                    activeAudioSessionId = pcmRecorder.audioSessionId
-                )
-                3 -> AudioRoutingView(routingManager = routingManager)
-                4 -> AudioExtendedView(
-                    extendedManager = extendedManager,
-                    routingManager = routingManager
-                )
-            }
+    DroidLabScaffold(
+        title = "Audio Studio",
+        onBack = onBack,
+        modifier = modifier,
+        tabs = tabs,
+        selectedTabIndex = selectedTabIndex,
+        onSelectTab = { selectedTabIndex = it },
+        topBanner = {
+            LabPermissionBanner(
+                state = permissionState,
+                title = "Microphone Permission Required",
+                description = "Audio recording and live PCM analysis require RECORD_AUDIO permission.",
+                actionLabel = "Grant Permission",
+            )
+        },
+    ) {
+        when (selectedTabIndex) {
+            0 -> MediaRecorderView(mediaRecorder, routingManager)
+            1 -> PcmRecorderView(pcmRecorder, routingManager)
+            2 -> AudioEffectsView(effectsManager, pcmRecorder.audioSessionId)
+            3 -> AudioRoutingView(routingManager)
+            4 -> AudioExtendedView(extendedManager, routingManager)
         }
     }
 }

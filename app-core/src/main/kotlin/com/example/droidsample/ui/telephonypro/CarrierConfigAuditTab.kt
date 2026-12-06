@@ -2,24 +2,9 @@ package com.example.droidsample.ui.telephonypro
 
 import android.os.Build
 import android.telephony.SubscriptionManager
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -29,20 +14,35 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.example.droidsample.telephonypro.CarrierConfigChangeEvent
 import com.example.droidsample.telephonypro.CarrierConfigDeepInspector
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.flow.catch
 
-/** Tab for auditing carrier configuration values by subscription ID and observing live config changes. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Tab for auditing carrier configuration values by subscription ID and observing live config changes.
+ */
 @Composable
 internal fun CarrierConfigAuditTab(
     inspector: CarrierConfigDeepInspector,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val latestAudit by inspector.latestAudit.collectAsState()
     val defaultSubId = remember { SubscriptionManager.getDefaultSubscriptionId() }
@@ -52,9 +52,7 @@ internal fun CarrierConfigAuditTab(
     val changeEvents = remember { mutableStateListOf<CarrierConfigChangeEvent>() }
 
     LaunchedEffect(Unit) {
-        if (latestAudit == null) {
-            inspector.refresh(defaultSubId)
-        }
+        if (latestAudit == null) inspector.refresh(defaultSubId)
     }
 
     LaunchedEffect(listenForChanges) {
@@ -67,150 +65,118 @@ internal fun CarrierConfigAuditTab(
                 }
                 .collect { event ->
                     changeEvents.add(0, event)
-                    if (changeEvents.size > 25) {
-                        changeEvents.removeAt(changeEvents.lastIndex)
-                    }
+                    if (changeEvents.size > 25) changeEvents.removeAt(changeEvents.lastIndex)
                 }
         }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    LabTabPage(modifier = modifier) {
+        latestAudit?.let { audit ->
+            item {
+                LabMetricCard(
+                    title = "Audit Summary (subId=${audit.subId})",
+                    subtitle = "Captured at ${LabFormatters.formatTimestamp(audit.timestampMs)}",
+                    icon = Icons.Default.Settings,
+                    metrics = listOf(
+                        LabMetric("Raw Keys", "${audit.rawKeysCount}", tone = LabTone.INFO),
+                        LabMetric("VoLTE", if (audit.volteAvailable) "Ready" else "Off", tone = if (audit.volteAvailable) LabTone.SUCCESS else LabTone.NEUTRAL),
+                        LabMetric("VoNR", if (audit.vonrEnabled) "Enabled" else "Off", tone = if (audit.vonrEnabled) LabTone.SUCCESS else LabTone.NEUTRAL),
+                        LabMetric("WFC", if (audit.wfcAvailable) "Available" else "Off", tone = if (audit.wfcAvailable) LabTone.SUCCESS else LabTone.NEUTRAL),
+                    ),
+                )
+            }
+        }
+
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "CarrierConfig Deep Audit",
-                subtitle = "Inspect VoNR, VoLTE, Wi-Fi Calling, Call Composer, RCS & Satellite flags"
+                subtitle = "Inspect VoNR, VoLTE, Wi-Fi Calling, Call Composer, RCS & Satellite flags",
             ) {
-                OutlinedTextField(
+                LabTextField(
                     value = subIdInput,
                     onValueChange = { subIdInput = it },
-                    label = { Text("Subscription ID (subId)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
+                    label = "Subscription ID (subId)",
+                    keyboardType = KeyboardType.Number,
+                    monospace = true,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
+                LabActionRow(
+                    listOf(
+                        LabAction("Run Audit", {
                             val parsedSubId = subIdInput.trim().toIntOrNull() ?: defaultSubId
                             subIdInput = parsedSubId.toString()
                             inspector.refresh(parsedSubId)
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Run Audit")
-                    }
-                    OutlinedButton(
-                        onClick = {
+                        }),
+                        LabAction("Default ($defaultSubId)", {
                             val currentDefault = SubscriptionManager.getDefaultSubscriptionId()
                             subIdInput = currentDefault.toString()
                             inspector.refresh(currentDefault)
-                        }
-                    ) {
-                        Text("Default ($defaultSubId)")
-                    }
-                }
+                        }, style = LabActionStyle.OUTLINED),
+                    ),
+                )
             }
         }
 
         latestAudit?.let { audit ->
             item {
-                SectionCard(
+                LabSectionCard(
                     title = "Audit Snapshot (subId=${audit.subId})",
-                    subtitle = "Captured at ${formatTimestamp(audit.timestampMs)} • ${audit.rawKeysCount} keys"
+                    subtitle = "Captured at ${LabFormatters.formatTimestamp(audit.timestampMs)} • ${audit.rawKeysCount} keys",
                 ) {
-                    if (audit.errorMessage != null) {
-                        ErrorBanner(audit.errorMessage)
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        BooleanFlagChip("Identified", audit.isIdentifiedCarrier)
-                        BooleanFlagChip("VoLTE", audit.volteAvailable)
-                        BooleanFlagChip("VoNR", audit.vonrEnabled)
-                        BooleanFlagChip("VoNR Default", audit.vonrOnByDefault)
-                        BooleanFlagChip("WFC", audit.wfcAvailable)
-                        BooleanFlagChip("Call Composer", audit.callComposerSupported)
-                        BooleanFlagChip("Biz Composer", audit.businessCallComposerSupported)
-                        BooleanFlagChip("ACS for RCS", audit.useAcsForRcs)
-                        BooleanFlagChip("Sat Attach", audit.satelliteAttachSupported)
-                        BooleanFlagChip("Sat Entitlement", audit.satelliteEntitlementSupported)
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    KeyValueRow(
-                        label = "WFC Default Mode",
-                        value = audit.wfcDefaultMode?.toString() ?: "N/A",
-                        monospace = true
+                    audit.errorMessage?.let { LabBanner(it, tone = LabTone.ERROR) }
+                    LabBooleanList(
+                        "Identified" to audit.isIdentifiedCarrier,
+                        "VoLTE" to audit.volteAvailable,
+                        "VoNR" to audit.vonrEnabled,
+                        "VoNR Default" to audit.vonrOnByDefault,
+                        "WFC" to audit.wfcAvailable,
+                        "Call Composer" to audit.callComposerSupported,
+                        "Biz Composer" to audit.businessCallComposerSupported,
+                        "ACS for RCS" to audit.useAcsForRcs,
+                        "Sat Attach" to audit.satelliteAttachSupported,
+                        "Sat Entitlement" to audit.satelliteEntitlementSupported,
+                        trueLabel = "YES",
+                        falseLabel = "NO",
                     )
-                    KeyValueRow(
-                        label = "RCS Config URL",
-                        value = audit.rcsConfigUrl?.ifBlank { "(empty)" } ?: "N/A",
-                        monospace = true
-                    )
-                    KeyValueRow(
-                        label = "Raw Bundle Keys",
-                        value = audit.rawKeysCount.toString(),
-                        monospace = true
+                    LabKeyValueList(
+                        "WFC Default Mode" to (audit.wfcDefaultMode?.toString() ?: "N/A"),
+                        "RCS Config URL" to (audit.rcsConfigUrl?.ifBlank { "(empty)" } ?: "N/A"),
+                        "Raw Bundle Keys" to audit.rawKeysCount.toString(),
+                        monospace = true,
                     )
                 }
             }
         }
 
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "Live CarrierConfig Change Listener",
-                subtitle = "CarrierConfigManager.CarrierConfigChangeListener (API 34+)"
+                subtitle = "CarrierConfigManager.CarrierConfigChangeListener (API 34+)",
             ) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    InfoBanner(
-                        "Live CarrierConfigChangeListener requires Android 14 (API 34+). " +
-                            "Current SDK: ${Build.VERSION.SDK_INT}."
-                    )
+                    LabBanner("Live CarrierConfigChangeListener requires Android 14 (API 34+). Current SDK: ${Build.VERSION.SDK_INT}.")
                 } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (listenForChanges) "Observing changes..." else "Listener idle",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Switch(
-                            checked = listenForChanges,
-                            onCheckedChange = { listenForChanges = it }
-                        )
-                    }
-                    if (listenerError != null) {
-                        ErrorBanner(listenerError!!)
-                    }
+                    LabSwitchRow(
+                        title = if (listenForChanges) "Observing changes..." else "Listener idle",
+                        checked = listenForChanges,
+                        onCheckedChange = { listenForChanges = it },
+                    )
+                    listenerError?.let { LabBanner(it, tone = LabTone.ERROR) }
                     if (changeEvents.isNotEmpty()) {
-                        OutlinedButton(onClick = { changeEvents.clear() }) {
-                            Text("Clear Events (${changeEvents.size})")
-                        }
+                        LabQuickActions("Clear Events (${changeEvents.size})" to { changeEvents.clear() }, style = LabActionStyle.OUTLINED)
                     }
                 }
             }
         }
 
         items(changeEvents, key = { "${it.timestampMs}_${it.slotIndex}_${it.subId}" }) { event ->
-            SectionCard(
-                title = "Config Changed • Slot ${event.slotIndex}",
-                subtitle = formatTimestamp(event.timestampMs)
-            ) {
-                KeyValueRow("Subscription ID", event.subId.toString(), monospace = true)
-                KeyValueRow("Carrier ID", event.carrierId.toString(), monospace = true)
-                KeyValueRow("Specific Carrier ID", event.specificCarrierId.toString(), monospace = true)
-            }
+            LabInfoSection(
+                "Config Changed • Slot ${event.slotIndex}",
+                "Subscription ID" to "${event.subId}",
+                "Carrier ID" to "${event.carrierId}",
+                "Specific Carrier ID" to "${event.specificCarrierId}",
+                subtitle = LabFormatters.formatTimestamp(event.timestampMs),
+                monospace = true,
+            )
         }
     }
 }

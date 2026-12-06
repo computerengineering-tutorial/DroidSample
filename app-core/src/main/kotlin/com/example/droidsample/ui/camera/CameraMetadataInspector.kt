@@ -3,26 +3,55 @@ package com.example.droidsample.ui.camera
 import android.content.Context
 import android.graphics.ImageFormat
 import android.graphics.Rect
-import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
-import android.hardware.camera2.CameraMetadata
 import android.util.Range
 import android.util.Size
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.DeviceHub
+import androidx.compose.material.icons.filled.Exposure
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.PhotoSizeSelectLarge
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import com.example.droidsample.camera.*
+import com.example.droidsample.camera.Camera2CharacteristicsInspector
+import com.example.droidsample.camera.Camera2ManagerDiagnostics
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
+import java.util.Locale
 
 /**
  * Detailed hardware and capability metadata extracted from [CameraCharacteristics] for a camera device.
@@ -40,21 +69,19 @@ data class CameraDetailedMetadata(
     val flashAvailable: Boolean,
     val jpegSizes: List<Size>,
     val yuvSizes: List<Size>,
-    val focalLengths: List<Float>
+    val focalLengths: List<Float>,
 )
 
 /**
- * Parses detailed camera metadata from CameraCharacteristics.
+ * Parses detailed camera metadata from [CameraCharacteristics].
  */
 fun extractCameraDetailedMetadata(cameraId: String, chars: CameraCharacteristics): CameraDetailedMetadata {
-    val facingInt = chars.get(CameraCharacteristics.LENS_FACING)
-    val facingStr = when (facingInt) {
+    val facingStr = when (chars.get(CameraCharacteristics.LENS_FACING)) {
         CameraCharacteristics.LENS_FACING_FRONT -> "Front"
         CameraCharacteristics.LENS_FACING_BACK -> "Back"
         CameraCharacteristics.LENS_FACING_EXTERNAL -> "External"
         else -> "Unknown"
     }
-
     val levelInt = chars.get(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)
     val levelStr = when (levelInt) {
         CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "LEGACY"
@@ -64,65 +91,43 @@ fun extractCameraDetailedMetadata(cameraId: String, chars: CameraCharacteristics
         CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_EXTERNAL -> "EXTERNAL"
         else -> "UNKNOWN ($levelInt)"
     }
-
-    val orientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
-    val activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
-    val isoRange = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
-
-    val expRangeNs = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
-    val expRangeMs = expRangeNs?.let {
-        Pair(it.lower / 1_000_000.0, it.upper / 1_000_000.0)
-    }
-
-    val capsList = mutableListOf<String>()
-    chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.forEach { cap ->
-        val name = when (cap) {
-            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE -> "BACKWARD_COMPATIBLE"
-            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR -> "MANUAL_SENSOR"
-            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING -> "MANUAL_POST_PROCESSING"
-            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW -> "RAW"
-            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_READ_SENSOR_SETTINGS -> "READ_SENSOR_SETTINGS"
-            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BURST_CAPTURE -> "BURST_CAPTURE"
-            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT -> "DEPTH_OUTPUT"
-            CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA -> "LOGICAL_MULTI_CAMERA"
-            else -> "CAPABILITY_$cap"
-        }
-        capsList.add(name)
-    }
-
-    val physicalIds = chars.physicalCameraIds.toList()
-    val flash = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) ?: false
-
+    val capNames = mapOf(
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE to "BACKWARD_COMPATIBLE",
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR to "MANUAL_SENSOR",
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING to "MANUAL_POST_PROCESSING",
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW to "RAW",
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_READ_SENSOR_SETTINGS to "READ_SENSOR_SETTINGS",
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BURST_CAPTURE to "BURST_CAPTURE",
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_DEPTH_OUTPUT to "DEPTH_OUTPUT",
+        CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA to "LOGICAL_MULTI_CAMERA",
+    )
+    val capsList = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)?.map { cap -> capNames[cap] ?: "CAPABILITY_$cap" } ?: emptyList()
     val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-    val jpegSizes = map?.getOutputSizes(ImageFormat.JPEG)?.toList() ?: emptyList()
-    val yuvSizes = map?.getOutputSizes(ImageFormat.YUV_420_888)?.toList() ?: emptyList()
-    val focalLengths = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList() ?: emptyList()
-
     return CameraDetailedMetadata(
         cameraId = cameraId,
         facing = facingStr,
         hardwareLevel = levelStr,
-        sensorOrientation = orientation,
-        activeArray = activeArray,
-        isoRange = isoRange,
-        exposureRangeMs = expRangeMs,
+        sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0,
+        activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE),
+        isoRange = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE),
+        exposureRangeMs = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)?.let { Pair(it.lower / 1_000_000.0, it.upper / 1_000_000.0) },
         capabilities = capsList,
-        physicalCameras = physicalIds,
-        flashAvailable = flash,
-        jpegSizes = jpegSizes,
-        yuvSizes = yuvSizes,
-        focalLengths = focalLengths
+        physicalCameras = chars.physicalCameraIds.toList(),
+        flashAvailable = chars.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) ?: false,
+        jpegSizes = map?.getOutputSizes(ImageFormat.JPEG)?.toList() ?: emptyList(),
+        yuvSizes = map?.getOutputSizes(ImageFormat.YUV_420_888)?.toList() ?: emptyList(),
+        focalLengths = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.toList() ?: emptyList(),
     )
 }
 
 /**
  * Diagnostics screen that inspects Camera2 hardware characteristics, CTS scorecards, and pipeline stages.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CameraMetadataInspector(
-    modifier: Modifier = Modifier
-) {
+fun CameraMetadataInspector(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val cm = remember { context.getSystemService(Context.CAMERA_SERVICE) as CameraManager }
     var cameraList by remember { mutableStateOf<List<CameraDetailedMetadata>>(emptyList()) }
     var selectedCameraId by remember { mutableStateOf<String?>(null) }
     var showCtsDialog by remember { mutableStateOf(false) }
@@ -130,229 +135,129 @@ fun CameraMetadataInspector(
     var showAdvancedLab by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val list = mutableListOf<CameraDetailedMetadata>()
-        for (id in cm.cameraIdList) {
-            try {
-                val chars = cm.getCameraCharacteristics(id)
-                list.add(extractCameraDetailedMetadata(id, chars))
-            } catch (e: Exception) {
-                // Ignore inaccessible cameras
-            }
+        val list = cm.cameraIdList.mapNotNull { id ->
+            runCatching { extractCameraDetailedMetadata(id, cm.getCameraCharacteristics(id)) }.getOrNull()
         }
         cameraList = list
-        if (list.isNotEmpty()) {
-            selectedCameraId = list.first().cameraId
-        }
+        selectedCameraId = list.firstOrNull()?.cameraId
     }
 
-    Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
-        Text(
-            text = "Camera Hardware Diagnostics",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = "Total cameras detected: ${cameraList.size}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    val currentMeta = cameraList.find { it.cameraId == selectedCameraId }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Action Buttons for CTS and Visualizer
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = { showCtsDialog = true },
-                modifier = Modifier.weight(1f)
+    LabTabPage(modifier = modifier) {
+        item {
+            LabSectionCard(
+                title = "Camera Hardware Diagnostics",
+                subtitle = "Total cameras detected: ${cameraList.size}",
+                icon = Icons.Default.CameraAlt,
+                badge = { LabStatusBadge("${cameraList.size} sensors", tone = if (cameraList.isNotEmpty()) LabTone.PRIMARY else LabTone.WARNING) },
             ) {
-                Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("CTS Compliance")
-            }
-
-            OutlinedButton(
-                onClick = { showPipelineVisualizer = true },
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Default.AccountTree, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Pipeline Flow")
-            }
-
-            OutlinedButton(
-                onClick = { showAdvancedLab = true },
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Lab")
+                LabActionRow(
+                    listOf(
+                        LabAction("CTS Compliance", { showCtsDialog = true }, Icons.Default.Verified),
+                        LabAction("Pipeline Flow", { showPipelineVisualizer = true }, Icons.Default.AccountTree, LabActionStyle.OUTLINED),
+                        LabAction("Lab", { showAdvancedLab = true }, Icons.Default.Science, LabActionStyle.TONAL),
+                    ),
+                )
+                if (cameraList.isNotEmpty() && currentMeta != null) {
+                    LabChipSelector(cameraList, currentMeta, { selectedCameraId = it.cameraId }, { "Cam ${it.cameraId} (${it.facing})" }, scrollable = true)
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Camera Selection Chips
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            cameraList.forEach { meta ->
-                FilterChip(
-                    selected = selectedCameraId == meta.cameraId,
-                    onClick = { selectedCameraId = meta.cameraId },
-                    label = { Text("Cam ${meta.cameraId} (${meta.facing})") }
+        if (currentMeta == null) {
+            item {
+                LabEmptyState(Icons.Default.VideocamOff, "No Camera Devices Found", "No accessible Camera2 sensors were reported by CameraManager.")
+            }
+        } else {
+            item {
+                LabMetricCard(
+                    title = "Hardware Level & Sensor",
+                    icon = Icons.Default.Memory,
+                    badge = { LabStatusBadge(currentMeta.hardwareLevel, tone = LabTone.INFO) },
+                    metrics = listOf(
+                        LabMetric("Hardware Level", currentMeta.hardwareLevel, Icons.Default.Memory, LabTone.INFO),
+                        LabMetric("Facing", currentMeta.facing, Icons.Default.CameraAlt, LabTone.PRIMARY),
+                        LabMetric("Orientation", "${currentMeta.sensorOrientation}°", Icons.Default.Exposure, LabTone.NEUTRAL),
+                        LabMetric("Flash Unit", if (currentMeta.flashAvailable) "Available" else "None", tone = if (currentMeta.flashAvailable) LabTone.SUCCESS else LabTone.NEUTRAL),
+                    ),
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        val currentMeta = cameraList.find { it.cameraId == selectedCameraId }
-        if (currentMeta != null) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                item {
-                    MetadataCard(title = "Hardware Level & Sensor") {
-                        MetadataRow("Hardware Level", currentMeta.hardwareLevel)
-                        MetadataRow("Facing", currentMeta.facing)
-                        MetadataRow("Orientation", "${currentMeta.sensorOrientation}°")
-                        MetadataRow("Flash Available", if (currentMeta.flashAvailable) "Yes" else "No")
-                        currentMeta.activeArray?.let {
-                            MetadataRow("Active Array", "${it.width()} x ${it.height()} px")
-                        }
+            item {
+                val exposureItems = buildList {
+                    currentMeta.activeArray?.let { add("Active Array" to "${it.width()} x ${it.height()} px") }
+                    currentMeta.isoRange?.let { add("ISO Range" to "${it.lower} .. ${it.upper}") }
+                    currentMeta.exposureRangeMs?.let {
+                        add("Exposure Range" to "${String.format(Locale.US, "%.3f", it.first)}ms .. ${String.format(Locale.US, "%.1f", it.second)}ms")
                     }
+                    add("Focal Lengths" to currentMeta.focalLengths.joinToString(", ") { "${it}mm" }.ifEmpty { "N/A" })
                 }
+                LabInfoSection("Exposure & Sensitivity", *exposureItems.toTypedArray(), icon = Icons.Default.Exposure, monospace = true)
+            }
 
+            if (currentMeta.physicalCameras.isNotEmpty()) {
                 item {
-                    MetadataCard(title = "Exposure & Sensitivity") {
-                        currentMeta.isoRange?.let {
-                            MetadataRow("ISO Range", "${it.lower} .. ${it.upper}")
-                        }
-                        currentMeta.exposureRangeMs?.let {
-                            MetadataRow("Exposure Range", "${String.format("%.3f", it.first)}ms .. ${String.format("%.1f", it.second)}ms")
-                        }
-                        MetadataRow("Focal Lengths", currentMeta.focalLengths.joinToString(", ") { "${it}mm" })
-                    }
+                    LabInfoSection(
+                        title = "Logical Multi-Camera Subsystems",
+                        "Physical Sensor IDs" to currentMeta.physicalCameras.joinToString(", "),
+                        icon = Icons.Default.DeviceHub,
+                        monospace = true,
+                        copyable = true,
+                        badge = { LabStatusBadge("${currentMeta.physicalCameras.size} physical", tone = LabTone.PRIMARY) },
+                    )
                 }
+            }
 
-                if (currentMeta.physicalCameras.isNotEmpty()) {
-                    item {
-                        MetadataCard(title = "Logical Multi-Camera Subsystems") {
-                            MetadataRow("Physical Sensor IDs", currentMeta.physicalCameras.joinToString(", "))
-                        }
-                    }
-                }
-
-                item {
-                    MetadataCard(title = "Capabilities") {
-                        currentMeta.capabilities.forEach { cap ->
-                            Text("• $cap", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-
-                item {
-                    val report = remember(currentMeta.cameraId) {
-                        Camera2CharacteristicsInspector.inspectCamera(context, currentMeta.cameraId)
-                    }
-                    val cm = remember { context.getSystemService(Context.CAMERA_SERVICE) as CameraManager }
-                    val torchDetails = remember(currentMeta.cameraId) {
-                        Camera2ManagerDiagnostics.queryTorchStrengthDetails(cm, currentMeta.cameraId)
-                    }
-                    val setupReport = remember(currentMeta.cameraId) {
-                        Camera2ManagerDiagnostics.inspectCameraDeviceSetup(cm, currentMeta.cameraId)
-                    }
-                    MetadataCard(title = "Diagnostics & Characteristics Report") {
-                        report?.let { r ->
-                            MetadataRow("Total Keys", "${r.totalCharacteristicsKeys}")
-                            MetadataRow("Capture Req / Res Keys", "${r.availableCaptureRequestKeys.size} / ${r.availableCaptureResultKeys.size}")
-                            MetadataRow("Session Keys", "${r.availableSessionKeys.size}")
-                            MetadataRow("AE / AWB Lock", "${r.isAeLockAvailable} / ${r.isAwbLockAvailable}")
-                            MetadataRow("Zoom Ratio Range", "${r.zoomRatioRange ?: "N/A"}")
-                        }
-                        MetadataRow("Torch Strength Control", "${torchDetails.isStrengthControlSupported} (max=${torchDetails.maxTorchLevel})")
-                        MetadataRow("DeviceSetup (API 35+)", "${setupReport.isSupported} (id=${setupReport.setupId ?: "N/A"})")
-                    }
-                }
-
-                item {
-                    MetadataCard(title = "Supported Resolutions") {
-                        Text("JPEG Resolutions (Top 5):", style = MaterialTheme.typography.labelMedium)
-                        currentMeta.jpegSizes.take(5).forEach { size ->
-                            Text("  - ${size.width} x ${size.height} (${String.format("%.1f", (size.width * size.height) / 1_000_000.0)} MP)", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("YUV_420_888 Resolutions (Top 3):", style = MaterialTheme.typography.labelMedium)
-                        currentMeta.yuvSizes.take(3).forEach { size ->
-                            Text("  - ${size.width} x ${size.height}", style = MaterialTheme.typography.bodySmall)
-                        }
+            item {
+                LabSectionCard("Capabilities", badge = { LabStatusBadge("${currentMeta.capabilities.size}") }) {
+                    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(DroidSpacing.xs), Arrangement.spacedBy(DroidSpacing.xs)) {
+                        currentMeta.capabilities.forEach { LabStatusBadge(it, tone = LabTone.INFO) }
                     }
                 }
             }
-        }
 
-        if (showCtsDialog) {
-            val sampleScorecard = CameraDiagnosticsMockData.sampleCtsScorecard()
-            CtsScorecardDialog(
-                scorecard = sampleScorecard,
-                onDismiss = { showCtsDialog = false }
-            )
-        }
+            item {
+                val report = remember(currentMeta.cameraId) { Camera2CharacteristicsInspector.inspectCamera(context, currentMeta.cameraId) }
+                val torchDetails = remember(currentMeta.cameraId) { Camera2ManagerDiagnostics.queryTorchStrengthDetails(cm, currentMeta.cameraId) }
+                val setupReport = remember(currentMeta.cameraId) { Camera2ManagerDiagnostics.inspectCameraDeviceSetup(cm, currentMeta.cameraId) }
+                val diagItems = buildList {
+                    report?.let { r ->
+                        add("Total Keys" to "${r.totalCharacteristicsKeys}")
+                        add("Capture Req / Res Keys" to "${r.availableCaptureRequestKeys.size} / ${r.availableCaptureResultKeys.size}")
+                        add("Session Keys" to "${r.availableSessionKeys.size}")
+                        add("AE / AWB Lock" to "${r.isAeLockAvailable} / ${r.isAwbLockAvailable}")
+                        add("Zoom Ratio Range" to "${r.zoomRatioRange ?: "N/A"}")
+                    }
+                    add("Torch Strength Control" to "${torchDetails.isStrengthControlSupported} (max=${torchDetails.maxTorchLevel})")
+                    add("DeviceSetup (API 35+)" to "${setupReport.isSupported} (id=${setupReport.setupId ?: "N/A"})")
+                }
+                LabCollapsibleSection("Diagnostics & Characteristics Report", initialExpanded = true) {
+                    LabBooleanRow("Flash Unit", currentMeta.flashAvailable, trueLabel = "Available", falseLabel = "None")
+                    LabKeyValueList(diagItems, monospace = true)
+                }
+            }
 
-        if (showPipelineVisualizer) {
-            Dialog(onDismissRequest = { showPipelineVisualizer = false }) {
-                InteractiveCameraPipelineVisualizer(
-                    onClose = { showPipelineVisualizer = false },
-                    modifier = Modifier.fillMaxSize()
-                )
+            item {
+                LabCollapsibleSection("Supported Resolutions", subtitle = "Top JPEG and YUV_420_888 stream sizes", icon = Icons.Default.PhotoSizeSelectLarge, initialExpanded = true) {
+                    Text("JPEG Resolutions (Top 5):", style = MaterialTheme.typography.labelMedium)
+                    val jpegItems = currentMeta.jpegSizes.take(5).mapIndexed { idx, s ->
+                        val mp = String.format(Locale.US, "%.1f", (s.width * s.height) / 1_000_000.0)
+                        "JPEG #${idx + 1}" to "${s.width} x ${s.height} ($mp MP)"
+                    }
+                    LabKeyValueList(jpegItems, monospace = true)
+                    Text("YUV_420_888 Resolutions (Top 3):", style = MaterialTheme.typography.labelMedium)
+                    LabKeyValueList(currentMeta.yuvSizes.take(3).mapIndexed { idx, s -> "YUV #${idx + 1}" to "${s.width} x ${s.height}" }, monospace = true)
+                }
             }
         }
+    }
 
-        if (showAdvancedLab) {
-            CameraAdvancedControlsDialog(
-                onDismiss = { showAdvancedLab = false }
-            )
+    if (showCtsDialog) CtsScorecardDialog(CameraDiagnosticsMockData.sampleCtsScorecard()) { showCtsDialog = false }
+    if (showPipelineVisualizer) {
+        Dialog(onDismissRequest = { showPipelineVisualizer = false }) {
+            InteractiveCameraPipelineVisualizer(onClose = { showPipelineVisualizer = false }, modifier = Modifier.fillMaxSize())
         }
     }
-}
-
-/**
- * Styled card container displaying a titled group of camera metadata entries.
- */
-@Composable
-private fun MetadataCard(
-    title: String,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Spacer(modifier = Modifier.height(8.dp))
-            content()
-        }
-    }
-}
-
-/**
- * Key-value row displaying a single camera metadata label and its formatted value.
- */
-@Composable
-private fun MetadataRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(text = value, style = MaterialTheme.typography.bodyMedium)
-    }
+    if (showAdvancedLab) CameraAdvancedControlsDialog(onDismiss = { showAdvancedLab = false })
 }

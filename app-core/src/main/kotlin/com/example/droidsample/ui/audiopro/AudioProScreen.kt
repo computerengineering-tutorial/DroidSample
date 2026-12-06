@@ -3,21 +3,13 @@ package com.example.droidsample.ui.audiopro
 import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Piano
+import androidx.compose.material.icons.filled.SurroundSound
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -28,30 +20,35 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.audiopro.AudioTrackExtendedLab
 import com.example.droidsample.audiopro.DynamicsProcessingEngine
 import com.example.droidsample.audiopro.MidiDeviceLab
+import com.example.droidsample.audiopro.MidiLabState
 import com.example.droidsample.audiopro.PcmSynthGenerator
 import com.example.droidsample.audiopro.SpatialAudioController
+import com.example.droidsample.ui.common.DroidLabScaffold
+import com.example.droidsample.ui.common.LabTab
 import kotlinx.coroutines.launch
 
-/** Tabs available in [AudioProScreen], each with a display [title]. */
-private enum class AudioProTab(val title: String) {
-    PCM_SYNTH("PCM Synth"),
-    DYNAMICS_DSP("Dynamics DSP"),
-    SPATIALIZER("Spatializer"),
-    MIDI_LAB("MIDI Lab"),
-    TRACK_LAB("AudioTrack Lab"),
+/** Tabs available in [AudioProScreen], each with a display [title] and [icon]. */
+private enum class AudioProTab(val title: String, val icon: ImageVector) {
+    PCM_SYNTH("PCM Synth", Icons.Default.GraphicEq),
+    DYNAMICS_DSP("Dynamics DSP", Icons.Default.Tune),
+    SPATIALIZER("Spatializer", Icons.Default.SurroundSound),
+    MIDI_LAB("MIDI Lab", Icons.Default.Piano),
+    TRACK_LAB("AudioTrack Lab", Icons.Default.Audiotrack),
 }
 
-/** Top-level Audio Pro screen hosting PCM synthesis, dynamics DSP, spatializer, and MIDI lab tabs. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Top-level Audio Pro screen hosting PCM synthesis, dynamics DSP, spatializer, MIDI,
+ * and extended AudioTrack lab tabs.
+ */
 @Composable
 fun AudioProScreen(
-    onBack: () -> Unit,
+    onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -85,90 +82,74 @@ fun AudioProScreen(
         }
     }
 
-    Scaffold(
+    val midiCount = (midiState as? MidiLabState.Ready)?.devices?.size ?: 0
+    val tabs = AudioProTab.entries.map { tab ->
+        val badge = when {
+            tab == AudioProTab.PCM_SYNTH && synthState.isPlaying -> "ON"
+            tab == AudioProTab.MIDI_LAB && midiCount > 0 -> midiCount.toString()
+            else -> null
+        }
+        LabTab(title = tab.title, icon = tab.icon, badge = badge)
+    }
+
+    DroidLabScaffold(
+        title = "Audio Pro Lab",
+        subtitle = "Synth, Dynamics DSP, Spatializer, MIDI & AudioTrack",
+        onBack = onBack,
         modifier = modifier,
-        topBar = {
-            TopAppBar(
-                title = { Text("Audio Pro Lab") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                        )
-                    }
-                },
+        tabs = tabs,
+        selectedTabIndex = selectedTabIndex,
+        onSelectTab = { selectedTabIndex = it },
+        snackbarHostState = snackbarHostState,
+    ) {
+        when (AudioProTab.entries[selectedTabIndex]) {
+            AudioProTab.PCM_SYNTH -> PcmSynthTab(
+                synth = synth,
+                synthState = synthState,
+                onActionFeedback = showFeedback,
             )
-        },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            PrimaryScrollableTabRow(
-                selectedTabIndex = selectedTabIndex,
-                edgePadding = 16.dp,
-            ) {
-                AudioProTab.entries.forEachIndexed { index, tab ->
-                    Tab(
-                        selected = selectedTabIndex == index,
-                        onClick = { selectedTabIndex = index },
-                        text = { Text(tab.title) },
+
+            AudioProTab.DYNAMICS_DSP -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    DynamicsProcessingTabHost(
+                        synthSessionId = synthState.audioSessionId,
+                        onPrepareSynthSession = { synth.prepare().getOrNull() },
+                        onActionFeedback = showFeedback,
                     )
+                } else {
+                    DynamicsUnsupportedTab()
                 }
             }
 
-            when (AudioProTab.entries[selectedTabIndex]) {
-                AudioProTab.PCM_SYNTH -> PcmSynthTab(
-                    synth = synth,
-                    synthState = synthState,
-                    onActionFeedback = showFeedback,
-                )
-
-                AudioProTab.DYNAMICS_DSP -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        DynamicsProcessingTabHost(
-                            synthSessionId = synthState.audioSessionId,
-                            onPrepareSynthSession = { synth.prepare().getOrNull() },
-                            onActionFeedback = showFeedback,
-                        )
-                    } else {
-                        DynamicsUnsupportedTab()
-                    }
+            AudioProTab.SPATIALIZER -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+                    SpatializerTabHost(context = context)
+                } else {
+                    SpatializerUnsupportedTab()
                 }
-
-                AudioProTab.SPATIALIZER -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
-                        SpatializerTabHost(context = context)
-                    } else {
-                        SpatializerUnsupportedTab()
-                    }
-                }
-
-                AudioProTab.MIDI_LAB -> MidiDeviceLabTab(
-                    lab = midiLab,
-                    midiState = midiState,
-                    packetLogs = midiPacketLogs,
-                    isDiscovering = isMidiDiscovering,
-                    onToggleDiscovery = { enable ->
-                        if (enable) {
-                            midiLab.startDiscovery()
-                        } else {
-                            midiLab.stopDiscovery()
-                        }
-                        isMidiDiscovering = enable
-                    },
-                    onActionFeedback = showFeedback,
-                )
-
-                AudioProTab.TRACK_LAB -> AudioTrackExtendedTab(
-                    lab = trackLab,
-                    state = trackLabState,
-                    onActionFeedback = showFeedback,
-                )
             }
+
+            AudioProTab.MIDI_LAB -> MidiDeviceLabTab(
+                lab = midiLab,
+                midiState = midiState,
+                packetLogs = midiPacketLogs,
+                isDiscovering = isMidiDiscovering,
+                onToggleDiscovery = { enable ->
+                    if (enable) {
+                        midiLab.startDiscovery()
+                    } else {
+                        midiLab.stopDiscovery()
+                    }
+                    isMidiDiscovering = enable
+                },
+                onActionFeedback = showFeedback,
+            )
+
+            AudioProTab.TRACK_LAB -> AudioTrackExtendedTab(
+                lab = trackLab,
+                state = trackLabState,
+                onActionFeedback = showFeedback,
+            )
         }
     }
 }

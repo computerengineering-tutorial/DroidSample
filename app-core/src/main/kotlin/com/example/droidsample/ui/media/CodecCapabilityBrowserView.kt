@@ -7,46 +7,28 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Hardware
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Badge
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,11 +40,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.droidsample.media.MediaCodecInspector
 import com.example.droidsample.media.MediaCodecInspector.CodecOverviewStats
 import com.example.droidsample.media.MediaCodecInspector.CodecSummary
@@ -70,6 +49,25 @@ import com.example.droidsample.media.MediaFormatAndCodecHelper
 import com.example.droidsample.media.MediaFormatAndCodecHelper.CodecProbeReport
 import com.example.droidsample.media.MediaFormatAndCodecHelper.FormatInspectionSummary
 import com.example.droidsample.media.MediaFormatAndCodecHelper.VideoFormatConfig
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricGrid
+import com.example.droidsample.ui.common.LabScrollPage
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTab
+import com.example.droidsample.ui.common.LabTabBar
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,7 +86,7 @@ enum class FormatPreset(val label: String) {
     VIDEO_SDR("Video SDR (AVC)"),
     VIDEO_HDR_HLG("Video HDR HLG"),
     AUDIO_AAC("Audio (AAC)"),
-    SUBTITLE_VTT("Subtitle (WebVTT)")
+    SUBTITLE_VTT("Subtitle (WebVTT)"),
 }
 
 /**
@@ -98,7 +96,7 @@ enum class FormatPreset(val label: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CodecCapabilityBrowserView(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val inspector = remember { MediaCodecInspector() }
     var selectedSubTab by remember { mutableIntStateOf(0) }
@@ -138,86 +136,73 @@ fun CodecCapabilityBrowserView(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        PrimaryTabRow(selectedTabIndex = selectedSubTab) {
-            Tab(
-                selected = selectedSubTab == 0,
-                onClick = { selectedSubTab = 0 },
-                text = { Text("Codec List") }
-            )
-            Tab(
-                selected = selectedSubTab == 1,
-                onClick = { selectedSubTab = 1 },
-                text = { Text("Format & Probe Lab") }
-            )
-        }
+    Column(modifier = modifier.fillMaxSize()) {
+        LabTabBar(
+            tabs = listOf(
+                LabTab("Codec List"),
+                LabTab("Format & Probe Lab"),
+            ),
+            selectedTabIndex = selectedSubTab,
+            onSelectTab = { selectedSubTab = it },
+        )
 
         if (selectedSubTab == 1) {
             FormatAndProbeLabSection(inspector = inspector)
             return@Column
         }
 
-        // Statistics overview card
-        stats?.let { s ->
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = "Device Codec Engine",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+        LabTabPage(
+            contentPadding = PaddingValues(DroidSpacing.lg),
+            verticalSpacing = DroidSpacing.md,
+        ) {
+            stats?.let { s ->
+                item {
+                    LabSectionCard(
+                        title = "Device Codec Engine",
+                        icon = Icons.Default.Memory,
                     ) {
-                        StatItem(label = "Total", value = s.totalCodecs.toString())
-                        StatItem(label = "HW Encoders", value = s.totalEncoders.toString())
-                        StatItem(label = "HW Decoders", value = s.totalDecoders.toString())
-                        StatItem(label = "HW Accel", value = s.hardwareAcceleratedCount.toString())
-                        StatItem(label = "SW Only", value = s.softwareOnlyCount.toString())
+                        LabMetricGrid(
+                            columns = 3,
+                            metrics = listOf(
+                                LabMetric("Total", s.totalCodecs.toString(), tone = LabTone.PRIMARY),
+                                LabMetric("HW Encoders", s.totalEncoders.toString(), tone = LabTone.INFO),
+                                LabMetric("HW Decoders", s.totalDecoders.toString(), tone = LabTone.INFO),
+                                LabMetric("HW Accel", s.hardwareAcceleratedCount.toString(), tone = LabTone.SUCCESS),
+                                LabMetric("SW Only", s.softwareOnlyCount.toString(), tone = LabTone.NEUTRAL),
+                            ),
+                        )
                     }
                 }
             }
-        }
 
-        // Search bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("Search codec or MIME (e.g., avc, hevc, vp9)...") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search codec or MIME (e.g., avc, hevc, vp9)...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(DroidSpacing.tileCorner),
+                        singleLine = true,
+                    )
 
-        // Filter chips row
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(CodecFilter.values()) { filter ->
-                FilterChip(
-                    selected = activeFilter == filter,
-                    onClick = { activeFilter = filter },
-                    label = { Text(filter.name.lowercase().replaceFirstChar { it.uppercase() }) }
-                )
+                    LabChipSelector(
+                        options = CodecFilter.entries,
+                        selected = activeFilter,
+                        onSelect = { activeFilter = it },
+                        labelProvider = { it.name.lowercase().replaceFirstChar { ch -> ch.uppercase() } },
+                        scrollable = true,
+                    )
+
+                    Text(
+                        text = "Showing ${filteredCodecs.size} codecs",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-        }
 
-        Text(
-            text = "Showing ${filteredCodecs.size} codecs",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        // Codec list
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
             items(filteredCodecs, key = { it.name }) { codec ->
                 val isExpanded = expandedCodecName == codec.name
 
@@ -227,108 +212,72 @@ fun CodecCapabilityBrowserView(
                         .clickable {
                             expandedCodecName = if (isExpanded) null else codec.name
                         },
+                    shape = RoundedCornerShape(DroidSpacing.cardCorner),
                     colors = CardDefaults.cardColors(
                         containerColor = if (isExpanded) {
-                            MaterialTheme.colorScheme.surfaceVariant
+                            MaterialTheme.colorScheme.surfaceContainerHigh
                         } else {
-                            MaterialTheme.colorScheme.surface
-                        }
-                    )
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                    ),
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
+                    Column(modifier = Modifier.padding(DroidSpacing.md)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = codec.name,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
                                 )
                                 if (codec.canonicalName != codec.name) {
                                     Text(
                                         text = "Alias of: ${codec.canonicalName}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
 
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                // HW / SW badge
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = if (codec.isHardwareAccelerated) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.secondaryContainer
-                                    }
-                                ) {
-                                    Text(
-                                        text = if (codec.isHardwareAccelerated) "HW" else "SW",
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-
-                                // Enc / Dec badge
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = if (codec.isEncoder) {
-                                        MaterialTheme.colorScheme.tertiaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHighest
-                                    }
-                                ) {
-                                    Text(
-                                        text = if (codec.isEncoder) "ENC" else "DEC",
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-
+                                LabStatusBadge(
+                                    text = if (codec.isHardwareAccelerated) "HW" else "SW",
+                                    tone = if (codec.isHardwareAccelerated) LabTone.PRIMARY else LabTone.INFO,
+                                )
+                                LabStatusBadge(
+                                    text = if (codec.isEncoder) "ENC" else "DEC",
+                                    tone = if (codec.isEncoder) LabTone.WARNING else LabTone.NEUTRAL,
+                                )
                                 Icon(
                                     imageVector = if (isExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
-                                    contentDescription = null
+                                    contentDescription = null,
                                 )
                             }
                         }
 
-                        // Mime type tags
                         FlowRow(
-                            modifier = Modifier.padding(top = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            modifier = Modifier.padding(top = DroidSpacing.xs),
+                            horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
                         ) {
                             codec.supportedTypes.forEach { type ->
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                ) {
-                                    Text(
-                                        text = type.mimeType,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
+                                LabStatusBadge(text = type.mimeType, tone = LabTone.NEUTRAL)
                             }
                         }
 
-                        // Expandable technical capabilities view
                         AnimatedVisibility(visible = isExpanded) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    .padding(top = DroidSpacing.md),
+                                verticalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
                             ) {
                                 HorizontalDivider()
 
@@ -337,114 +286,105 @@ fun CodecCapabilityBrowserView(
                                         text = "MIME: ${type.mimeType}",
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
 
-                                    Text(
-                                        text = "Max Supported Instances: ${type.maxInstances}",
-                                        style = MaterialTheme.typography.bodySmall
+                                    LabKeyValueRow(
+                                        label = "Max Supported Instances",
+                                        value = type.maxInstances.toString(),
+                                        monospace = true,
                                     )
 
-                                    // Video technical capabilities
                                     type.videoCapabilities?.let { vc ->
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .background(
                                                     MaterialTheme.colorScheme.surface,
-                                                    RoundedCornerShape(8.dp)
+                                                    RoundedCornerShape(DroidSpacing.badgeCorner),
                                                 )
-                                                .padding(8.dp)
+                                                .padding(DroidSpacing.sm),
+                                            verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
                                         ) {
                                             Text(
                                                 text = "Video Capabilities",
                                                 style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold
+                                                fontWeight = FontWeight.Bold,
                                             )
-                                            Text(
-                                                text = "• Width Range: [${vc.widthRange.lower} - ${vc.widthRange.upper}]",
-                                                style = MaterialTheme.typography.bodySmall
+                                            LabKeyValueRow(
+                                                label = "Width Range",
+                                                value = "[${vc.widthRange.lower} - ${vc.widthRange.upper}]",
+                                                monospace = true,
                                             )
-                                            Text(
-                                                text = "• Height Range: [${vc.heightRange.lower} - ${vc.heightRange.upper}]",
-                                                style = MaterialTheme.typography.bodySmall
+                                            LabKeyValueRow(
+                                                label = "Height Range",
+                                                value = "[${vc.heightRange.lower} - ${vc.heightRange.upper}]",
+                                                monospace = true,
                                             )
-                                            Text(
-                                                text = "• Bitrate Range: [${vc.bitrateRange.lower / 1000} - ${vc.bitrateRange.upper / 1000}] Kbps",
-                                                style = MaterialTheme.typography.bodySmall
+                                            LabKeyValueRow(
+                                                label = "Bitrate Range",
+                                                value = "[${vc.bitrateRange.lower / 1000} - ${vc.bitrateRange.upper / 1000}] Kbps",
+                                                monospace = true,
                                             )
-                                            Text(
-                                                text = "• Frame Rate Range: [${vc.frameRateRange.lower.toInt()} - ${vc.frameRateRange.upper.toInt()}] FPS",
-                                                style = MaterialTheme.typography.bodySmall
+                                            LabKeyValueRow(
+                                                label = "Frame Rate Range",
+                                                value = "[${vc.frameRateRange.lower.toInt()} - ${vc.frameRateRange.upper.toInt()}] FPS",
+                                                monospace = true,
                                             )
-                                            Text(
-                                                text = "• 1080p Support: ${if (vc.isSizeSupported1080p) "YES" else "NO"} | 4K Support: ${if (vc.isSizeSupported4K) "YES" else "NO"}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.SemiBold
+                                            LabBooleanRow(
+                                                label = "1080p Support",
+                                                enabled = vc.isSizeSupported1080p,
+                                                trueLabel = "YES",
+                                                falseLabel = "NO",
+                                            )
+                                            LabBooleanRow(
+                                                label = "4K Support",
+                                                enabled = vc.isSizeSupported4K,
+                                                trueLabel = "YES",
+                                                falseLabel = "NO",
                                             )
                                         }
                                     }
 
-                                    // Color formats
                                     if (type.colorFormats.isNotEmpty()) {
-                                        Column {
+                                        Column(verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
                                             Text(
                                                 text = "Supported Color Formats (${type.colorFormats.size})",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold
+                                                fontWeight = FontWeight.Bold,
                                             )
                                             FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                modifier = Modifier.padding(top = 4.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
+                                                verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
                                             ) {
                                                 type.colorFormats.forEach { cf ->
-                                                    Surface(
-                                                        shape = RoundedCornerShape(4.dp),
-                                                        color = MaterialTheme.colorScheme.surfaceContainerHighest
-                                                    ) {
-                                                        Text(
-                                                            text = cf.formatName,
-                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontFamily = FontFamily.Monospace
-                                                        )
-                                                    }
+                                                    LabStatusBadge(text = cf.formatName, tone = LabTone.NEUTRAL)
                                                 }
                                             }
                                         }
                                     }
 
-                                    // Profile & Levels
                                     if (type.profileLevels.isNotEmpty()) {
-                                        Column {
+                                        Column(verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
                                             Text(
                                                 text = "Profiles & Levels (${type.profileLevels.size})",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold
+                                                fontWeight = FontWeight.Bold,
                                             )
                                             FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                modifier = Modifier.padding(top = 4.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
+                                                verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
                                             ) {
                                                 type.profileLevels.take(10).forEach { pl ->
-                                                    Surface(
-                                                        shape = RoundedCornerShape(4.dp),
-                                                        color = MaterialTheme.colorScheme.secondaryContainer
-                                                    ) {
-                                                        Text(
-                                                            text = "${pl.profileName} [${pl.levelName}]",
-                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                                            style = MaterialTheme.typography.labelSmall
-                                                        )
-                                                    }
+                                                    LabStatusBadge(
+                                                        text = "${pl.profileName} [${pl.levelName}]",
+                                                        tone = LabTone.INFO,
+                                                    )
                                                 }
                                                 if (type.profileLevels.size > 10) {
-                                                    Text(
+                                                    LabStatusBadge(
                                                         text = "+${type.profileLevels.size - 10} more",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                                        tone = LabTone.NEUTRAL,
                                                     )
                                                 }
                                             }
@@ -490,79 +430,54 @@ private fun FormatAndProbeLabSection(inspector: MediaCodecInspector) {
             format = format,
             feature = MediaCodecInfo.CodecCapabilities.FEATURE_AdaptivePlayback,
             enabled = enableAdaptivePlayback,
-            removeKeyIfPresent = if (!enableAdaptivePlayback) "unused-legacy-key" else null
+            removeKeyIfPresent = if (!enableAdaptivePlayback) "unused-legacy-key" else null,
         )
         return format
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "MediaFormat Builder & Codec Prober",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+    LabScrollPage {
+        LabSectionCard(title = "MediaFormat Builder & Codec Prober") {
+            LabChipSelector(
+                options = FormatPreset.entries,
+                selected = selectedPreset,
+                onSelect = { selectedPreset = it },
+                labelProvider = { it.label },
+                scrollable = true,
+            )
+
+            LabSwitchRow(
+                title = "Adaptive Playback Feature",
+                checked = enableAdaptivePlayback,
+                onCheckedChange = { enableAdaptivePlayback = it },
+            )
+
+            LabSwitchRow(
+                title = "Probe as Encoder",
+                checked = probeAsEncoder,
+                onCheckedChange = { probeAsEncoder = it },
+            )
+
+            if (probeAsEncoder) {
+                LabSwitchRow(
+                    title = "Use Surface Input",
+                    checked = useSurfaceInput,
+                    onCheckedChange = { useSurfaceInput = it },
                 )
+            }
 
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(FormatPreset.values()) { preset ->
-                        FilterChip(
-                            selected = selectedPreset == preset,
-                            onClick = { selectedPreset = preset },
-                            label = { Text(preset.label) }
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Adaptive Playback Feature", style = MaterialTheme.typography.bodySmall)
-                    Switch(checked = enableAdaptivePlayback, onCheckedChange = { enableAdaptivePlayback = it })
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Probe as Encoder", style = MaterialTheme.typography.bodySmall)
-                    Switch(checked = probeAsEncoder, onCheckedChange = { probeAsEncoder = it })
-                }
-
-                if (probeAsEncoder) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Use Surface Input", style = MaterialTheme.typography.bodySmall)
-                        Switch(checked = useSurfaceInput, onCheckedChange = { useSurfaceInput = it })
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+            LabActionRow(
+                actions = listOf(
+                    LabAction(
+                        label = "Inspect & Match",
+                        style = LabActionStyle.OUTLINED,
                         onClick = {
                             val fmt = buildCurrentFormat()
                             formatSummary = MediaFormatAndCodecHelper.inspectFormatSummary(fmt)
                             matchedCodecName = inspector.findCodecForFormat(fmt, isEncoder = probeAsEncoder)
                         },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Inspect & Match")
-                    }
-                    Button(
+                    ),
+                    LabAction(
+                        label = "Probe Codec",
                         onClick = {
                             val fmt = buildCurrentFormat()
                             val mime = fmt.getString(MediaFormat.KEY_MIME) ?: MediaFormat.MIMETYPE_VIDEO_AVC
@@ -573,7 +488,7 @@ private fun FormatAndProbeLabSection(inspector: MediaCodecInspector) {
                                     mimeType = mime,
                                     format = fmt,
                                     isEncoder = probeAsEncoder,
-                                    useSurfaceInput = useSurfaceInput
+                                    useSurfaceInput = useSurfaceInput,
                                 )
                                 res.onSuccess { report ->
                                     probeReport = report
@@ -584,149 +499,108 @@ private fun FormatAndProbeLabSection(inspector: MediaCodecInspector) {
                                 }
                             }
                         },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Probe Codec")
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        val fmt = MediaFormatAndCodecHelper.buildAudioFormat()
-                        scope.launch(Dispatchers.Default) {
-                            var codec: MediaCodec? = null
-                            bufferTestStatus = try {
-                                val name = inspector.findCodecForFormat(fmt, isEncoder = false)
-                                codec = if (name != null) {
-                                    MediaCodec.createByCodecName(name)
-                                } else {
-                                    MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+                    ),
+                    LabAction(
+                        label = "Run Audio Buffer Feed/Drain Test",
+                        style = LabActionStyle.TONAL,
+                        onClick = {
+                            val fmt = MediaFormatAndCodecHelper.buildAudioFormat()
+                            scope.launch(Dispatchers.Default) {
+                                var codec: MediaCodec? = null
+                                bufferTestStatus = try {
+                                    val name = inspector.findCodecForFormat(fmt, isEncoder = false)
+                                    codec = if (name != null) {
+                                        MediaCodec.createByCodecName(name)
+                                    } else {
+                                        MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+                                    }
+                                    codec.configure(fmt, null, null, 0)
+                                    codec.start()
+                                    val fed = MediaFormatAndCodecHelper.feedInputBuffer(
+                                        codec = codec,
+                                        data = ByteArray(16),
+                                        presentationTimeUs = 0L,
+                                        flags = 0,
+                                    )
+                                    val eosFed = MediaFormatAndCodecHelper.feedInputBuffer(
+                                        codec = codec,
+                                        data = null,
+                                        presentationTimeUs = 0L,
+                                        flags = MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                                    )
+                                    val drainedFlags = MediaFormatAndCodecHelper.drainCodecBuffers(codec)
+                                    "Buffer test: fed=$fed, eos=$eosFed, drained=${drainedFlags.size} buffers"
+                                } catch (e: Exception) {
+                                    "Buffer test error: ${e.message}"
+                                } finally {
+                                    runCatching { codec?.stop() }
+                                    runCatching { codec?.release() }
                                 }
-                                codec.configure(fmt, null, null, 0)
-                                codec.start()
-                                val fed = MediaFormatAndCodecHelper.feedInputBuffer(
-                                    codec = codec,
-                                    data = ByteArray(16),
-                                    presentationTimeUs = 0L,
-                                    flags = 0
-                                )
-                                val eosFed = MediaFormatAndCodecHelper.feedInputBuffer(
-                                    codec = codec,
-                                    data = null,
-                                    presentationTimeUs = 0L,
-                                    flags = MediaCodec.BUFFER_FLAG_END_OF_STREAM
-                                )
-                                val drainedFlags = MediaFormatAndCodecHelper.drainCodecBuffers(codec)
-                                "Buffer test: fed=$fed, eos=$eosFed, drained=${drainedFlags.size} buffers"
-                            } catch (e: Exception) {
-                                "Buffer test error: ${e.message}"
-                            } finally {
-                                runCatching { codec?.stop() }
-                                runCatching { codec?.release() }
                             }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                        },
+                    ),
+                ),
+            )
+
+            matchedCodecName?.let {
+                LabKeyValueRow(
+                    label = "findCodecForFormat",
+                    value = it,
+                    monospace = true,
+                    tone = LabTone.PRIMARY,
+                )
+            }
+
+            probeStatus?.let {
+                LabBanner(
+                    message = it,
+                    tone = if (it.startsWith("Probe succeeded")) LabTone.SUCCESS else LabTone.ERROR,
+                )
+            }
+
+            bufferTestStatus?.let {
+                LabBanner(
+                    message = it,
+                    tone = if (it.contains("error", ignoreCase = true)) LabTone.ERROR else LabTone.INFO,
+                )
+            }
+
+            formatSummary?.let { summary ->
+                LabCodeBlock(
+                    title = "Format Summary (${summary.mimeType ?: "unknown"}) • Keys: ${summary.keyCount} | Features: ${summary.features}",
+                    text = summary.formattedString,
+                )
+            }
+
+            probeReport?.let { r ->
+                LabSectionCard(
+                    title = "CodecProbeReport: ${r.codecName}",
+                    tone = LabTone.SUCCESS,
                 ) {
-                    Text("Run Audio Buffer Feed/Drain Test")
-                }
-
-                matchedCodecName?.let {
-                    Text(
-                        text = "findCodecForFormat match: $it",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                probeStatus?.let {
-                    Text(text = it, style = MaterialTheme.typography.bodySmall)
-                }
-
-                bufferTestStatus?.let {
-                    Text(text = it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-                }
-
-                formatSummary?.let { summary ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Format Summary (${summary.mimeType ?: "unknown"})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            Text("Keys: ${summary.keyCount} | Features: ${summary.features}", style = MaterialTheme.typography.labelSmall)
-                            Text(summary.formattedString, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-                        }
-                    }
-                }
-
-                probeReport?.let { r ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("CodecProbeReport: ${r.codecName}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            Text("Canonical: ${r.canonicalName} | Encoder: ${r.isEncoder} | InputSurface: ${r.hasInputSurface}", style = MaterialTheme.typography.labelSmall)
-                            Text("Input MIME: ${r.inputMime ?: "N/A"} | Output MIME: ${r.outputMime ?: "N/A"} | Metrics: ${r.metricsCount}", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
+                    LabKeyValueRow("Canonical Name", r.canonicalName, monospace = true)
+                    LabBooleanRow("Encoder", r.isEncoder, trueLabel = "YES", falseLabel = "NO")
+                    LabBooleanRow("Input Surface", r.hasInputSurface, trueLabel = "YES", falseLabel = "NO")
+                    LabKeyValueRow("Input MIME", r.inputMime ?: "N/A", monospace = true)
+                    LabKeyValueRow("Output MIME", r.outputMime ?: "N/A", monospace = true)
+                    LabKeyValueRow("Metrics Count", r.metricsCount.toString(), monospace = true)
                 }
             }
         }
 
-        // Legacy Indexed Codec Names
-        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Legacy Indexed Codec Names",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    OutlinedButton(onClick = { indexedCodecNames = inspector.getIndexedCodecNames() }) {
-                        Text("Load (${indexedCodecNames.size})")
-                    }
+        LabSectionCard(
+            title = "Legacy Indexed Codec Names",
+            badge = { LabStatusBadge(text = "${indexedCodecNames.size}", tone = LabTone.NEUTRAL) },
+            headerAction = {
+                OutlinedButton(onClick = { indexedCodecNames = inspector.getIndexedCodecNames() }) {
+                    Text("Load (${indexedCodecNames.size})")
                 }
-                if (indexedCodecNames.isNotEmpty()) {
-                    Text(
-                        text = indexedCodecNames.take(12).joinToString(", ") +
-                            if (indexedCodecNames.size > 12) " (+${indexedCodecNames.size - 12} more)" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
+            },
+        ) {
+            if (indexedCodecNames.isNotEmpty()) {
+                val preview = indexedCodecNames.take(12).joinToString(", ") +
+                    if (indexedCodecNames.size > 12) " (+${indexedCodecNames.size - 12} more)" else ""
+                LabCodeBlock(text = preview)
             }
         }
-    }
-}
-
-/**
- * Centered label-and-value column used to display a single codec overview statistic.
- */
-@Composable
-private fun StatItem(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }

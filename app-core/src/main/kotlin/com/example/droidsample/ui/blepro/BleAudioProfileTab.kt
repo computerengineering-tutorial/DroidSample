@@ -7,22 +7,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -35,13 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.blepro.BleProfileCodecInspector
 import com.example.droidsample.blepro.BluetoothProfileSnapshot
-import com.example.droidsample.blepro.CodecTypeSummary
 import com.example.droidsample.blepro.HidDeviceConnectionInfo
 import com.example.droidsample.blepro.HidErrorResponseOption
 import com.example.droidsample.blepro.HidQosSummary
@@ -53,10 +45,24 @@ import com.example.droidsample.blepro.LeAudioCodecConfigSummary
 import com.example.droidsample.blepro.LeAudioDeviceInfo
 import com.example.droidsample.blepro.LeAudioFrameDurationOption
 import com.example.droidsample.blepro.LeAudioSampleRateOption
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 
 /**
  * Interactive tab displaying [BluetoothProfile] proxies (`A2DP`, `LE_AUDIO`, `CSIP_SET_COORDINATOR`),
- * `BluetoothA2dp` playback/supported codec types, and `BluetoothCodecConfig` / `BluetoothCodecStatus`.
+ * `BluetoothA2dp` playback/supported codec types, HID device controls, and `BluetoothLeAudioCodecStatus`.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -87,630 +93,236 @@ fun BleAudioProfileTab(
     var leOctetsText by remember { mutableStateOf("100") }
 
     val context = LocalContext.current
-
-    LaunchedEffect(inspector) {
-        inspector.refreshProfiles()
-    }
-
+    LaunchedEffect(inspector) { inspector.refreshProfiles() }
     DisposableEffect(inspector, context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                if (intent != null) {
-                    val summary = inspector.handleProfileBroadcastIntent(intent)
+                intent?.let {
+                    val summary = inspector.handleProfileBroadcastIntent(it)
                     lastBroadcastEvent = summary
                     onFeedback(summary)
                 }
             }
         }
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            inspector.buildProfileBroadcastFilter(),
-            ContextCompat.RECEIVER_EXPORTED,
-        )
-        onDispose {
-            runCatching { context.unregisterReceiver(receiver) }
-        }
+        ContextCompat.registerReceiver(context, receiver, inspector.buildProfileBroadcastFilter(), ContextCompat.RECEIVER_EXPORTED)
+        onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    LabTabPage(modifier = modifier) {
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                ),
+            LabSectionCard(
+                title = "BluetoothProfile & Codec Inspector",
+                subtitle = "Inspects A2DP, LE Audio (API 33+), CSIP Set Coordinator (API 33+), and BluetoothCodecType / BluetoothCodecStatus.",
+                icon = Icons.Filled.Headphones,
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "BluetoothProfile & Codec Inspector",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "Inspects A2DP, LE Audio (API 33+), CSIP Set Coordinator (API 33+), and BluetoothCodecType / BluetoothCodecStatus.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                inspector.refreshProfiles()
-                                onFeedback("Refreshed BluetoothProfile proxies")
-                            },
-                        ) {
-                            Text("Refresh Profiles")
-                        }
-                        androidx.compose.material3.OutlinedButton(
-                            onClick = {
-                                inspector.releaseProxies()
-                                onFeedback("Released BluetoothProfile & CSIP proxies")
-                            },
-                        ) {
-                            Text("Release Proxies")
-                        }
-                    }
-                }
+                LabActionRow(
+                    listOf(
+                        LabAction("Refresh Profiles", {
+                            inspector.refreshProfiles()
+                            onFeedback("Refreshed BluetoothProfile proxies")
+                        }),
+                        LabAction("Release Proxies", {
+                            inspector.releaseProxies()
+                            onFeedback("Released BluetoothProfile & CSIP proxies")
+                        }, style = LabActionStyle.OUTLINED),
+                    ),
+                )
             }
         }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Profile Proxies",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    state.profiles.forEachIndexed { index, profile ->
-                        ProfileSnapshotRow(profile = profile)
-                        if (index < state.profiles.lastIndex) {
-                            HorizontalDivider()
-                        }
-                    }
-                    Text(
-                        text = state.csipSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
-                    Text(
-                        text = state.hearingAidSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
-                    Text(
-                        text = state.hidDeviceSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
-                    Text(
-                        text = state.leAudioSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.secondary,
-                    )
-                    Text(
-                        text = "Broadcast: $lastBroadcastEvent",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+            LabSectionCard(title = "Profile Proxies") {
+                state.profiles.forEachIndexed { idx, profile ->
+                    ProfileSnapshotRow(profile)
+                    if (idx < state.profiles.lastIndex) HorizontalDivider()
                 }
+                LabCodeBlock(
+                    text = listOf(state.csipSummary, state.hearingAidSummary, state.hidDeviceSummary, state.leAudioSummary, "Broadcast: $lastBroadcastEvent").joinToString("\n"),
+                    title = "Profile Summaries",
+                )
             }
         }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+            LabSectionCard(title = "A2DP & BluetoothCodecType") {
+                LabKeyValueRow("Playing Devices", state.a2dpPlayingDevices.ifEmpty { listOf("None") }.joinToString())
+                if (state.supportedA2dpCodecTypes.isEmpty()) {
                     Text(
-                        text = "A2DP & BluetoothCodecType",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "Playing devices: ${state.a2dpPlayingDevices.ifEmpty { listOf("None") }.joinToString()}",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    if (state.supportedA2dpCodecTypes.isEmpty()) {
-                        Text(
-                            text = "Supported codec types: None reported (requires API 33+ and bound A2DP proxy).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            state.supportedA2dpCodecTypes.forEach { codec: CodecTypeSummary ->
-                                AssistChip(
-                                    onClick = {},
-                                    label = {
-                                        Text(
-                                            text = "${codec.codecName} (${codec.codecIdLabel}${if (codec.isMandatory) ", mandatory" else ""})",
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "BluetoothCodecStatus & BluetoothCodecConfig",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = state.activeCodecStatusSummary,
+                        text = "Supported codec types: None reported (requires API 33+ and bound A2DP proxy).",
                         style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (state.localCodecCapabilities.isNotEmpty()) {
-                        Text(
-                            text = "Local capabilities: ${state.localCodecCapabilities.joinToString { "${it.codecName}(${it.sampleRateLabel}, ${it.codecSpecificSummary})" }}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    if (state.selectableCodecCapabilities.isNotEmpty()) {
-                        Text(
-                            text = "Selectable: ${state.selectableCodecCapabilities.joinToString { "${it.codecName}(${it.priorityLabel})" }}",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "BluetoothAssignedNumbers Lookup",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    OutlinedTextField(
-                        value = companyIdHex,
-                        onValueChange = { companyIdHex = it },
-                        label = { Text("Company ID (Hex, e.g. 00E0=Google, 004C=Apple)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    val parsedId = companyIdHex.trim().removePrefix("0x").removePrefix("0X").toIntOrNull(16)
-                    Text(
-                        text = if (parsedId != null) {
-                            "Decoded: ${inspector.decodeAssignedCompanyId(parsedId)} (0x${parsedId.toString(16).uppercase()})"
-                        } else {
-                            "Enter a valid hex Company ID"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
-
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "BluetoothHidDevice (API 28+)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "App: ${if (state.hidAppRegistered) "REGISTERED" else "UNREGISTERED"} · ${state.hidAppStatusNote} · Protocol: ${state.hidProtocolMode}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    OutlinedTextField(
-                        value = hidAppName,
-                        onValueChange = { hidAppName = it },
-                        label = { Text("SDP App Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = hidAppDesc,
-                            onValueChange = { hidAppDesc = it },
-                            label = { Text("SDP Description") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = hidAppProvider,
-                            onValueChange = { hidAppProvider = it },
-                            label = { Text("SDP Provider") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Text("HID Subclass (SUBCLASS1_*)", style = MaterialTheme.typography.labelMedium)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        HidSubclassOption.entries.forEach { option ->
-                            FilterChip(
-                                selected = hidSubclass == option,
-                                onClick = { hidSubclass = option },
-                                label = { Text(option.label) },
+                } else {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        state.supportedA2dpCodecTypes.forEach { codec ->
+                            AssistChip(
+                                onClick = {},
+                                label = { Text("${codec.codecName} (${codec.codecIdLabel}${if (codec.isMandatory) ", mandatory" else ""})") },
                             )
                         }
-                        FilterChip(
-                            selected = hidQosGuaranteedOut,
-                            onClick = { hidQosGuaranteedOut = !hidQosGuaranteedOut },
-                            label = {
-                                Text(if (hidQosGuaranteedOut) "OUT QoS: Guaranteed" else "OUT QoS: Best Effort")
-                            },
-                        )
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Button(
-                            onClick = {
-                                onFeedback(
-                                    inspector.registerHidApp(
-                                        appName = hidAppName,
-                                        description = hidAppDesc,
-                                        provider = hidAppProvider,
-                                        subclass = hidSubclass,
-                                        qosGuaranteedOut = hidQosGuaranteedOut,
-                                    ),
-                                )
-                            },
-                        ) {
-                            Text("Register HID App")
-                        }
-                        OutlinedButton(
-                            onClick = { onFeedback(inspector.unregisterHidApp()) },
-                        ) {
-                            Text("Unregister")
-                        }
-                        OutlinedButton(
-                            onClick = { onFeedback(inspector.refreshHidDeviceState()) },
-                        ) {
-                            Text("Refresh HID")
-                        }
-                    }
+                }
+            }
+        }
 
-                    state.hidSdpSummary?.let { sdp ->
-                        Text(
-                            text = "SDP: ${sdp.name} (${sdp.provider}) · ${sdp.description} · ${sdp.subclassLabel} · ${sdp.descriptorByteCount}B",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                    }
-                    state.hidQosInSummary?.let { qosIn ->
-                        HidQosRow(qos = qosIn)
-                    }
-                    state.hidQosOutSummary?.let { qosOut ->
-                        HidQosRow(qos = qosOut)
-                    }
+        item {
+            LabCollapsibleSection(title = "BluetoothCodecStatus & BluetoothCodecConfig", initialExpanded = true) {
+                LabCodeBlock(text = state.activeCodecStatusSummary, title = "Active Codec Status")
+                if (state.localCodecCapabilities.isNotEmpty()) {
+                    Text(
+                        text = "Local capabilities: ${state.localCodecCapabilities.joinToString { "${it.codecName}(${it.sampleRateLabel}, ${it.codecSpecificSummary})" }}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (state.selectableCodecCapabilities.isNotEmpty()) {
+                    Text(
+                        text = "Selectable: ${state.selectableCodecCapabilities.joinToString { "${it.codecName}(${it.priorityLabel})" }}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
 
-                    if (state.hidConnectedDevices.isNotEmpty()) {
-                        HorizontalDivider()
-                        Text("Connected / Matching HID Hosts", style = MaterialTheme.typography.labelMedium)
-                        state.hidConnectedDevices.forEach { dev: HidDeviceConnectionInfo ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${dev.name} (${dev.address})",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                        Text(
-                                            text = "${dev.connectionStateLabel} · matching=${dev.isMatchingConnectedOrConnecting}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = FontFamily.Monospace,
-                                        )
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        AssistChip(
-                                            onClick = { hidTargetAddress = dev.address },
-                                            label = { Text("Select") },
-                                        )
-                                        AssistChip(
-                                            onClick = { onFeedback(inspector.disconnectHidHost(dev.address)) },
-                                            label = { Text("Disconnect") },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+        item {
+            LabSectionCard(title = "BluetoothAssignedNumbers Lookup") {
+                LabTextField(companyIdHex, { companyIdHex = it }, "Company ID (Hex, e.g. 00E0=Google, 004C=Apple)", monospace = true)
+                val parsedId = companyIdHex.trim().removePrefix("0x").removePrefix("0X").toIntOrNull(16)
+                LabKeyValueRow(
+                    label = "Decoded",
+                    value = parsedId?.let { "${inspector.decodeAssignedCompanyId(it)} (0x${it.toString(16).uppercase()})" } ?: "Enter a valid hex Company ID",
+                    monospace = true,
+                    tone = if (parsedId != null) LabTone.PRIMARY else LabTone.WARNING,
+                )
+            }
+        }
 
+        item {
+            LabCollapsibleSection(
+                title = "BluetoothHidDevice (API 28+)",
+                initialExpanded = false,
+                badge = {
+                    LabStatusBadge(
+                        text = if (state.hidAppRegistered) "REGISTERED" else "UNREGISTERED",
+                        tone = if (state.hidAppRegistered) LabTone.SUCCESS else LabTone.NEUTRAL,
+                    )
+                },
+            ) {
+                LabKeyValueRow("Status & Protocol", "${state.hidAppStatusNote} · ${state.hidProtocolMode}", monospace = true)
+                LabTextField(hidAppName, { hidAppName = it }, "SDP App Name")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LabTextField(hidAppDesc, { hidAppDesc = it }, "SDP Description", modifier = Modifier.weight(1f))
+                    LabTextField(hidAppProvider, { hidAppProvider = it }, "SDP Provider", modifier = Modifier.weight(1f))
+                }
+                Text("HID Subclass (SUBCLASS1_*)", style = MaterialTheme.typography.labelMedium)
+                LabChipSelector(HidSubclassOption.entries, hidSubclass, { hidSubclass = it }, { it.label })
+                FilterChip(
+                    selected = hidQosGuaranteedOut,
+                    onClick = { hidQosGuaranteedOut = !hidQosGuaranteedOut },
+                    label = { Text(if (hidQosGuaranteedOut) "OUT QoS: Guaranteed" else "OUT QoS: Best Effort") },
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction("Register HID App", {
+                            onFeedback(inspector.registerHidApp(hidAppName, hidAppDesc, hidAppProvider, hidSubclass, hidQosGuaranteedOut))
+                        }),
+                        LabAction("Unregister", { onFeedback(inspector.unregisterHidApp()) }, style = LabActionStyle.OUTLINED),
+                        LabAction("Refresh HID", { onFeedback(inspector.refreshHidDeviceState()) }, style = LabActionStyle.OUTLINED),
+                    ),
+                )
+                state.hidSdpSummary?.let { sdp ->
+                    LabKeyValueRow("SDP", "${sdp.name} (${sdp.provider}) · ${sdp.description} · ${sdp.subclassLabel} · ${sdp.descriptorByteCount}B", monospace = true)
+                }
+                state.hidQosInSummary?.let { HidQosRow(it) }
+                state.hidQosOutSummary?.let { HidQosRow(it) }
+
+                if (state.hidConnectedDevices.isNotEmpty()) {
                     HorizontalDivider()
-                    OutlinedTextField(
-                        value = hidTargetAddress,
-                        onValueChange = { hidTargetAddress = it },
-                        label = { Text("Target Host MAC (optional if connected)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = hidReportIdText,
-                            onValueChange = { hidReportIdText = it },
-                            label = { Text("Report ID") },
-                            singleLine = true,
-                            modifier = Modifier.weight(0.35f),
-                        )
-                        OutlinedTextField(
-                            value = hidPayloadHex,
-                            onValueChange = { hidPayloadHex = it },
-                            label = { Text("Report Payload (Hex)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(0.65f),
-                        )
-                    }
-                    Text("Report Type (REPORT_TYPE_*)", style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HidReportTypeOption.entries.forEach { rt ->
-                            FilterChip(
-                                selected = hidReportType == rt,
-                                onClick = { hidReportType = rt },
-                                label = { Text(rt.label) },
+                    Text("Connected / Matching HID Hosts", style = MaterialTheme.typography.labelMedium)
+                    state.hidConnectedDevices.forEach { dev: HidDeviceConnectionInfo ->
+                        LabSectionCard(
+                            title = "${dev.name} (${dev.address})",
+                            subtitle = "${dev.connectionStateLabel} · matching=${dev.isMatchingConnectedOrConnecting}",
+                        ) {
+                            LabQuickActions(
+                                "Select" to { hidTargetAddress = dev.address },
+                                "Disconnect" to { onFeedback(inspector.disconnectHidHost(dev.address)) },
+                                style = LabActionStyle.OUTLINED,
                             )
                         }
                     }
-                    Text("Handshake Error (ERROR_RSP_*)", style = MaterialTheme.typography.labelMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HidErrorResponseOption.entries.forEach { err ->
-                            FilterChip(
-                                selected = hidErrorRsp == err,
-                                onClick = { hidErrorRsp = err },
-                                label = { Text(err.label) },
-                            )
-                        }
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Button(
-                            onClick = {
-                                val rptId = hidReportIdText.trim().toIntOrNull() ?: 1
-                                val bytes = parsePayloadInput(hidPayloadHex, isHex = true).getOrElse {
-                                    onFeedback(it.message ?: "Invalid hex payload")
-                                    return@Button
-                                }
-                                onFeedback(inspector.sendHidReport(hidTargetAddress, rptId, bytes))
-                            },
-                        ) {
-                            Text("Send Report")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                val rptId = hidReportIdText.trim().toIntOrNull() ?: 1
-                                val bytes = parsePayloadInput(hidPayloadHex, isHex = true).getOrElse {
-                                    onFeedback(it.message ?: "Invalid hex payload")
-                                    return@OutlinedButton
-                                }
-                                onFeedback(inspector.replyHidReport(hidTargetAddress, hidReportType, rptId, bytes))
-                            },
-                        ) {
-                            Text("Reply Report")
-                        }
-                        OutlinedButton(
-                            onClick = { onFeedback(inspector.reportHidError(hidTargetAddress, hidErrorRsp)) },
-                        ) {
-                            Text("Report Error")
-                        }
-                        OutlinedButton(
-                            onClick = { onFeedback(inspector.connectHidHost(hidTargetAddress)) },
-                        ) {
-                            Text("Connect Host")
-                        }
-                    }
+                }
 
-                    if (state.hidCallbackLog.isNotEmpty()) {
-                        HorizontalDivider()
-                        Text("HID Callback Log", style = MaterialTheme.typography.labelMedium)
-                        state.hidCallbackLog.asReversed().take(8).forEach { entry ->
-                            Text(
-                                text = "• $entry",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                            )
-                        }
-                    }
+                HorizontalDivider()
+                LabTextField(hidTargetAddress, { hidTargetAddress = it }, "Target Host MAC (optional if connected)", monospace = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LabTextField(hidReportIdText, { hidReportIdText = it }, "Report ID", modifier = Modifier.weight(0.35f))
+                    LabTextField(hidPayloadHex, { hidPayloadHex = it }, "Report Payload (Hex)", monospace = true, modifier = Modifier.weight(0.65f))
+                }
+                Text("Report Type (REPORT_TYPE_*)", style = MaterialTheme.typography.labelMedium)
+                LabChipSelector(HidReportTypeOption.entries, hidReportType, { hidReportType = it }, { it.label })
+                Text("Handshake Error (ERROR_RSP_*)", style = MaterialTheme.typography.labelMedium)
+                LabChipSelector(HidErrorResponseOption.entries, hidErrorRsp, { hidErrorRsp = it }, { it.label })
+                LabActionRow(
+                    listOf(
+                        LabAction("Send Report", {
+                            val rptId = hidReportIdText.trim().toIntOrNull() ?: 1
+                            parsePayloadInput(hidPayloadHex, isHex = true)
+                                .onSuccess { bytes -> onFeedback(inspector.sendHidReport(hidTargetAddress, rptId, bytes)) }
+                                .onFailure { onFeedback(it.message ?: "Invalid hex payload") }
+                        }),
+                        LabAction("Reply Report", {
+                            val rptId = hidReportIdText.trim().toIntOrNull() ?: 1
+                            parsePayloadInput(hidPayloadHex, isHex = true)
+                                .onSuccess { bytes -> onFeedback(inspector.replyHidReport(hidTargetAddress, hidReportType, rptId, bytes)) }
+                                .onFailure { onFeedback(it.message ?: "Invalid hex payload") }
+                        }, style = LabActionStyle.OUTLINED),
+                        LabAction("Report Error", { onFeedback(inspector.reportHidError(hidTargetAddress, hidErrorRsp)) }, style = LabActionStyle.OUTLINED),
+                        LabAction("Connect Host", { onFeedback(inspector.connectHidHost(hidTargetAddress)) }, style = LabActionStyle.OUTLINED),
+                    ),
+                )
+                if (state.hidCallbackLog.isNotEmpty()) {
+                    LabCodeBlock(text = state.hidCallbackLog.asReversed().take(8).joinToString("\n") { "• $it" }, title = "HID Callback Log")
                 }
             }
         }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "BluetoothLeAudio & LC3 Codec Inspector (API 33+)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+            LabCollapsibleSection(title = "BluetoothLeAudio & LC3 Codec Inspector (API 33+)", initialExpanded = false) {
+                LabCodeBlock(text = state.leAudioSummary, title = "LE Audio Summary")
+                OutlinedButton(onClick = { onFeedback(inspector.refreshLeAudioState()) }) { Text("Refresh LE Audio") }
+                state.leAudioDevices.forEach { dev: LeAudioDeviceInfo ->
+                    LabKeyValueList(
+                        "${dev.name} (${dev.address})" to dev.connectionStateLabel,
+                        "Group" to "ID=${dev.groupId} (valid=${dev.isValidGroup}) · Lead=${dev.groupLeadDeviceLabel}",
+                        monospace = true,
                     )
-                    Text(
-                        text = state.leAudioSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    OutlinedButton(
-                        onClick = { onFeedback(inspector.refreshLeAudioState()) },
-                    ) {
-                        Text("Refresh LE Audio")
-                    }
+                }
+                HorizontalDivider()
+                Text("BluetoothLeAudioCodecConfig.Builder & BluetoothLeAudioCodecStatus", style = MaterialTheme.typography.labelMedium)
+                LabChipSelector(LeAudioSampleRateOption.entries, leSampleRate, { leSampleRate = it }, { it.label })
+                LabChipSelector(LeAudioBitsOption.entries, leBits, { leBits = it }, { it.label })
+                LabChipSelector(LeAudioChannelOption.entries, leChannels, { leChannels = it }, { it.label })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LabChipSelector(LeAudioFrameDurationOption.entries, leFrameDuration, { leFrameDuration = it }, { it.label }, modifier = Modifier.weight(1f))
+                    LabTextField(leOctetsText, { leOctetsText = it }, "Octets/Frame", modifier = Modifier.weight(0.6f))
+                }
+                Button(
+                    onClick = {
+                        val octets = leOctetsText.trim().toIntOrNull() ?: 100
+                        onFeedback(inspector.previewLeAudioCodecStatus(leSampleRate, leBits, leChannels, leFrameDuration, octets))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Inspect LC3 CodecStatus") }
 
-                    if (state.leAudioDevices.isNotEmpty()) {
-                        state.leAudioDevices.forEach { dev: LeAudioDeviceInfo ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(modifier = Modifier.padding(8.dp)) {
-                                    Text(
-                                        text = "${dev.name} (${dev.address}) · ${dev.connectionStateLabel}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    Text(
-                                        text = "Group ID=${dev.groupId} (valid=${dev.isValidGroup}) · Lead=${dev.groupLeadDeviceLabel}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = FontFamily.Monospace,
-                                    )
-                                }
-                            }
-                        }
+                state.leAudioCodecStatus?.let { leStatus ->
+                    val lines = buildList {
+                        add(leStatus.sourceNote)
+                        leStatus.inputCodecConfig?.let { add(formatLeCodecLine("Input (selectable=${leStatus.isInputSelectable})", it)) }
+                        leStatus.outputCodecConfig?.let { add(formatLeCodecLine("Output (selectable=${leStatus.isOutputSelectable})", it)) }
+                        add("Input caps: local=${leStatus.inputLocalCapabilities.size}, selectable=${leStatus.inputSelectableCapabilities.size} · " +
+                            "Output caps: local=${leStatus.outputLocalCapabilities.size}, selectable=${leStatus.outputSelectableCapabilities.size}")
                     }
-
-                    HorizontalDivider()
-                    Text(
-                        text = "BluetoothLeAudioCodecConfig.Builder & BluetoothLeAudioCodecStatus",
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LeAudioSampleRateOption.entries.forEach { opt ->
-                            FilterChip(
-                                selected = leSampleRate == opt,
-                                onClick = { leSampleRate = opt },
-                                label = { Text(opt.label) },
-                            )
-                        }
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LeAudioBitsOption.entries.forEach { opt ->
-                            FilterChip(
-                                selected = leBits == opt,
-                                onClick = { leBits = opt },
-                                label = { Text(opt.label) },
-                            )
-                        }
-                        LeAudioChannelOption.entries.forEach { opt ->
-                            FilterChip(
-                                selected = leChannels == opt,
-                                onClick = { leChannels = opt },
-                                label = { Text(opt.label) },
-                            )
-                        }
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        LeAudioFrameDurationOption.entries.forEach { opt ->
-                            FilterChip(
-                                selected = leFrameDuration == opt,
-                                onClick = { leFrameDuration = opt },
-                                label = { Text(opt.label) },
-                            )
-                        }
-                        OutlinedTextField(
-                            value = leOctetsText,
-                            onValueChange = { leOctetsText = it },
-                            label = { Text("Octets/Frame") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            val octets = leOctetsText.trim().toIntOrNull() ?: 100
-                            onFeedback(
-                                inspector.previewLeAudioCodecStatus(
-                                    sampleRate = leSampleRate,
-                                    bitsPerSample = leBits,
-                                    channelCount = leChannels,
-                                    frameDuration = leFrameDuration,
-                                    octetsPerFrame = octets,
-                                ),
-                            )
-                        },
-                    ) {
-                        Text("Inspect LC3 CodecStatus")
-                    }
-
-                    state.leAudioCodecStatus?.let { leStatus ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = leStatus.sourceNote,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                leStatus.inputCodecConfig?.let {
-                                    LeAudioCodecConfigLine(
-                                        prefix = "Input (selectable=${leStatus.isInputSelectable})",
-                                        config = it,
-                                    )
-                                }
-                                leStatus.outputCodecConfig?.let {
-                                    LeAudioCodecConfigLine(
-                                        prefix = "Output (selectable=${leStatus.isOutputSelectable})",
-                                        config = it,
-                                    )
-                                }
-                                Text(
-                                    text = "Input caps: local=${leStatus.inputLocalCapabilities.size}, selectable=${leStatus.inputSelectableCapabilities.size} · " +
-                                        "Output caps: local=${leStatus.outputLocalCapabilities.size}, selectable=${leStatus.outputSelectableCapabilities.size}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
-                                )
-                            }
-                        }
-                    }
+                    LabCodeBlock(text = lines.joinToString("\n"), title = "LC3 CodecStatus")
                 }
             }
         }
@@ -722,28 +334,8 @@ fun BleAudioProfileTab(
  */
 @Composable
 private fun ProfileSnapshotRow(profile: BluetoothProfileSnapshot) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = profile.profileName,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = profile.statusNote,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        LabKeyValueRow(profile.profileName, profile.statusNote, tone = LabTone.PRIMARY)
         if (profile.connectedDevices.isNotEmpty()) {
             Text(
                 text = profile.connectedDevices.joinToString(", "),
@@ -770,18 +362,9 @@ private fun HidQosRow(qos: HidQosSummary) {
 }
 
 /**
- * Displays a decoded [LeAudioCodecConfigSummary] line with all LC3/LE Audio parameters.
+ * Formats a [LeAudioCodecConfigSummary] into a single monospace summary line.
  */
-@Composable
-private fun LeAudioCodecConfigLine(
-    prefix: String,
-    config: LeAudioCodecConfigSummary,
-) {
-    Text(
-        text = "$prefix: ${config.codecName} [${config.codecTypeLabel} (${config.codecType})] · ${config.codecPriorityLabel} · " +
-            "${config.sampleRateLabel}, ${config.bitsPerSampleLabel}, ${config.channelCountLabel}, ${config.frameDurationLabel}, " +
-            "octets=${config.octetsPerFrame} (${config.minOctetsPerFrame}..${config.maxOctetsPerFrame})",
-        style = MaterialTheme.typography.labelSmall,
-        fontFamily = FontFamily.Monospace,
-    )
-}
+private fun formatLeCodecLine(prefix: String, config: LeAudioCodecConfigSummary): String =
+    "$prefix: ${config.codecName} [${config.codecTypeLabel} (${config.codecType})] · ${config.codecPriorityLabel} · " +
+        "${config.sampleRateLabel}, ${config.bitsPerSampleLabel}, ${config.channelCountLabel}, ${config.frameDurationLabel}, " +
+        "octets=${config.octetsPerFrame} (${config.minOctetsPerFrame}..${config.maxOctetsPerFrame})"

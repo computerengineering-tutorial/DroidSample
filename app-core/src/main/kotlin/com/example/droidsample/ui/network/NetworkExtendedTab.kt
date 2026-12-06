@@ -2,18 +2,10 @@ package com.example.droidsample.ui.network
 
 import android.net.TrafficStats
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Lan
@@ -22,16 +14,12 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,18 +29,34 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.droidsample.network.L2capHeaderCompressionOption
 import com.example.droidsample.network.L2capRoleOption
 import com.example.droidsample.network.L2capSpecifierSnapshot
 import com.example.droidsample.network.NetworkExtendedLab
 import com.example.droidsample.network.NetworkRequestPreviewResult
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabLogConsole
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.delay
 
 /**
@@ -64,7 +68,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun NetworkExtendedTab(
     onShowMessage: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lab = remember(context) { NetworkExtendedLab(context) }
@@ -82,23 +86,18 @@ fun NetworkExtendedTab(
     var reqRemoveNotRestricted by remember { mutableStateOf(false) }
     var reqIncludeOtherUid by remember { mutableStateOf(false) }
     var reqUseEthSpecifier by remember { mutableStateOf(false) }
-    var networkRequestPreview by remember {
-        mutableStateOf<NetworkRequestPreviewResult?>(lab.buildNetworkRequestPreview())
-    }
+    var networkRequestPreview by remember { mutableStateOf<NetworkRequestPreviewResult?>(lab.buildNetworkRequestPreview()) }
 
     var l2capPsmInput by remember { mutableStateOf("4097") }
     var l2capMacInput by remember { mutableStateOf("02:00:00:00:01:02") }
     var l2capRole by remember { mutableStateOf(L2capRoleOption.CLIENT) }
     var l2capCompression by remember { mutableStateOf(L2capHeaderCompressionOption.NONE) }
-    var l2capSnapshot by remember {
-        mutableStateOf<L2capSpecifierSnapshot?>(lab.inspectL2capNetworkSpecifier())
-    }
+    var l2capSnapshot by remember { mutableStateOf<L2capSpecifierSnapshot?>(lab.inspectL2capNetworkSpecifier()) }
 
     var threadTagInput by remember { mutableStateOf("0x1001") }
     var threadUidInput by remember { mutableStateOf(trafficSnapshot.uid.toString()) }
     var socketTagDiagnosticsResult by remember { mutableStateOf<String?>(null) }
 
-    // Periodic live TrafficStats refresh
     LaunchedEffect(Unit) {
         while (true) {
             trafficSnapshot = lab.getTrafficStatsSnapshot()
@@ -106,11 +105,7 @@ fun NetworkExtendedTab(
         }
     }
 
-    DisposableEffect(lab) {
-        onDispose {
-            lab.unregisterDiagnosticsCallback()
-        }
-    }
+    DisposableEffect(lab) { onDispose { lab.unregisterDiagnosticsCallback() } }
 
     val refreshAll = {
         bindingSnapshot = lab.getConnectivityBindingSnapshot()
@@ -121,944 +116,331 @@ fun NetworkExtendedTab(
         onShowMessage("Extended network metrics refreshed")
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item { Spacer(modifier = Modifier.height(4.dp)) }
-
-        // 1. Process Network Binding & Background Data Status
+    LabTabPage(modifier = modifier) {
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Lan,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Process Binding & Background Policy",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = refreshAll) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh Network Lab")
-                        }
-                    }
+            LabMetricCard(
+                title = "Extended Network Lab",
+                metrics = listOf(
+                    LabMetric("UID ${trafficSnapshot.uid}", "${formatTrafficBytes(trafficSnapshot.uidRxBytes)} / ${formatTrafficBytes(trafficSnapshot.uidTxBytes)}", Icons.Default.DataUsage, LabTone.PRIMARY),
+                    LabMetric("Active Iface", bindingSnapshot.interfaceName ?: "None", Icons.Default.Lan, LabTone.INFO),
+                    LabMetric("Wi-Fi Std", wifiMloSnapshot.wifiStandardLabel, Icons.Default.Wifi, LabTone.SUCCESS),
+                    LabMetric("Diagnostics", if (vpnDiagSnapshot.diagnosticsSupported) "Ready" else "N/A", Icons.Default.Shield, LabTone.NEUTRAL),
+                ),
+                columns = 2,
+                headerAction = {
+                    IconButton(onClick = refreshAll) { Icon(Icons.Default.Refresh, contentDescription = "Refresh Network Lab") }
+                },
+            )
+        }
 
-                    if (bindingSnapshot.error != null) {
-                        Text(
-                            text = "Error: ${bindingSnapshot.error}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
+        item {
+            LabSectionCard(title = "Process Binding & Background Policy", icon = Icons.Default.Lan) {
+                bindingSnapshot.error?.let { LabBanner(message = "Error: $it", tone = LabTone.ERROR) }
+                val bindingRows = buildList {
+                    add("Active Network" to bindingSnapshot.activeNetworkSummary)
+                    add("Bound Process Network" to bindingSnapshot.boundNetworkSummary)
+                    add("isDefaultNetworkActive()" to bindingSnapshot.isDefaultNetworkActive.toString())
+                    add("Restrict Background" to bindingSnapshot.restrictBackgroundLabel)
+                    add("Interface" to (bindingSnapshot.interfaceName ?: "None"))
+                    add("Bandwidth (Down/Up)" to "${bindingSnapshot.linkDownstreamKbps ?: "-"} / ${bindingSnapshot.linkUpstreamKbps ?: "-"} kbps")
+                    if (bindingSnapshot.dnsServers.isNotEmpty()) add("DNS Servers" to bindingSnapshot.dnsServers.joinToString())
+                    add("Background Data Setting" to bindingSnapshot.backgroundDataSetting.toString())
+                    add("Network Preference" to bindingSnapshot.networkPreference.toString())
+                    add("Connection Owner UID" to (bindingSnapshot.connectionOwnerUidProbe ?: "-"))
+                }
+                LabKeyValueList(items = bindingRows, monospace = true)
 
-                    NetworkKeyValueRow("Active Network", bindingSnapshot.activeNetworkSummary)
-                    NetworkKeyValueRow("Bound Process Network", bindingSnapshot.boundNetworkSummary)
-                    NetworkKeyValueRow("isDefaultNetworkActive()", bindingSnapshot.isDefaultNetworkActive.toString())
-                    NetworkKeyValueRow("Restrict Background", bindingSnapshot.restrictBackgroundLabel)
-                    NetworkKeyValueRow("Interface", bindingSnapshot.interfaceName ?: "None")
-                    NetworkKeyValueRow(
-                        "Bandwidth (Down/Up)",
-                        "${bindingSnapshot.linkDownstreamKbps ?: "-"} / ${bindingSnapshot.linkUpstreamKbps ?: "-"} kbps"
-                    )
-                    if (bindingSnapshot.dnsServers.isNotEmpty()) {
-                        NetworkKeyValueRow("DNS Servers", bindingSnapshot.dnsServers.joinToString())
-                    }
-                    NetworkKeyValueRow("Background Data Setting", bindingSnapshot.backgroundDataSetting.toString())
-                    NetworkKeyValueRow("Network Preference", bindingSnapshot.networkPreference.toString())
-                    NetworkKeyValueRow("Connection Owner UID", bindingSnapshot.connectionOwnerUidProbe ?: "-")
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Connectivity ACTION_* Catalog:",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        lab.getConnectivityActionCatalog().forEach { (name, action) ->
-                            AssistChip(
-                                onClick = { onShowMessage("$name = $action") },
-                                label = { Text(name, style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Multipath Preference:",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        bindingSnapshot.multipathLabels.forEach { flag ->
-                            AssistChip(onClick = {}, label = { Text(flag, style = MaterialTheme.typography.labelSmall) })
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                lab.setProcessNetworkBinding(bindToActive = true)
-                                    .onSuccess { ok ->
-                                        bindingSnapshot = lab.getConnectivityBindingSnapshot()
-                                        onShowMessage("bindProcessToNetwork(active) -> $ok")
-                                    }
-                                    .onFailure { onShowMessage("Bind failed: ${it.message}") }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Bind Active")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                lab.setProcessNetworkBinding(bindToActive = false)
-                                    .onSuccess { ok ->
-                                        bindingSnapshot = lab.getConnectivityBindingSnapshot()
-                                        onShowMessage("bindProcessToNetwork(null) -> $ok")
-                                    }
-                                    .onFailure { onShowMessage("Unbind failed: ${it.message}") }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Clear Binding")
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                val res = lab.tryCreateSocketKeepaliveProbe(ContextCompat.getMainExecutor(context))
-                                onShowMessage(res)
-                            }
-                        ) {
-                            Text("Probe Keepalive")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                val res = lab.startSocketKeepalive(
-                                    intervalSeconds = 20,
-                                    executor = ContextCompat.getMainExecutor(context),
-                                    onEvent = { onShowMessage(it) }
-                                )
-                                onShowMessage(res)
-                            }
-                        ) {
-                            Text("Start Keepalive")
-                        }
-                        OutlinedButton(
-                            onClick = { onShowMessage(lab.stopSocketKeepalive()) }
-                        ) {
-                            Text("Stop Keepalive")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onShowMessage(
-                                    lab.requestAndReleaseNetworkSample(
-                                        usePendingIntent = true,
-                                        onEvent = { onShowMessage(it) }
-                                    )
-                                )
-                            }
-                        ) {
-                            Text("Request+Release Net")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onShowMessage(
-                                    lab.toggleBestMatchingNetworkCallback(
-                                        register = true,
-                                        onEvent = { onShowMessage(it) }
-                                    )
-                                )
-                            }
-                        ) {
-                            Text("BestMatching CB")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onShowMessage(lab.reportNetworkFeedback(reportBad = false, hasConnectivity = true))
-                            }
-                        ) {
-                            Text("Report Conn+BW")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onShowMessage(lab.reportNetworkFeedback(reportBad = true, hasConnectivity = false))
-                            }
-                        ) {
-                            Text("Report Bad Net")
-                        }
-                        OutlinedButton(
-                            onClick = { onShowMessage(lab.setProcessDefaultNetworkLegacy(bindToActive = true)) }
-                        ) {
-                            Text("Legacy DefaultNet")
-                        }
-                        OutlinedButton(
-                            onClick = { onShowMessage(lab.handleCaptivePortalAction(dismiss = true)) }
-                        ) {
-                            Text("Captive Dismiss")
-                        }
-                        OutlinedButton(
-                            onClick = { onShowMessage(lab.handleCaptivePortalAction(dismiss = false)) }
-                        ) {
-                            Text("Captive Ignore")
-                        }
-                        OutlinedButton(
-                            onClick = { onShowMessage(lab.inspectEthernetNetworkSpecifier("eth0")) }
-                        ) {
-                            Text("Ethernet Specifier")
-                        }
+                Text("Connectivity ACTION_* Catalog:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+                    lab.getConnectivityActionCatalog().forEach { (name, action) ->
+                        AssistChip(onClick = { onShowMessage("$name = $action") }, label = { Text(name, style = MaterialTheme.typography.labelSmall) })
                     }
                 }
+
+                if (bindingSnapshot.multipathLabels.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+                        bindingSnapshot.multipathLabels.forEach { LabStatusBadge(it, tone = LabTone.INFO) }
+                    }
+                }
+
+                val exec = ContextCompat.getMainExecutor(context)
+                LabActionRow(
+                    listOf(
+                        LabAction("Bind Active", {
+                            lab.setProcessNetworkBinding(bindToActive = true)
+                                .onSuccess { ok -> bindingSnapshot = lab.getConnectivityBindingSnapshot(); onShowMessage("bindProcessToNetwork(active) -> $ok") }
+                                .onFailure { onShowMessage("Bind failed: ${it.message}") }
+                        }),
+                        LabAction("Clear Binding", {
+                            lab.setProcessNetworkBinding(bindToActive = false)
+                                .onSuccess { ok -> bindingSnapshot = lab.getConnectivityBindingSnapshot(); onShowMessage("bindProcessToNetwork(null) -> $ok") }
+                                .onFailure { onShowMessage("Unbind failed: ${it.message}") }
+                        }, style = LabActionStyle.OUTLINED),
+                    ),
+                )
+                LabQuickActions(
+                    "Probe Keepalive" to { onShowMessage(lab.tryCreateSocketKeepaliveProbe(exec)) },
+                    "Start Keepalive" to { onShowMessage(lab.startSocketKeepalive(20, exec) { onShowMessage(it) }) },
+                    "Stop Keepalive" to { onShowMessage(lab.stopSocketKeepalive()) },
+                    "Request+Release Net" to { onShowMessage(lab.requestAndReleaseNetworkSample(usePendingIntent = true) { onShowMessage(it) }) },
+                    "BestMatching CB" to { onShowMessage(lab.toggleBestMatchingNetworkCallback(register = true) { onShowMessage(it) }) },
+                    "Report Conn+BW" to { onShowMessage(lab.reportNetworkFeedback(reportBad = false, hasConnectivity = true)) },
+                    "Report Bad Net" to { onShowMessage(lab.reportNetworkFeedback(reportBad = true, hasConnectivity = false)) },
+                    "Legacy DefaultNet" to { onShowMessage(lab.setProcessDefaultNetworkLegacy(bindToActive = true)) },
+                    "Captive Dismiss" to { onShowMessage(lab.handleCaptivePortalAction(dismiss = true)) },
+                    "Captive Ignore" to { onShowMessage(lab.handleCaptivePortalAction(dismiss = false)) },
+                    "Ethernet Specifier" to { onShowMessage(lab.inspectEthernetNetworkSpecifier("eth0")) },
+                    style = LabActionStyle.OUTLINED,
+                )
             }
         }
 
-        // 2. Live TrafficStats (Total / Mobile / UID / ThreadTag)
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            LabCollapsibleSection(title = "Live TrafficStats (UID ${trafficSnapshot.uid})", icon = Icons.Default.DataUsage, initialExpanded = true) {
+                val iface = trafficSnapshot.ifaceName ?: "wlan0"
+                LabKeyValueList(
+                    "Total RX / TX" to "${formatTrafficBytes(trafficSnapshot.totalRxBytes)} / ${formatTrafficBytes(trafficSnapshot.totalTxBytes)}",
+                    "Mobile RX / TX" to "${formatTrafficBytes(trafficSnapshot.mobileRxBytes)} / ${formatTrafficBytes(trafficSnapshot.mobileTxBytes)}",
+                    "Interface ($iface) Bytes" to "${formatTrafficBytes(trafficSnapshot.ifaceRxBytes)} / ${formatTrafficBytes(trafficSnapshot.ifaceTxBytes)}",
+                    "Interface ($iface) Pkts" to "${formatTrafficCount(trafficSnapshot.ifaceRxPackets)} / ${formatTrafficCount(trafficSnapshot.ifaceTxPackets)}",
+                    "UID RX / TX Bytes" to "${formatTrafficBytes(trafficSnapshot.uidRxBytes)} / ${formatTrafficBytes(trafficSnapshot.uidTxBytes)}",
+                    "UID RX / TX Packets" to "${formatTrafficCount(trafficSnapshot.uidRxPackets)} / ${formatTrafficCount(trafficSnapshot.uidTxPackets)}",
+                    "UID TCP RX / TX Bytes" to "${formatTrafficBytes(trafficSnapshot.uidTcpRxBytes)} / ${formatTrafficBytes(trafficSnapshot.uidTcpTxBytes)}",
+                    "UID TCP RX / TX Segs" to "${formatTrafficCount(trafficSnapshot.uidTcpRxSegments)} / ${formatTrafficCount(trafficSnapshot.uidTcpTxSegments)}",
+                    "UID UDP RX / TX Bytes" to "${formatTrafficBytes(trafficSnapshot.uidUdpRxBytes)} / ${formatTrafficBytes(trafficSnapshot.uidUdpTxBytes)}",
+                    "UID UDP RX / TX Pkts" to "${formatTrafficCount(trafficSnapshot.uidUdpRxPackets)} / ${formatTrafficCount(trafficSnapshot.uidUdpTxPackets)}",
+                    "Current ThreadStatsTag" to "0x${trafficSnapshot.threadStatsTag.toUInt().toString(16)} (${trafficSnapshot.threadStatsTag})",
+                    "Current ThreadStatsUid" to if (trafficSnapshot.threadStatsUid >= 0) trafficSnapshot.threadStatsUid.toString() else "Unset (${trafficSnapshot.threadStatsUid})",
+                    monospace = true,
                 )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.DataUsage,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Live TrafficStats (UID ${trafficSnapshot.uid})",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    NetworkKeyValueRow("Total RX / TX", "${formatTrafficBytes(trafficSnapshot.totalRxBytes)} / ${formatTrafficBytes(trafficSnapshot.totalTxBytes)}")
-                    NetworkKeyValueRow("Mobile RX / TX", "${formatTrafficBytes(trafficSnapshot.mobileRxBytes)} / ${formatTrafficBytes(trafficSnapshot.mobileTxBytes)}")
-                    NetworkKeyValueRow(
-                        "Interface (${trafficSnapshot.ifaceName ?: "wlan0"}) Bytes",
-                        "${formatTrafficBytes(trafficSnapshot.ifaceRxBytes)} / ${formatTrafficBytes(trafficSnapshot.ifaceTxBytes)}"
-                    )
-                    NetworkKeyValueRow(
-                        "Interface (${trafficSnapshot.ifaceName ?: "wlan0"}) Pkts",
-                        "${formatTrafficCount(trafficSnapshot.ifaceRxPackets)} / ${formatTrafficCount(trafficSnapshot.ifaceTxPackets)}"
-                    )
-                    NetworkKeyValueRow("UID RX / TX Bytes", "${formatTrafficBytes(trafficSnapshot.uidRxBytes)} / ${formatTrafficBytes(trafficSnapshot.uidTxBytes)}")
-                    NetworkKeyValueRow("UID RX / TX Packets", "${formatTrafficCount(trafficSnapshot.uidRxPackets)} / ${formatTrafficCount(trafficSnapshot.uidTxPackets)}")
-                    NetworkKeyValueRow("UID TCP RX / TX Bytes", "${formatTrafficBytes(trafficSnapshot.uidTcpRxBytes)} / ${formatTrafficBytes(trafficSnapshot.uidTcpTxBytes)}")
-                    NetworkKeyValueRow("UID TCP RX / TX Segs", "${formatTrafficCount(trafficSnapshot.uidTcpRxSegments)} / ${formatTrafficCount(trafficSnapshot.uidTcpTxSegments)}")
-                    NetworkKeyValueRow("UID UDP RX / TX Bytes", "${formatTrafficBytes(trafficSnapshot.uidUdpRxBytes)} / ${formatTrafficBytes(trafficSnapshot.uidUdpTxBytes)}")
-                    NetworkKeyValueRow("UID UDP RX / TX Pkts", "${formatTrafficCount(trafficSnapshot.uidUdpRxPackets)} / ${formatTrafficCount(trafficSnapshot.uidUdpTxPackets)}")
-                    NetworkKeyValueRow(
-                        "Current ThreadStatsTag",
-                        "0x${trafficSnapshot.threadStatsTag.toUInt().toString(16)} (${trafficSnapshot.threadStatsTag})"
-                    )
-                    NetworkKeyValueRow(
-                        "Current ThreadStatsUid",
-                        if (trafficSnapshot.threadStatsUid >= 0) trafficSnapshot.threadStatsUid.toString() else "Unset (${trafficSnapshot.threadStatsUid})"
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = threadTagInput,
-                            onValueChange = { threadTagInput = it },
-                            label = { Text("Thread Tag (int / 0xhex)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = {
-                                val parsed = parseTagInput(threadTagInput)
-                                if (parsed != null) {
-                                    val prev = lab.getAndSetThreadStatsTag(parsed)
-                                    trafficSnapshot = lab.getTrafficStatsSnapshot()
-                                    onShowMessage("Tag swapped: prev=0x${prev.toUInt().toString(16)}, new=0x${parsed.toUInt().toString(16)}")
-                                } else {
-                                    onShowMessage("Invalid integer or hex tag")
-                                }
-                            }
-                        ) {
-                            Text("Get&Set")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                lab.clearThreadStatsTag()
-                                trafficSnapshot = lab.getTrafficStatsSnapshot()
-                                onShowMessage("ThreadStatsTag cleared")
-                            }
-                        ) {
-                            Text("Clear")
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = threadUidInput,
-                            onValueChange = { threadUidInput = it },
-                            label = { Text("Thread UID (API 28+)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = {
-                                val parsed = threadUidInput.trim().toIntOrNull()
-                                if (parsed != null) {
-                                    val applied = lab.setThreadStatsUid(parsed)
-                                    trafficSnapshot = lab.getTrafficStatsSnapshot()
-                                    onShowMessage("ThreadStatsUid set to $applied")
-                                } else {
-                                    onShowMessage("Invalid UID integer")
-                                }
-                            }
-                        ) {
-                            Text("Set UID")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                lab.clearThreadStatsUid()
-                                trafficSnapshot = lab.getTrafficStatsSnapshot()
-                                onShowMessage("ThreadStatsUid cleared")
-                            }
-                        ) {
-                            Text("Clear")
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                val parsed = parseTagInput(threadTagInput)
-                                lab.incrementOperationCount(1, parsed)
-                                onShowMessage("incrementOperationCount(1) recorded")
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Inc Op Count")
-                        }
-                        Button(
-                            onClick = {
-                                socketTagDiagnosticsResult = lab.runSocketTaggingDiagnostics()
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Tag Socket/FD")
-                        }
-                    }
-                    socketTagDiagnosticsResult?.let { diag ->
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = diag,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.padding(8.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Wi-Fi 7 MLO & Link Speed Inspector
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Wifi,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Wi-Fi 7 MLO & Link Speed Inspector",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    if (!wifiMloSnapshot.isAvailable) {
-                        Text(
-                            text = wifiMloSnapshot.note ?: "Wi-Fi details unavailable.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        NetworkKeyValueRow("Wi-Fi Standard", wifiMloSnapshot.wifiStandardLabel)
-                        NetworkKeyValueRow("Security Type", wifiMloSnapshot.currentSecurityTypeLabel)
-                        NetworkKeyValueRow(
-                            "Max Supported TX / RX",
-                            "${wifiMloSnapshot.maxSupportedTxMbps ?: "-"} / ${wifiMloSnapshot.maxSupportedRxMbps ?: "-"} Mbps"
-                        )
-                        NetworkKeyValueRow(
-                            "AP MLD MAC (Wi-Fi 7)",
-                            wifiMloSnapshot.apMldMacAddress ?: "N/A"
-                        )
-                        NetworkKeyValueRow(
-                            "AP MLO Link ID / Assoc",
-                            "${wifiMloSnapshot.apMloLinkId ?: "-"} / ${wifiMloSnapshot.associatedMloLinksCount}"
-                        )
-                        NetworkKeyValueRow(
-                            "Units (Freq / Speed)",
-                            "${wifiMloSnapshot.frequencyUnits} / ${wifiMloSnapshot.linkSpeedUnits}"
-                        )
-                        NetworkKeyValueRow(
-                            "Redactions / IEs",
-                            "${wifiMloSnapshot.applicableRedactions ?: "-"} / ${wifiMloSnapshot.informationElementsCount}"
-                        )
-                        NetworkKeyValueRow(
-                            "Passpoint FQDN / Name",
-                            "${wifiMloSnapshot.passpointFqdn ?: "-"} / ${wifiMloSnapshot.passpointProviderFriendlyName ?: "-"}"
-                        )
-                        NetworkKeyValueRow(
-                            "Passpoint ID / SubId",
-                            "${wifiMloSnapshot.passpointUniqueId ?: "-"} / ${wifiMloSnapshot.subscriptionId ?: "-"}"
-                        )
-                        NetworkKeyValueRow(
-                            "Supplicant / Restricted",
-                            "${wifiMloSnapshot.supplicantStateLabel ?: "-"} / ${wifiMloSnapshot.isRestricted ?: "-"}"
-                        )
-
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedButton(
-                            onClick = { onShowMessage(lab.buildSampleWifiInfo()) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Build & Copy Sample WifiInfo (API 31+)")
-                        }
-
-                        wifiMloSnapshot.note?.let { note ->
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = note,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Affiliated MLO Links (${wifiMloSnapshot.affiliatedMloLinks.size})",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (wifiMloSnapshot.affiliatedMloLinks.isEmpty()) {
-                            Text(
-                                text = "No affiliated MLO links reported on current connection.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                HorizontalDivider()
+                LabTextField(value = threadTagInput, onValueChange = { threadTagInput = it }, label = "Thread Tag (int / 0xhex)", monospace = true)
+                LabQuickActions(
+                    "Get&Set Tag" to {
+                        val parsed = parseTagInput(threadTagInput)
+                        if (parsed != null) {
+                            val prev = lab.getAndSetThreadStatsTag(parsed)
+                            trafficSnapshot = lab.getTrafficStatsSnapshot()
+                            onShowMessage("Tag swapped: prev=0x${prev.toUInt().toString(16)}, new=0x${parsed.toUInt().toString(16)}")
                         } else {
-                            wifiMloSnapshot.affiliatedMloLinks.forEach { link ->
-                                Surface(
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
-                                    shape = MaterialTheme.shapes.small,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 6.dp)
-                                ) {
-                                    Column(modifier = Modifier.padding(8.dp)) {
-                                        Text(
-                                            text = "Link #${link.linkId} • ${link.state} • Band ${link.band} • Ch ${link.channel}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            text = "AP: ${link.apMacAddress ?: "N/A"} • STA: ${link.staMacAddress ?: "N/A"}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = FontFamily.Monospace
-                                        )
-                                    }
-                                }
-                            }
+                            onShowMessage("Invalid integer or hex tag")
                         }
+                    },
+                    "Clear Tag" to { lab.clearThreadStatsTag(); trafficSnapshot = lab.getTrafficStatsSnapshot(); onShowMessage("ThreadStatsTag cleared") },
+                    "Inc Op Count" to { lab.incrementOperationCount(1, parseTagInput(threadTagInput)); onShowMessage("incrementOperationCount(1) recorded") },
+                    "Tag Socket/FD" to { socketTagDiagnosticsResult = lab.runSocketTaggingDiagnostics() },
+                    style = LabActionStyle.TONAL,
+                )
+                LabTextField(value = threadUidInput, onValueChange = { threadUidInput = it }, label = "Thread UID (API 28+)", monospace = true)
+                LabQuickActions(
+                    "Set UID" to {
+                        val parsed = threadUidInput.trim().toIntOrNull()
+                        if (parsed != null) {
+                            val applied = lab.setThreadStatsUid(parsed)
+                            trafficSnapshot = lab.getTrafficStatsSnapshot()
+                            onShowMessage("ThreadStatsUid set to $applied")
+                        } else {
+                            onShowMessage("Invalid UID integer")
+                        }
+                    },
+                    "Clear UID" to { lab.clearThreadStatsUid(); trafficSnapshot = lab.getTrafficStatsSnapshot(); onShowMessage("ThreadStatsUid cleared") },
+                    style = LabActionStyle.OUTLINED,
+                )
+                socketTagDiagnosticsResult?.let { LabCodeBlock(text = it, title = "Socket Tagging Diagnostics") }
+            }
+        }
+
+        item {
+            LabCollapsibleSection(title = "Wi-Fi 7 MLO & Link Speed Inspector", icon = Icons.Default.Wifi) {
+                if (!wifiMloSnapshot.isAvailable) {
+                    LabBanner(message = wifiMloSnapshot.note ?: "Wi-Fi details unavailable.", tone = LabTone.WARNING)
+                } else {
+                    LabKeyValueList(
+                        "Wi-Fi Standard" to wifiMloSnapshot.wifiStandardLabel,
+                        "Security Type" to wifiMloSnapshot.currentSecurityTypeLabel,
+                        "Max Supported TX / RX" to "${wifiMloSnapshot.maxSupportedTxMbps ?: "-"} / ${wifiMloSnapshot.maxSupportedRxMbps ?: "-"} Mbps",
+                        "AP MLD MAC (Wi-Fi 7)" to (wifiMloSnapshot.apMldMacAddress ?: "N/A"),
+                        "AP MLO Link ID / Assoc" to "${wifiMloSnapshot.apMloLinkId ?: "-"} / ${wifiMloSnapshot.associatedMloLinksCount}",
+                        "Units (Freq / Speed)" to "${wifiMloSnapshot.frequencyUnits} / ${wifiMloSnapshot.linkSpeedUnits}",
+                        "Redactions / IEs" to "${wifiMloSnapshot.applicableRedactions ?: "-"} / ${wifiMloSnapshot.informationElementsCount}",
+                        "Passpoint FQDN / Name" to "${wifiMloSnapshot.passpointFqdn ?: "-"} / ${wifiMloSnapshot.passpointProviderFriendlyName ?: "-"}",
+                        "Passpoint ID / SubId" to "${wifiMloSnapshot.passpointUniqueId ?: "-"} / ${wifiMloSnapshot.subscriptionId ?: "-"}",
+                        "Supplicant / Restricted" to "${wifiMloSnapshot.supplicantStateLabel ?: "-"} / ${wifiMloSnapshot.isRestricted ?: "-"}",
+                        monospace = true,
+                    )
+                    OutlinedButton(onClick = { onShowMessage(lab.buildSampleWifiInfo()) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Build & Copy Sample WifiInfo (API 31+)")
+                    }
+                    wifiMloSnapshot.note?.let { LabBanner(message = it, tone = LabTone.INFO) }
+                    if (wifiMloSnapshot.affiliatedMloLinks.isEmpty()) {
+                        LabBanner(message = "No affiliated MLO links reported on current connection.", tone = LabTone.NEUTRAL)
+                    } else {
+                        val linksText = wifiMloSnapshot.affiliatedMloLinks.joinToString("\n") { link ->
+                            "Link #${link.linkId} • ${link.state} • Band ${link.band} • Ch ${link.channel} • AP=${link.apMacAddress ?: "N/A"} STA=${link.staMacAddress ?: "N/A"}"
+                        }
+                        LabCodeBlock(text = linksText, title = "Affiliated MLO Links (${wifiMloSnapshot.affiliatedMloLinks.size})")
                     }
                 }
             }
         }
 
-        // 4. VPN & ConnectivityDiagnostics Status
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "VPN & ConnectivityDiagnostics",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    vpnDiagSnapshot.error?.let { err ->
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-
-                    NetworkKeyValueRow("VpnManager Supported", vpnDiagSnapshot.vpnManagerSupported.toString())
-                    NetworkKeyValueRow(
-                        "Provisioned VPN Profile",
-                        if (vpnDiagSnapshot.hasProvisionedVpnProfile) {
+            LabCollapsibleSection(title = "VPN & ConnectivityDiagnostics", icon = Icons.Default.Shield) {
+                vpnDiagSnapshot.error?.let { LabBanner(message = it, tone = LabTone.ERROR) }
+                val vpnRows = buildList {
+                    add("VpnManager Supported" to vpnDiagSnapshot.vpnManagerSupported.toString())
+                    add(
+                        "Provisioned VPN Profile" to if (vpnDiagSnapshot.hasProvisionedVpnProfile) {
                             "Type ${vpnDiagSnapshot.vpnProfileType} (Session: ${vpnDiagSnapshot.vpnSessionId ?: "N/A"})"
                         } else {
                             "None provisioned"
-                        }
+                        },
                     )
-                    NetworkKeyValueRow(
-                        "Always-On / Lockdown",
-                        "${vpnDiagSnapshot.isAlwaysOn} / ${vpnDiagSnapshot.isLockdownEnabled}"
-                    )
-                    vpnDiagSnapshot.vpnActionEventConstant?.let { action ->
-                        NetworkKeyValueRow("VPN Event Action", action)
-                    }
-                    NetworkKeyValueRow("ConnectivityDiagnostics", vpnDiagSnapshot.diagnosticsSupported.toString())
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                val executor = ContextCompat.getMainExecutor(context)
-                                lab.registerDiagnosticsCallback(executor) { event ->
-                                    diagnosticsEvents.add(0, event)
-                                    if (diagnosticsEvents.size > 10) {
-                                        diagnosticsEvents.removeAt(diagnosticsEvents.lastIndex)
-                                    }
-                                }.onSuccess {
-                                    isDiagRegistered = true
-                                    onShowMessage("ConnectivityDiagnosticsCallback registered")
-                                }.onFailure {
-                                    onShowMessage("Registration failed: ${it.message}")
-                                }
-                            },
-                            enabled = !isDiagRegistered && vpnDiagSnapshot.diagnosticsSupported,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Register Diag")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                lab.unregisterDiagnosticsCallback()
-                                isDiagRegistered = false
-                                onShowMessage("ConnectivityDiagnosticsCallback unregistered")
-                            },
-                            enabled = isDiagRegistered,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Unregister")
-                        }
-                    }
-
-                    if (diagnosticsEvents.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Recent Diagnostics Events:",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        diagnosticsEvents.forEach { ev ->
-                            Text(
-                                text = "• $ev",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    add("Always-On / Lockdown" to "${vpnDiagSnapshot.isAlwaysOn} / ${vpnDiagSnapshot.isLockdownEnabled}")
+                    vpnDiagSnapshot.vpnActionEventConstant?.let { add("VPN Event Action" to it) }
+                    add("ConnectivityDiagnostics" to vpnDiagSnapshot.diagnosticsSupported.toString())
                 }
-            }
-        }
-
-        // 5. LinkProperties, LinkAddress Details & NetworkRequest.Builder
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Lan,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "LinkProperties, LinkAddress & NetworkRequest",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = { linkDetailsSnapshot = lab.getLinkPropertiesDetails() }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh LinkProperties")
-                        }
-                    }
-
-                    linkDetailsSnapshot.error?.let { err ->
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-
-                    NetworkKeyValueRow("Interface / Domains", "${linkDetailsSnapshot.interfaceName ?: "-"} / ${linkDetailsSnapshot.domains ?: "None"}")
-                    NetworkKeyValueRow("MTU / WakeOnLAN", "${linkDetailsSnapshot.mtu ?: "-"} / ${linkDetailsSnapshot.isWakeOnLanSupported ?: "-"}")
-                    NetworkKeyValueRow(
-                        "IPv4 / Global IPv6",
-                        "${linkDetailsSnapshot.hasIpv4Address} / ${linkDetailsSnapshot.hasGlobalIpv6Address}"
-                    )
-                    NetworkKeyValueRow(
-                        "Default Route (v4/v6)",
-                        "${linkDetailsSnapshot.hasIpv4DefaultRoute} / ${linkDetailsSnapshot.hasIpv6DefaultRoute}"
-                    )
-                    NetworkKeyValueRow(
-                        "Stacked Route Ifaces",
-                        linkDetailsSnapshot.stackedLinksInterfaces.joinToString().ifBlank { "None" }
-                    )
-
-                    if (linkDetailsSnapshot.linkAddresses.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "LinkAddresses (${linkDetailsSnapshot.linkAddresses.size}):",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        linkDetailsSnapshot.linkAddresses.forEach { la ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 4.dp)
-                            ) {
-                                Column(modifier = Modifier.padding(8.dp)) {
-                                    Text(
-                                        text = "${la.address}/${la.prefixLength} • v4=${la.isIpv4} v6=${la.isIpv6} • globalPref=${la.isGlobalPreferred}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                    Text(
-                                        text = "scope=${la.scopeLabel} (${la.scope}) • flags=${la.flagsLabels.joinToString()} (${la.flags})",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
+                LabKeyValueList(items = vpnRows, monospace = true)
+                LabActionRow(
+                    listOf(
+                        LabAction("Register Diag", {
+                            val executor = ContextCompat.getMainExecutor(context)
+                            lab.registerDiagnosticsCallback(executor) { event ->
+                                diagnosticsEvents.add(0, event)
+                                if (diagnosticsEvents.size > 10) diagnosticsEvents.removeAt(diagnosticsEvents.lastIndex)
+                            }.onSuccess {
+                                isDiagRegistered = true; onShowMessage("ConnectivityDiagnosticsCallback registered")
+                            }.onFailure {
+                                onShowMessage("Registration failed: ${it.message}")
                             }
-                        }
-                    }
-
-                    if (linkDetailsSnapshot.routes.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Routes (${linkDetailsSnapshot.routes.size}):",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        linkDetailsSnapshot.routes.take(6).forEach { rt ->
-                            Text(
-                                text = "• ${rt.destination} via ${rt.gateway ?: "direct"} (${rt.interfaceName ?: "?"}) [${rt.typeLabel}, def=${rt.isDefaultRoute}, gw=${rt.hasGateway}]",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-                    Text(
-                        text = "NetworkRequest.Builder Options",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        FilterChip(
-                            selected = reqRequireValidated,
-                            onClick = { reqRequireValidated = !reqRequireValidated },
-                            label = { Text("VALIDATED") }
-                        )
-                        FilterChip(
-                            selected = reqRequireNotMetered,
-                            onClick = { reqRequireNotMetered = !reqRequireNotMetered },
-                            label = { Text("NOT_METERED") }
-                        )
-                        FilterChip(
-                            selected = reqRemoveNotRestricted,
-                            onClick = { reqRemoveNotRestricted = !reqRemoveNotRestricted },
-                            label = { Text("rm NOT_RESTRICTED") }
-                        )
-                        FilterChip(
-                            selected = reqIncludeOtherUid,
-                            onClick = { reqIncludeOtherUid = !reqIncludeOtherUid },
-                            label = { Text("OtherUidNets") }
-                        )
-                        FilterChip(
-                            selected = reqUseEthSpecifier,
-                            onClick = { reqUseEthSpecifier = !reqUseEthSpecifier },
-                            label = { Text("EthSpecifier") }
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Button(
-                        onClick = {
-                            networkRequestPreview = lab.buildNetworkRequestPreview(
-                                requireValidated = reqRequireValidated,
-                                requireNotMetered = reqRequireNotMetered,
-                                removeNotRestricted = reqRemoveNotRestricted,
-                                includeOtherUidNetworks = reqIncludeOtherUid,
-                                useEthernetSpecifier = reqUseEthSpecifier
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Build NetworkRequest Preview")
-                    }
-                    networkRequestPreview?.let { reqRes ->
-                        Spacer(modifier = Modifier.height(6.dp))
-                        if (reqRes.error != null) {
-                            Text(
-                                text = reqRes.error,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        } else {
-                            NetworkKeyValueRow("Added Caps", reqRes.addedCapabilities.joinToString())
-                            NetworkKeyValueRow("Removed Caps", reqRes.removedCapabilities.joinToString().ifBlank { "None" })
-                            NetworkKeyValueRow("Other UID Nets (API 31+)", reqRes.includeOtherUidNetworks.toString())
-                            NetworkKeyValueRow("Specifier", reqRes.specifierSummary)
-                            NetworkKeyValueRow("Active Signal (dBm)", reqRes.activeSignalStrengthDbm?.toString() ?: "Unspecified")
-                            Text(
-                                text = reqRes.summary,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
-                    Text(
-                        text = "L2capNetworkSpecifier (API 36 / BAKLAVA+)",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = l2capPsmInput,
-                            onValueChange = { l2capPsmInput = it },
-                            label = { Text("PSM") },
-                            singleLine = true,
-                            modifier = Modifier.weight(0.35f)
-                        )
-                        OutlinedTextField(
-                            value = l2capMacInput,
-                            onValueChange = { l2capMacInput = it },
-                            label = { Text("Remote MAC") },
-                            singleLine = true,
-                            modifier = Modifier.weight(0.65f)
-                        )
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        L2capRoleOption.entries.forEach { opt ->
-                            FilterChip(
-                                selected = l2capRole == opt,
-                                onClick = { l2capRole = opt },
-                                label = { Text(opt.label) }
-                            )
-                        }
-                        L2capHeaderCompressionOption.entries.forEach { comp ->
-                            FilterChip(
-                                selected = l2capCompression == comp,
-                                onClick = { l2capCompression = comp },
-                                label = { Text("Hdr:${comp.label}") }
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            l2capSnapshot = lab.inspectL2capNetworkSpecifier(
-                                psm = l2capPsmInput.trim().toIntOrNull() ?: 0x1001,
-                                remoteMac = l2capMacInput,
-                                role = l2capRole,
-                                headerCompression = l2capCompression
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Inspect L2capNetworkSpecifier")
-                    }
-                    l2capSnapshot?.let { l2 ->
-                        if (l2.error != null) {
-                            Text(
-                                text = l2.error,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        } else {
-                            NetworkKeyValueRow("Role / PSM", "${l2.roleLabel} / ${l2.psm}")
-                            NetworkKeyValueRow("Header Compression", l2.headerCompressionLabel)
-                            NetworkKeyValueRow("Remote MAC / Matches", "${l2.remoteAddress} / ${l2.canBeSatisfiedBySame}")
-                            NetworkKeyValueRow("Redacted", l2.redactedSummary)
-                            Text(
-                                text = l2.networkRequestSummary,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                        }, enabled = !isDiagRegistered && vpnDiagSnapshot.diagnosticsSupported),
+                        LabAction("Unregister", {
+                            lab.unregisterDiagnosticsCallback()
+                            isDiagRegistered = false
+                            onShowMessage("ConnectivityDiagnosticsCallback unregistered")
+                        }, style = LabActionStyle.OUTLINED, enabled = isDiagRegistered),
+                    ),
+                )
+                if (diagnosticsEvents.isNotEmpty()) {
+                    LabLogConsole(title = "Recent Diagnostics Events", logs = diagnosticsEvents, onClear = { diagnosticsEvents.clear() })
                 }
             }
         }
 
-        item { Spacer(modifier = Modifier.height(16.dp)) }
+        item {
+            LabCollapsibleSection(title = "LinkProperties, LinkAddress & NetworkRequest", icon = Icons.Default.Lan) {
+                LabActionRow(listOf(LabAction("Refresh LinkProperties", { linkDetailsSnapshot = lab.getLinkPropertiesDetails() }, Icons.Default.Refresh, LabActionStyle.OUTLINED)))
+                linkDetailsSnapshot.error?.let { LabBanner(message = it, tone = LabTone.ERROR) }
+                LabKeyValueList(
+                    "Interface / Domains" to "${linkDetailsSnapshot.interfaceName ?: "-"} / ${linkDetailsSnapshot.domains ?: "None"}",
+                    "MTU / WakeOnLAN" to "${linkDetailsSnapshot.mtu ?: "-"} / ${linkDetailsSnapshot.isWakeOnLanSupported ?: "-"}",
+                    "IPv4 / Global IPv6" to "${linkDetailsSnapshot.hasIpv4Address} / ${linkDetailsSnapshot.hasGlobalIpv6Address}",
+                    "Default Route (v4/v6)" to "${linkDetailsSnapshot.hasIpv4DefaultRoute} / ${linkDetailsSnapshot.hasIpv6DefaultRoute}",
+                    "Stacked Route Ifaces" to linkDetailsSnapshot.stackedLinksInterfaces.joinToString().ifBlank { "None" },
+                    monospace = true,
+                )
+                if (linkDetailsSnapshot.linkAddresses.isNotEmpty()) {
+                    val laText = linkDetailsSnapshot.linkAddresses.joinToString("\n") { la ->
+                        "${la.address}/${la.prefixLength} [v4=${la.isIpv4}, v6=${la.isIpv6}, globalPref=${la.isGlobalPreferred}] scope=${la.scopeLabel}(${la.scope}) flags=${la.flagsLabels.joinToString()}(${la.flags})"
+                    }
+                    LabCodeBlock(text = laText, title = "LinkAddresses (${linkDetailsSnapshot.linkAddresses.size})")
+                }
+                if (linkDetailsSnapshot.routes.isNotEmpty()) {
+                    val rtText = linkDetailsSnapshot.routes.take(6).joinToString("\n") { rt ->
+                        "${rt.destination} via ${rt.gateway ?: "direct"} (${rt.interfaceName ?: "?"}) [${rt.typeLabel}, def=${rt.isDefaultRoute}, gw=${rt.hasGateway}]"
+                    }
+                    LabCodeBlock(text = rtText, title = "Routes (${linkDetailsSnapshot.routes.size})")
+                }
+
+                HorizontalDivider()
+                Text("NetworkRequest.Builder Options", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+                    listOf(
+                        Triple("VALIDATED", reqRequireValidated) { reqRequireValidated = !reqRequireValidated },
+                        Triple("NOT_METERED", reqRequireNotMetered) { reqRequireNotMetered = !reqRequireNotMetered },
+                        Triple("rm NOT_RESTRICTED", reqRemoveNotRestricted) { reqRemoveNotRestricted = !reqRemoveNotRestricted },
+                        Triple("OtherUidNets", reqIncludeOtherUid) { reqIncludeOtherUid = !reqIncludeOtherUid },
+                        Triple("EthSpecifier", reqUseEthSpecifier) { reqUseEthSpecifier = !reqUseEthSpecifier },
+                    ).forEach { (label, checked, onClick) ->
+                        FilterChip(selected = checked, onClick = onClick, label = { Text(label) })
+                    }
+                }
+                Button(
+                    onClick = {
+                        networkRequestPreview = lab.buildNetworkRequestPreview(reqRequireValidated, reqRequireNotMetered, reqRemoveNotRestricted, reqIncludeOtherUid, reqUseEthSpecifier)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Build NetworkRequest Preview") }
+                networkRequestPreview?.let { reqRes ->
+                    if (reqRes.error != null) {
+                        LabBanner(message = reqRes.error, tone = LabTone.ERROR)
+                    } else {
+                        LabKeyValueList(
+                            "Added Caps" to reqRes.addedCapabilities.joinToString(),
+                            "Removed Caps" to reqRes.removedCapabilities.joinToString().ifBlank { "None" },
+                            "Other UID Nets (API 31+)" to reqRes.includeOtherUidNetworks.toString(),
+                            "Specifier" to reqRes.specifierSummary,
+                            "Active Signal (dBm)" to (reqRes.activeSignalStrengthDbm?.toString() ?: "Unspecified"),
+                            monospace = true,
+                        )
+                        LabCodeBlock(text = reqRes.summary, title = "NetworkRequest Summary")
+                    }
+                }
+
+                HorizontalDivider()
+                Text("L2capNetworkSpecifier (API 36 / BAKLAVA+)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
+                    LabTextField(value = l2capPsmInput, onValueChange = { l2capPsmInput = it }, label = "PSM", monospace = true, modifier = Modifier.weight(0.35f))
+                    LabTextField(value = l2capMacInput, onValueChange = { l2capMacInput = it }, label = "Remote MAC", monospace = true, modifier = Modifier.weight(0.65f))
+                }
+                LabChipSelector(L2capRoleOption.entries, l2capRole, { l2capRole = it }, { it.label })
+                LabChipSelector(L2capHeaderCompressionOption.entries, l2capCompression, { l2capCompression = it }, { "Hdr:${it.label}" })
+                OutlinedButton(
+                    onClick = {
+                        l2capSnapshot = lab.inspectL2capNetworkSpecifier(
+                            psm = l2capPsmInput.trim().toIntOrNull() ?: 0x1001,
+                            remoteMac = l2capMacInput,
+                            role = l2capRole,
+                            headerCompression = l2capCompression,
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Inspect L2capNetworkSpecifier") }
+                l2capSnapshot?.let { l2 ->
+                    if (l2.error != null) {
+                        LabBanner(message = l2.error, tone = LabTone.ERROR)
+                    } else {
+                        LabKeyValueList(
+                            "Role / PSM" to "${l2.roleLabel} / ${l2.psm}",
+                            "Header Compression" to l2.headerCompressionLabel,
+                            "Remote MAC / Matches" to "${l2.remoteAddress} / ${l2.canBeSatisfiedBySame}",
+                            "Redacted" to l2.redactedSummary,
+                            monospace = true,
+                        )
+                        LabCodeBlock(text = l2.networkRequestSummary, title = "L2CAP Request Summary")
+                    }
+                }
+            }
+        }
     }
 }
 
-/**
- * Displays a two-column monospace key-value diagnostic row.
- */
-@Composable
-private fun NetworkKeyValueRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(0.45f)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.weight(0.55f)
-        )
-    }
-}
-
-/**
- * Formats a byte count into a human-readable B/KB/MB/GB string, or `"Unsupported"` if negative.
- */
+/** Formats a byte count into a human-readable B/KB/MB/GB string, or `"Unsupported"` if negative. */
 private fun formatTrafficBytes(bytes: Long): String {
     if (bytes == TrafficStats.UNSUPPORTED.toLong() || bytes < 0L) return "Unsupported"
-    return when {
-        bytes < 1024L -> "$bytes B"
-        bytes < 1024L * 1024L -> "${"%.1f".format(bytes / 1024.0)} KB"
-        bytes < 1024L * 1024L * 1024L -> "${"%.2f".format(bytes / (1024.0 * 1024.0))} MB"
-        else -> "${"%.2f".format(bytes / (1024.0 * 1024.0 * 1024.0))} GB"
-    }
+    return LabFormatters.formatBytes(bytes)
 }
 
-/**
- * Formats a packet or socket count, returning `"Unsupported"` when [TrafficStats.UNSUPPORTED].
- */
-private fun formatTrafficCount(count: Long): String {
-    return if (count == TrafficStats.UNSUPPORTED.toLong() || count < 0L) "Unsupported" else count.toString()
-}
+/** Formats a packet or socket count, returning `"Unsupported"` when [TrafficStats.UNSUPPORTED]. */
+private fun formatTrafficCount(count: Long): String =
+    if (count == TrafficStats.UNSUPPORTED.toLong() || count < 0L) "Unsupported" else count.toString()
 
-/**
- * Parses a decimal or `0x`-prefixed hexadecimal traffic tag string into an [Int], or `null` if invalid.
- */
+/** Parses a decimal or `0x`-prefixed hexadecimal traffic tag string into an [Int], or `null` if invalid. */
 private fun parseTagInput(raw: String): Int? {
     val trimmed = raw.trim()
     return if (trimmed.startsWith("0x", ignoreCase = true)) {
         trimmed.substring(2).toUIntOrNull(16)?.toInt()
     } else {
-        trimmed.toIntOrNull()
+        LabFormatters.parseFlexibleInt(trimmed)
     }
 }

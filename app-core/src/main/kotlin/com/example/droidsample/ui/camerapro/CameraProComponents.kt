@@ -2,226 +2,61 @@ package com.example.droidsample.ui.camerapro
 
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraMetadata
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.droidsample.camerapro.CameraProResult
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabTone
 
-/** Reusable titled card container for Camera Pro sections. */
-@Composable
-internal fun SectionCard(
-    title: String,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            content()
-        }
-    }
-}
-
-/** Two-column row displaying a label and its corresponding value. */
-@Composable
-internal fun KeyValueRow(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}
-
-/** Compact badge pill displaying a highlighted or neutral status label. */
-@Composable
-internal fun StatusBadge(
-    text: String,
-    highlighted: Boolean,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = if (highlighted) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        }
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (highlighted) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
-    }
-}
-
-/** Displays an outcome banner for a [CameraProResult], with optional permission retry action. */
+/**
+ * Displays a [LabBanner] representing the outcome of a [CameraProResult], with an optional
+ * permission retry action when [CameraProResult.PermissionDenied] is encountered.
+ */
 @Composable
 internal fun <T> CameraProResultBanner(
     result: CameraProResult<T>?,
     successSummary: (T) -> String,
+    modifier: Modifier = Modifier,
     onRequestPermission: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
 ) {
     if (result == null) return
 
-    val (containerColor, contentColor, icon, title, detail) = when (result) {
-        is CameraProResult.Success -> BannerStyle(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            icon = Icons.Filled.CheckCircle,
-            title = "Success",
-            detail = successSummary(result.data)
+    val (tone, title, message) = when (result) {
+        is CameraProResult.Success -> Triple(
+            LabTone.SUCCESS,
+            "Success",
+            successSummary(result.data),
         )
-        is CameraProResult.Unsupported -> BannerStyle(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            icon = Icons.Filled.WarningAmber,
-            title = if (result.requiredApiLevel != null) {
-                "Unsupported (Requires API ${result.requiredApiLevel})"
-            } else {
-                "Unsupported"
-            },
-            detail = result.reason
+        is CameraProResult.Unsupported -> Triple(
+            LabTone.WARNING,
+            result.requiredApiLevel?.let { "Unsupported (Requires API $it)" } ?: "Unsupported",
+            result.reason,
         )
-        is CameraProResult.PermissionDenied -> BannerStyle(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-            icon = Icons.Filled.Lock,
-            title = "Permission Required",
-            detail = "Missing ${result.missingPermission}"
+        is CameraProResult.PermissionDenied -> Triple(
+            LabTone.ERROR,
+            "Permission Required",
+            "Missing ${result.missingPermission}",
         )
-        is CameraProResult.Error -> BannerStyle(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-            icon = Icons.Filled.ErrorOutline,
-            title = "Error",
-            detail = listOfNotNull(result.message, result.cause?.message).joinToString(": ")
+        is CameraProResult.Error -> Triple(
+            LabTone.ERROR,
+            "Error",
+            listOfNotNull(result.message, result.cause?.message).joinToString(": "),
         )
     }
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = containerColor
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = title,
-                    tint = contentColor,
-                    modifier = Modifier.size(20.dp)
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = contentColor,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = contentColor
-                    )
-                }
-            }
-            if (result is CameraProResult.PermissionDenied && onRequestPermission != null) {
-                Button(onClick = onRequestPermission) {
-                    Text("Grant Camera Permission")
-                }
-            }
-        }
-    }
+    val showGrant = result is CameraProResult.PermissionDenied && onRequestPermission != null
+    LabBanner(
+        message = message,
+        modifier = modifier,
+        title = title,
+        tone = tone,
+        icon = if (result is CameraProResult.PermissionDenied) Icons.Default.Lock else null,
+        actionLabel = if (showGrant) "Grant Camera Permission" else null,
+        onAction = if (showGrant) onRequestPermission else null,
+    )
 }
-
-/** Visual styling and text payload for [CameraProResultBanner]. */
-private data class BannerStyle(
-    val containerColor: androidx.compose.ui.graphics.Color,
-    val contentColor: androidx.compose.ui.graphics.Color,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val title: String,
-    val detail: String
-)
 
 /** Returns a human-readable label for an [ImageFormat] constant. */
 internal fun imageFormatLabel(format: Int): String = when (format) {

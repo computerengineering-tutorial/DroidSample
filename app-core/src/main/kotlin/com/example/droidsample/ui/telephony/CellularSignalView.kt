@@ -1,39 +1,26 @@
 package com.example.droidsample.ui.telephony
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CellTower
-import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NetworkCell
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SignalCellularAlt
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -41,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.droidsample.telephony.CellScanResult
 import com.example.droidsample.telephony.CellTowerData
 import com.example.droidsample.telephony.CellType
@@ -49,6 +35,16 @@ import com.example.droidsample.telephony.CellularDataState
 import com.example.droidsample.telephony.CellularServiceState
 import com.example.droidsample.telephony.CellularSignalInfo
 import com.example.droidsample.telephony.NetworkGeneration
+import com.example.droidsample.theme.droidColors
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricGrid
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 
 /**
  * Displays real-time cellular signal strength, radio connection parameters, and a scannable list of visible cell towers.
@@ -60,169 +56,63 @@ fun CellularSignalView(
     isScanning: Boolean,
     onScanTowers: () -> Unit,
     onRequestLocationPermission: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Real-Time Cellular Signal Card
-        item {
-            SignalStrengthHeaderCard(signalInfo)
-        }
+    LabTabPage(modifier = modifier) {
+        item { SignalStrengthHeaderCard(signalInfo) }
+        item { CellularParametersCard(signalInfo) }
 
-        // Live Cellular Status & Network Parameters
-        item {
-            CellularParametersCard(signalInfo)
-        }
-
-        // Cell Towers Header & Action Button
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.CellTower,
-                        contentDescription = "Cell Towers",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    Icon(Icons.Default.CellTower, contentDescription = "Cell Towers", tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Visible Cell Towers (${scanResult.towers.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Visible Cell Towers (${scanResult.towers.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 }
-
-                Button(
-                    onClick = onScanTowers,
-                    enabled = !isScanning
-                ) {
+                Button(onClick = onScanTowers, enabled = !isScanning) {
                     if (isScanning) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
                     } else {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Scan",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(Icons.Default.Refresh, contentDescription = "Scan", modifier = Modifier.size(16.dp))
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text("Scan")
                 }
             }
         }
 
-        // Location permission or status banner
         if (!scanResult.hasLocationPermission) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.LocationOn,
-                                contentDescription = "Location Required",
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Fine Location Required for Towers",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                        Text(
-                            text = "Android strictly requires ACCESS_FINE_LOCATION to inspect physical cell tower identities (PCI, TAC, CI) to prevent physical geolocation leakage.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Button(
-                            onClick = onRequestLocationPermission,
-                            modifier = Modifier.align(Alignment.End)
-                        ) {
-                            Text("Grant Location")
-                        }
-                    }
-                }
+                LabBanner(
+                    title = "Fine Location Required for Towers",
+                    message = "Android strictly requires ACCESS_FINE_LOCATION to inspect physical cell tower identities (PCI, TAC, CI) to prevent physical geolocation leakage.",
+                    tone = LabTone.ERROR,
+                    actionLabel = "Grant Location",
+                    onAction = onRequestLocationPermission,
+                )
             }
         } else if (!scanResult.isLocationEnabled) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(
-                        text = "Device Location services are disabled. Please turn on Location in Settings to query cell towers.",
-                        modifier = Modifier.padding(16.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                    )
-                }
+                LabBanner(
+                    message = "Device Location services are disabled. Please turn on Location in Settings to query cell towers.",
+                    tone = LabTone.WARNING,
+                )
             }
         } else if (scanResult.towers.isEmpty() && !isScanning) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.NetworkCell,
-                            contentDescription = "No towers",
-                            modifier = Modifier.size(40.dp),
-                            tint = MaterialTheme.colorScheme.outline
-                        )
-                        Text(
-                            text = "No Nearby Cell Towers Returned",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Tap 'Scan' to trigger a radio tower update, or verify device cellular signal.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                LabEmptyState(
+                    icon = Icons.Default.NetworkCell,
+                    title = "No Nearby Cell Towers Returned",
+                    subtitle = "Tap 'Scan' to trigger a radio tower update, or verify device cellular signal.",
+                )
             }
         }
 
-        // List of Cell Towers
-        items(scanResult.towers) { tower ->
-            CellTowerCard(tower)
-        }
+        items(scanResult.towers) { tower -> CellTowerCard(tower) }
     }
 }
 
@@ -231,79 +121,24 @@ fun CellularSignalView(
  */
 @Composable
 private fun SignalStrengthHeaderCard(signalInfo: CellularSignalInfo) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    LabSectionCard(
+        title = signalInfo.operatorName,
+        subtitle = signalInfo.networkType,
+        icon = Icons.Default.SignalCellularAlt,
+        badge = { LabStatusBadge(signalInfo.networkGeneration.displayName, tone = generationTone(signalInfo.networkGeneration)) },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.SignalCellularAlt,
-                        contentDescription = "Signal Strength",
-                        modifier = Modifier.size(32.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = signalInfo.operatorName,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = signalInfo.networkType,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                GenerationBadge(signalInfo.networkGeneration)
-            }
-
-            // Signal Level Progress Bar
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Signal Level: ${signalInfo.level} of 4 bars (${signalInfo.signalPercent}%)",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Text(
-                        text = signalInfo.dbmFormatted,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                LinearProgressIndicator(
-                    progress = { signalInfo.level / 4f },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp),
-                    color = getSignalColor(signalInfo.level),
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-            }
-        }
+        LabMetricGrid(
+            metrics = listOf(
+                LabMetric("Level", "${signalInfo.level}/4 (${signalInfo.signalPercent}%)", tone = signalTone(signalInfo.level)),
+                LabMetric("Strength", signalInfo.dbmFormatted, tone = LabTone.PRIMARY),
+            ),
+        )
+        LinearProgressIndicator(
+            progress = { signalInfo.level / 4f },
+            modifier = Modifier.fillMaxWidth().height(8.dp),
+            color = signalColor(signalInfo.level),
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+        )
     }
 }
 
@@ -313,76 +148,24 @@ private fun SignalStrengthHeaderCard(signalInfo: CellularSignalInfo) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CellularParametersCard(signalInfo: CellularSignalInfo) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "Cellular Radio & Connection",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
+    LabSectionCard(title = "Cellular Radio & Connection") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LabStatusBadge(
+                "Service: ${signalInfo.serviceState.label}",
+                tone = if (signalInfo.serviceState == CellularServiceState.IN_SERVICE) LabTone.SUCCESS else LabTone.NEUTRAL,
             )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                StatusBadge(
-                    label = "Service",
-                    value = signalInfo.serviceState.label,
-                    isPositive = signalInfo.serviceState == CellularServiceState.IN_SERVICE
-                )
-                StatusBadge(
-                    label = "Mobile Data",
-                    value = signalInfo.dataState.label,
-                    isPositive = signalInfo.dataState == CellularDataState.CONNECTED
-                )
-                if (signalInfo.isRoaming) {
-                    StatusBadge(label = "Roaming", value = "Active", isPositive = false)
-                }
-            }
-
-            HorizontalDivider()
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Operator PLMN (MCC+MNC)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = signalInfo.operatorNumeric.ifEmpty { "N/A" },
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Signal ASU Level",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "${signalInfo.asuLevel}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            LabStatusBadge(
+                "Mobile Data: ${signalInfo.dataState.label}",
+                tone = if (signalInfo.dataState == CellularDataState.CONNECTED) LabTone.SUCCESS else LabTone.NEUTRAL,
+            )
+            if (signalInfo.isRoaming) LabStatusBadge("Roaming: Active", tone = LabTone.WARNING)
         }
+        HorizontalDivider()
+        LabKeyValueList(
+            "Operator PLMN (MCC+MNC)" to signalInfo.operatorNumeric.ifEmpty { "N/A" },
+            "Signal ASU Level" to "${signalInfo.asuLevel}",
+            monospace = true,
+        )
     }
 }
 
@@ -391,191 +174,69 @@ private fun CellularParametersCard(signalInfo: CellularSignalInfo) {
  */
 @Composable
 private fun CellTowerCard(tower: CellTowerData) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    LabSectionCard(
+        title = tower.displayTitle,
+        subtitle = if (tower.isRegistered) "Registered Serving Cell" else "Neighbor Cell",
+        tone = if (tower.isRegistered) LabTone.SUCCESS else LabTone.INFO,
+        badge = {
+            LabStatusBadge(tower.cellType.name, tone = cellTypeTone(tower.cellType))
+            LabStatusBadge(tower.rsrpFormatted, tone = signalTone(tower.signalLevel))
+        },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .background(
-                                color = if (tower.isRegistered) Color(0xFF2E7D32) else Color(0xFF1976D2),
-                                shape = CircleShape
-                            )
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = tower.displayTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    CellTypeBadge(tower.cellType)
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = getSignalColor(tower.signalLevel).copy(alpha = 0.2f)
-                ) {
-                    Text(
-                        text = tower.rsrpFormatted,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = getSignalColor(tower.signalLevel)
-                    )
-                }
-            }
-
-            HorizontalDivider()
-
-            // Tower Identifiers
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("PCI (Physical ID)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(tower.pciFormatted, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                }
-                Column {
-                    Text("TAC / LAC", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(tower.tacFormatted, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                }
-                Column {
-                    Text("Cell ID (CI/NCI)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(tower.ciFormatted, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            // Radio Frequency & Quality
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("Channel (EARFCN)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(tower.earfcnOrArfcn?.toString() ?: "N/A", style = MaterialTheme.typography.bodySmall)
-                }
-                if (tower.rsrqDb != null) {
-                    Column {
-                        Text("RSRQ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(tower.rsrqFormatted, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                if (tower.rssnrDb != null) {
-                    Column {
-                        Text("RSSNR (SINR)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(tower.rssnrFormatted, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                if (tower.bandwidthKhz != null) {
-                    Column {
-                        Text("Bandwidth", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("${tower.bandwidthKhz / 1000} MHz", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Color-coded pill badge indicating the cellular [CellType] radio technology of a cell tower.
- */
-@Composable
-private fun CellTypeBadge(cellType: CellType) {
-    val bgColor = when (cellType) {
-        CellType.NR -> Color(0xFF6200EE)
-        CellType.LTE -> Color(0xFF0288D1)
-        CellType.WCDMA, CellType.TDSCDMA -> Color(0xFFE65100)
-        CellType.GSM, CellType.CDMA -> Color(0xFF757575)
-        CellType.UNKNOWN -> MaterialTheme.colorScheme.outline
-    }
-
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = bgColor.copy(alpha = 0.15f)
-    ) {
-        Text(
-            text = cellType.name,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = bgColor
+        LabKeyValueList(
+            *buildList {
+                add("PCI (Physical ID)" to tower.pciFormatted)
+                add("TAC / LAC" to tower.tacFormatted)
+                add("Cell ID (CI/NCI)" to tower.ciFormatted)
+                add("Channel (EARFCN)" to (tower.earfcnOrArfcn?.toString() ?: "N/A"))
+                if (tower.rsrqDb != null) add("RSRQ" to tower.rsrqFormatted)
+                if (tower.rssnrDb != null) add("RSSNR (SINR)" to tower.rssnrFormatted)
+                if (tower.bandwidthKhz != null) add("Bandwidth" to "${tower.bandwidthKhz / 1000} MHz")
+            }.toTypedArray(),
+            monospace = true,
         )
     }
 }
 
 /**
- * Color-coded pill badge indicating the cellular [NetworkGeneration] (e.g., 5G, 4G, 3G, 2G).
+ * Maps a [CellType] radio technology to a semantic [LabTone].
  */
-@Composable
-private fun GenerationBadge(gen: NetworkGeneration) {
-    val bgColor = when (gen) {
-        NetworkGeneration.GEN_5G -> Color(0xFF6200EE)
-        NetworkGeneration.GEN_4G -> Color(0xFF0288D1)
-        NetworkGeneration.GEN_3G -> Color(0xFFE65100)
-        NetworkGeneration.GEN_2G -> Color(0xFF757575)
-        NetworkGeneration.UNKNOWN -> MaterialTheme.colorScheme.outline
-    }
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = bgColor
-    ) {
-        Text(
-            text = gen.displayName,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.ExtraBold,
-            color = Color.White
-        )
-    }
+private fun cellTypeTone(cellType: CellType): LabTone = when (cellType) {
+    CellType.NR -> LabTone.PRIMARY
+    CellType.LTE -> LabTone.INFO
+    CellType.WCDMA, CellType.TDSCDMA -> LabTone.WARNING
+    CellType.GSM, CellType.CDMA, CellType.UNKNOWN -> LabTone.NEUTRAL
 }
 
 /**
- * Compact badge displaying a key-value status pair styled according to whether the state [isPositive].
+ * Maps a [NetworkGeneration] badge to a semantic [LabTone].
  */
-@Composable
-private fun StatusBadge(label: String, value: String, isPositive: Boolean) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (isPositive) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surfaceVariant
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "$label: ",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = if (isPositive) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurface
-            )
-        }
-    }
+private fun generationTone(gen: NetworkGeneration): LabTone = when (gen) {
+    NetworkGeneration.GEN_5G -> LabTone.PRIMARY
+    NetworkGeneration.GEN_4G -> LabTone.INFO
+    NetworkGeneration.GEN_3G -> LabTone.WARNING
+    NetworkGeneration.GEN_2G, NetworkGeneration.UNKNOWN -> LabTone.NEUTRAL
 }
 
 /**
- * Maps a 0–4 cellular signal [level] to a semantic indicator [Color].
+ * Maps a 0–4 cellular signal [level] to a semantic [LabTone].
  */
-private fun getSignalColor(level: Int): Color = when (level) {
-    4 -> Color(0xFF2E7D32)
-    3 -> Color(0xFF689F38)
-    2 -> Color(0xFFFBC02D)
-    1 -> Color(0xFFE64A19)
-    else -> Color(0xFFD32F2F)
+private fun signalTone(level: Int): LabTone = when (level) {
+    4, 3 -> LabTone.SUCCESS
+    2 -> LabTone.WARNING
+    1, 0 -> LabTone.ERROR
+    else -> LabTone.NEUTRAL
+}
+
+/**
+ * Maps a 0–4 cellular signal [level] to a theme-aware indicator [Color].
+ */
+@Composable
+private fun signalColor(level: Int): Color {
+    val droid = MaterialTheme.droidColors
+    return when (level) {
+        4, 3 -> droid.success
+        2 -> droid.warning
+        else -> MaterialTheme.colorScheme.error
+    }
 }

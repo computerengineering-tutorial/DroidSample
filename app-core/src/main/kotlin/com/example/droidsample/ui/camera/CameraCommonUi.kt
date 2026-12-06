@@ -1,11 +1,16 @@
 package com.example.droidsample.ui.camera
 
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.util.Range
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,43 +18,110 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FlashAuto
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.FlipCameraAndroid
+import androidx.compose.material.icons.filled.GridOff
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Highlight
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ScreenRotation
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.example.droidsample.camera.*
-import java.io.File
+import com.example.droidsample.camera.ExifMetadata
+import com.example.droidsample.camera.VideoRecordingState
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.theme.droidColors
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTone
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Standard operating modes supported across all camera engines.
+ *
+ * @property label Short uppercase mode label shown in the mode selector.
  */
 enum class UnifiedCameraMode(val label: String) {
+    /** Still image capture mode. */
     PHOTO("PHOTO"),
+
+    /** Continuous video recording mode. */
     VIDEO("VIDEO"),
+
+    /** Manual sensor / vision analysis pro mode. */
     PRO("PRO"),
+
+    /** Vendor OEM CameraX extensions mode (HDR, Night, Bokeh, Retouch). */
     EXTENSIONS("OEM FX"),
-    CONCURRENT("DUAL")
+
+    /** Dual front + back concurrent streaming mode. */
+    CONCURRENT("DUAL"),
 }
 
+/** Descriptor for a HUD action button inside [UnifiedCameraTopBar]. */
+private data class TopBarAction(
+    val icon: ImageVector,
+    val description: String,
+    val tint: Color,
+    val onClick: () -> Unit,
+)
+
 /**
- * Top control bar with flash, grid, histogram, horizon level, flip, and pro control triggers.
+ * Top control bar with flash, grid, histogram, horizon level, pipeline, CTS, flip, and pro control triggers.
  */
 @Composable
 fun UnifiedCameraTopBar(
@@ -67,112 +139,48 @@ fun UnifiedCameraTopBar(
     showProDrawer: Boolean,
     onToggleProDrawer: () -> Unit,
     onFlipCamera: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
+    val droid = MaterialTheme.droidColors
+    val onHud = droid.onOverlaySurface
+    val primary = MaterialTheme.colorScheme.primary
+    val flashIcon = when (flashMode.uppercase()) {
+        "ON" -> Icons.Default.FlashOn
+        "AUTO" -> Icons.Default.FlashAuto
+        "TORCH" -> Icons.Default.Highlight
+        else -> Icons.Default.FlashOff
+    }
+    val actions = listOf(
+        TopBarAction(flashIcon, "Flash: $flashMode", if (flashMode.uppercase() in listOf("ON", "TORCH")) droid.warning else onHud, onCycleFlash),
+        TopBarAction(if (showGrid) Icons.Default.GridOn else Icons.Default.GridOff, "Toggle Grid", if (showGrid) primary else onHud, onToggleGrid),
+        TopBarAction(Icons.Default.Analytics, "Toggle Histogram", if (showHistogram) droid.success else onHud, onToggleHistogram),
+        TopBarAction(Icons.Default.ScreenRotation, "Toggle Horizon Level", if (showHorizonLevel) droid.info else onHud, onToggleHorizonLevel),
+        TopBarAction(Icons.Default.AccountTree, "Pipeline Visualizer", droid.warning, onOpenPipelineVisualizer),
+        TopBarAction(Icons.Default.Verified, "CTS Diagnostics", primary, onOpenCtsDiagnostics),
+        TopBarAction(Icons.Default.Tune, "Pro Settings", if (showProDrawer) primary else onHud, onToggleProDrawer),
+        TopBarAction(Icons.Default.FlipCameraAndroid, "Flip Camera", onHud, onFlipCamera),
+    )
+
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        color = Color.Black.copy(alpha = 0.65f),
-        shape = RoundedCornerShape(24.dp)
+        modifier = modifier.fillMaxWidth().padding(horizontal = DroidSpacing.sm, vertical = 6.dp),
+        color = droid.overlaySurface,
+        shape = RoundedCornerShape(24.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = DroidSpacing.sm, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Flash Mode Toggle
-            IconButton(onClick = onCycleFlash) {
-                Icon(
-                    imageVector = when (flashMode.uppercase()) {
-                        "ON" -> Icons.Default.FlashOn
-                        "AUTO" -> Icons.Default.FlashAuto
-                        "TORCH" -> Icons.Default.Highlight
-                        else -> Icons.Default.FlashOff
-                    },
-                    contentDescription = "Flash: $flashMode",
-                    tint = if (flashMode.uppercase() in listOf("ON", "TORCH")) Color.Yellow else Color.White
-                )
-            }
-
-            // Grid Toggle
-            IconButton(onClick = onToggleGrid) {
-                Icon(
-                    imageVector = if (showGrid) Icons.Default.GridOn else Icons.Default.GridOff,
-                    contentDescription = "Toggle Grid",
-                    tint = if (showGrid) MaterialTheme.colorScheme.primary else Color.White
-                )
-            }
-
-            // Live Histogram Toggle
-            IconButton(onClick = onToggleHistogram) {
-                Icon(
-                    imageVector = Icons.Default.Analytics,
-                    contentDescription = "Toggle Histogram",
-                    tint = if (showHistogram) Color.Green else Color.White
-                )
-            }
-
-            // Horizon Level Toggle (Virtual Gimbal)
-            IconButton(onClick = onToggleHorizonLevel) {
-                Icon(
-                    imageVector = Icons.Default.ScreenRotation,
-                    contentDescription = "Toggle Horizon Level",
-                    tint = if (showHorizonLevel) Color.Cyan else Color.White
-                )
-            }
-
-            // Educational Pipeline Visualizer
-            IconButton(onClick = onOpenPipelineVisualizer) {
-                Icon(
-                    imageVector = Icons.Default.AccountTree,
-                    contentDescription = "Pipeline Visualizer",
-                    tint = Color.Yellow
-                )
-            }
-
-            // CTS Hardware Verification Tester
-            IconButton(onClick = onOpenCtsDiagnostics) {
-                Icon(
-                    imageVector = Icons.Default.Verified,
-                    contentDescription = "CTS Diagnostics",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            // Pro Controls Toggle
-            IconButton(onClick = onToggleProDrawer) {
-                Icon(
-                    imageVector = Icons.Default.Tune,
-                    contentDescription = "Pro Settings",
-                    tint = if (showProDrawer) MaterialTheme.colorScheme.primary else Color.White
-                )
-            }
-
-            // Flip Camera
-            IconButton(onClick = onFlipCamera) {
-                Icon(
-                    imageVector = Icons.Default.FlipCameraAndroid,
-                    contentDescription = "Flip Camera",
-                    tint = Color.White
-                )
+            actions.forEach { action ->
+                IconButton(onClick = action.onClick) { Icon(action.icon, action.description, tint = action.tint) }
             }
         }
     }
 }
 
 /**
- * Live Viewport Overlay:
- * - 3x3 Rule of Thirds Grid
- * - Tap-to-focus indicator
- * - Live 64-bin Histogram
- * - Virtual Gimbal Horizon Level Indicator
- * - Face tracking bounding boxes
- * - Focus Peaking edge highlights
- * - Video recording HUD (timer, pulsing red indicator, pause/resume)
- * - Quick zoom pill shortcuts
+ * Live Viewport Overlay rendering rule-of-thirds grid, horizon gimbal, face boxes, focus peaking,
+ * tap-to-focus reticle, live histogram, recording HUD, and quick zoom presets.
  */
 @Composable
 fun UnifiedCameraViewportOverlay(
@@ -190,130 +198,85 @@ fun UnifiedCameraViewportOverlay(
     detectedFaces: List<UiFaceBox> = emptyList(),
     focusPeakingEnabled: Boolean = false,
     focusPeakingPoints: List<Offset> = emptyList(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
+    val droid = MaterialTheme.droidColors
+
     Box(modifier = modifier.fillMaxSize()) {
-        // 1. Grid Lines (Rule of Thirds)
         if (showGrid) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            val gridColor = droid.onOverlaySurface.copy(alpha = 0.35f)
+            Canvas(Modifier.fillMaxSize()) {
                 val stepX = size.width / 3f
                 val stepY = size.height / 3f
-                val gridColor = Color.White.copy(alpha = 0.35f)
-
-                drawLine(gridColor, Offset(stepX, 0f), Offset(stepX, size.height), strokeWidth = 1.5f)
-                drawLine(gridColor, Offset(stepX * 2, 0f), Offset(stepX * 2, size.height), strokeWidth = 1.5f)
-                drawLine(gridColor, Offset(0f, stepY), Offset(size.width, stepY), strokeWidth = 1.5f)
-                drawLine(gridColor, Offset(0f, stepY * 2), Offset(size.width, stepY * 2), strokeWidth = 1.5f)
+                listOf(1, 2).forEach { i ->
+                    drawLine(gridColor, Offset(stepX * i, 0f), Offset(stepX * i, size.height), strokeWidth = 1.5f)
+                    drawLine(gridColor, Offset(0f, stepY * i), Offset(size.width, stepY * i), strokeWidth = 1.5f)
+                }
             }
         }
 
-        // 2. Horizon Level Indicator (Virtual Gimbal)
         if (showHorizonLevel) {
-            HorizonLevelIndicator(
-                rollDegrees = rollDegrees,
-                pitchDegrees = pitchDegrees,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .align(Alignment.Center)
-            )
+            HorizonLevelIndicator(rollDegrees, pitchDegrees, Modifier.fillMaxSize().align(Alignment.Center))
         }
-
-        // 3. Face Tracking Overlay
         if (detectedFaces.isNotEmpty()) {
-            FaceTrackingOverlay(
-                faces = detectedFaces,
-                previewSize = androidx.compose.ui.geometry.Size(1080f, 1920f),
-                modifier = Modifier.fillMaxSize()
-            )
+            FaceTrackingOverlay(detectedFaces, androidx.compose.ui.geometry.Size(1080f, 1920f), Modifier.fillMaxSize())
         }
-
-        // 4. Focus Peaking Overlay
         if (focusPeakingEnabled && focusPeakingPoints.isNotEmpty()) {
-            FocusPeakingOverlay(
-                edgePoints = focusPeakingPoints,
-                isEnabled = true,
-                modifier = Modifier.fillMaxSize()
-            )
+            FocusPeakingOverlay(focusPeakingPoints, isEnabled = true, modifier = Modifier.fillMaxSize())
         }
-
-        // 5. Animated Tap-to-Focus Reticle
         tapFocusOffset?.let { offset ->
             Box(
-                modifier = Modifier
+                Modifier
                     .offset(x = (offset.x - 36).dp, y = (offset.y - 36).dp)
                     .size(72.dp)
-                    .border(2.dp, Color.Yellow.copy(alpha = 0.9f), RoundedCornerShape(8.dp))
+                    .border(2.dp, droid.warning.copy(alpha = 0.9f), RoundedCornerShape(DroidSpacing.badgeCorner)),
             )
         }
-
-        // 6. Live Histogram Overlay (Top Left below top bar)
         if (showHistogram) {
-            val histData = histogramData ?: CameraDiagnosticsMockData.sampleHistogram()
             LiveHistogramOverlay(
-                histogramData = histData,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(top = 70.dp, start = 12.dp)
+                histogramData = histogramData ?: CameraDiagnosticsMockData.sampleHistogram(),
+                modifier = Modifier.align(Alignment.TopStart).padding(top = 70.dp, start = DroidSpacing.md),
             )
         }
 
-        // 7. Recording HUD Banner (Top Center)
         if (recordingState is VideoRecordingState.Recording || recordingState is VideoRecordingState.Paused) {
             val isRecording = recordingState is VideoRecordingState.Recording
-            val durationMs = when (recordingState) {
-                is VideoRecordingState.Recording -> recordingState.durationMs
-                is VideoRecordingState.Paused -> recordingState.durationMs
-            }
-            val seconds = (durationMs / 1000) % 60
-            val minutes = (durationMs / (1000 * 60))
-
-            val infiniteTransition = rememberInfiniteTransition(label = "RecPulse")
-            val alpha by infiniteTransition.animateFloat(
+            val durationMs = if (recordingState is VideoRecordingState.Recording) recordingState.durationMs else (recordingState as VideoRecordingState.Paused).durationMs
+            val alpha by rememberInfiniteTransition(label = "RecPulse").animateFloat(
                 initialValue = 1f,
                 targetValue = 0.2f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(600, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "RedAlpha"
+                animationSpec = infiniteRepeatable(tween(600, easing = LinearEasing), RepeatMode.Reverse),
+                label = "RedAlpha",
             )
-
             Surface(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 70.dp),
-                color = Color.Black.copy(alpha = 0.75f),
-                shape = RoundedCornerShape(20.dp)
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 70.dp),
+                color = droid.overlaySurface,
+                shape = RoundedCornerShape(20.dp),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
                 ) {
                     Box(
-                        modifier = Modifier
+                        Modifier
                             .size(12.dp)
                             .clip(CircleShape)
-                            .background(if (isRecording) Color.Red.copy(alpha = alpha) else Color.Yellow)
+                            .background(if (isRecording) MaterialTheme.colorScheme.error.copy(alpha = alpha) else droid.warning),
                     )
-
                     Text(
-                        text = String.format("%02d:%02d", minutes, seconds),
-                        color = Color.White,
+                        text = String.format(Locale.US, "%02d:%02d", durationMs / 60_000, (durationMs / 1000) % 60),
+                        color = droid.onOverlaySurface,
                         fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleMedium,
                     )
-
-                    if (onPauseResumeRecording != null) {
-                        IconButton(
-                            onClick = onPauseResumeRecording,
-                            modifier = Modifier.size(28.dp)
-                        ) {
+                    onPauseResumeRecording?.let { onToggle ->
+                        IconButton(onClick = onToggle, modifier = Modifier.size(28.dp)) {
                             Icon(
                                 imageVector = if (isRecording) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (isRecording) "Pause" else "Resume",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
+                                tint = droid.onOverlaySurface,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
@@ -321,35 +284,32 @@ fun UnifiedCameraViewportOverlay(
             }
         }
 
-        // 8. Zoom Pills Selector (Bottom Center above controls)
         if (onZoomChange != null) {
             Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp),
-                color = Color.Black.copy(alpha = 0.60f),
-                shape = RoundedCornerShape(20.dp)
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = DroidSpacing.md),
+                color = droid.overlaySurface,
+                shape = RoundedCornerShape(20.dp),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = DroidSpacing.sm, vertical = DroidSpacing.xs),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     listOf(0.6f, 1.0f, 2.0f, 5.0f).forEach { preset ->
-                        val isSelected = kotlin.math.abs(zoomRatio - preset) < 0.25f
+                        val isSelected = abs(zoomRatio - preset) < 0.25f
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
                                 .clickable { onZoomChange(preset) }
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                            contentAlignment = Alignment.Center
+                                .padding(horizontal = 10.dp, vertical = DroidSpacing.xs),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = "${preset}x",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else Color.White,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimary else droid.onOverlaySurface,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                             )
                         }
                     }
@@ -360,38 +320,36 @@ fun UnifiedCameraViewportOverlay(
 }
 
 /**
- * Camera Mode Selector row (PHOTO, VIDEO, PRO, OEM FX).
+ * Camera mode selector row (PHOTO, VIDEO, PRO, OEM FX, DUAL).
  */
 @Composable
 fun UnifiedCameraModeSelector(
     selectedMode: UnifiedCameraMode,
     onSelectMode: (UnifiedCameraMode) -> Unit,
-    availableModes: List<UnifiedCameraMode> = UnifiedCameraMode.values().toList(),
-    modifier: Modifier = Modifier
+    availableModes: List<UnifiedCameraMode> = UnifiedCameraMode.entries,
+    modifier: Modifier = Modifier,
 ) {
+    val droid = MaterialTheme.droidColors
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(vertical = 4.dp),
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = DroidSpacing.xs),
         horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         availableModes.forEach { mode ->
             val isSelected = mode == selectedMode
             Box(
                 modifier = Modifier
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .padding(horizontal = DroidSpacing.md, vertical = 6.dp)
+                    .clip(RoundedCornerShape(DroidSpacing.tileCorner))
                     .clickable { onSelectMode(mode) }
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
             ) {
                 Text(
                     text = mode.label,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (isSelected) Color.Yellow else Color.White.copy(alpha = 0.7f),
-                    letterSpacing = 1.sp
+                    color = if (isSelected) droid.warning else droid.onOverlaySurface.copy(alpha = 0.7f),
+                    letterSpacing = 1.sp,
                 )
             }
         }
@@ -399,7 +357,7 @@ fun UnifiedCameraModeSelector(
 }
 
 /**
- * Unified Bottom Action Bar with gallery preview thumbnail, shutter/record button, and flip camera.
+ * Unified bottom action bar with gallery preview button, shutter/record button, and flip camera.
  */
 @Composable
 fun UnifiedCameraBottomBar(
@@ -409,83 +367,52 @@ fun UnifiedCameraBottomBar(
     onFlipCamera: () -> Unit,
     lastThumbnailUri: Uri? = null,
     onThumbnailClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
+    val onHud = MaterialTheme.droidColors.onOverlaySurface
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = DroidSpacing.xl, vertical = DroidSpacing.md),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 1. Gallery / Last Capture Preview
         Box(
             modifier = Modifier
                 .size(52.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.2f))
-                .border(2.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                .background(onHud.copy(alpha = 0.2f))
+                .border(2.dp, onHud.copy(alpha = 0.5f), CircleShape)
                 .clickable { onThumbnailClick?.invoke() },
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Default.PhotoLibrary,
-                contentDescription = "Gallery",
-                tint = Color.White,
-                modifier = Modifier.size(26.dp)
-            )
+            Icon(Icons.Default.PhotoLibrary, "Gallery", tint = onHud, modifier = Modifier.size(26.dp))
         }
 
-        // 2. Shutter / Record Button
         Box(
             modifier = Modifier
                 .size(76.dp)
-                .border(4.dp, Color.White, CircleShape)
+                .border(4.dp, onHud, CircleShape)
                 .padding(6.dp)
-                .clip(if (isRecording) RoundedCornerShape(12.dp) else CircleShape)
-                .background(
-                    when {
-                        isRecording -> Color.Red
-                        currentMode == UnifiedCameraMode.VIDEO -> Color.Red
-                        else -> Color.White
-                    }
-                )
+                .clip(if (isRecording) RoundedCornerShape(DroidSpacing.tileCorner) else CircleShape)
+                .background(if (isRecording || currentMode == UnifiedCameraMode.VIDEO) MaterialTheme.colorScheme.error else onHud)
                 .clickable { onShutterClick() },
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.Center,
         ) {
-            if (isRecording) {
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .background(Color.White, RoundedCornerShape(4.dp))
-                )
-            }
+            if (isRecording) Box(Modifier.size(24.dp).background(onHud, RoundedCornerShape(DroidSpacing.xs)))
         }
 
-        // 3. Quick Flip Camera
         IconButton(
             onClick = onFlipCamera,
-            modifier = Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.2f))
+            modifier = Modifier.size(52.dp).clip(CircleShape).background(onHud.copy(alpha = 0.2f)),
         ) {
-            Icon(
-                imageVector = Icons.Default.FlipCameraAndroid,
-                contentDescription = "Switch Camera",
-                tint = Color.White,
-                modifier = Modifier.size(28.dp)
-            )
+            Icon(Icons.Default.FlipCameraAndroid, "Switch Camera", tint = onHud, modifier = Modifier.size(28.dp))
         }
     }
 }
 
 /**
- * Professional Manual Controls Bottom Drawer:
- * ISO, Shutter Speed, Exposure Compensation, Manual Focus, White Balance, Scene Modes,
- * Color Effects, EIS Stabilization, Torch Strength slider, Audio toggle, and EXIF Inspector.
+ * Professional manual controls bottom drawer exposing ISO, shutter speed, EV, manual focus,
+ * white balance, color effects, EIS, RAW capture, variable torch strength, audio toggle, and EXIF inspection.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UnifiedCameraProDrawer(
     iso: Int?,
@@ -521,265 +448,113 @@ fun UnifiedCameraProDrawer(
     onRecordAudioChange: (Boolean) -> Unit = {},
     onInspectExif: (() -> Unit)? = null,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(max = 480.dp),
+        modifier = modifier.fillMaxWidth().heightIn(max = 480.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        tonalElevation = 8.dp
+        shape = RoundedCornerShape(topStart = DroidSpacing.xl, topEnd = DroidSpacing.xl),
+        tonalElevation = 8.dp,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxWidth().padding(DroidSpacing.lg).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(DroidSpacing.md),
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Manual Camera Controls (Pro)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text("Manual Camera Controls (Pro)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (onInspectExif != null) {
-                        TextButton(onClick = onInspectExif) {
-                            Text("EXIF Details")
-                        }
-                    }
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Default.Close, contentDescription = "Close Pro Controls")
-                    }
+                    if (onInspectExif != null) TextButton(onClick = onInspectExif) { Text("EXIF Details") }
+                    IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close Pro Controls") }
                 }
             }
 
             HorizontalDivider()
 
-            // 1. ISO Sensitivity Slider
-            isoRange?.let { range ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("ISO Sensitivity: ${iso ?: "Auto"}", style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { onIsoChange(null) }) {
-                            Text("Auto")
-                        }
-                    }
-                    Slider(
-                        value = (iso ?: range.lower).toFloat(),
-                        onValueChange = { onIsoChange(it.toInt()) },
-                        valueRange = range.lower.toFloat()..range.upper.toFloat()
-                    )
-                }
+            isoRange?.let { r ->
+                ProAutoSliderRow("ISO Sensitivity", "${iso ?: "Auto"}", (iso ?: r.lower).toFloat(), { onIsoChange(it.toInt()) }, r.lower.toFloat()..r.upper.toFloat(), "Auto") { onIsoChange(null) }
+            }
+            exposureTimeRangeNs?.let { r ->
+                val minMs = (r.lower / 1_000_000L).toFloat()
+                val maxMs = (r.upper / 1_000_000L).toFloat().coerceAtMost(500f).coerceAtLeast(minMs + 1f)
+                ProAutoSliderRow("Exposure Time", exposureTimeNs?.let { "${it / 1_000_000L} ms" } ?: "Auto", ((exposureTimeNs ?: r.lower) / 1_000_000L).toFloat(), { onExposureTimeChange(it.toLong() * 1_000_000L) }, minMs..maxMs, "Auto") { onExposureTimeChange(null) }
             }
 
-            // 2. Exposure Time / Shutter Speed
-            exposureTimeRangeNs?.let { range ->
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val expText = exposureTimeNs?.let { "${it / 1_000_000L} ms" } ?: "Auto"
-                        Text("Exposure Time: $expText", style = MaterialTheme.typography.bodySmall)
-                        TextButton(onClick = { onExposureTimeChange(null) }) {
-                            Text("Auto")
-                        }
-                    }
-                    Slider(
-                        value = ((exposureTimeNs ?: range.lower) / 1_000_000L).toFloat(),
-                        onValueChange = { onExposureTimeChange(it.toLong() * 1_000_000L) },
-                        valueRange = (range.lower / 1_000_000L).toFloat()..(range.upper / 1_000_000L).toFloat().coerceAtMost(500f)
-                    )
-                }
-            }
+            LabLabeledSlider("Exposure Compensation (EV)", exposureComp.toFloat(), { onExposureCompChange(it.toInt()) }, if (exposureComp > 0) "+$exposureComp" else "$exposureComp", valueRange = exposureCompRange.first.toFloat()..exposureCompRange.last.toFloat(), steps = (exposureCompRange.last - exposureCompRange.first - 1).coerceAtLeast(0))
 
-            // 3. Exposure Compensation (EV)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Exposure Compensation (EV): ${if (exposureComp > 0) "+$exposureComp" else "$exposureComp"}", style = MaterialTheme.typography.bodySmall)
-                Slider(
-                    value = exposureComp.toFloat(),
-                    onValueChange = { onExposureCompChange(it.toInt()) },
-                    valueRange = exposureCompRange.first.toFloat()..exposureCompRange.last.toFloat(),
-                    steps = (exposureCompRange.last - exposureCompRange.first) - 1
-                )
-            }
+            ProAutoSliderRow("Focus Distance", focusDistance?.let { String.format(Locale.US, "%.1f dpt", it) } ?: "Auto", focusDistance ?: 0f, { onFocusDistanceChange(it) }, 0f..10f, "Auto AF") { onFocusDistanceChange(null) }
 
-            // 4. Focus Distance (Diopters)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Focus: ${focusDistance?.let { String.format("%.1f dpt", it) } ?: "Auto"}", style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { onFocusDistanceChange(null) }) {
-                        Text("Auto AF")
-                    }
-                }
-                Slider(
-                    value = focusDistance ?: 0f,
-                    onValueChange = { onFocusDistanceChange(it) },
-                    valueRange = 0f..10f
-                )
-            }
-
-            // 5. White Balance Selection
             if (supportedWbModes.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("White Balance Mode", style = MaterialTheme.typography.bodySmall)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        supportedWbModes.forEach { mode ->
-                            FilterChip(
-                                selected = selectedWbMode.equals(mode, ignoreCase = true),
-                                onClick = { onWbModeChange(mode) },
-                                label = { Text(mode.replace("CONTROL_AWB_MODE_", "")) }
-                            )
-                        }
-                    }
+                    LabChipSelector(supportedWbModes, supportedWbModes.firstOrNull { it.equals(selectedWbMode, true) } ?: supportedWbModes.first(), onWbModeChange, { it.replace("CONTROL_AWB_MODE_", "") }, scrollable = true)
                 }
             }
 
-            // 6. Color Effects Selection
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Color Effect (ISP)", style = MaterialTheme.typography.bodySmall)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf("NONE", "MONO", "NEGATIVE", "SEPIA", "AQUA", "SOLARIZE", "POSTERIZE").forEach { effect ->
-                        FilterChip(
-                            selected = selectedColorEffect.equals(effect, ignoreCase = true),
-                            onClick = { onColorEffectChange(effect) },
-                            label = { Text(effect) }
-                        )
-                    }
-                }
+                val effects = listOf("NONE", "MONO", "NEGATIVE", "SEPIA", "AQUA", "SOLARIZE", "POSTERIZE")
+                LabChipSelector(effects, effects.firstOrNull { it.equals(selectedColorEffect, true) } ?: "NONE", onColorEffectChange, { it }, scrollable = true)
             }
 
-            // 7. Video Stabilization (EIS) & RAW Capture Toggles
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("EIS Video Stabilization", style = MaterialTheme.typography.bodyMedium)
-                    Text("Reduces camera shake", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = isEisStabilizationEnabled,
-                    onCheckedChange = onToggleEisStabilization
-                )
-            }
+            LabSwitchRow("EIS Video Stabilization", isEisStabilizationEnabled, onToggleEisStabilization, subtitle = "Reduces camera shake")
+            LabSwitchRow("RAW / DNG Sensor Capture", isRawCaptureEnabled, onToggleRawCapture, subtitle = "Saves uncompressed DNG file")
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("RAW / DNG Sensor Capture", style = MaterialTheme.typography.bodyMedium)
-                    Text("Saves uncompressed DNG file", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = isRawCaptureEnabled,
-                    onCheckedChange = onToggleRawCapture
-                )
-            }
-
-            // 8. Flashlight Torch Strength (Android 13+ variable brightness)
             if (maxTorchStrength > 1) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Torch Brightness: Level $torchStrength / $maxTorchStrength", style = MaterialTheme.typography.bodySmall)
-                    Slider(
-                        value = torchStrength.toFloat(),
-                        onValueChange = { onTorchStrengthChange(it.toInt()) },
-                        valueRange = 1f..maxTorchStrength.toFloat(),
-                        steps = maxTorchStrength - 2
-                    )
-                }
+                LabLabeledSlider("Torch Brightness", torchStrength.toFloat(), { onTorchStrengthChange(it.toInt()) }, "Level $torchStrength / $maxTorchStrength", valueRange = 1f..maxTorchStrength.toFloat(), steps = (maxTorchStrength - 2).coerceAtLeast(0))
             }
 
-            // 9. Video Audio Recording Toggle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text("Record Audio with Video", style = MaterialTheme.typography.bodyMedium)
-                    Text("Uses microphone stream", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = recordAudio,
-                    onCheckedChange = onRecordAudioChange
-                )
-            }
+            LabSwitchRow("Record Audio with Video", recordAudio, onRecordAudioChange, subtitle = "Uses microphone stream")
         }
     }
 }
 
 /**
- * EXIF Inspector Dialog displaying photographic metadata of captured images.
+ * Slider control with an inline badge and an "Auto" reset button for manual sensor parameters.
  */
 @Composable
-fun ExifInspectorDialog(
-    metadata: ExifMetadata,
-    onDismiss: () -> Unit
+private fun ProAutoSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    autoLabel: String,
+    onResetAuto: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(20.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("EXIF Metadata", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
-                    }
-                }
-                HorizontalDivider()
+    Column(verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            LabStatusBadge(valueText, tone = LabTone.PRIMARY)
+            TextButton(onClick = onResetAuto) { Text(autoLabel) }
+        }
+        Slider(value.coerceIn(valueRange.start, valueRange.endInclusive), onValueChange, Modifier.fillMaxWidth(), valueRange = valueRange)
+    }
+}
 
-                Text("Camera: ${metadata.make ?: "Unknown"} ${metadata.model ?: ""}", style = MaterialTheme.typography.bodyMedium)
-                Text("Aperture: ${metadata.fNumber?.let { "f/$it" } ?: "N/A"}", style = MaterialTheme.typography.bodyMedium)
-                Text("Exposure: ${metadata.exposureTimeSec?.let { "1/${(1.0 / it).toInt()}s" } ?: "N/A"}", style = MaterialTheme.typography.bodyMedium)
-                Text("ISO: ${metadata.iso ?: "N/A"}", style = MaterialTheme.typography.bodyMedium)
-                Text("Focal Length: ${metadata.focalLengthMm?.let { "${it}mm" } ?: "N/A"}", style = MaterialTheme.typography.bodyMedium)
-                Text("Flash: ${if (metadata.flashFired == true) "Fired" else "Did not fire"}", style = MaterialTheme.typography.bodyMedium)
-                Text("White Balance: ${metadata.whiteBalance ?: "Auto"}", style = MaterialTheme.typography.bodyMedium)
+/**
+ * EXIF Inspector dialog displaying photographic metadata of captured images.
+ */
+@Composable
+fun ExifInspectorDialog(metadata: ExifMetadata, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        LabSectionCard(
+            title = "EXIF Metadata",
+            modifier = Modifier.padding(DroidSpacing.sm),
+            headerAction = { IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Close") } },
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+                LabKeyValueList(
+                    "Camera" to "${metadata.make ?: "Unknown"} ${metadata.model ?: ""}".trim(),
+                    "Aperture" to (metadata.fNumber?.let { "f/$it" } ?: "N/A"),
+                    "Exposure" to (metadata.exposureTimeSec?.let { "1/${(1.0 / it).toInt()}s" } ?: "N/A"),
+                    "ISO" to "${metadata.iso ?: "N/A"}",
+                    "Focal Length" to (metadata.focalLengthMm?.let { "${it}mm" } ?: "N/A"),
+                    "Flash" to if (metadata.flashFired == true) "Fired" else "Did not fire",
+                    "White Balance" to (metadata.whiteBalance ?: "Auto"),
+                    monospace = true,
+                )
                 if (metadata.latitude != null && metadata.longitude != null) {
-                    Text("GPS: ${metadata.latitude}, ${metadata.longitude}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    LabKeyValueRow("GPS", "${metadata.latitude}, ${metadata.longitude}", monospace = true, tone = LabTone.PRIMARY, copyable = true)
                 }
             }
         }
@@ -787,8 +562,8 @@ fun ExifInspectorDialog(
 }
 
 /**
- * Complete, Unified Camera Screen Scaffold providing a consistent camera UI for all engines:
- * CameraX, Camera2, Camera1, and NDK.
+ * Complete, unified camera screen scaffold providing a consistent viewfinder UI for CameraX,
+ * Camera2, Camera1, and NDK engines.
  */
 @Composable
 fun UnifiedCameraScaffold(
@@ -820,7 +595,7 @@ fun UnifiedCameraScaffold(
     onOpenCtsDiagnostics: (() -> Unit)? = null,
     proDrawerContent: (@Composable () -> Unit)? = null,
     extraOverlayContent: (@Composable () -> Unit)? = null,
-    previewContent: @Composable () -> Unit
+    previewContent: @Composable () -> Unit,
 ) {
     var showGrid by remember { mutableStateOf(false) }
     var showHistogram by remember { mutableStateOf(false) }
@@ -828,49 +603,22 @@ fun UnifiedCameraScaffold(
     var showPipelineDialog by remember { mutableStateOf(false) }
     var showCtsDialog by remember { mutableStateOf(false) }
 
+    val droid = MaterialTheme.droidColors
     val isRecording = recordingState is VideoRecordingState.Recording
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    onTapToFocus?.invoke(offset)
-                }
-            }
-            .pointerInput(Unit) {
-                detectTransformGestures { _, _, zoom, _ ->
-                    onZoomChange?.invoke(zoomRatio * zoom)
-                }
-            }
+            .background(MaterialTheme.colorScheme.scrim)
+            .pointerInput(Unit) { detectTapGestures { onTapToFocus?.invoke(it) } }
+            .pointerInput(Unit) { detectTransformGestures { _, _, zoom, _ -> onZoomChange?.invoke(zoomRatio * zoom) } },
     ) {
-        // 1. Live Preview Viewport
         previewContent()
 
-        // 2. Viewport Overlays (Grid, Focus reticle, recording HUD, zoom pills, histogram, gimbal, faces)
-        UnifiedCameraViewportOverlay(
-            showGrid = showGrid,
-            tapFocusOffset = tapFocusOffset,
-            zoomRatio = zoomRatio,
-            onZoomChange = onZoomChange,
-            recordingState = recordingState,
-            onPauseResumeRecording = onPauseResumeRecording,
-            showHistogram = showHistogram,
-            histogramData = histogramData,
-            showHorizonLevel = showHorizonLevel,
-            rollDegrees = rollDegrees,
-            pitchDegrees = pitchDegrees,
-            detectedFaces = detectedFaces,
-            focusPeakingEnabled = focusPeakingEnabled,
-            focusPeakingPoints = focusPeakingPoints,
-            modifier = Modifier.fillMaxSize()
-        )
+        UnifiedCameraViewportOverlay(showGrid, tapFocusOffset, zoomRatio, onZoomChange, recordingState, onPauseResumeRecording, showHistogram, histogramData, showHorizonLevel, rollDegrees, pitchDegrees, detectedFaces, focusPeakingEnabled, focusPeakingPoints, Modifier.fillMaxSize())
 
-        // 3. Extra Engine Specific Overlay (e.g. ImageAnalysis Stats, Extensions Chips)
         extraOverlayContent?.invoke()
 
-        // 4. Top Controls Bar
         UnifiedCameraTopBar(
             title = engineTitle,
             flashMode = flashMode,
@@ -881,72 +629,36 @@ fun UnifiedCameraScaffold(
             onToggleHistogram = { showHistogram = !showHistogram },
             showHorizonLevel = showHorizonLevel,
             onToggleHorizonLevel = { showHorizonLevel = !showHorizonLevel },
-            onOpenPipelineVisualizer = {
-                if (onOpenPipelineVisualizer != null) onOpenPipelineVisualizer() else showPipelineDialog = true
-            },
-            onOpenCtsDiagnostics = {
-                if (onOpenCtsDiagnostics != null) onOpenCtsDiagnostics() else showCtsDialog = true
-            },
+            onOpenPipelineVisualizer = { if (onOpenPipelineVisualizer != null) onOpenPipelineVisualizer() else showPipelineDialog = true },
+            onOpenCtsDiagnostics = { if (onOpenCtsDiagnostics != null) onOpenCtsDiagnostics() else showCtsDialog = true },
             showProDrawer = showProDrawer,
             onToggleProDrawer = onToggleProDrawer,
             onFlipCamera = onFlipCamera,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
         )
 
-        // 5. Bottom Dashboard: Mode Selector + Action Bar
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .background(Color.Black.copy(alpha = 0.65f))
-                .navigationBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter).background(droid.overlaySurface).navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            UnifiedCameraModeSelector(
-                selectedMode = currentMode,
-                onSelectMode = onModeChange,
-                availableModes = availableModes
-            )
-
-            UnifiedCameraBottomBar(
-                currentMode = currentMode,
-                isRecording = isRecording,
-                onShutterClick = onShutterClick,
-                onFlipCamera = onFlipCamera,
-                lastThumbnailUri = lastCapturedUri,
-                onThumbnailClick = onThumbnailClick
-            )
+            UnifiedCameraModeSelector(currentMode, onModeChange, availableModes)
+            UnifiedCameraBottomBar(currentMode, isRecording, onShutterClick, onFlipCamera, lastCapturedUri, onThumbnailClick)
         }
 
-        // 6. Pro Controls Drawer Overlay
         AnimatedVisibility(
             visible = showProDrawer && proDrawerContent != null,
             enter = slideInVertically(initialOffsetY = { it }),
             exit = slideOutVertically(targetOffsetY = { it }),
-            modifier = Modifier.align(Alignment.BottomCenter)
-        ) {
-            proDrawerContent?.invoke()
-        }
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) { proDrawerContent?.invoke() }
 
-        // 7. Interactive Pipeline Visualizer Dialog
         if (showPipelineDialog) {
             Dialog(onDismissRequest = { showPipelineDialog = false }) {
-                InteractiveCameraPipelineVisualizer(
-                    onClose = { showPipelineDialog = false },
-                    modifier = Modifier.fillMaxSize()
-                )
+                InteractiveCameraPipelineVisualizer(onClose = { showPipelineDialog = false }, modifier = Modifier.fillMaxSize())
             }
         }
-
-        // 8. CTS Scorecard Dialog
         if (showCtsDialog) {
-            val sampleScorecard = CameraDiagnosticsMockData.sampleCtsScorecard()
-            CtsScorecardDialog(
-                scorecard = sampleScorecard,
-                onDismiss = { showCtsDialog = false }
-            )
+            CtsScorecardDialog(CameraDiagnosticsMockData.sampleCtsScorecard()) { showCtsDialog = false }
         }
     }
 }

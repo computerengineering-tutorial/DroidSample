@@ -4,9 +4,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,32 +17,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -74,18 +67,36 @@ import com.example.droidsample.sensors.MotionSample
 import com.example.droidsample.sensors.MotionSensorManager
 import com.example.droidsample.sensors.RotationVectorSample
 import com.example.droidsample.sensors.SamplingDelay
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.theme.droidColors
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabScrollPage
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.flow.collectLatest
-import kotlin.math.max
+import java.util.Locale
 
 private const val MAX_HISTORY_POINTS = 120
 
 /**
  * Configuration option for a selectable motion sensor in [MotionOscilloscopeView].
+ *
+ * @property type Android [Sensor] type constant.
+ * @property name Human-readable sensor display name with units.
+ * @property defaultMaxY Default vertical full-scale bound for waveform plotting.
  */
 data class MotionSensorOption(
     val type: Int,
     val name: String,
-    val defaultMaxY: Float
+    val defaultMaxY: Float,
 )
 
 /**
@@ -96,7 +107,7 @@ data class MotionSensorOption(
 @Composable
 fun MotionOscilloscopeView(
     samplingDelay: SamplingDelay,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val motionManager = remember(context) { MotionSensorManager(context) }
@@ -106,7 +117,7 @@ fun MotionOscilloscopeView(
             MotionSensorOption(Sensor.TYPE_ACCELEROMETER, "Accelerometer (m/s²)", 20f),
             MotionSensorOption(Sensor.TYPE_GYROSCOPE, "Gyroscope (rad/s)", 10f),
             MotionSensorOption(Sensor.TYPE_GRAVITY, "Gravity Vector (m/s²)", 15f),
-            MotionSensorOption(Sensor.TYPE_LINEAR_ACCELERATION, "Linear Acceleration (m/s²)", 15f)
+            MotionSensorOption(Sensor.TYPE_LINEAR_ACCELERATION, "Linear Acceleration (m/s²)", 15f),
         )
     }
 
@@ -124,13 +135,13 @@ fun MotionOscilloscopeView(
     val lowPassAlpha = remember(cutoffFrequencyHz, sampleIntervalSec) {
         LowPassFilter.computeAlpha(
             cutoffFrequencyHz = cutoffFrequencyHz,
-            sampleIntervalSec = sampleIntervalSec
+            sampleIntervalSec = sampleIntervalSec,
         )
     }
     val highPassAlpha = remember(cutoffFrequencyHz, sampleIntervalSec) {
         HighPassFilter.computeAlpha(
             cutoffFrequencyHz = cutoffFrequencyHz,
-            sampleIntervalSec = sampleIntervalSec
+            sampleIntervalSec = sampleIntervalSec,
         )
     }
 
@@ -173,7 +184,7 @@ fun MotionOscilloscopeView(
                 FilterMode.LOW_PASS -> lowPassAlpha
                 FilterMode.HIGH_PASS -> highPassAlpha
                 FilterMode.NONE -> 0.2f
-            }
+            },
         ).collectLatest { sample ->
             currentSample = sample
 
@@ -191,7 +202,7 @@ fun MotionOscilloscopeView(
         if (isPaused) return@LaunchedEffect
         motionManager.observeRotationVector(
             useGameRotationVector = useGameRotationVector,
-            samplingDelay = samplingDelay
+            samplingDelay = samplingDelay,
         ).collectLatest { rotationSample = it }
     }
 
@@ -199,7 +210,7 @@ fun MotionOscilloscopeView(
         if (!isPaused && hasLimitedAxesAccel && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             motionManager.observeLimitedAxesMotion(
                 sensorType = Sensor.TYPE_ACCELEROMETER_LIMITED_AXES,
-                samplingDelay = samplingDelay
+                samplingDelay = samplingDelay,
             ).collectLatest { limitedAxesSample = it }
         }
     }
@@ -208,22 +219,27 @@ fun MotionOscilloscopeView(
         MotionSensorManager.closestCelestialGravity(currentSample.magnitude)
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp)
-    ) {
+    val droid = MaterialTheme.droidColors
+    val xColor = droid.chartPalette[5]
+    val yColor = droid.chartPalette[1]
+    val zColor = droid.chartPalette[0]
+    val activeAlpha = when (filterMode) {
+        FilterMode.LOW_PASS -> lowPassAlpha
+        FilterMode.HIGH_PASS -> highPassAlpha
+        FilterMode.NONE -> 1.0f
+    }
+
+    LabScrollPage(modifier = modifier) {
         // Top Controls: Sensor Dropdown & Pause/Resume
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
         ) {
             ExposedDropdownMenuBox(
                 expanded = isSensorMenuExpanded,
                 onExpandedChange = { isSensorMenuExpanded = !isSensorMenuExpanded },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
             ) {
                 OutlinedTextField(
                     value = selectedSensor.name,
@@ -234,11 +250,11 @@ fun MotionOscilloscopeView(
                     modifier = Modifier
                         .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                         .fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(DroidSpacing.tileCorner),
                 )
                 ExposedDropdownMenu(
                     expanded = isSensorMenuExpanded,
-                    onDismissRequest = { isSensorMenuExpanded = false }
+                    onDismissRequest = { isSensorMenuExpanded = false },
                 ) {
                     sensorOptions.forEach { option ->
                         DropdownMenuItem(
@@ -246,7 +262,7 @@ fun MotionOscilloscopeView(
                             onClick = {
                                 selectedSensor = option
                                 isSensorMenuExpanded = false
-                            }
+                            },
                         )
                     }
                 }
@@ -255,118 +271,87 @@ fun MotionOscilloscopeView(
             FilledTonalButton(
                 onClick = { isPaused = !isPaused },
                 colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = if (isPaused) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-                )
+                    containerColor = if (isPaused) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                ),
             ) {
                 Icon(
                     imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                    contentDescription = if (isPaused) "Resume" else "Pause"
+                    contentDescription = if (isPaused) "Resume" else "Pause",
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(DroidSpacing.xs))
                 Text(if (isPaused) "Resume" else "Pause")
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Filter Mode Chips
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // Filter Mode & Cutoff Controls
+        LabSectionCard(
+            title = "Signal Filter",
+            subtitle = "LP α=${String.format(Locale.US, "%.3f", lowPassAlpha)} · HP α=${String.format(Locale.US, "%.3f", highPassAlpha)} · dt=${String.format(Locale.US, "%.3f", sampleIntervalSec)}s",
+            icon = Icons.Default.Timeline,
         ) {
-            Text(text = "Filter:", style = MaterialTheme.typography.labelMedium)
-            FilterChip(
-                selected = filterMode == FilterMode.NONE,
-                onClick = { filterMode = FilterMode.NONE },
-                label = { Text("Raw") }
+            LabChipSelector(
+                options = FilterMode.entries,
+                selected = filterMode,
+                onSelect = { filterMode = it },
+                labelProvider = {
+                    when (it) {
+                        FilterMode.NONE -> "Raw"
+                        FilterMode.LOW_PASS -> "Low-Pass (Smooth)"
+                        FilterMode.HIGH_PASS -> "High-Pass"
+                    }
+                },
             )
-            FilterChip(
-                selected = filterMode == FilterMode.LOW_PASS,
-                onClick = { filterMode = FilterMode.LOW_PASS },
-                label = { Text("Low-Pass (Smooth)") }
-            )
-            FilterChip(
-                selected = filterMode == FilterMode.HIGH_PASS,
-                onClick = { filterMode = FilterMode.HIGH_PASS },
-                label = { Text("High-Pass") }
-            )
-        }
 
-        // DSP Filter Cutoff & Computed Alpha Readout
-        Column(modifier = Modifier.fillMaxWidth()) {
-            val activeAlpha = when (filterMode) {
-                FilterMode.LOW_PASS -> lowPassAlpha
-                FilterMode.HIGH_PASS -> highPassAlpha
-                FilterMode.NONE -> 1.0f
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Cutoff: ${String.format("%.1f", cutoffFrequencyHz)} Hz (dt=${String.format("%.3f", sampleIntervalSec)}s)",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Active α=${String.format("%.3f", activeAlpha)} | LP=${String.format("%.3f", lowPassAlpha)} HP=${String.format("%.3f", highPassAlpha)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            Slider(
+            LabLabeledSlider(
+                label = "Cutoff (α=${String.format(Locale.US, "%.3f", activeAlpha)})",
                 value = cutoffFrequencyHz,
                 onValueChange = { cutoffFrequencyHz = it },
-                valueRange = 0.5f..10.0f
+                valueText = "${String.format(Locale.US, "%.1f", cutoffFrequencyHz)} Hz",
+                valueRange = 0.5f..10.0f,
             )
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
 
         // Real-Time Value Badges
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
         ) {
-            AxisValueCard(label = "X", value = currentSample.x, color = Color(0xFFE53935), modifier = Modifier.weight(1f))
-            AxisValueCard(label = "Y", value = currentSample.y, color = Color(0xFF43A047), modifier = Modifier.weight(1f))
-            AxisValueCard(label = "Z", value = currentSample.z, color = Color(0xFF1E88E5), modifier = Modifier.weight(1f))
+            AxisValueCard(label = "X", value = currentSample.x, color = xColor, modifier = Modifier.weight(1f))
+            AxisValueCard(label = "Y", value = currentSample.y, color = yColor, modifier = Modifier.weight(1f))
+            AxisValueCard(label = "Z", value = currentSample.z, color = zColor, modifier = Modifier.weight(1f))
             AxisValueCard(
                 label = "|V|",
                 value = currentSample.magnitude,
                 color = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
         // Oscilloscope Graph View on Canvas
-        OutlinedCard(
+        Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(220.dp),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.outlinedCardColors(
-                containerColor = Color(0xFF121417)
-            )
+            shape = RoundedCornerShape(DroidSpacing.cardCorner),
+            colors = CardDefaults.cardColors(containerColor = droid.terminalSurface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(8.dp)
+                    .padding(DroidSpacing.sm),
             ) {
+                val gridColor = droid.terminalMuted.copy(alpha = 0.25f)
+                val zeroColor = droid.onTerminalSurface.copy(alpha = 0.4f)
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val width = size.width
                     val height = size.height
                     val centerY = height / 2f
 
-                    // Draw Grid Lines
-                    val gridColor = Color(0x33888888)
                     val numHGrids = 4
                     for (i in 0..numHGrids) {
                         val y = height * (i / numHGrids.toFloat())
@@ -374,16 +359,15 @@ fun MotionOscilloscopeView(
                             color = gridColor,
                             start = Offset(0f, y),
                             end = Offset(width, y),
-                            strokeWidth = 1f
+                            strokeWidth = 1f,
                         )
                     }
 
-                    // Zero reference line
                     drawLine(
-                        color = Color(0x66FFFFFF),
+                        color = zeroColor,
                         start = Offset(0f, centerY),
                         end = Offset(width, centerY),
-                        strokeWidth = 1.5f
+                        strokeWidth = 1.5f,
                     )
 
                     val maxVal = selectedSensor.defaultMaxY
@@ -398,77 +382,57 @@ fun MotionOscilloscopeView(
                         val stepX = width / (MAX_HISTORY_POINTS - 1).toFloat()
 
                         val startOffset = MAX_HISTORY_POINTS - history.size
-                        val firstX = startOffset * stepX
-                        val firstY = scaleY(history[0])
-                        path.moveTo(firstX, firstY)
+                        path.moveTo(startOffset * stepX, scaleY(history[0]))
 
                         for (i in 1 until history.size) {
-                            val x = (startOffset + i) * stepX
-                            val y = scaleY(history[i])
-                            path.lineTo(x, y)
+                            path.lineTo((startOffset + i) * stepX, scaleY(history[i]))
                         }
 
                         drawPath(
                             path = path,
                             color = color,
-                            style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                         )
                     }
 
-                    // Render 3 Axes
-                    drawTrace(xHistory, Color(0xFFEF5350))
-                    drawTrace(yHistory, Color(0xFF66BB6A))
-                    drawTrace(zHistory, Color(0xFF42A5F5))
+                    drawTrace(xHistory, xColor)
+                    drawTrace(yHistory, yColor)
+                    drawTrace(zHistory, zColor)
                 }
 
-                // Legend overlay
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(DroidSpacing.sm),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    LegendItem("X Axis", Color(0xFFEF5350))
-                    LegendItem("Y Axis", Color(0xFF66BB6A))
-                    LegendItem("Z Axis", Color(0xFF42A5F5))
+                    LegendItem("X Axis", xColor)
+                    LegendItem("Y Axis", yColor)
+                    LegendItem("Z Axis", zColor)
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Sensor Availability, Celestial Gravity & Filter/FIFO Controls
-        OutlinedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (hasSelectedSensor) "Hardware: Online" else "Hardware: Absent",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (hasSelectedSensor) Color(0xFF2E7D32) else MaterialTheme.colorScheme.error
-                    )
-                    Text(
-                        text = "Closest Gravity: ${closestGravity.displayName} (${String.format("%.2f", closestGravity.gravityMs2)} m/s²)",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
+        // Hardware, Celestial Gravity & Filter/FIFO Controls
+        LabSectionCard(title = "Hardware & FIFO Diagnostics") {
+            LabBooleanRow(
+                label = "Hardware Status",
+                enabled = hasSelectedSensor,
+                trueLabel = "Online",
+                falseLabel = "Absent",
+            )
+            LabKeyValueRow(
+                label = "Closest Gravity",
+                value = "${closestGravity.displayName} (${String.format(Locale.US, "%.2f", closestGravity.gravityMs2)} m/s²)",
+                monospace = true,
+                tone = LabTone.PRIMARY,
+            )
+            LabActionRow(
+                actions = listOf(
+                    LabAction(
+                        label = "Reset Filters",
+                        icon = Icons.Default.Refresh,
+                        style = LabActionStyle.OUTLINED,
                         onClick = {
                             lowPassFilter.reset()
                             highPassFilter.reset()
@@ -476,141 +440,103 @@ fun MotionOscilloscopeView(
                             yHistory.clear()
                             zHistory.clear()
                         },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Reset Filters")
-                    }
-                    OutlinedButton(
+                    ),
+                    LabAction(
+                        label = "Flush FIFO",
+                        style = LabActionStyle.OUTLINED,
                         onClick = {
                             val flushed = motionManager.flushListener(diagnosticListener)
                             flushStatus = if (flushed) "FIFO Flushed" else "No active FIFO"
                         },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Flush FIFO")
-                    }
-                }
-                flushStatus?.let { status ->
-                    Text(
-                        text = status,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                    ),
+                ),
+            )
+            flushStatus?.let { status ->
+                LabBanner(message = status, tone = LabTone.INFO)
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
         // Rotation Vector Quaternion Card
-        OutlinedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
+        LabSectionCard(
+            title = if (useGameRotationVector) "Game Rotation Vector" else "Rotation Vector (Quaternion)",
         ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (useGameRotationVector) "Game Rotation Vector" else "Rotation Vector (Quaternion)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Game", style = MaterialTheme.typography.labelSmall)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Switch(
-                            checked = useGameRotationVector,
-                            onCheckedChange = { useGameRotationVector = it }
-                        )
-                    }
-                }
-                Text(
-                    text = "q=(${String.format("%+.3f", rotationSample.x)}, ${String.format("%+.3f", rotationSample.y)}, ${String.format("%+.3f", rotationSample.z)}, w=${String.format("%+.3f", rotationSample.scalar)})  ±${String.format("%.2f", rotationSample.estimatedAccuracyRad)} rad",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace
-                )
-                val unitQuaternion = remember(rotationSample) {
-                    MotionSensorManager.convertRotationVectorToQuaternion(
-                        rotationVector = floatArrayOf(
-                            rotationSample.x,
-                            rotationSample.y,
-                            rotationSample.z,
-                            rotationSample.scalar
-                        ),
-                        timestamp = rotationSample.timestamp
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Unit quat: (${String.format("%+.3f", unitQuaternion.x)}, ${String.format("%+.3f", unitQuaternion.y)}, ${String.format("%+.3f", unitQuaternion.z)}, w=${String.format("%+.3f", unitQuaternion.scalar)})",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            LabSwitchRow(
+                title = "Use Game Rotation Vector",
+                subtitle = "Magnetometer-free relative orientation",
+                checked = useGameRotationVector,
+                onCheckedChange = { useGameRotationVector = it },
+            )
+            LabKeyValueRow(
+                label = "Quaternion (±${String.format(Locale.US, "%.2f", rotationSample.estimatedAccuracyRad)} rad)",
+                value = "(${String.format(Locale.US, "%+.3f", rotationSample.x)}, ${String.format(Locale.US, "%+.3f", rotationSample.y)}, ${String.format(Locale.US, "%+.3f", rotationSample.z)}, w=${String.format(Locale.US, "%+.3f", rotationSample.scalar)})",
+                monospace = true,
+            )
+            val unitQuaternion = remember(rotationSample) {
+                MotionSensorManager.convertRotationVectorToQuaternion(
+                    rotationVector = floatArrayOf(
+                        rotationSample.x,
+                        rotationSample.y,
+                        rotationSample.z,
+                        rotationSample.scalar,
+                    ),
+                    timestamp = rotationSample.timestamp,
                 )
             }
+            LabKeyValueRow(
+                label = "Unit Quaternion",
+                value = "(${String.format(Locale.US, "%+.3f", unitQuaternion.x)}, ${String.format(Locale.US, "%+.3f", unitQuaternion.y)}, ${String.format(Locale.US, "%+.3f", unitQuaternion.z)}, w=${String.format(Locale.US, "%+.3f", unitQuaternion.scalar)})",
+                monospace = true,
+            )
         }
 
         // Limited-Axes Motion Card (API 33+)
         limitedAxesSample?.let { limited ->
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedCard(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = "Limited-Axes Accelerometer (API 33+)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "X=${String.format("%+.2f", limited.x)} (${if (limited.xSupported) "OK" else "N/A"})  Y=${String.format("%+.2f", limited.y)} (${if (limited.ySupported) "OK" else "N/A"})  Z=${String.format("%+.2f", limited.z)} (${if (limited.zSupported) "OK" else "N/A"})",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
+            LabSectionCard(title = "Limited-Axes Accelerometer (API 33+)") {
+                LabKeyValueRow(
+                    label = "Axes",
+                    value = "X=${String.format(Locale.US, "%+.2f", limited.x)} (${if (limited.xSupported) "OK" else "N/A"})  " +
+                        "Y=${String.format(Locale.US, "%+.2f", limited.y)} (${if (limited.ySupported) "OK" else "N/A"})  " +
+                        "Z=${String.format(Locale.US, "%+.2f", limited.z)} (${if (limited.zSupported) "OK" else "N/A"})",
+                    monospace = true,
+                )
             }
         }
     }
 }
 
 /**
- * Displays a labeled numeric value card for a single motion sensor axis (X, Y, or Z).
+ * Displays a labeled numeric value card for a single motion sensor axis (X, Y, Z, or magnitude).
  */
 @Composable
 private fun AxisValueCard(
     label: String,
     value: Float,
     color: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(DroidSpacing.tileCorner),
         color = color.copy(alpha = 0.12f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.5f))
+        border = BorderStroke(1.dp, color.copy(alpha = 0.5f)),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = DroidSpacing.sm),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = color
+                color = color,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = String.format("%+.2f", value),
+                text = String.format(Locale.US, "%+.2f", value),
                 style = MaterialTheme.typography.bodyMedium,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
     }
@@ -626,14 +552,14 @@ private fun LegendItem(label: String, color: Color) {
             modifier = Modifier
                 .width(12.dp)
                 .height(4.dp)
-                .background(color, RoundedCornerShape(2.dp))
+                .background(color, RoundedCornerShape(2.dp)),
         )
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(DroidSpacing.xs))
         Text(
             text = label,
             fontSize = 11.sp,
-            color = Color.White.copy(alpha = 0.8f),
-            fontWeight = FontWeight.Medium
+            color = MaterialTheme.droidColors.onTerminalSurface.copy(alpha = 0.85f),
+            fontWeight = FontWeight.Medium,
         )
     }
 }

@@ -2,23 +2,16 @@ package com.example.droidsample.ui.ranging
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,13 +21,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.droidsample.ranging.CsCapabilityInfo
-import com.example.droidsample.ranging.RangingCapabilitiesSnapshot
 import com.example.droidsample.ranging.RangingLabManager
 import com.example.droidsample.ranging.RangingTech
-import com.example.droidsample.ranging.RttCapabilityInfo
 import com.example.droidsample.ranging.TechAvailability
 import com.example.droidsample.ranging.UwbCapabilityInfo
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabScrollPage
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTone
 
 /**
  * Displays Android 16 `RangingCapabilities` availability for `UWB`, `BLE_CS`, `BLE_RSSI`,
@@ -44,281 +47,121 @@ import com.example.droidsample.ranging.UwbCapabilityInfo
 fun RangingCapabilitiesTab(
     manager: RangingLabManager,
     onShowMessage: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val snapshot by manager.capabilitiesState.collectAsState()
 
-    LaunchedEffect(manager) {
-        manager.refreshCapabilities()
-    }
+    LaunchedEffect(manager) { manager.refreshCapabilities() }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            CapabilitiesStatusCard(
-                snapshot = snapshot,
-                onRefresh = {
-                    manager.refreshCapabilities()
-                    onShowMessage("Refreshed ranging capabilities")
-                },
-                onUnregister = {
-                    manager.unregisterCapabilities()
-                    onShowMessage("Unregistered capabilities callback")
-                }
-            )
-        }
+    val enabledCount = RangingTech.entries.count { snapshot.availability[it] == TechAvailability.ENABLED }
 
-        item {
-            TechnologyAvailabilityCard(availability = snapshot.availability)
-        }
-
-        item {
-            UwbDetailsCard(uwb = snapshot.uwb)
-        }
-
-        item {
-            CsAndRttDetailsCard(cs = snapshot.cs, rtt = snapshot.rtt)
-        }
-    }
-}
-
-/**
- * Displays the current `RangingManager` availability status and refresh/unregister controls.
- */
-@Composable
-private fun CapabilitiesStatusCard(
-    snapshot: RangingCapabilitiesSnapshot,
-    onRefresh: () -> Unit,
-    onUnregister: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (snapshot.isApi36Supported) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            }
+    LabScrollPage(modifier = modifier) {
+        LabMetricCard(
+            title = if (snapshot.isApi36Supported) "RangingManager (API 36+)" else "Compatibility Mode (API < 36)",
+            subtitle = snapshot.statusMessage,
+            icon = Icons.Default.Sensors,
+            columns = 3,
+            badge = {
+                LabStatusBadge(
+                    text = if (snapshot.isApi36Supported) "API 36+" else "Legacy",
+                    tone = if (snapshot.isApi36Supported) LabTone.SUCCESS else LabTone.WARNING,
+                )
+            },
+            metrics = listOf(
+                LabMetric("Enabled Techs", "$enabledCount / ${RangingTech.entries.size}", Icons.Default.Radar, if (enabledCount > 0) LabTone.SUCCESS else LabTone.NEUTRAL),
+                LabMetric("UWB", (snapshot.availability[RangingTech.UWB] ?: TechAvailability.UNKNOWN).label, tone = availabilityTone(snapshot.availability[RangingTech.UWB] ?: TechAvailability.UNKNOWN)),
+                LabMetric("BLE CS", (snapshot.availability[RangingTech.BLE_CS] ?: TechAvailability.UNKNOWN).label, tone = availabilityTone(snapshot.availability[RangingTech.BLE_CS] ?: TechAvailability.UNKNOWN)),
+            ),
         )
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = if (snapshot.isApi36Supported) {
-                    "RangingManager (API 36+)"
-                } else {
-                    "Compatibility Mode (API < 36)"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = snapshot.statusMessage,
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onRefresh) {
-                    Text("Refresh Capabilities")
-                }
-                if (snapshot.isApi36Supported) {
-                    OutlinedButton(onClick = onUnregister) {
-                        Text("Unregister")
-                    }
-                }
-            }
-        }
-    }
-}
 
-/**
- * Displays per-technology availability chips for all [RangingTech] entries.
- */
-@Composable
-private fun TechnologyAvailabilityCard(
-    availability: Map<RangingTech, TechAvailability>
-) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "Technology Availability",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+        LabActionRow(
+            buildList {
+                add(
+                    LabAction("Refresh Capabilities", {
+                        manager.refreshCapabilities()
+                        onShowMessage("Refreshed ranging capabilities")
+                    }, Icons.Default.Refresh),
+                )
+                if (snapshot.isApi36Supported) {
+                    add(
+                        LabAction("Unregister", {
+                            manager.unregisterCapabilities()
+                            onShowMessage("Unregistered capabilities callback")
+                        }, style = LabActionStyle.OUTLINED),
+                    )
+                }
+            },
+        )
+
+        LabSectionCard(title = "Technology Availability", icon = Icons.Default.Radar) {
             RangingTech.entries.forEachIndexed { index, tech ->
-                val state = availability[tech] ?: TechAvailability.UNKNOWN
+                val state = snapshot.availability[tech] ?: TechAvailability.UNKNOWN
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            text = tech.label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = tech.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text(tech.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        Text(tech.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    AvailabilityChip(state = state)
+                    LabStatusBadge(text = state.label, tone = availabilityTone(state))
                 }
-                if (index < RangingTech.entries.lastIndex) {
-                    HorizontalDivider()
-                }
+                if (index < RangingTech.entries.lastIndex) HorizontalDivider()
             }
         }
+
+        UwbDetailsCard(uwb = snapshot.uwb)
+
+        LabInfoSection(
+            "BLE CS & Wi-Fi NAN RTT Capabilities",
+            "BleCsRangingCapabilities" to (snapshot.cs?.supportedSecurityLevels?.joinToString()?.ifEmpty { "None" }?.let { "Security levels: $it" } ?: "Unavailable"),
+            "RttRangingCapabilities" to (snapshot.rtt?.let { "Periodic HW: ${if (it.hasPeriodicRangingHardwareFeature) "Supported" else "Not Supported"}" } ?: "Unavailable"),
+            icon = Icons.Default.Settings,
+        )
     }
 }
 
 /**
- * Renders a color-coded status chip for a [TechAvailability] value.
+ * Displays detailed `UwbRangingCapabilities` fields including channels, config IDs, and feature flags.
  */
-@Composable
-private fun AvailabilityChip(state: TechAvailability) {
-    val containerColor = when (state) {
-        TechAvailability.ENABLED -> MaterialTheme.colorScheme.primaryContainer
-        TechAvailability.NOT_SUPPORTED -> MaterialTheme.colorScheme.surfaceVariant
-        TechAvailability.DISABLED_USER,
-        TechAvailability.DISABLED_REGULATORY,
-        TechAvailability.DISABLED_USER_RESTRICTIONS -> MaterialTheme.colorScheme.errorContainer
-        TechAvailability.UNKNOWN -> MaterialTheme.colorScheme.surfaceVariant
-    }
-    AssistChip(
-        onClick = {},
-        label = { Text(state.label) },
-        colors = AssistChipDefaults.assistChipColors(containerColor = containerColor)
-    )
-}
-
-/**
- * Displays detailed `UwbRangingCapabilities` fields including channels, config IDs, and feature badges.
- */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UwbDetailsCard(uwb: UwbCapabilityInfo?) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = "UwbRangingCapabilities",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            if (uwb == null) {
-                Text(
-                    text = "No UWB capability details reported.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                Text(
-                    text = "Supported channels: ${uwb.supportedChannels.ifEmpty { listOf("None") }.joinToString(", ")}",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                if (uwb.supportedConfigIds.isNotEmpty()) {
-                    Text(
-                        text = "Config IDs: ${uwb.supportedConfigIds.joinToString(", ")}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                if (uwb.supportedPreambleIndexes.isNotEmpty()) {
-                    Text(
-                        text = "Preamble indexes: ${uwb.supportedPreambleIndexes.joinToString(", ")}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                if (uwb.supportedSlotDurations.isNotEmpty()) {
-                    Text(
-                        text = "Slot durations (ms): ${uwb.supportedSlotDurations.joinToString(", ")}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                uwb.minimumRangingIntervalMs?.let { minMs ->
-                    Text(
-                        text = "Min ranging interval: ${minMs} ms",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    CapabilityBadge("Distance", uwb.isDistanceSupported)
-                    CapabilityBadge("Azimuth AoA", uwb.isAzimuthSupported)
-                    CapabilityBadge("Elevation AoA", uwb.isElevationSupported)
-                    CapabilityBadge("Interval Reconfigure", uwb.isRangingIntervalReconfigureSupported)
-                    CapabilityBadge("Background Ranging", uwb.isBackgroundRangingSupported)
-                }
+    LabSectionCard(title = "UwbRangingCapabilities", icon = Icons.Default.Sensors) {
+        if (uwb == null) {
+            LabBanner("No UWB capability details reported.", tone = LabTone.NEUTRAL)
+        } else {
+            val detailRows = buildList {
+                add("Supported Channels" to uwb.supportedChannels.ifEmpty { listOf("None") }.joinToString(", "))
+                if (uwb.supportedConfigIds.isNotEmpty()) add("Config IDs" to uwb.supportedConfigIds.joinToString(", "))
+                if (uwb.supportedPreambleIndexes.isNotEmpty()) add("Preamble Indexes" to uwb.supportedPreambleIndexes.joinToString(", "))
+                if (uwb.supportedSlotDurations.isNotEmpty()) add("Slot Durations (ms)" to uwb.supportedSlotDurations.joinToString(", "))
+                uwb.minimumRangingIntervalMs?.let { add("Min Ranging Interval" to "$it ms") }
             }
-        }
-    }
-}
-
-/**
- * Displays BLE Channel Sounding (`BleCsRangingCapabilities`) and Wi-Fi NAN RTT (`RttRangingCapabilities`) details.
- */
-@Composable
-private fun CsAndRttDetailsCard(
-    cs: CsCapabilityInfo?,
-    rtt: RttCapabilityInfo?
-) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "BLE CS & Wi-Fi NAN RTT Capabilities",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = if (cs == null) {
-                    "BleCsRangingCapabilities: Unavailable"
-                } else {
-                    "BleCsRangingCapabilities security levels: ${cs.supportedSecurityLevels.joinToString().ifEmpty { "None" }}"
-                },
-                style = MaterialTheme.typography.bodyMedium
-            )
+            LabKeyValueList(items = detailRows, monospace = true)
             HorizontalDivider()
-            Text(
-                text = if (rtt == null) {
-                    "RttRangingCapabilities: Unavailable"
-                } else {
-                    "RttRangingCapabilities periodic ranging HW: ${if (rtt.hasPeriodicRangingHardwareFeature) "Supported" else "Not Supported"}"
-                },
-                style = MaterialTheme.typography.bodyMedium
+            LabBooleanList(
+                "Distance" to uwb.isDistanceSupported,
+                "Azimuth AoA" to uwb.isAzimuthSupported,
+                "Elevation AoA" to uwb.isElevationSupported,
+                "Interval Reconfigure" to uwb.isRangingIntervalReconfigureSupported,
+                "Background Ranging" to uwb.isBackgroundRangingSupported,
+                trueLabel = "Yes",
+                falseLabel = "No",
             )
         }
     }
 }
 
 /**
- * Renders a Yes/No capability badge chip.
+ * Maps a [TechAvailability] status to a semantic [LabTone].
  */
-@Composable
-private fun CapabilityBadge(label: String, supported: Boolean) {
-    AssistChip(
-        onClick = {},
-        label = { Text("$label: ${if (supported) "Yes" else "No"}") },
-        colors = AssistChipDefaults.assistChipColors(
-            containerColor = if (supported) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            }
-        )
-    )
+private fun availabilityTone(state: TechAvailability): LabTone = when (state) {
+    TechAvailability.ENABLED -> LabTone.SUCCESS
+    TechAvailability.NOT_SUPPORTED, TechAvailability.UNKNOWN -> LabTone.NEUTRAL
+    TechAvailability.DISABLED_USER,
+    TechAvailability.DISABLED_REGULATORY,
+    TechAvailability.DISABLED_USER_RESTRICTIONS -> LabTone.ERROR
 }

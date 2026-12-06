@@ -2,19 +2,9 @@ package com.example.droidsample.ui.camerapro
 
 import android.opengl.GLES20
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,12 +19,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.camerapro.CameraProResult
 import com.example.droidsample.camerapro.EglContextInfo
 import com.example.droidsample.camerapro.EglFrameStats
 import com.example.droidsample.camerapro.EglOffscreenRenderer
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricGrid
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -52,11 +56,10 @@ void main() {
 }"""
 
 /** Tab UI for configuring and running offscreen EGL14 rendering via [EglOffscreenRenderer]. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EglOffscreenTab(
     renderer: EglOffscreenRenderer,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val contextInfo by renderer.contextInfo.collectAsStateWithLifecycle()
     val frameStats by renderer.frameStats.collectAsStateWithLifecycle()
@@ -96,225 +99,241 @@ internal fun EglOffscreenTab(
         listOf(
             "640x480" to (640 to 480),
             "1280x720" to (1280 to 720),
-            "1920x1080" to (1920 to 1080)
+            "1920x1080" to (1920 to 1080),
         )
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    LabTabPage(modifier = modifier) {
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "EGL14 PBuffer Context",
-                subtitle = "Runs on a dedicated single-thread GL dispatcher for EGL14 + EGLExt"
+                subtitle = "Runs on a dedicated single-thread GL dispatcher for EGL14 + EGLExt",
             ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    presets.forEachIndexed { index, (label, dims) ->
-                        FilterChip(
-                            selected = selectedPresetIndex == index,
-                            onClick = {
-                                selectedPresetIndex = index
-                                widthText = dims.first.toString()
-                                heightText = dims.second.toString()
-                            },
-                            label = { Text(label) }
-                        )
-                    }
-                }
+                LabChipSelector(
+                    options = presets,
+                    selected = presets[selectedPresetIndex],
+                    onSelect = { chosen ->
+                        selectedPresetIndex = presets.indexOf(chosen).coerceAtLeast(0)
+                        widthText = chosen.second.first.toString()
+                        heightText = chosen.second.second.toString()
+                    },
+                    labelProvider = { it.first },
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
                 ) {
-                    OutlinedTextField(
+                    LabTextField(
                         value = widthText,
                         onValueChange = { widthText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Width") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        label = "Width",
+                        keyboardType = KeyboardType.Number,
+                        modifier = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
+                    LabTextField(
                         value = heightText,
                         onValueChange = { heightText = it.filter { ch -> ch.isDigit() } },
-                        label = { Text("Height") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        label = "Height",
+                        keyboardType = KeyboardType.Number,
+                        modifier = Modifier.weight(1f),
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            val w = (widthText.toIntOrNull() ?: 1280).coerceIn(16, 4096)
-                            val h = (heightText.toIntOrNull() ?: 720).coerceIn(16, 4096)
-                            scope.launch {
-                                initResult = withContext(glDispatcher) {
-                                    renderer.initialize(
-                                        width = w,
-                                        height = h,
-                                        outputSurface = null,
-                                        vertexShaderSource = vertexShader,
-                                        fragmentShaderSource = fragmentShader
-                                    )
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = "Initialize PBuffer",
+                            onClick = {
+                                val w = (widthText.toIntOrNull() ?: 1280).coerceIn(16, 4096)
+                                val h = (heightText.toIntOrNull() ?: 720).coerceIn(16, 4096)
+                                scope.launch {
+                                    initResult = withContext(glDispatcher) {
+                                        renderer.initialize(
+                                            width = w,
+                                            height = h,
+                                            outputSurface = null,
+                                            vertexShaderSource = vertexShader,
+                                            fragmentShaderSource = fragmentShader,
+                                        )
+                                    }
                                 }
-                            }
-                        }
-                    ) {
-                        Text("Initialize PBuffer")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                withContext(glDispatcher) {
-                                    renderer.release()
+                            },
+                        ),
+                        LabAction(
+                            label = "Release",
+                            style = LabActionStyle.OUTLINED,
+                            enabled = contextInfo?.isActive == true,
+                            onClick = {
+                                scope.launch {
+                                    withContext(glDispatcher) {
+                                        renderer.release()
+                                    }
+                                    initResult = null
+                                    renderResult = null
                                 }
-                                initResult = null
-                                renderResult = null
-                            }
-                        },
-                        enabled = contextInfo?.isActive == true
-                    ) {
-                        Text("Release")
-                    }
-                }
+                            },
+                        ),
+                    ),
+                )
 
                 CameraProResultBanner(
                     result = initResult,
                     successSummary = { info ->
                         "Initialized ${info.surfaceWidth}x${info.surfaceHeight} (${info.glRenderer})"
-                    }
+                    },
                 )
             }
         }
 
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "GLES2 Clear & Frame Rendering",
-                subtitle = "Calls renderFrame() with EGLExt.eglPresentationTimeANDROID()"
+                subtitle = "Calls renderFrame() with EGLExt.eglPresentationTimeANDROID()",
             ) {
-                Text("Clear Red: ${"%.2f".format(clearRed)}", style = MaterialTheme.typography.bodySmall)
-                Slider(value = clearRed, onValueChange = { clearRed = it }, valueRange = 0f..1f)
+                LabLabeledSlider(
+                    label = "Clear Red",
+                    value = clearRed,
+                    onValueChange = { clearRed = it },
+                    valueText = "%.2f".format(clearRed),
+                )
+                LabLabeledSlider(
+                    label = "Clear Green",
+                    value = clearGreen,
+                    onValueChange = { clearGreen = it },
+                    valueText = "%.2f".format(clearGreen),
+                )
+                LabLabeledSlider(
+                    label = "Clear Blue",
+                    value = clearBlue,
+                    onValueChange = { clearBlue = it },
+                    valueText = "%.2f".format(clearBlue),
+                )
+                LabLabeledSlider(
+                    label = "Clear Alpha",
+                    value = clearAlpha,
+                    onValueChange = { clearAlpha = it },
+                    valueText = "%.2f".format(clearAlpha),
+                )
 
-                Text("Clear Green: ${"%.2f".format(clearGreen)}", style = MaterialTheme.typography.bodySmall)
-                Slider(value = clearGreen, onValueChange = { clearGreen = it }, valueRange = 0f..1f)
-
-                Text("Clear Blue: ${"%.2f".format(clearBlue)}", style = MaterialTheme.typography.bodySmall)
-                Slider(value = clearBlue, onValueChange = { clearBlue = it }, valueRange = 0f..1f)
-
-                Text("Clear Alpha: ${"%.2f".format(clearAlpha)}", style = MaterialTheme.typography.bodySmall)
-                Slider(value = clearAlpha, onValueChange = { clearAlpha = it }, valueRange = 0f..1f)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                renderResult = withContext(glDispatcher) {
-                                    renderer.renderFrame(
-                                        presentationTimeNs = System.nanoTime(),
-                                        clearRed = clearRed,
-                                        clearGreen = clearGreen,
-                                        clearBlue = clearBlue,
-                                        clearAlpha = clearAlpha
-                                    )
-                                }
-                            }
-                        },
-                        enabled = contextInfo?.isActive == true && !isBurstRunning
-                    ) {
-                        Text("Render 1 Frame")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            isBurstRunning = true
-                            scope.launch {
-                                var last: CameraProResult<EglFrameStats>? = null
-                                repeat(30) {
-                                    last = withContext(glDispatcher) {
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = "Render 1 Frame",
+                            enabled = contextInfo?.isActive == true && !isBurstRunning,
+                            onClick = {
+                                scope.launch {
+                                    renderResult = withContext(glDispatcher) {
                                         renderer.renderFrame(
                                             presentationTimeNs = System.nanoTime(),
                                             clearRed = clearRed,
                                             clearGreen = clearGreen,
                                             clearBlue = clearBlue,
-                                            clearAlpha = clearAlpha
+                                            clearAlpha = clearAlpha,
                                         )
                                     }
-                                    delay(16L)
                                 }
-                                renderResult = last
-                                isBurstRunning = false
-                            }
-                        },
-                        enabled = contextInfo?.isActive == true && !isBurstRunning
-                    ) {
-                        Text(if (isBurstRunning) "Rendering..." else "30-Frame Burst")
-                    }
-                }
+                            },
+                        ),
+                        LabAction(
+                            label = if (isBurstRunning) "Rendering..." else "30-Frame Burst",
+                            style = LabActionStyle.OUTLINED,
+                            enabled = contextInfo?.isActive == true && !isBurstRunning,
+                            onClick = {
+                                isBurstRunning = true
+                                scope.launch {
+                                    var last: CameraProResult<EglFrameStats>? = null
+                                    repeat(30) {
+                                        last = withContext(glDispatcher) {
+                                            renderer.renderFrame(
+                                                presentationTimeNs = System.nanoTime(),
+                                                clearRed = clearRed,
+                                                clearGreen = clearGreen,
+                                                clearBlue = clearBlue,
+                                                clearAlpha = clearAlpha,
+                                            )
+                                        }
+                                        delay(16L)
+                                    }
+                                    renderResult = last
+                                    isBurstRunning = false
+                                }
+                            },
+                        ),
+                    ),
+                )
 
                 CameraProResultBanner(
                     result = renderResult,
                     successSummary = { stats ->
                         "Rendered frame #${stats.renderedFrames} (${"%.1f".format(stats.estimatedFps)} FPS)"
-                    }
+                    },
                 )
             }
         }
 
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "Frame Timing Telemetry",
-                subtitle = "Live EglFrameStats StateFlow"
+                subtitle = "Live EglFrameStats StateFlow",
             ) {
-                KeyValueRow("Rendered Frames", frameStats.renderedFrames.toString())
-                KeyValueRow("Last PTS (ns)", frameStats.lastPresentationTimeNs.toString())
-                KeyValueRow("Estimated FPS", "${"%.2f".format(frameStats.estimatedFps)}")
+                LabMetricGrid(
+                    metrics = listOf(
+                        LabMetric(
+                            label = "Rendered Frames",
+                            value = frameStats.renderedFrames.toString(),
+                            tone = LabTone.PRIMARY,
+                        ),
+                        LabMetric(
+                            label = "Estimated FPS",
+                            value = "%.2f".format(frameStats.estimatedFps),
+                            tone = LabTone.INFO,
+                        ),
+                    ),
+                )
+                LabKeyValueRow(
+                    label = "Last PTS (ns)",
+                    value = frameStats.lastPresentationTimeNs.toString(),
+                    monospace = true,
+                )
             }
         }
 
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "EGL14 & GLES2 Context Info",
-                subtitle = "Live EglContextInfo StateFlow"
+                subtitle = "Live EglContextInfo StateFlow",
             ) {
                 val info = contextInfo
                 if (info == null) {
                     Text(
                         text = "Context not initialized yet.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        StatusBadge(
+                        LabStatusBadge(
                             text = if (info.isActive) "ACTIVE" else "RELEASED",
-                            highlighted = info.isActive
+                            tone = if (info.isActive) LabTone.SUCCESS else LabTone.NEUTRAL,
                         )
-                        StatusBadge(
+                        LabStatusBadge(
                             text = if (info.isPBuffer) "PBUFFER" else "WINDOW_SURFACE",
-                            highlighted = true
+                            tone = LabTone.PRIMARY,
                         )
                     }
-                    KeyValueRow("EGL Vendor", info.eglVendor)
-                    KeyValueRow("EGL Version", info.eglVersion)
-                    KeyValueRow("GL Renderer", info.glRenderer)
-                    KeyValueRow("GL Version", info.glVersion)
-                    KeyValueRow("Surface Size", "${info.surfaceWidth}x${info.surfaceHeight}")
+                    LabKeyValueRow("EGL Vendor", info.eglVendor, monospace = true)
+                    LabKeyValueRow("EGL Version", info.eglVersion, monospace = true)
+                    LabKeyValueRow("GL Renderer", info.glRenderer, monospace = true)
+                    LabKeyValueRow("GL Version", info.glVersion, monospace = true)
+                    LabKeyValueRow(
+                        "Surface Size",
+                        "${info.surfaceWidth}x${info.surfaceHeight}",
+                        monospace = true,
+                    )
 
                     val extPreview = if (showAllExtensions || info.eglExtensions.length <= 120) {
                         info.eglExtensions
@@ -324,7 +343,7 @@ internal fun EglOffscreenTab(
                     Text(
                         text = "EGL Extensions: $extPreview",
                         style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
                     )
                     if (info.eglExtensions.length > 120) {
                         TextButton(onClick = { showAllExtensions = !showAllExtensions }) {
@@ -336,65 +355,63 @@ internal fun EglOffscreenTab(
         }
 
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "GLES2 Shader Editor & Compiler",
-                subtitle = "Edit shaders and test compileShader() on active EGL context"
+                subtitle = "Edit shaders and test compileShader() on active EGL context",
             ) {
-                OutlinedTextField(
+                LabTextField(
                     value = vertexShader,
                     onValueChange = { vertexShader = it },
-                    label = { Text("Vertex Shader") },
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                    label = "Vertex Shader",
+                    singleLine = false,
+                    monospace = true,
                 )
-                OutlinedTextField(
+                LabTextField(
                     value = fragmentShader,
                     onValueChange = { fragmentShader = it },
-                    label = { Text("Fragment Shader") },
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                    label = "Fragment Shader",
+                    singleLine = false,
+                    monospace = true,
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch {
-                                shaderTestResult = withContext(glDispatcher) {
-                                    try {
-                                        val handle = renderer.compileShader(
-                                            GLES20.GL_FRAGMENT_SHADER,
-                                            fragmentShader
-                                        )
-                                        GLES20.glDeleteShader(handle)
-                                        CameraProResult.Success(handle)
-                                    } catch (e: Exception) {
-                                        CameraProResult.Error("Shader compile failed", e)
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = "Compile Fragment Shader",
+                            style = LabActionStyle.OUTLINED,
+                            enabled = contextInfo?.isActive == true,
+                            onClick = {
+                                scope.launch {
+                                    shaderTestResult = withContext(glDispatcher) {
+                                        try {
+                                            val handle = renderer.compileShader(
+                                                GLES20.GL_FRAGMENT_SHADER,
+                                                fragmentShader,
+                                            )
+                                            GLES20.glDeleteShader(handle)
+                                            CameraProResult.Success(handle)
+                                        } catch (e: Exception) {
+                                            CameraProResult.Error("Shader compile failed", e)
+                                        }
                                     }
                                 }
-                            }
-                        },
-                        enabled = contextInfo?.isActive == true
-                    ) {
-                        Text("Compile Fragment Shader")
-                    }
-
-                    TextButton(
-                        onClick = {
-                            vertexShader = DEFAULT_VERTEX_SHADER_TEXT
-                            fragmentShader = DEFAULT_FRAGMENT_SHADER_TEXT
-                            shaderTestResult = null
-                        }
-                    ) {
-                        Text("Reset")
-                    }
-                }
+                            },
+                        ),
+                        LabAction(
+                            label = "Reset",
+                            style = LabActionStyle.TEXT,
+                            onClick = {
+                                vertexShader = DEFAULT_VERTEX_SHADER_TEXT
+                                fragmentShader = DEFAULT_FRAGMENT_SHADER_TEXT
+                                shaderTestResult = null
+                            },
+                        ),
+                    ),
+                )
 
                 CameraProResultBanner(
                     result = shaderTestResult,
-                    successSummary = { handle -> "Fragment shader compiled cleanly (handle=$handle)" }
+                    successSummary = { handle -> "Fragment shader compiled cleanly (handle=$handle)" },
                 )
             }
         }

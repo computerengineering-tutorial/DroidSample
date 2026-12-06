@@ -2,31 +2,18 @@ package com.example.droidsample.ui.audiopro
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,17 +24,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.droidsample.audiopro.MidiDeviceLab
 import com.example.droidsample.audiopro.MidiDirection
 import com.example.droidsample.audiopro.MidiEndpointInfo
 import com.example.droidsample.audiopro.MidiLabState
 import com.example.droidsample.audiopro.MidiPacketLog
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabLogConsole
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import kotlin.math.roundToInt
 
 /** Preset MIDI note pairing a display [label] with its MIDI [noteNumber]. */
@@ -65,7 +62,6 @@ private val MIDI_QUICK_NOTES = listOf(
 )
 
 /** Tab for discovering MIDI endpoints, sending note/CC/hex packets, and inspecting packet logs. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MidiDeviceLabTab(
     lab: MidiDeviceLab,
@@ -91,78 +87,57 @@ internal fun MidiDeviceLabTab(
         }
     }
 
-    val timeFormat = remember { SimpleDateFormat("HH:mm:ss.SSS", Locale.US) }
+    val statusText = when (midiState) {
+        is MidiLabState.Unsupported -> "MIDI Unavailable"
+        is MidiLabState.Error -> "Error"
+        is MidiLabState.Ready -> "Found ${midiState.devices.size} endpoint(s)"
+    }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // Discovery & Status Header
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Filled.Piano, contentDescription = null)
-                        Column {
-                            Text(
-                                text = "Hot-Plug Discovery",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = when (midiState) {
-                                    is MidiLabState.Unsupported -> "MIDI Unavailable"
-                                    is MidiLabState.Error -> "Error"
-                                    is MidiLabState.Ready -> {
-                                        val devCount = midiState.devices.size
-                                        "Found $devCount endpoint(s)"
-                                    }
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Switch(
-                        checked = isDiscovering,
-                        enabled = midiState !is MidiLabState.Unsupported,
-                        onCheckedChange = onToggleDiscovery,
+    val formattedLogs = remember(packetLogs) {
+        packetLogs.take(40).map { entry ->
+            val dirLabel = if (entry.direction == MidiDirection.INCOMING) "IN" else "OUT"
+            val ts = LabFormatters.formatTimestamp(entry.timestampMs)
+            "[$dirLabel] $ts | ${entry.summary} | ${entry.deviceName} (port ${entry.portIndex}) • ${entry.rawHex}"
+        }
+    }
+
+    LabTabPage(modifier = modifier) {
+        item {
+            LabSectionCard(
+                title = "Hot-Plug Discovery",
+                subtitle = statusText,
+                icon = Icons.Filled.Piano,
+                badge = {
+                    LabStatusBadge(
+                        text = if (isDiscovering) "Scanning" else "Idle",
+                        tone = if (isDiscovering) LabTone.SUCCESS else LabTone.NEUTRAL,
                     )
-                }
-
-                OutlinedButton(
-                    onClick = { lab.refreshDevices() },
+                },
+            ) {
+                LabSwitchRow(
+                    title = "Auto-Discovery Callback",
+                    checked = isDiscovering,
                     enabled = midiState !is MidiLabState.Unsupported,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Enumerate MIDI Endpoints")
-                }
+                    onCheckedChange = onToggleDiscovery,
+                )
+
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = "Enumerate MIDI Endpoints",
+                            icon = Icons.Filled.Refresh,
+                            style = LabActionStyle.OUTLINED,
+                            enabled = midiState !is MidiLabState.Unsupported,
+                            onClick = { lab.refreshDevices() },
+                        ),
+                    ),
+                )
 
                 lastIncomingPacket?.let { incoming ->
-                    Text(
-                        text = "Last Incoming: ${incoming.summary} [${incoming.rawHex}]",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
+                    LabBanner(
+                        title = "Last Incoming",
+                        message = "${incoming.summary} [${incoming.rawHex}]",
+                        tone = LabTone.INFO,
                     )
                 }
             }
@@ -170,66 +145,45 @@ internal fun MidiDeviceLabTab(
 
         when (midiState) {
             is MidiLabState.Unsupported -> {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                    ),
-                ) {
-                    Text(
-                        text = midiState.reason,
-                        modifier = Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.onErrorContainer,
+                item {
+                    LabBanner(
+                        title = "MIDI Unsupported",
+                        message = midiState.reason,
+                        tone = LabTone.ERROR,
                     )
                 }
             }
 
             is MidiLabState.Error -> {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                    ),
-                ) {
-                    Text(
-                        text = midiState.message,
-                        modifier = Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.onErrorContainer,
+                item {
+                    LabBanner(
+                        title = "MIDI Error",
+                        message = midiState.message,
+                        tone = LabTone.ERROR,
                     )
                 }
             }
 
             is MidiLabState.Ready -> {
-                // Endpoints List
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "MIDI Endpoints",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            if (midiState.activeDeviceId != null) {
-                                Text(
-                                    text = "InPort: ${if (midiState.isInputPortOpen) "Open" else "—"}  •  OutPort: ${if (midiState.isOutputPortOpen) "Open" else "—"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
+                item {
+                    LabSectionCard(
+                        title = "MIDI Endpoints",
+                        badge = if (midiState.activeDeviceId != null) {
+                            {
+                                LabStatusBadge(
+                                    text = "In:${if (midiState.isInputPortOpen) "Open" else "—"} Out:${if (midiState.isOutputPortOpen) "Open" else "—"}",
+                                    tone = LabTone.PRIMARY,
                                 )
                             }
-                        }
-
+                        } else {
+                            null
+                        },
+                    ) {
                         if (midiState.devices.isEmpty()) {
-                            Text(
-                                text = "No MIDI devices detected. Connect a USB/Bluetooth MIDI controller or start a virtual MIDI synth.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            LabEmptyState(
+                                icon = Icons.Filled.Piano,
+                                title = "No MIDI Devices Detected",
+                                subtitle = "Connect a USB/Bluetooth MIDI controller or start a virtual MIDI synth.",
                             )
                         } else {
                             midiState.devices.forEachIndexed { idx, endpoint ->
@@ -255,247 +209,193 @@ internal fun MidiDeviceLabTab(
 
                 val canSend = midiState.isInputPortOpen
 
-                // NoteOn / NoteOff Controls
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                item {
+                    LabSectionCard(
+                        title = "Note & Channel Messages",
+                        icon = Icons.Filled.MusicNote,
                     ) {
-                        Text(
-                            text = "Note & Channel Messages",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-
-                        Text("Channel: $channel", style = MaterialTheme.typography.bodySmall)
-                        Slider(
+                        LabLabeledSlider(
+                            label = "Channel",
                             value = channel.toFloat(),
                             onValueChange = { channel = it.roundToInt().coerceIn(1, 16) },
+                            valueText = "$channel",
                             valueRange = 1f..16f,
                             steps = 14,
                         )
-
-                        Text("Note: #$noteNumber", style = MaterialTheme.typography.bodySmall)
-                        Slider(
+                        LabLabeledSlider(
+                            label = "Note",
                             value = noteNumber.toFloat(),
                             onValueChange = { noteNumber = it.roundToInt().coerceIn(0, 127) },
+                            valueText = "#$noteNumber",
                             valueRange = 0f..127f,
                         )
-
-                        Text("Velocity: $velocity", style = MaterialTheme.typography.bodySmall)
-                        Slider(
+                        LabLabeledSlider(
+                            label = "Velocity",
                             value = velocity.toFloat(),
                             onValueChange = { velocity = it.roundToInt().coerceIn(0, 127) },
+                            valueText = "$velocity",
                             valueRange = 0f..127f,
                         )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(
-                                onClick = {
-                                    lab.sendNoteOn(channel, noteNumber, velocity).onFailure {
-                                        onActionFeedback(it.message ?: "Send NoteOn failed")
-                                    }
-                                },
-                                enabled = canSend,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text("Send Note On")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    lab.sendNoteOff(channel, noteNumber, 0).onFailure {
-                                        onActionFeedback(it.message ?: "Send NoteOff failed")
-                                    }
-                                },
-                                enabled = canSend,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text("Send Note Off")
-                            }
-                        }
+                        LabActionRow(
+                            actions = listOf(
+                                LabAction(
+                                    label = "Send Note On",
+                                    style = LabActionStyle.FILLED,
+                                    enabled = canSend,
+                                    onClick = {
+                                        lab.sendNoteOn(channel, noteNumber, velocity).onFailure {
+                                            onActionFeedback(it.message ?: "Send NoteOn failed")
+                                        }
+                                    },
+                                ),
+                                LabAction(
+                                    label = "Send Note Off",
+                                    style = LabActionStyle.OUTLINED,
+                                    enabled = canSend,
+                                    onClick = {
+                                        lab.sendNoteOff(channel, noteNumber, 0).onFailure {
+                                            onActionFeedback(it.message ?: "Send NoteOff failed")
+                                        }
+                                    },
+                                ),
+                            ),
+                        )
 
                         Text(
                             text = "Quick Note Pad (Tap sends Note On)",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            MIDI_QUICK_NOTES.forEach { qn ->
-                                OutlinedButton(
+                        LabActionRow(
+                            actions = MIDI_QUICK_NOTES.map { qn ->
+                                LabAction(
+                                    label = qn.label,
+                                    style = LabActionStyle.OUTLINED,
+                                    enabled = canSend,
                                     onClick = {
                                         noteNumber = qn.noteNumber
                                         lab.sendNoteOn(channel, qn.noteNumber, velocity).onFailure {
                                             onActionFeedback(it.message ?: "Send NoteOn failed")
                                         }
                                     },
-                                    enabled = canSend,
-                                ) {
-                                    Text(qn.label)
-                                }
-                            }
-                        }
+                                )
+                            },
+                        )
                     }
                 }
 
-                // Control Change & Pitch Bend
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                item {
+                    LabSectionCard(
+                        title = "Control Change & Pitch Bend",
+                        icon = Icons.Filled.Tune,
                     ) {
-                        Text(
-                            text = "Control Change & Pitch Bend",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-
-                        Text("CC Number: #$ccController", style = MaterialTheme.typography.bodySmall)
-                        Slider(
+                        LabLabeledSlider(
+                            label = "CC Number",
                             value = ccController.toFloat(),
                             onValueChange = { ccController = it.roundToInt().coerceIn(0, 127) },
+                            valueText = "#$ccController",
                             valueRange = 0f..127f,
                         )
-
-                        Text("CC Value: $ccValue", style = MaterialTheme.typography.bodySmall)
-                        Slider(
+                        LabLabeledSlider(
+                            label = "CC Value",
                             value = ccValue.toFloat(),
                             onValueChange = { ccValue = it.roundToInt().coerceIn(0, 127) },
+                            valueText = "$ccValue",
                             valueRange = 0f..127f,
                         )
 
-                        Button(
-                            onClick = {
-                                lab.sendControlChange(channel, ccController, ccValue).onFailure {
-                                    onActionFeedback(it.message ?: "Send CC failed")
-                                }
-                            },
-                            enabled = canSend,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Send CC #$ccController = $ccValue")
-                        }
+                        LabActionRow(
+                            actions = listOf(
+                                LabAction(
+                                    label = "Send CC #$ccController = $ccValue",
+                                    style = LabActionStyle.FILLED,
+                                    enabled = canSend,
+                                    onClick = {
+                                        lab.sendControlChange(channel, ccController, ccValue).onFailure {
+                                            onActionFeedback(it.message ?: "Send CC failed")
+                                        }
+                                    },
+                                ),
+                            ),
+                        )
 
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        HorizontalDivider()
 
-                        Text("Pitch Bend: $pitchBend (Center 8192)", style = MaterialTheme.typography.bodySmall)
-                        Slider(
+                        LabLabeledSlider(
+                            label = "Pitch Bend (Center 8192)",
                             value = pitchBend.toFloat(),
                             onValueChange = { pitchBend = it.roundToInt().coerceIn(0, 16383) },
+                            valueText = "$pitchBend",
                             valueRange = 0f..16383f,
                         )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(
-                                onClick = {
-                                    lab.sendPitchBend(channel, pitchBend).onFailure {
-                                        onActionFeedback(it.message ?: "Send Pitch Bend failed")
-                                    }
-                                },
-                                enabled = canSend,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text("Send Pitch Bend")
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    pitchBend = 8192
-                                    lab.sendPitchBend(channel, 8192).onFailure {
-                                        onActionFeedback(it.message ?: "Center Pitch Bend failed")
-                                    }
-                                },
-                                enabled = canSend,
-                            ) {
-                                Text("Center")
-                            }
-                        }
-
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                        Text(
-                            text = "Raw Hex Payload",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = rawHexInput,
-                                onValueChange = { rawHexInput = it },
-                                label = { Text("Hex Bytes (e.g. 90 3C 64)") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Button(
-                                onClick = {
-                                    val bytes = parseHexBytes(rawHexInput)
-                                    if (bytes == null) {
-                                        onActionFeedback("Invalid hex bytes (use space-separated 2-digit hex)")
-                                    } else {
-                                        lab.sendRawBytes(bytes).onFailure {
-                                            onActionFeedback(it.message ?: "Send Raw failed")
+                        LabActionRow(
+                            actions = listOf(
+                                LabAction(
+                                    label = "Send Pitch Bend",
+                                    style = LabActionStyle.FILLED,
+                                    enabled = canSend,
+                                    onClick = {
+                                        lab.sendPitchBend(channel, pitchBend).onFailure {
+                                            onActionFeedback(it.message ?: "Send Pitch Bend failed")
                                         }
-                                    }
-                                },
-                                enabled = canSend,
-                            ) {
-                                Text("Send")
-                            }
-                        }
+                                    },
+                                ),
+                                LabAction(
+                                    label = "Center",
+                                    style = LabActionStyle.OUTLINED,
+                                    enabled = canSend,
+                                    onClick = {
+                                        pitchBend = 8192
+                                        lab.sendPitchBend(channel, 8192).onFailure {
+                                            onActionFeedback(it.message ?: "Center Pitch Bend failed")
+                                        }
+                                    },
+                                ),
+                            ),
+                        )
+
+                        HorizontalDivider()
+
+                        LabTextField(
+                            value = rawHexInput,
+                            onValueChange = { rawHexInput = it },
+                            label = "Raw Hex Bytes (e.g. 90 3C 64)",
+                            monospace = true,
+                        )
+                        LabActionRow(
+                            actions = listOf(
+                                LabAction(
+                                    label = "Send Raw Hex",
+                                    icon = Icons.Filled.Send,
+                                    style = LabActionStyle.TONAL,
+                                    enabled = canSend,
+                                    onClick = {
+                                        val bytes = parseHexBytes(rawHexInput)
+                                        if (bytes == null) {
+                                            onActionFeedback("Invalid hex bytes (use space-separated 2-digit hex)")
+                                        } else {
+                                            lab.sendRawBytes(bytes).onFailure {
+                                                onActionFeedback(it.message ?: "Send Raw failed")
+                                            }
+                                        }
+                                    },
+                                ),
+                            ),
+                        )
                     }
                 }
             }
         }
 
-        // Live MIDI Packet Log
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Live MIDI Packet Log (${packetLogs.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    OutlinedButton(
-                        onClick = { lab.clearLogs() },
-                        enabled = packetLogs.isNotEmpty(),
-                    ) {
-                        Icon(Icons.Filled.Clear, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Clear")
-                    }
-                }
-
-                if (packetLogs.isEmpty()) {
-                    Text(
-                        text = "No MIDI packets logged yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    packetLogs.take(40).forEachIndexed { idx, entry ->
-                        if (idx > 0) HorizontalDivider()
-                        PacketLogRow(entry = entry, timeFormat = timeFormat)
-                    }
-                }
-            }
+        item {
+            LabLogConsole(
+                title = "Live MIDI Packet Log",
+                logs = formattedLogs,
+                onClear = { lab.clearLogs() },
+                emptyMessage = "No MIDI packets logged yet.",
+            )
         }
     }
 }
@@ -514,8 +414,8 @@ private fun EndpointRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(vertical = DroidSpacing.xs),
+        verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -540,19 +440,24 @@ private fun EndpointRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (isActive) {
-                OutlinedButton(onClick = onClose) {
-                    Text("Close")
-                }
-            } else {
-                Button(onClick = { onOpen(selectedInPort, selectedOutPort) }) {
-                    Text("Open")
-                }
-            }
+            LabActionRow(
+                actions = listOf(
+                    if (isActive) {
+                        LabAction(label = "Close", style = LabActionStyle.OUTLINED, onClick = onClose)
+                    } else {
+                        LabAction(
+                            label = "Open",
+                            style = LabActionStyle.FILLED,
+                            onClick = { onOpen(selectedInPort, selectedOutPort) },
+                        )
+                    },
+                ),
+                modifier = Modifier.padding(start = DroidSpacing.sm),
+            )
         }
 
         if (!isActive && (endpoint.inputPortCount > 1 || endpoint.outputPortCount > 1)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
                 if (endpoint.inputPortCount > 1) {
                     AssistChip(
                         onClick = {
@@ -571,49 +476,6 @@ private fun EndpointRow(
                 }
             }
         }
-    }
-}
-
-/** Row formatting a single incoming or outgoing [MidiPacketLog] entry with its timestamp. */
-@Composable
-private fun PacketLogRow(
-    entry: MidiPacketLog,
-    timeFormat: SimpleDateFormat,
-) {
-    val dirLabel = if (entry.direction == MidiDirection.INCOMING) "IN" else "OUT"
-    val dirColor = if (entry.direction == MidiDirection.INCOMING) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.tertiary
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "[$dirLabel] ${entry.summary}",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                color = dirColor,
-            )
-            Text(
-                text = timeFormat.format(Date(entry.timestampMs)),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(
-            text = "${entry.deviceName} (port ${entry.portIndex}) • ${entry.rawHex}",
-            style = MaterialTheme.typography.labelSmall,
-            fontFamily = FontFamily.Monospace,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

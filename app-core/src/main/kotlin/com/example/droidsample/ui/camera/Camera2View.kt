@@ -3,36 +3,93 @@ package com.example.droidsample.ui.camera
 import android.graphics.Matrix
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
-import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.net.Uri
 import android.util.Size
 import android.view.Surface
 import android.view.TextureView
 import android.widget.Toast
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.example.droidsample.camera.*
+import com.example.droidsample.camera.Camera2CharacteristicsInfo
+import com.example.droidsample.camera.Camera2ControlSettings
+import com.example.droidsample.camera.Camera2Manager
+import com.example.droidsample.camera.Camera2State
+import com.example.droidsample.camera.Camera2TorchStrengthManager
+import com.example.droidsample.camera.CameraExifHelper
+import com.example.droidsample.camera.CameraIntentsHelper
+import com.example.droidsample.camera.CameraMediaStoreHelper
+import com.example.droidsample.camera.ExifMetadata
+import com.example.droidsample.camera.VideoRecordingState
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.theme.droidColors
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabTone
 import java.io.File
 
+private val CAMERA2_WB_MODES = mapOf(
+    "AUTO" to CaptureRequest.CONTROL_AWB_MODE_AUTO,
+    "DAYLIGHT" to CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
+    "CLOUDY" to CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT,
+    "INCANDESCENT" to CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT,
+    "FLUORESCENT" to CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT,
+    "SHADE" to CaptureRequest.CONTROL_AWB_MODE_SHADE,
+)
+
+private val CAMERA2_SCENE_MODES = mapOf(
+    "AUTO" to CaptureRequest.CONTROL_SCENE_MODE_DISABLED,
+    "NIGHT" to CaptureRequest.CONTROL_SCENE_MODE_NIGHT,
+    "ACTION" to CaptureRequest.CONTROL_SCENE_MODE_ACTION,
+    "PORTRAIT" to CaptureRequest.CONTROL_SCENE_MODE_PORTRAIT,
+    "LANDSCAPE" to CaptureRequest.CONTROL_SCENE_MODE_LANDSCAPE,
+    "SUNSET" to CaptureRequest.CONTROL_SCENE_MODE_SUNSET,
+)
+
+private val CAMERA2_EFFECT_MODES = mapOf(
+    "NONE" to CaptureRequest.CONTROL_EFFECT_MODE_OFF,
+    "MONO" to CaptureRequest.CONTROL_EFFECT_MODE_MONO,
+    "NEGATIVE" to CaptureRequest.CONTROL_EFFECT_MODE_NEGATIVE,
+    "SEPIA" to CaptureRequest.CONTROL_EFFECT_MODE_SEPIA,
+    "AQUA" to CaptureRequest.CONTROL_EFFECT_MODE_AQUA,
+    "SOLARIZE" to CaptureRequest.CONTROL_EFFECT_MODE_SOLARIZE,
+    "POSTERIZE" to CaptureRequest.CONTROL_EFFECT_MODE_POSTERIZE,
+)
+
 /**
- * Camera2 API viewfinder and pro capture UI supporting manual controls, face detection, and video recording.
+ * Camera2 API viewfinder and pro capture UI supporting manual controls, face detection,
+ * ISP pipeline toggles, variable torch strength, and video recording.
  */
 @Composable
-fun Camera2View(
-    modifier: Modifier = Modifier
-) {
+fun Camera2View(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val droid = MaterialTheme.droidColors
     val manager = remember { Camera2Manager(context) }
     val cameraList by manager.cameraList.collectAsState()
     val state by manager.state.collectAsState()
@@ -51,7 +108,6 @@ fun Camera2View(
     var lastCapturedFile by remember { mutableStateOf<File?>(null) }
     var recordAudio by remember { mutableStateOf(true) }
     var torchStrength by remember { mutableIntStateOf(1) }
-
     var showExifDialog by remember { mutableStateOf(false) }
     var inspectedExif by remember { mutableStateOf<ExifMetadata?>(null) }
 
@@ -73,30 +129,21 @@ fun Camera2View(
                 score = f.score,
                 leftEye = f.leftEye?.let { Offset(it.x.toFloat(), it.y.toFloat()) },
                 rightEye = f.rightEye?.let { Offset(it.x.toFloat(), it.y.toFloat()) },
-                mouth = f.mouth?.let { Offset(it.x.toFloat(), it.y.toFloat()) }
+                mouth = f.mouth?.let { Offset(it.x.toFloat(), it.y.toFloat()) },
             )
         }
     }
 
     LaunchedEffect(cameraList) {
-        if (cameraList.isNotEmpty() && activeCameraId !in cameraList) {
-            activeCameraId = cameraList.first()
-        }
+        if (cameraList.isNotEmpty() && activeCameraId !in cameraList) activeCameraId = cameraList.first()
     }
-
     LaunchedEffect(state) {
         when (val s = state) {
-            is Camera2State.Configured -> {
-                activeCameraId = s.cameraId
-                charsInfo = s.info
-            }
-            is Camera2State.Previewing -> {
-                activeCameraId = s.cameraId
-            }
+            is Camera2State.Configured -> { activeCameraId = s.cameraId; charsInfo = s.info }
+            is Camera2State.Previewing -> activeCameraId = s.cameraId
             else -> {}
         }
     }
-
     LaunchedEffect(activeCameraId) {
         if (activeCameraId.isNotEmpty()) {
             charsInfo = manager.getCameraCharacteristicsInfo(activeCameraId)
@@ -106,29 +153,16 @@ fun Camera2View(
                 is Camera2State.Previewing -> s.cameraId
                 else -> null
             }
-            if (currentStateId != activeCameraId) {
-                manager.openCamera(activeCameraId)
-            }
+            if (currentStateId != activeCameraId) manager.openCamera(activeCameraId)
         }
     }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            manager.destroy()
-        }
-    }
+    DisposableEffect(Unit) { onDispose { manager.destroy() } }
 
     LaunchedEffect(recordingState) {
         if (recordingState is VideoRecordingState.Finalized) {
             val uri = (recordingState as VideoRecordingState.Finalized).outputUri
-            val localPath = uri.path
-            val file = if (localPath != null) File(localPath) else null
-            if (file != null && file.exists()) {
-                val pubUri = CameraMediaStoreHelper.saveVideoToPublicMovies(context, file, file.name)
-                lastCapturedUri = pubUri ?: uri
-            } else {
-                lastCapturedUri = uri
-            }
+            val file = uri.path?.let(::File)
+            lastCapturedUri = if (file != null && file.exists()) CameraMediaStoreHelper.saveVideoToPublicMovies(context, file, file.name) ?: uri else uri
             Toast.makeText(context, "Camera2 Video Saved: $lastCapturedUri", Toast.LENGTH_SHORT).show()
         } else if (recordingState is VideoRecordingState.Error) {
             Toast.makeText(context, (recordingState as VideoRecordingState.Error).message, Toast.LENGTH_LONG).show()
@@ -139,79 +173,54 @@ fun Camera2View(
         engineTitle = "Camera2 Pro (ID: $activeCameraId)",
         currentMode = currentMode,
         onModeChange = { newMode ->
-            if (recordingState is VideoRecordingState.Recording) {
-                manager.stopVideoRecording()
-            }
+            if (recordingState is VideoRecordingState.Recording) manager.stopVideoRecording()
             currentMode = newMode
-            if (newMode == UnifiedCameraMode.PRO) {
-                showProDrawer = true
-            }
+            if (newMode == UnifiedCameraMode.PRO) showProDrawer = true
         },
         flashMode = when (settings.flashMode) {
             CaptureRequest.FLASH_MODE_TORCH -> "TORCH"
             CaptureRequest.FLASH_MODE_SINGLE -> "ON"
             else -> "OFF"
         },
-        onCycleFlash = {
-            manager.cycleFlashMode()
-        },
-        onFlipCamera = {
-            manager.toggleCameraFacing()
-        },
+        onCycleFlash = { manager.cycleFlashMode() },
+        onFlipCamera = { manager.toggleCameraFacing() },
         recordingState = recordingState,
         onPauseResumeRecording = {
-            if (recordingState is VideoRecordingState.Recording) {
-                manager.pauseVideoRecording()
-            } else if (recordingState is VideoRecordingState.Paused) {
-                manager.resumeVideoRecording()
-            }
+            if (recordingState is VideoRecordingState.Recording) manager.pauseVideoRecording()
+            else if (recordingState is VideoRecordingState.Paused) manager.resumeVideoRecording()
         },
         zoomRatio = settings.zoomRatio,
-        onZoomChange = { newZoom ->
-            manager.setZoomRatio(newZoom)
-        },
+        onZoomChange = { manager.setZoomRatio(it) },
         tapFocusOffset = tapFocusOffset,
-        onTapToFocus = { offset ->
-            tapFocusOffset = offset
-            // Normalize tap coordinates
-            manager.tapToFocus(offset.x / 1080f, offset.y / 1920f)
-        },
+        onTapToFocus = { offset -> tapFocusOffset = offset; manager.tapToFocus(offset.x / 1080f, offset.y / 1920f) },
         detectedFaces = uiFaceBoxes,
         lastCapturedUri = lastCapturedUri,
-        onThumbnailClick = {
-            lastCapturedUri?.let { uri ->
-                Toast.makeText(context, "Last captured media: $uri", Toast.LENGTH_SHORT).show()
-            }
-        },
+        onThumbnailClick = { lastCapturedUri?.let { Toast.makeText(context, "Last captured media: $it", Toast.LENGTH_SHORT).show() } },
         onShutterClick = {
-            when (currentMode) {
-                UnifiedCameraMode.VIDEO -> {
-                    if (recordingState is VideoRecordingState.Recording || recordingState is VideoRecordingState.Paused) {
-                        manager.stopVideoRecording()
-                    } else {
-                        val file = CameraIntentsHelper.createVideoFile(context)
-                        manager.startVideoRecording(
-                            outputFile = file,
-                            recordAudio = recordAudio,
-                            onStarted = { Toast.makeText(context, "Recording started...", Toast.LENGTH_SHORT).show() },
-                            onFinalized = { uri -> lastCapturedUri = uri },
-                            onError = { Toast.makeText(context, "Video error: ${it.message}", Toast.LENGTH_LONG).show() }
-                        )
-                    }
-                }
-                else -> {
-                    val file = CameraIntentsHelper.createImageFile(context)
-                    manager.capturePhotoToFile(
+            if (currentMode == UnifiedCameraMode.VIDEO) {
+                if (recordingState is VideoRecordingState.Recording || recordingState is VideoRecordingState.Paused) {
+                    manager.stopVideoRecording()
+                } else {
+                    val file = CameraIntentsHelper.createVideoFile(context)
+                    manager.startVideoRecording(
                         outputFile = file,
-                        onSuccess = { savedFile ->
-                            lastCapturedFile = savedFile
-                            val pubUri = CameraMediaStoreHelper.saveImageToPublicDcim(context, savedFile.readBytes(), savedFile.name)
-                            lastCapturedUri = pubUri ?: Uri.fromFile(savedFile)
-                            Toast.makeText(context, "Captured & Saved to DCIM: ${savedFile.name}", Toast.LENGTH_SHORT).show()
-                        },
-                        onError = { Toast.makeText(context, "Capture error: ${it.message}", Toast.LENGTH_SHORT).show() }
+                        recordAudio = recordAudio,
+                        onStarted = { Toast.makeText(context, "Recording started...", Toast.LENGTH_SHORT).show() },
+                        onFinalized = { lastCapturedUri = it },
+                        onError = { Toast.makeText(context, "Video error: ${it.message}", Toast.LENGTH_LONG).show() },
                     )
                 }
+            } else {
+                val file = CameraIntentsHelper.createImageFile(context)
+                manager.capturePhotoToFile(
+                    outputFile = file,
+                    onSuccess = { savedFile ->
+                        lastCapturedFile = savedFile
+                        lastCapturedUri = CameraMediaStoreHelper.saveImageToPublicDcim(context, savedFile.readBytes(), savedFile.name) ?: Uri.fromFile(savedFile)
+                        Toast.makeText(context, "Captured & Saved to DCIM: ${savedFile.name}", Toast.LENGTH_SHORT).show()
+                    },
+                    onError = { Toast.makeText(context, "Capture error: ${it.message}", Toast.LENGTH_SHORT).show() },
+                )
             }
         },
         showProDrawer = showProDrawer,
@@ -221,111 +230,40 @@ fun Camera2View(
                 iso = settings.iso,
                 isoRange = charsInfo?.isoRange,
                 onIsoChange = { newIso ->
-                    if (newIso == null) {
-                        manager.updateControls { it.copy(aeMode = CaptureRequest.CONTROL_AE_MODE_ON, iso = null) }
-                    } else {
-                        manager.updateControls { it.copy(aeMode = CaptureRequest.CONTROL_AE_MODE_OFF, iso = newIso) }
+                    manager.updateControls {
+                        it.copy(aeMode = if (newIso == null) CaptureRequest.CONTROL_AE_MODE_ON else CaptureRequest.CONTROL_AE_MODE_OFF, iso = newIso)
                     }
                 },
                 exposureTimeNs = settings.exposureTimeNs,
                 exposureTimeRangeNs = charsInfo?.exposureTimeRangeNs,
                 onExposureTimeChange = { newExp ->
-                    if (newExp == null) {
-                        manager.updateControls { it.copy(aeMode = CaptureRequest.CONTROL_AE_MODE_ON, exposureTimeNs = null) }
-                    } else {
-                        manager.updateControls { it.copy(aeMode = CaptureRequest.CONTROL_AE_MODE_OFF, exposureTimeNs = newExp) }
+                    manager.updateControls {
+                        it.copy(aeMode = if (newExp == null) CaptureRequest.CONTROL_AE_MODE_ON else CaptureRequest.CONTROL_AE_MODE_OFF, exposureTimeNs = newExp)
                     }
                 },
                 exposureComp = settings.exposureCompensation,
                 exposureCompRange = -4..4,
-                onExposureCompChange = { newEv ->
-                    manager.updateControls { it.copy(exposureCompensation = newEv) }
-                },
+                onExposureCompChange = { ev -> manager.updateControls { it.copy(exposureCompensation = ev) } },
                 zoomRatio = settings.zoomRatio,
                 maxZoomRatio = charsInfo?.maxZoomRatio ?: 8.0f,
-                onZoomRatioChange = { newZoom ->
-                    manager.setZoomRatio(newZoom)
-                },
+                onZoomRatioChange = { manager.setZoomRatio(it) },
                 focusDistance = settings.focusDistanceDiopters,
-                onFocusDistanceChange = { newDiopters ->
-                    if (newDiopters == null) {
-                        manager.updateControls {
-                            it.copy(
-                                afMode = CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
-                                focusDistanceDiopters = null
-                            )
-                        }
-                    } else {
-                        manager.updateControls {
-                            it.copy(
-                                afMode = CaptureRequest.CONTROL_AF_MODE_OFF,
-                                focusDistanceDiopters = newDiopters
-                            )
-                        }
+                onFocusDistanceChange = { d ->
+                    manager.updateControls {
+                        it.copy(
+                            afMode = if (d == null) CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE else CaptureRequest.CONTROL_AF_MODE_OFF,
+                            focusDistanceDiopters = d,
+                        )
                     }
                 },
-                selectedWbMode = when (settings.awbMode) {
-                    CaptureRequest.CONTROL_AWB_MODE_AUTO -> "AUTO"
-                    CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT -> "DAYLIGHT"
-                    CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT -> "CLOUDY"
-                    CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT -> "INCANDESCENT"
-                    CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT -> "FLUORESCENT"
-                    CaptureRequest.CONTROL_AWB_MODE_SHADE -> "SHADE"
-                    else -> "AUTO"
-                },
-                supportedWbModes = listOf("AUTO", "DAYLIGHT", "CLOUDY", "INCANDESCENT", "FLUORESCENT", "SHADE"),
-                onWbModeChange = { modeStr ->
-                    val awb = when (modeStr) {
-                        "DAYLIGHT" -> CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT
-                        "CLOUDY" -> CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT
-                        "INCANDESCENT" -> CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT
-                        "FLUORESCENT" -> CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT
-                        "SHADE" -> CaptureRequest.CONTROL_AWB_MODE_SHADE
-                        else -> CaptureRequest.CONTROL_AWB_MODE_AUTO
-                    }
-                    manager.setAwbMode(awb)
-                },
-                selectedSceneMode = when (settings.sceneMode) {
-                    CaptureRequest.CONTROL_SCENE_MODE_NIGHT -> "NIGHT"
-                    CaptureRequest.CONTROL_SCENE_MODE_ACTION -> "ACTION"
-                    CaptureRequest.CONTROL_SCENE_MODE_PORTRAIT -> "PORTRAIT"
-                    CaptureRequest.CONTROL_SCENE_MODE_LANDSCAPE -> "LANDSCAPE"
-                    CaptureRequest.CONTROL_SCENE_MODE_SUNSET -> "SUNSET"
-                    else -> "AUTO"
-                },
-                supportedSceneModes = listOf("AUTO", "NIGHT", "ACTION", "PORTRAIT", "LANDSCAPE", "SUNSET"),
-                onSceneModeChange = { sceneStr ->
-                    val scene = when (sceneStr) {
-                        "NIGHT" -> CaptureRequest.CONTROL_SCENE_MODE_NIGHT
-                        "ACTION" -> CaptureRequest.CONTROL_SCENE_MODE_ACTION
-                        "PORTRAIT" -> CaptureRequest.CONTROL_SCENE_MODE_PORTRAIT
-                        "LANDSCAPE" -> CaptureRequest.CONTROL_SCENE_MODE_LANDSCAPE
-                        "SUNSET" -> CaptureRequest.CONTROL_SCENE_MODE_SUNSET
-                        else -> CaptureRequest.CONTROL_SCENE_MODE_DISABLED
-                    }
-                    manager.setSceneMode(scene)
-                },
-                selectedColorEffect = when (settings.colorEffect) {
-                    CaptureRequest.CONTROL_EFFECT_MODE_MONO -> "MONO"
-                    CaptureRequest.CONTROL_EFFECT_MODE_NEGATIVE -> "NEGATIVE"
-                    CaptureRequest.CONTROL_EFFECT_MODE_SEPIA -> "SEPIA"
-                    CaptureRequest.CONTROL_EFFECT_MODE_AQUA -> "AQUA"
-                    CaptureRequest.CONTROL_EFFECT_MODE_SOLARIZE -> "SOLARIZE"
-                    CaptureRequest.CONTROL_EFFECT_MODE_POSTERIZE -> "POSTERIZE"
-                    else -> "NONE"
-                },
-                onColorEffectChange = { effStr ->
-                    val eff = when (effStr) {
-                        "MONO" -> CaptureRequest.CONTROL_EFFECT_MODE_MONO
-                        "NEGATIVE" -> CaptureRequest.CONTROL_EFFECT_MODE_NEGATIVE
-                        "SEPIA" -> CaptureRequest.CONTROL_EFFECT_MODE_SEPIA
-                        "AQUA" -> CaptureRequest.CONTROL_EFFECT_MODE_AQUA
-                        "SOLARIZE" -> CaptureRequest.CONTROL_EFFECT_MODE_SOLARIZE
-                        "POSTERIZE" -> CaptureRequest.CONTROL_EFFECT_MODE_POSTERIZE
-                        else -> CaptureRequest.CONTROL_EFFECT_MODE_OFF
-                    }
-                    manager.setColorEffect(eff)
-                },
+                selectedWbMode = CAMERA2_WB_MODES.entries.firstOrNull { it.value == settings.awbMode }?.key ?: "AUTO",
+                supportedWbModes = CAMERA2_WB_MODES.keys.toList(),
+                onWbModeChange = { manager.setAwbMode(CAMERA2_WB_MODES[it] ?: CaptureRequest.CONTROL_AWB_MODE_AUTO) },
+                selectedSceneMode = CAMERA2_SCENE_MODES.entries.firstOrNull { it.value == settings.sceneMode }?.key ?: "AUTO",
+                supportedSceneModes = CAMERA2_SCENE_MODES.keys.toList(),
+                onSceneModeChange = { manager.setSceneMode(CAMERA2_SCENE_MODES[it] ?: CaptureRequest.CONTROL_SCENE_MODE_DISABLED) },
+                selectedColorEffect = CAMERA2_EFFECT_MODES.entries.firstOrNull { it.value == settings.colorEffect }?.key ?: "NONE",
+                onColorEffectChange = { manager.setColorEffect(CAMERA2_EFFECT_MODES[it] ?: CaptureRequest.CONTROL_EFFECT_MODE_OFF) },
                 isEisStabilizationEnabled = settings.isEisStabilizationEnabled,
                 onToggleEisStabilization = { manager.setStabilization(it) },
                 torchStrength = torchStrength,
@@ -339,149 +277,84 @@ fun Camera2View(
                 recordAudio = recordAudio,
                 onRecordAudioChange = { recordAudio = it },
                 onInspectExif = {
-                    lastCapturedFile?.let { f ->
-                        inspectedExif = CameraExifHelper.readExif(f)
-                        showExifDialog = true
-                    } ?: run {
-                        Toast.makeText(context, "Take a photo first to inspect EXIF", Toast.LENGTH_SHORT).show()
-                    }
+                    lastCapturedFile?.let { f -> inspectedExif = CameraExifHelper.readExif(f); showExifDialog = true }
+                        ?: Toast.makeText(context, "Take a photo first to inspect EXIF", Toast.LENGTH_SHORT).show()
                 },
-                onClose = { showProDrawer = false }
+                onClose = { showProDrawer = false },
             )
         },
         extraOverlayContent = {
-            Column(
-                modifier = Modifier.padding(top = 64.dp, start = 12.dp, end = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Surface(
-                    color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.72f),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
+            val topChips = listOf(
+                Triple("Faces", faceDetectionEnabled) {
+                    faceDetectionEnabled = !faceDetectionEnabled
+                    manager.setFaceDetectionEnabled(faceDetectionEnabled)
+                },
+                Triple("PrevStab", settings.isPreviewStabilizationEnabled) {
+                    manager.updateControls { it.copy(isPreviewStabilizationEnabled = !it.isPreviewStabilizationEnabled) }
+                },
+                Triple("Edge", settings.edgeMode == CameraMetadata.EDGE_MODE_HIGH_QUALITY) {
+                    val next = if (settings.edgeMode == CameraMetadata.EDGE_MODE_HIGH_QUALITY) CameraMetadata.EDGE_MODE_FAST else CameraMetadata.EDGE_MODE_HIGH_QUALITY
+                    manager.updateControls { it.copy(edgeMode = next) }
+                },
+                Triple("Distort", settings.distortionCorrectionMode == CameraMetadata.DISTORTION_CORRECTION_MODE_HIGH_QUALITY) {
+                    val next = if (settings.distortionCorrectionMode == CameraMetadata.DISTORTION_CORRECTION_MODE_HIGH_QUALITY) CameraMetadata.DISTORTION_CORRECTION_MODE_OFF else CameraMetadata.DISTORTION_CORRECTION_MODE_HIGH_QUALITY
+                    manager.updateControls { it.copy(distortionCorrectionMode = next) }
+                },
+            )
+            Column(Modifier.padding(top = 64.dp, start = DroidSpacing.md, end = DroidSpacing.md), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(color = droid.overlaySurface, shape = RoundedCornerShape(DroidSpacing.tileCorner)) {
+                    Column(Modifier.padding(DroidSpacing.sm), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
                         Text(
                             text = "Cam $activeCameraId | Torch: $currentTorchLevel/$maxTorch (def=$defaultTorchLevel, ctrl=$torchStrengthSupported) | Vid=${optimalVideoSize?.let { "${it.width}x${it.height}" } ?: "N/A"}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = androidx.compose.ui.graphics.Color.White
+                            color = droid.onOverlaySurface,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FilterChip(
-                                selected = faceDetectionEnabled,
-                                onClick = {
-                                    faceDetectionEnabled = !faceDetectionEnabled
-                                    manager.setFaceDetectionEnabled(faceDetectionEnabled)
-                                },
-                                label = { Text("Faces") }
-                            )
-                            FilterChip(
-                                selected = settings.isPreviewStabilizationEnabled,
-                                onClick = {
-                                    manager.updateControls {
-                                        it.copy(isPreviewStabilizationEnabled = !it.isPreviewStabilizationEnabled)
-                                    }
-                                },
-                                label = { Text("PrevStab") }
-                            )
-                            FilterChip(
-                                selected = settings.edgeMode == android.hardware.camera2.CameraMetadata.EDGE_MODE_HIGH_QUALITY,
-                                onClick = {
-                                    val next = if (settings.edgeMode == android.hardware.camera2.CameraMetadata.EDGE_MODE_HIGH_QUALITY) {
-                                        android.hardware.camera2.CameraMetadata.EDGE_MODE_FAST
-                                    } else {
-                                        android.hardware.camera2.CameraMetadata.EDGE_MODE_HIGH_QUALITY
-                                    }
-                                    manager.updateControls { it.copy(edgeMode = next) }
-                                },
-                                label = { Text("Edge") }
-                            )
-                            FilterChip(
-                                selected = settings.distortionCorrectionMode == android.hardware.camera2.CameraMetadata.DISTORTION_CORRECTION_MODE_HIGH_QUALITY,
-                                onClick = {
-                                    val next = if (settings.distortionCorrectionMode == android.hardware.camera2.CameraMetadata.DISTORTION_CORRECTION_MODE_HIGH_QUALITY) {
-                                        android.hardware.camera2.CameraMetadata.DISTORTION_CORRECTION_MODE_OFF
-                                    } else {
-                                        android.hardware.camera2.CameraMetadata.DISTORTION_CORRECTION_MODE_HIGH_QUALITY
-                                    }
-                                    manager.updateControls { it.copy(distortionCorrectionMode = next) }
-                                },
-                                label = { Text("Distort") }
-                            )
+                        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(DroidSpacing.xs)) {
+                            topChips.forEach { (label, selected, onClick) -> FilterChip(selected, onClick, label = { Text(label) }) }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(DroidSpacing.xs)) {
                             FilterChip(
                                 selected = settings.antibandingMode == CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO,
                                 onClick = {
                                     manager.updateControls {
-                                        it.copy(
-                                            antibandingMode = if (it.antibandingMode == CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO) {
-                                                CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_OFF
-                                            } else {
-                                                CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO
-                                            }
-                                        )
+                                        it.copy(antibandingMode = if (it.antibandingMode == CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO) CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_OFF else CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO)
                                     }
                                 },
-                                label = { Text("AntiBand") }
+                                label = { Text("AntiBand") },
                             )
-                            OutlinedButton(
-                                onClick = {
-                                    manager.refreshCameraList()
-                                    manager.setFlashMode(CaptureRequest.FLASH_MODE_OFF)
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                            ) { Text("Refresh") }
-                            OutlinedButton(
-                                onClick = { manager.takePicture() },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                            ) { Text("Quick Snap") }
+                            OutlinedButton({ manager.refreshCameraList(); manager.setFlashMode(CaptureRequest.FLASH_MODE_OFF) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                                Text("Refresh", color = droid.onOverlaySurface)
+                            }
+                            OutlinedButton({ manager.takePicture() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                                Text("Quick Snap", color = droid.onOverlaySurface)
+                            }
                         }
                     }
                 }
-
-                if (state is Camera2State.Error) {
-                    Surface(
-                        modifier = Modifier.wrapContentSize(),
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                            Text("Camera Error", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-                            Text((state as Camera2State.Error).message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                        }
-                    }
-                }
+                if (state is Camera2State.Error) LabBanner((state as Camera2State.Error).message, title = "Camera Error", tone = LabTone.ERROR)
             }
         },
         previewContent = {
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = modifier.fillMaxSize(),
                 factory = { ctx ->
                     TextureView(ctx).apply {
                         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            private fun optimalPreviewSize() = charsInfo?.supportedPreviewSizes?.firstOrNull { it.width in 1280..1920 }
+                                ?: manager.getOptimalPreviewSize(activeCameraId)
+                                ?: Size(1920, 1080)
+
                             override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                                val optimalSize = charsInfo?.supportedPreviewSizes?.firstOrNull { it.width in 1280..1920 }
-                                    ?: manager.getOptimalPreviewSize(activeCameraId)
-                                    ?: Size(1920, 1080)
-                                st.setDefaultBufferSize(optimalSize.width, optimalSize.height)
-                                configureTransform(this@apply, width, height, optimalSize, charsInfo?.sensorOrientation ?: 90, manager.getDisplayRotation())
+                                val size = optimalPreviewSize()
+                                st.setDefaultBufferSize(size.width, size.height)
+                                configureTransform(this@apply, width, height, size, charsInfo?.sensorOrientation ?: 90, manager.getDisplayRotation())
                                 val surface = Surface(st)
                                 previewSurface = surface
-                                manager.startPreview(surface, optimalSize.width, optimalSize.height)
+                                manager.startPreview(surface, size.width, size.height)
                             }
 
                             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
-                                val optimalSize = charsInfo?.supportedPreviewSizes?.firstOrNull { it.width in 1280..1920 }
-                                    ?: manager.getOptimalPreviewSize(activeCameraId)
-                                    ?: Size(1920, 1080)
-                                configureTransform(this@apply, width, height, optimalSize, charsInfo?.sensorOrientation ?: 90, manager.getDisplayRotation())
+                                configureTransform(this@apply, width, height, optimalPreviewSize(), charsInfo?.sensorOrientation ?: 90, manager.getDisplayRotation())
                             }
 
                             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
@@ -494,17 +367,12 @@ fun Camera2View(
                             override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
                         }
                     }
-                }
+                },
             )
-        }
+        },
     )
 
-    if (showExifDialog && inspectedExif != null) {
-        ExifInspectorDialog(
-            metadata = inspectedExif!!,
-            onDismiss = { showExifDialog = false }
-        )
-    }
+    if (showExifDialog && inspectedExif != null) ExifInspectorDialog(inspectedExif!!) { showExifDialog = false }
 }
 
 /**
@@ -516,7 +384,7 @@ private fun configureTransform(
     viewHeight: Int,
     previewSize: Size,
     sensorOrientation: Int,
-    displayRotation: Int
+    displayRotation: Int,
 ) {
     if (viewWidth == 0 || viewHeight == 0) return
     val matrix = Matrix()
@@ -524,14 +392,10 @@ private fun configureTransform(
     val bufferRect = RectF(0f, 0f, previewSize.height.toFloat(), previewSize.width.toFloat())
     val centerX = viewRect.centerX()
     val centerY = viewRect.centerY()
-
     if (displayRotation == Surface.ROTATION_90 || displayRotation == Surface.ROTATION_270) {
         bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY())
         matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL)
-        val scale = maxOf(
-            viewHeight.toFloat() / previewSize.height,
-            viewWidth.toFloat() / previewSize.width
-        )
+        val scale = maxOf(viewHeight.toFloat() / previewSize.height, viewWidth.toFloat() / previewSize.width)
         matrix.postScale(scale, scale, centerX, centerY)
         matrix.postRotate((90 * (displayRotation - 2)).toFloat(), centerX, centerY)
     } else if (displayRotation == Surface.ROTATION_180) {

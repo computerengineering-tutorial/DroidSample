@@ -1,133 +1,136 @@
 package com.example.droidsample.ui.camera
 
 import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
+import android.app.Activity
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.DeveloperBoard
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.example.droidsample.camera.CameraIntentExtrasHelper
 import com.example.droidsample.camera.CameraIntentsHelper
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.DroidLabScaffold
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabPermissionBanner
+import com.example.droidsample.ui.common.LabScrollPage
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTab
+import com.example.droidsample.ui.common.LabTone
+import com.example.droidsample.ui.common.rememberLabPermissionState
 
 /**
  * Navigation tabs available in the [CameraScreen] imaging suite.
+ *
+ * @property label Tab display title.
+ * @property icon Icon rendered alongside the tab label.
  */
 enum class CameraDashboardTab(val label: String, val icon: ImageVector) {
+    /** Jetpack CameraX suite with extensions, concurrent cameras, and ML analysis. */
     CAMERAX("CameraX", Icons.Default.CameraAlt),
+
+    /** Low-level Camera2 Pro viewfinder with manual sensor controls. */
     CAMERA2("Camera2 Pro", Icons.Default.Tune),
+
+    /** Native NDK Camera2 viewfinder bridged via JNI. */
     NDK("NDK Camera", Icons.Default.DeveloperBoard),
+
+    /** Legacy Camera1 API viewfinder with face detection and histogram. */
     CAMERA1("Camera1", Icons.Default.History),
+
+    /** Hardware characteristics, CTS compliance, and pipeline diagnostics. */
     DIAGNOSTICS("Diagnostics", Icons.Default.Analytics),
-    INTENTS("System Intents", Icons.Default.PhotoLibrary)
+
+    /** System camera capture intents and Android Photo Picker demos. */
+    INTENTS("System Intents", Icons.Default.PhotoLibrary),
 }
 
 /**
- * Top-level camera and imaging suite screen with tab navigation and runtime permission handling.
+ * Top-level camera and imaging suite screen with tabbed engine switching,
+ * runtime permission management, and an Advanced Camera Lab action.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CameraScreen(
-    modifier: Modifier = Modifier
+    onBack: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(CameraDashboardTab.CAMERAX) }
     var showAdvancedLab by remember { mutableStateOf(false) }
 
-    // Permission state
-    var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        )
-    }
+    val permissionState = rememberLabPermissionState(listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+    val hasCameraPermission = Manifest.permission.CAMERA !in permissionState.missingPermissions
+    val tabs = remember { CameraDashboardTab.entries.map { LabTab(it.label, it.icon) } }
 
-    var hasAudioPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        )
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        hasCameraPermission = permissions[Manifest.permission.CAMERA] ?: hasCameraPermission
-        hasAudioPermission = permissions[Manifest.permission.RECORD_AUDIO] ?: hasAudioPermission
-    }
-
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = { Text("Camera & Imaging Suite") },
-                actions = {
-                    IconButton(onClick = { showAdvancedLab = true }) {
-                        Icon(Icons.Default.Science, contentDescription = "Advanced Camera Lab")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                )
+    DroidLabScaffold(
+        title = "Camera & Imaging Suite",
+        subtitle = selectedTab.label,
+        onBack = onBack,
+        modifier = modifier,
+        tabs = tabs,
+        selectedTabIndex = selectedTab.ordinal,
+        onSelectTab = { selectedTab = CameraDashboardTab.entries[it] },
+        actions = {
+            IconButton(onClick = { showAdvancedLab = true }) {
+                Icon(Icons.Default.Science, contentDescription = "Advanced Camera Lab")
+            }
+        },
+        topBanner = {
+            LabPermissionBanner(
+                state = permissionState,
+                title = "Camera & Audio Permissions",
+                description = "Required for live CameraX, Camera2, NDK, and Camera1 streaming.",
             )
         },
-        bottomBar = {
-            NavigationBar {
-                CameraDashboardTab.values().forEach { tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
-                    )
-                }
-            }
-        }
-    ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            if (!hasCameraPermission && selectedTab != CameraDashboardTab.DIAGNOSTICS) {
-                // Permission Request Screen
-                CameraPermissionRationale(
-                    onRequestPermissions = {
-                        permissionLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.CAMERA,
-                                Manifest.permission.RECORD_AUDIO
-                            )
-                        )
-                    }
-                )
-            } else {
-                when (selectedTab) {
-                    CameraDashboardTab.CAMERAX -> CameraXView()
-                    CameraDashboardTab.CAMERA2 -> Camera2View()
-                    CameraDashboardTab.NDK -> CameraNdkView()
-                    CameraDashboardTab.CAMERA1 -> Camera1View()
-                    CameraDashboardTab.DIAGNOSTICS -> CameraMetadataInspector()
-                    CameraDashboardTab.INTENTS -> CameraIntentsView()
-                }
+    ) {
+        if (!hasCameraPermission && selectedTab != CameraDashboardTab.DIAGNOSTICS && selectedTab != CameraDashboardTab.INTENTS) {
+            CameraPermissionRationale(onRequestPermissions = { permissionState.launchRequest() })
+        } else {
+            when (selectedTab) {
+                CameraDashboardTab.CAMERAX -> CameraXView()
+                CameraDashboardTab.CAMERA2 -> Camera2View()
+                CameraDashboardTab.NDK -> CameraNdkView()
+                CameraDashboardTab.CAMERA1 -> Camera1View()
+                CameraDashboardTab.DIAGNOSTICS -> CameraMetadataInspector()
+                CameraDashboardTab.INTENTS -> CameraIntentsView()
             }
         }
     }
 
-    if (showAdvancedLab) {
-        CameraAdvancedControlsDialog(onDismiss = { showAdvancedLab = false })
-    }
+    if (showAdvancedLab) CameraAdvancedControlsDialog(onDismiss = { showAdvancedLab = false })
 }
 
 /**
@@ -135,36 +138,17 @@ fun CameraScreen(
  */
 @Composable
 fun CameraPermissionRationale(
-    onRequestPermissions: () -> Unit
+    onRequestPermissions: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = Icons.Default.CameraAlt,
-            contentDescription = null,
-            modifier = Modifier.size(72.dp),
-            tint = MaterialTheme.colorScheme.primary
+    Box(modifier.fillMaxSize().padding(DroidSpacing.lg), contentAlignment = Alignment.Center) {
+        LabEmptyState(
+            icon = Icons.Default.CameraAlt,
+            title = "Camera Permission Required",
+            subtitle = "To access CameraX, Camera2, NDK, and legacy Camera1 streaming, camera and microphone permissions are required.",
+            actionLabel = "Grant Permissions",
+            onAction = onRequestPermissions,
         )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "Camera Permission Required",
-            style = MaterialTheme.typography.headlineSmall
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "To access CameraX, Camera2, and legacy Camera1 streaming, camera and microphone permissions are required.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(24.dp))
-        Button(onClick = onRequestPermissions) {
-            Text("Grant Permissions")
-        }
     }
 }
 
@@ -172,7 +156,7 @@ fun CameraPermissionRationale(
  * UI demonstrating system camera capture intents and the Android Photo Picker.
  */
 @Composable
-fun CameraIntentsView() {
+fun CameraIntentsView(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var lastCapturedUri by remember { mutableStateOf<Uri?>(null) }
     var selectedMediaUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
@@ -180,225 +164,109 @@ fun CameraIntentsView() {
     var quickCapture by remember { mutableStateOf(true) }
     var useFrontCamera by remember { mutableStateOf(false) }
 
-    val enhancedIntentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
+    val enhancedIntentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
             lastCapturedUri = tempCaptureUri
             Toast.makeText(context, "Enhanced camera intent completed!", Toast.LENGTH_SHORT).show()
         }
     }
-
-    // System Image Capture Launcher
-    val takePictureLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture()
-    ) { success ->
-        if (success) {
+    val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        if (ok) {
             lastCapturedUri = tempCaptureUri
             Toast.makeText(context, "System camera photo saved!", Toast.LENGTH_SHORT).show()
         }
     }
-
-    // System Video Capture Launcher
-    val captureVideoLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CaptureVideo()
-    ) { success ->
-        if (success) {
+    val captureVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
+        if (ok) {
             lastCapturedUri = tempCaptureUri
             Toast.makeText(context, "System camera video saved!", Toast.LENGTH_SHORT).show()
         }
     }
-
-    // Photo Picker Launcher (Single)
-    val pickSingleMediaLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
+    val pickSingleMediaLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             selectedMediaUris = listOf(uri)
             Toast.makeText(context, "Selected 1 item from Photo Picker", Toast.LENGTH_SHORT).show()
         }
     }
-
-    // Photo Picker Launcher (Multiple)
-    val pickMultipleMediaLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5)
-    ) { uris ->
+    val pickMultipleMediaLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(5)) { uris ->
         selectedMediaUris = uris
         Toast.makeText(context, "Selected ${uris.size} items from Photo Picker", Toast.LENGTH_SHORT).show()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text(
-            text = "System Camera Intents & Photo Picker",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.primary
-        )
+    fun launchWithUri(isVideo: Boolean, action: (Uri) -> Unit) {
+        try {
+            val file = if (isVideo) CameraIntentsHelper.createVideoFile(context) else CameraIntentsHelper.createImageFile(context)
+            val uri = CameraIntentsHelper.getUriForFile(context, file)
+            tempCaptureUri = uri
+            action(uri)
+        } catch (e: Exception) {
+            val label = if (isVideo) "video recorder" else "camera"
+            Toast.makeText(context, "Failed to launch $label: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+        }
+    }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    LabScrollPage(modifier = modifier) {
+        LabSectionCard(
+            title = "System Camera App Intents",
+            subtitle = "Delegates capture to the default system camera app via FileProvider content:// URI.",
+            icon = Icons.Default.CameraAlt,
+            badge = { if (lastCapturedUri != null) LabStatusBadge("Captured", tone = LabTone.SUCCESS) },
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text = "System Camera App Intents", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "Delegates capture to default system camera app via FileProvider content:// URI.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        try {
-                            val file = CameraIntentsHelper.createImageFile(context)
-                            val uri = CameraIntentsHelper.getUriForFile(context, file)
-                            tempCaptureUri = uri
-                            takePictureLauncher.launch(uri)
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "Failed to launch camera: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                        }
-                    }) {
-                        Text("Capture Photo")
-                    }
-
-                    Button(onClick = {
-                        try {
-                            val file = CameraIntentsHelper.createVideoFile(context)
-                            val uri = CameraIntentsHelper.getUriForFile(context, file)
-                            tempCaptureUri = uri
-                            captureVideoLauncher.launch(uri)
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "Failed to launch video recorder: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                        }
-                    }) {
-                        Text("Record Video")
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        try {
-                            val file = CameraIntentsHelper.createImageFile(context)
-                            val uri = CameraIntentsHelper.getUriForFile(context, file)
-                            tempCaptureUri = uri
-                            val intent = CameraIntentExtrasHelper.enhanceCaptureIntent(
-                                CameraIntentsHelper.createCaptureImageIntent(uri),
-                                quickCapture = quickCapture,
-                                useFrontCamera = useFrontCamera
-                            )
-                            enhancedIntentLauncher.launch(intent)
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "Failed to launch camera: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                        }
-                    }) {
-                        Text("Enhanced Photo")
-                    }
-
-                    Button(onClick = {
-                        try {
-                            val file = CameraIntentsHelper.createVideoFile(context)
-                            val uri = CameraIntentsHelper.getUriForFile(context, file)
-                            tempCaptureUri = uri
-                            val intent = CameraIntentExtrasHelper.createVideoCaptureIntent(
-                                destinationUri = uri,
-                                quickCapture = quickCapture,
-                                useFrontCamera = useFrontCamera
-                            )
-                            enhancedIntentLauncher.launch(intent)
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "Failed to launch video recorder: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
-                        }
-                    }) {
-                        Text("Enhanced Video")
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    FilterChip(
-                        selected = quickCapture,
-                        onClick = { quickCapture = !quickCapture },
-                        label = { Text("Quick Capture") }
-                    )
-                    FilterChip(
-                        selected = useFrontCamera,
-                        onClick = { useFrontCamera = !useFrontCamera },
-                        label = { Text("Front Camera") }
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        try {
-                            val file = CameraIntentsHelper.createImageFile(context)
-                            val uri = CameraIntentsHelper.getUriForFile(context, file)
-                            tempCaptureUri = uri
+            LabActionRow(
+                listOf(
+                    LabAction("Capture Photo", { launchWithUri(false) { takePictureLauncher.launch(it) } }, Icons.Default.CameraAlt),
+                    LabAction("Record Video", { launchWithUri(true) { captureVideoLauncher.launch(it) } }, Icons.Default.Videocam),
+                    LabAction("Enhanced Photo", {
+                        launchWithUri(false) { uri ->
                             enhancedIntentLauncher.launch(
-                                CameraIntentExtrasHelper.createPhotoCaptureIntent(uri, quickCapture, useFrontCamera)
+                                CameraIntentExtrasHelper.enhanceCaptureIntent(CameraIntentsHelper.createCaptureImageIntent(uri), quickCapture, useFrontCamera),
                             )
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "Error: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
                         }
-                    }) {
-                        Text("Photo Intent")
-                    }
-                    OutlinedButton(onClick = {
-                        try {
-                            val file = CameraIntentsHelper.createVideoFile(context)
-                            val uri = CameraIntentsHelper.getUriForFile(context, file)
-                            tempCaptureUri = uri
-                            enhancedIntentLauncher.launch(CameraIntentsHelper.createCaptureVideoIntent(uri))
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "Error: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+                    }, style = LabActionStyle.TONAL),
+                    LabAction("Enhanced Video", {
+                        launchWithUri(true) { uri ->
+                            enhancedIntentLauncher.launch(CameraIntentExtrasHelper.createVideoCaptureIntent(uri, quickCapture, useFrontCamera))
                         }
-                    }) {
-                        Text("Video Intent")
-                    }
-                }
-                lastCapturedUri?.let {
-                    Text("Last output: $it", style = MaterialTheme.typography.bodySmall)
-                }
+                    }, style = LabActionStyle.TONAL),
+                ),
+            )
+
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(DroidSpacing.sm)) {
+                FilterChip(quickCapture, { quickCapture = !quickCapture }, label = { Text("Quick Capture") })
+                FilterChip(useFrontCamera, { useFrontCamera = !useFrontCamera }, label = { Text("Front Camera") })
             }
+
+            LabActionRow(
+                listOf(
+                    LabAction("Photo Intent", {
+                        launchWithUri(false) { enhancedIntentLauncher.launch(CameraIntentExtrasHelper.createPhotoCaptureIntent(it, quickCapture, useFrontCamera)) }
+                    }, style = LabActionStyle.OUTLINED),
+                    LabAction("Video Intent", {
+                        launchWithUri(true) { enhancedIntentLauncher.launch(CameraIntentsHelper.createCaptureVideoIntent(it)) }
+                    }, style = LabActionStyle.OUTLINED),
+                ),
+            )
+
+            lastCapturedUri?.let { LabKeyValueRow("Last Output", it.toString(), monospace = true, copyable = true, tone = LabTone.SUCCESS) }
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        LabSectionCard(
+            title = "Modern Android Photo Picker",
+            subtitle = "Android 13+ Photo Picker with Play Services backport. Requires zero runtime storage permissions.",
+            icon = Icons.Default.PhotoLibrary,
+            badge = { if (selectedMediaUris.isNotEmpty()) LabStatusBadge("${selectedMediaUris.size} picked", tone = LabTone.PRIMARY) },
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text = "Modern Android Photo Picker", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "Standard Android 13+ Photo Picker (with backported Google Play Services support). Requires NO runtime storage permissions.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        pickSingleMediaLauncher.launch(CameraIntentsHelper.buildImagePickRequest())
-                    }) {
-                        Text("Pick Image")
-                    }
-
-                    Button(onClick = {
-                        pickMultipleMediaLauncher.launch(CameraIntentsHelper.buildVideoPickRequest())
-                    }) {
-                        Text("Pick Videos (5)")
-                    }
-
-                    OutlinedButton(onClick = {
-                        pickSingleMediaLauncher.launch(CameraIntentsHelper.buildVisualMediaPickRequest())
-                    }) {
-                        Text("Pick Any")
-                    }
-                }
-                if (selectedMediaUris.isNotEmpty()) {
-                    Text("Picked ${selectedMediaUris.size} URIs:", style = MaterialTheme.typography.labelMedium)
-                    selectedMediaUris.forEach { uri ->
-                        Text("• $uri", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
+            LabActionRow(
+                listOf(
+                    LabAction("Pick Image", { pickSingleMediaLauncher.launch(CameraIntentsHelper.buildImagePickRequest()) }),
+                    LabAction("Pick Videos (5)", { pickMultipleMediaLauncher.launch(CameraIntentsHelper.buildVideoPickRequest()) }, style = LabActionStyle.TONAL),
+                    LabAction("Pick Any", { pickSingleMediaLauncher.launch(CameraIntentsHelper.buildVisualMediaPickRequest()) }, style = LabActionStyle.OUTLINED),
+                ),
+            )
+            if (selectedMediaUris.isNotEmpty()) {
+                LabKeyValueList(selectedMediaUris.mapIndexed { i, uri -> "URI #${i + 1}" to uri.toString() }, monospace = true, copyable = true)
+            } else {
+                Text("No media selected yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

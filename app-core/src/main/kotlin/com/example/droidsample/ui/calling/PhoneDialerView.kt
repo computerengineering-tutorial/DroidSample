@@ -13,21 +13,14 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Call
@@ -35,17 +28,9 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Dialpad
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,16 +61,31 @@ import com.example.droidsample.calling.InCallManager
 import com.example.droidsample.calling.InCallScreen
 import com.example.droidsample.calling.InCallSessionState
 import com.example.droidsample.calling.TelecomManagerHelper
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabScrollPage
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.flow.flowOf
+
+/** Mapping of dialpad characters to Android [ToneGenerator] DTMF tone constants. */
+private val DTMF_TONES = mapOf(
+    '1' to ToneGenerator.TONE_DTMF_1, '2' to ToneGenerator.TONE_DTMF_2, '3' to ToneGenerator.TONE_DTMF_3,
+    '4' to ToneGenerator.TONE_DTMF_4, '5' to ToneGenerator.TONE_DTMF_5, '6' to ToneGenerator.TONE_DTMF_6,
+    '7' to ToneGenerator.TONE_DTMF_7, '8' to ToneGenerator.TONE_DTMF_8, '9' to ToneGenerator.TONE_DTMF_9,
+    '0' to ToneGenerator.TONE_DTMF_0, '*' to ToneGenerator.TONE_DTMF_S, '#' to ToneGenerator.TONE_DTMF_P,
+)
 
 /**
  * Interactive phone dialer with DTMF tone playback, live call-state monitoring, and dial/direct-call actions.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PhoneDialerView(
-    modifier: Modifier = Modifier
-) {
+fun PhoneDialerView(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var inputNumber by remember { mutableStateOf("") }
 
@@ -94,22 +94,13 @@ fun PhoneDialerView(
         if (callStateMonitor.hasPhoneStatePermission()) {
             callStateMonitor.observeCallState()
         } else {
-            flowOf(
-                CallStateInfo(
-                    state = CallState.Idle,
-                    rawStateInt = 0,
-                    description = "Phone state monitoring requires permission"
-                )
-            )
+            flowOf(CallStateInfo(CallState.Idle, 0, "Phone state monitoring requires permission"))
         }
     }.collectAsState(initial = CallStateInfo(CallState.Idle, 0, "Idle"))
 
     var toneGenerator by remember { mutableStateOf<ToneGenerator?>(null) }
-
     DisposableEffect(Unit) {
-        runCatching {
-            toneGenerator = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70)
-        }
+        runCatching { toneGenerator = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70) }
         onDispose {
             toneGenerator?.release()
             toneGenerator = null
@@ -117,47 +108,23 @@ fun PhoneDialerView(
     }
 
     val playDtmfTone: (Char) -> Unit = { digit ->
-        val tone = when (digit) {
-            '1' -> ToneGenerator.TONE_DTMF_1
-            '2' -> ToneGenerator.TONE_DTMF_2
-            '3' -> ToneGenerator.TONE_DTMF_3
-            '4' -> ToneGenerator.TONE_DTMF_4
-            '5' -> ToneGenerator.TONE_DTMF_5
-            '6' -> ToneGenerator.TONE_DTMF_6
-            '7' -> ToneGenerator.TONE_DTMF_7
-            '8' -> ToneGenerator.TONE_DTMF_8
-            '9' -> ToneGenerator.TONE_DTMF_9
-            '0' -> ToneGenerator.TONE_DTMF_0
-            '*' -> ToneGenerator.TONE_DTMF_S
-            '#' -> ToneGenerator.TONE_DTMF_P
-            else -> ToneGenerator.TONE_PROP_BEEP
-        }
-        try {
-            toneGenerator?.startTone(tone, 120)
-        } catch (_: Exception) {}
+        runCatching { toneGenerator?.startTone(DTMF_TONES[digit] ?: ToneGenerator.TONE_PROP_BEEP, 120) }
     }
 
     var isDefaultDialer by remember { mutableStateOf(TelecomManagerHelper.isDefaultDialer(context)) }
-
-    val defaultDialerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {
+    val defaultDialerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         isDefaultDialer = TelecomManagerHelper.isDefaultDialer(context)
         if (isDefaultDialer) {
             Toast.makeText(context, "App set as Default Phone App! Custom in-call screen active.", Toast.LENGTH_SHORT).show()
         }
     }
 
-    val callPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            if (inputNumber.isNotBlank()) {
-                CallTriggerHelper.makeDirectCall(context, inputNumber).onFailure {
-                    Toast.makeText(context, "Error placing direct call: ${it.message}", Toast.LENGTH_SHORT).show()
-                }
+    val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && inputNumber.isNotBlank()) {
+            CallTriggerHelper.makeDirectCall(context, inputNumber).onFailure {
+                Toast.makeText(context, "Error placing direct call: ${it.message}", Toast.LENGTH_SHORT).show()
             }
-        } else {
+        } else if (!granted) {
             Toast.makeText(context, "CALL_PHONE permission is required for direct calling", Toast.LENGTH_LONG).show()
         }
     }
@@ -166,169 +133,91 @@ fun PhoneDialerView(
     val inCallInfo: CurrentInCallInfo? by InCallManager.currentCall.collectAsState()
     var showEmbeddedInCallPreview by remember { mutableStateOf(false) }
 
-    val scrollState = rememberScrollState()
+    val dialpadRows = remember {
+        listOf(
+            listOf("1" to "", "2" to "ABC", "3" to "DEF"),
+            listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
+            listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
+            listOf("*" to "", "0" to "+", "#" to ""),
+        )
+    }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        // Default Phone App Role Status & In-Call Screen Section
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = if (isDefaultDialer) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                } else {
-                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
-                }
-            )
+    LabScrollPage(modifier = modifier) {
+        LabSectionCard(
+            title = if (isDefaultDialer) "Default Phone App (Active)" else "Default Phone App Needed",
+            subtitle = if (isDefaultDialer) {
+                "All incoming & outgoing cellular calls display this app's custom in-call screen."
+            } else {
+                "Without setting this app as Default Phone App, Android delegates the in-call screen to the system dialer."
+            },
+            icon = if (isDefaultDialer) Icons.Default.CheckCircle else Icons.Default.Warning,
+            tone = if (isDefaultDialer) LabTone.SUCCESS else LabTone.WARNING,
+            badge = { LabStatusBadge(if (isDefaultDialer) "Active" else "Not Set", if (isDefaultDialer) LabTone.SUCCESS else LabTone.WARNING) },
         ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(
-                            imageVector = if (isDefaultDialer) Icons.Default.CheckCircle else Icons.Default.Warning,
-                            contentDescription = null,
-                            tint = if (isDefaultDialer) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isDefaultDialer) "Default Phone App (Active)" else "Default Phone App Needed",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    if (!isDefaultDialer) {
-                        Button(
-                            onClick = {
-                                val intent = TelecomManagerHelper.createDefaultDialerIntent(context)
-                                if (intent != null) {
-                                    defaultDialerLauncher.launch(intent)
-                                } else {
-                                    Toast.makeText(context, "RoleManager unavailable on this device", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text("Set Default", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
+            val actions = buildList {
+                if (!isDefaultDialer) {
+                    add(
+                        LabAction("Set Default", {
+                            val intent = TelecomManagerHelper.createDefaultDialerIntent(context)
+                            if (intent != null) defaultDialerLauncher.launch(intent)
+                            else Toast.makeText(context, "RoleManager unavailable on this device", Toast.LENGTH_SHORT).show()
+                        }),
+                    )
                 }
-
-                Text(
-                    text = if (isDefaultDialer) {
-                        "All incoming & outgoing cellular calls will display this app's custom in-call phone screen."
-                    } else {
-                        "Without setting this app as Default Phone App, Android delegates the in-call screen to the system dialer."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                add(
+                    LabAction(
+                        label = "Preview Custom In-Call Screen",
+                        icon = Icons.Default.PhoneInTalk,
+                        style = LabActionStyle.OUTLINED,
+                        onClick = {
+                            InCallManager.startSimulatedCall(context, inputNumber.ifBlank { "+1 (555) 019-2834" }, "Test In-Call Display", false)
+                        },
+                    ),
                 )
-
-                // Demo preview button to test custom In-Call UI
-                OutlinedButton(
-                    onClick = {
-                        val num = inputNumber.ifBlank { "+1 (555) 019-2834" }
-                        InCallManager.startSimulatedCall(context, num, "Test In-Call Display", false)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Icon(Icons.Default.PhoneInTalk, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Preview Custom In-Call Screen", style = MaterialTheme.typography.labelMedium)
-                }
             }
+            LabActionRow(actions)
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Telephony Status Header
-        OutlinedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PhoneInTalk,
-                    contentDescription = null,
-                    tint = when (callStateInfo.state) {
-                        is CallState.Idle -> MaterialTheme.colorScheme.primary
-                        is CallState.Ringing -> MaterialTheme.colorScheme.error
-                        is CallState.Offhook -> MaterialTheme.colorScheme.tertiary
-                    }
+        LabInfoSection(
+            "Device Line State",
+            "Line State" to callStateInfo.description,
+            "Call Log Permission" to if (hasCallLogPerm) "Granted" else "Missing",
+            icon = Icons.Default.PhoneInTalk,
+            tone = when (callStateInfo.state) {
+                is CallState.Idle -> LabTone.PRIMARY
+                is CallState.Ringing -> LabTone.ERROR
+                is CallState.Offhook -> LabTone.WARNING
+            },
+            badge = {
+                LabStatusBadge(
+                    text = callStateInfo.state::class.simpleName ?: "Idle",
+                    tone = when (callStateInfo.state) {
+                        is CallState.Idle -> LabTone.SUCCESS
+                        is CallState.Ringing -> LabTone.ERROR
+                        is CallState.Offhook -> LabTone.INFO
+                    },
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text(
-                        text = "Device Line State",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline
-                    )
-                    Text(
-                        text = callStateInfo.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "Call Log Permission: ${if (hasCallLogPerm) "Granted" else "Missing"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
+            },
+        )
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Phone Number Display Area
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(DroidSpacing.cardCorner))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                .padding(horizontal = 16.dp),
-            contentAlignment = Alignment.Center
+                .padding(horizontal = DroidSpacing.lg),
+            contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = if (inputNumber.isEmpty()) "Enter phone number" else inputNumber,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = if (inputNumber.length > 12) 22.sp else 28.sp
-                ),
+                text = inputNumber.ifEmpty { "Enter phone number" },
+                style = MaterialTheme.typography.headlineMedium.copy(fontSize = if (inputNumber.length > 12) 22.sp else 28.sp),
                 color = if (inputNumber.isEmpty()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center
+                textAlign = TextAlign.Center,
             )
-
             if (inputNumber.isNotEmpty()) {
-                IconButton(
-                    onClick = {
-                        if (inputNumber.isNotEmpty()) {
-                            inputNumber = inputNumber.dropLast(1)
-                        }
-                    },
-                    modifier = Modifier.align(Alignment.CenterEnd)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Backspace,
-                        contentDescription = "Backspace",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                IconButton(onClick = { inputNumber = inputNumber.dropLast(1) }, modifier = Modifier.align(Alignment.CenterEnd)) {
+                    Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = "Backspace", tint = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -337,129 +226,67 @@ fun PhoneDialerView(
             Text(
                 text = "URI: ${CallTriggerHelper.createTelUri(inputNumber)}",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(top = 4.dp)
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
+            dialpadRows.forEach { row ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    row.forEach { (digit, letters) ->
+                        DialpadButton(
+                            digit = digit,
+                            letters = letters,
+                            onClick = {
+                                playDtmfTone(digit.first())
+                                inputNumber += digit
+                            },
+                            onLongClick = {
+                                if (digit == "0") {
+                                    playDtmfTone('+')
+                                    inputNumber += "+"
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
 
-        // Keypad Grid
-        val dialpadRows = listOf(
-            listOf("1" to "", "2" to "ABC", "3" to "DEF"),
-            listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
-            listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
-            listOf("*" to "", "0" to "+", "#" to "")
+        LabActionRow(
+            listOf(
+                LabAction("Open Dialer", {
+                    if (inputNumber.isBlank()) Toast.makeText(context, "Please enter a phone number first", Toast.LENGTH_SHORT).show()
+                    else CallTriggerHelper.openDialer(context, inputNumber).onFailure { Toast.makeText(context, "Could not open dialer: ${it.message}", Toast.LENGTH_SHORT).show() }
+                }, Icons.Default.Dialpad, LabActionStyle.TONAL),
+                LabAction("Direct Call", {
+                    when {
+                        inputNumber.isBlank() -> Toast.makeText(context, "Please enter a phone number first", Toast.LENGTH_SHORT).show()
+                        CallTriggerHelper.hasCallPhonePermission(context) -> CallTriggerHelper.makeDirectCall(context, inputNumber).onFailure {
+                            Toast.makeText(context, "Call failed: ${it.message}", Toast.LENGTH_SHORT).show()
+                        }
+                        else -> callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                    }
+                }, Icons.Default.Call, LabActionStyle.FILLED),
+                LabAction("Telecom Call", {
+                    if (inputNumber.isBlank()) Toast.makeText(context, "Please enter a phone number first", Toast.LENGTH_SHORT).show()
+                    else {
+                        val accountHandle = TelecomManagerHelper.getDefaultOutgoingPhoneAccount(context)
+                        CallTriggerHelper.placeTelecomCall(context, inputNumber, accountHandle).onFailure {
+                            Toast.makeText(context, "Telecom placeCall failed: ${it.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }, Icons.Default.PhoneInTalk, LabActionStyle.OUTLINED),
+            ),
         )
-
-        dialpadRows.forEach { row ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                row.forEach { (digit, letters) ->
-                    DialpadButton(
-                        digit = digit,
-                        letters = letters,
-                        onClick = {
-                            playDtmfTone(digit.first())
-                            inputNumber += digit
-                        },
-                        onLongClick = {
-                            if (digit == "0") {
-                                playDtmfTone('+')
-                                inputNumber += "+"
-                            }
-                        }
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Calling Action Buttons
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // ACTION_DIAL (Safe)
-            FilledTonalButton(
-                onClick = {
-                    if (inputNumber.isNotBlank()) {
-                        CallTriggerHelper.openDialer(context, inputNumber).onFailure {
-                            Toast.makeText(context, "Could not open dialer: ${it.message}", Toast.LENGTH_SHORT).show()
-                        }
-                    } else {
-                        Toast.makeText(context, "Please enter a phone number first", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Default.Dialpad, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Open Dialer")
-            }
-
-            // ACTION_CALL (Direct Call)
-            Button(
-                onClick = {
-                    if (inputNumber.isNotBlank()) {
-                        if (CallTriggerHelper.hasCallPhonePermission(context)) {
-                            CallTriggerHelper.makeDirectCall(context, inputNumber).onFailure {
-                                Toast.makeText(context, "Call failed: ${it.message}", Toast.LENGTH_SHORT).show()
-                            }
-                        } else {
-                            callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
-                        }
-                    } else {
-                        Toast.makeText(context, "Please enter a phone number first", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                )
-            ) {
-                Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Direct Call")
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = {
-                if (inputNumber.isNotBlank()) {
-                    val accountHandle = TelecomManagerHelper.getDefaultOutgoingPhoneAccount(context)
-                    CallTriggerHelper.placeTelecomCall(context, inputNumber, accountHandle).onFailure {
-                        Toast.makeText(context, "Telecom placeCall failed: ${it.message}", Toast.LENGTH_SHORT).show()
-                    }
-                } else {
-                    Toast.makeText(context, "Please enter a phone number first", Toast.LENGTH_SHORT).show()
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Icon(Icons.Default.PhoneInTalk, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Place Call via TelecomManager")
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
 
         InCallSessionCard(
             callInfo = inCallInfo,
             onPreviewDialog = {
                 if (inCallInfo == null) {
-                    val num = inputNumber.ifBlank { "+1 (555) 019-2834" }
-                    InCallManager.startSimulatedCall(context, num, "Embedded In-Call Preview", true)
+                    InCallManager.startSimulatedCall(context, inputNumber.ifBlank { "+1 (555) 019-2834" }, "Embedded In-Call Preview", true)
                 }
                 showEmbeddedInCallPreview = true
             },
@@ -469,21 +296,14 @@ fun PhoneDialerView(
                 }
                 runCatching { context.startActivity(intent) }
                     .onFailure { Toast.makeText(context, "Unable to open InCallActivity: ${it.message}", Toast.LENGTH_SHORT).show() }
-            }
+            },
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
-
         TelecomDiagnosticsCard(numberToCheck = inputNumber)
-
-        Spacer(modifier = Modifier.height(24.dp))
     }
 
     if (showEmbeddedInCallPreview) {
-        Dialog(
-            onDismissRequest = { showEmbeddedInCallPreview = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
+        Dialog(onDismissRequest = { showEmbeddedInCallPreview = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             InCallScreen(onFinish = { showEmbeddedInCallPreview = false })
         }
     }
@@ -493,83 +313,50 @@ fun PhoneDialerView(
  * Displays live [InCallManager] session state ([CurrentInCallInfo], [InCallSessionState])
  * and interactive call controls for [AppInCallService] / [InCallActivity] testing.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InCallSessionCard(
     callInfo: CurrentInCallInfo?,
     onPreviewDialog: () -> Unit,
-    onLaunchActivity: () -> Unit
+    onLaunchActivity: () -> Unit,
 ) {
     val activeService: AppInCallService? = null
     val activeTelecomCall: Call? = null
+    val stateLabel = callInfo?.state?.name ?: InCallSessionState.IDLE.name
 
-    OutlinedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp)
+    LabSectionCard(
+        title = "In-Call Session (${AppInCallService::class.java.simpleName})",
+        subtitle = if (callInfo != null) {
+            "${callInfo.displayName} (${callInfo.number}) • $stateLabel • Muted=${callInfo.isMuted}"
+        } else {
+            "State: $stateLabel (no active system or simulated call)"
+        },
+        badge = { LabStatusBadge(stateLabel, if (callInfo != null) LabTone.INFO else LabTone.NEUTRAL) },
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "In-Call Session Controller (${AppInCallService::class.java.simpleName})",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-
-            val stateLabel = callInfo?.state?.name ?: InCallSessionState.IDLE.name
-            Text(
-                text = if (callInfo != null) {
-                    "${callInfo.displayName} (${callInfo.number}) • $stateLabel • Muted=${callInfo.isMuted}"
-                } else {
-                    "State: $stateLabel (no active system or simulated call)"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                AssistChip(onClick = { InCallManager.answerCall() }, label = { Text("Answer") })
-                AssistChip(onClick = { InCallManager.rejectCall() }, label = { Text("Reject") })
-                AssistChip(onClick = { InCallManager.toggleHold() }, label = { Text("Hold/Resume") })
-                AssistChip(
-                    onClick = { InCallManager.setMute(!(callInfo?.isMuted ?: false)) },
-                    label = { Text(if (callInfo?.isMuted == true) "Unmute" else "Mute") }
-                )
-                AssistChip(onClick = { InCallManager.playDtmf('1') }, label = { Text("DTMF 1") })
-                AssistChip(onClick = { InCallManager.disconnectCall() }, label = { Text("Disconnect") })
-                AssistChip(
-                    onClick = {
-                        if (activeService != null) {
-                            InCallManager.registerService(activeService)
-                            InCallManager.unregisterService()
-                        }
-                        if (activeTelecomCall != null) {
-                            InCallManager.onCallAdded(activeTelecomCall)
-                            InCallManager.onCallRemoved(activeTelecomCall)
-                        }
-                        InCallManager.clearCall()
-                    },
-                    label = { Text("Clear") }
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(onClick = onPreviewDialog, modifier = Modifier.weight(1f)) {
-                    Text("Inline InCallScreen", style = MaterialTheme.typography.labelSmall)
+        LabQuickActions(
+            "Answer" to { InCallManager.answerCall() },
+            "Reject" to { InCallManager.rejectCall() },
+            "Hold/Resume" to { InCallManager.toggleHold() },
+            (if (callInfo?.isMuted == true) "Unmute" else "Mute") to { InCallManager.setMute(!(callInfo?.isMuted ?: false)) },
+            "DTMF 1" to { InCallManager.playDtmf('1') },
+            "Disconnect" to { InCallManager.disconnectCall() },
+            "Clear" to {
+                if (activeService != null) {
+                    InCallManager.registerService(activeService)
+                    InCallManager.unregisterService()
                 }
-                OutlinedButton(onClick = onLaunchActivity, modifier = Modifier.weight(1f)) {
-                    Text("Open InCallActivity", style = MaterialTheme.typography.labelSmall)
+                if (activeTelecomCall != null) {
+                    InCallManager.onCallAdded(activeTelecomCall)
+                    InCallManager.onCallRemoved(activeTelecomCall)
                 }
-            }
-        }
+                InCallManager.clearCall()
+            },
+            style = LabActionStyle.TONAL,
+        )
+        LabQuickActions(
+            "Inline InCallScreen" to onPreviewDialog,
+            "Open InCallActivity" to onLaunchActivity,
+            style = LabActionStyle.OUTLINED,
+        )
     }
 }
 
@@ -581,37 +368,24 @@ private fun DialpadButton(
     digit: String,
     letters: String,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
 ) {
     Surface(
         modifier = Modifier
             .size(68.dp)
             .clip(CircleShape)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            ),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
         ) {
-            Text(
-                text = digit,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Text(digit, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             if (letters.isNotEmpty()) {
-                Text(
-                    text = letters,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline,
-                    fontSize = 10.sp
-                )
+                Text(letters, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, fontSize = 10.sp)
             }
         }
     }

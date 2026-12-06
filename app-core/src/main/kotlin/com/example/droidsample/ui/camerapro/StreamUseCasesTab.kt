@@ -7,20 +7,8 @@ import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.os.Build
 import android.view.Surface
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,32 +16,39 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.camerapro.CameraProResult
 import com.example.droidsample.camerapro.CameraStreamUseCasePlanner
 import com.example.droidsample.camerapro.StreamUseCaseInfo
 import com.example.droidsample.camerapro.StreamUseCaseSource
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 
 /** Filter options for displayed stream use cases in [StreamUseCasesTab]. */
 private enum class StreamSourceFilter(val label: String) {
     ALL("All"),
     RECOMMENDED("Recommended Map (API 29+)"),
-    SCALER("Scaler Use Cases (API 33+)")
+    SCALER("Scaler Use Cases (API 33+)"),
 }
 
 /** Tab UI for inspecting stream use cases and building configurations via [CameraStreamUseCasePlanner]. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StreamUseCasesTab(
     cameraId: String?,
     planner: CameraStreamUseCasePlanner,
     onRequestCameraPermission: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val streamUseCases by planner.streamUseCases.collectAsStateWithLifecycle()
@@ -72,7 +67,7 @@ internal fun StreamUseCasesTab(
                 SessionConfiguration.SESSION_REGULAR
             } else {
                 0
-            }
+            },
         )
     }
 
@@ -98,7 +93,7 @@ internal fun StreamUseCasesTab(
                 CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_DEFAULT.toLong() to "DEFAULT",
                 CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_PREVIEW.toLong() to "PREVIEW",
                 CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_STILL_CAPTURE.toLong() to "STILL_CAPTURE",
-                CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_VIDEO_RECORD.toLong() to "VIDEO_RECORD"
+                CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_VIDEO_RECORD.toLong() to "VIDEO_RECORD",
             )
         } else {
             listOf(null to "Unset (API 33+)")
@@ -112,52 +107,44 @@ internal fun StreamUseCasesTab(
                 OutputConfiguration.MIRROR_MODE_AUTO to "AUTO",
                 OutputConfiguration.MIRROR_MODE_NONE to "NONE",
                 OutputConfiguration.MIRROR_MODE_H to "H",
-                OutputConfiguration.MIRROR_MODE_V to "V"
+                OutputConfiguration.MIRROR_MODE_V to "V",
             )
         } else {
             listOf(null to "Unset (API 33+)")
         }
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    LabTabPage(modifier = modifier) {
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "Stream Use Cases & Recommended Maps",
-                subtitle = "Queries RecommendedStreamConfigurationMap (API 29+) & SCALER_AVAILABLE_STREAM_USE_CASES (API 33+)"
+                subtitle = "Queries RecommendedStreamConfigurationMap (API 29+) & SCALER_AVAILABLE_STREAM_USE_CASES (API 33+)",
             ) {
-                Button(
-                    onClick = {
-                        if (cameraId != null) {
-                            inspectResult = planner.inspectStreamUseCases(cameraId)
-                        }
-                    },
-                    enabled = cameraId != null
-                ) {
-                    Text("Inspect Stream Use Cases")
-                }
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = "Inspect Stream Use Cases",
+                            enabled = cameraId != null,
+                            onClick = {
+                                if (cameraId != null) {
+                                    inspectResult = planner.inspectStreamUseCases(cameraId)
+                                }
+                            },
+                        ),
+                    ),
+                )
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    StreamSourceFilter.entries.forEach { filter ->
-                        FilterChip(
-                            selected = sourceFilter == filter,
-                            onClick = { sourceFilter = filter },
-                            label = { Text(filter.label) }
-                        )
-                    }
-                }
+                LabChipSelector(
+                    options = StreamSourceFilter.entries,
+                    selected = sourceFilter,
+                    onSelect = { sourceFilter = it },
+                    labelProvider = { it.label },
+                )
 
                 CameraProResultBanner(
                     result = inspectResult,
                     successSummary = { list -> "Discovered ${list.size} stream use case entry/entries" },
-                    onRequestPermission = onRequestCameraPermission
+                    onRequestPermission = onRequestCameraPermission,
                 )
             }
         }
@@ -165,20 +152,27 @@ internal fun StreamUseCasesTab(
         if (filteredUseCases.isNotEmpty()) {
             items(
                 filteredUseCases,
-                key = { "${it.source.name}_${it.useCaseId}_${it.useCaseName}" }
+                key = { "${it.source.name}_${it.useCaseId}_${it.useCaseName}" },
             ) { info ->
-                SectionCard(title = info.useCaseName) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatusBadge(
+                LabSectionCard(
+                    title = info.useCaseName,
+                    badge = {
+                        LabStatusBadge(
                             text = info.source.name,
-                            highlighted = info.source == StreamUseCaseSource.SCALER_AVAILABLE_STREAM_USE_CASES
+                            tone = if (info.source == StreamUseCaseSource.SCALER_AVAILABLE_STREAM_USE_CASES) {
+                                LabTone.PRIMARY
+                            } else {
+                                LabTone.NEUTRAL
+                            },
                         )
-                    }
-                    KeyValueRow("Use Case ID", info.useCaseId.toString())
+                    },
+                ) {
+                    LabKeyValueRow("Use Case ID", info.useCaseId.toString(), monospace = true)
                     if (info.supportedFormats.isNotEmpty()) {
-                        KeyValueRow(
+                        LabKeyValueRow(
                             "Formats",
-                            info.supportedFormats.joinToString(", ") { imageFormatLabel(it) }
+                            info.supportedFormats.joinToString(", ") { imageFormatLabel(it) },
+                            monospace = true,
                         )
                     }
                     if (info.availableSizes.isNotEmpty()) {
@@ -189,146 +183,125 @@ internal fun StreamUseCasesTab(
                         } else {
                             ""
                         }
-                        KeyValueRow("Sizes", "$previewSizes$suffix")
+                        LabKeyValueRow("Sizes", "$previewSizes$suffix", monospace = true)
                     }
                 }
             }
         }
 
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "OutputConfiguration & SessionConfiguration Builder",
-                subtitle = "Configure surface sharing (API 26+), stream use case & mirror mode (API 33+), and SessionConfiguration (API 28+)"
+                subtitle = "Configure surface sharing (API 26+), stream use case & mirror mode (API 33+), and SessionConfiguration (API 28+)",
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Enable Surface Sharing (API 26+)",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Switch(
-                        checked = enableSurfaceSharing,
-                        onCheckedChange = { enableSurfaceSharing = it }
-                    )
-                }
+                LabSwitchRow(
+                    title = "Enable Surface Sharing (API 26+)",
+                    checked = enableSurfaceSharing,
+                    onCheckedChange = { enableSurfaceSharing = it },
+                )
 
                 Text(
                     text = "Stream Use Case (API 33+)",
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    streamUseCaseChoices.forEach { (id, label) ->
-                        FilterChip(
-                            selected = selectedStreamUseCase == id,
-                            onClick = { selectedStreamUseCase = id },
-                            label = { Text(label) }
-                        )
-                    }
-                }
+                val selectedUseCaseChoice = streamUseCaseChoices.firstOrNull { it.first == selectedStreamUseCase }
+                    ?: streamUseCaseChoices.first()
+                LabChipSelector(
+                    options = streamUseCaseChoices,
+                    selected = selectedUseCaseChoice,
+                    onSelect = { selectedStreamUseCase = it.first },
+                    labelProvider = { it.second },
+                )
 
                 Text(
                     text = "Mirror Mode (API 33+)",
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    mirrorModeChoices.forEach { (mode, label) ->
-                        FilterChip(
-                            selected = selectedMirrorMode == mode,
-                            onClick = { selectedMirrorMode = mode },
-                            label = { Text(label) }
-                        )
-                    }
-                }
+                val selectedMirrorChoice = mirrorModeChoices.firstOrNull { it.first == selectedMirrorMode }
+                    ?: mirrorModeChoices.first()
+                LabChipSelector(
+                    options = mirrorModeChoices,
+                    selected = selectedMirrorChoice,
+                    onSelect = { selectedMirrorMode = it.first },
+                    labelProvider = { it.second },
+                )
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     Text(
                         text = "Session Type (API 28+)",
-                        style = MaterialTheme.typography.labelLarge
+                        style = MaterialTheme.typography.labelLarge,
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        FilterChip(
-                            selected = selectedSessionType == SessionConfiguration.SESSION_REGULAR,
-                            onClick = { selectedSessionType = SessionConfiguration.SESSION_REGULAR },
-                            label = { Text("SESSION_REGULAR") }
-                        )
-                        FilterChip(
-                            selected = selectedSessionType == SessionConfiguration.SESSION_HIGH_SPEED,
-                            onClick = { selectedSessionType = SessionConfiguration.SESSION_HIGH_SPEED },
-                            label = { Text("SESSION_HIGH_SPEED") }
+                    val sessionTypes = remember {
+                        listOf(
+                            SessionConfiguration.SESSION_REGULAR to "SESSION_REGULAR",
+                            SessionConfiguration.SESSION_HIGH_SPEED to "SESSION_HIGH_SPEED",
                         )
                     }
+                    val selectedSessionPair = sessionTypes.firstOrNull { it.first == selectedSessionType }
+                        ?: sessionTypes.first()
+                    LabChipSelector(
+                        options = sessionTypes,
+                        selected = selectedSessionPair,
+                        onSelect = { selectedSessionType = it.first },
+                        labelProvider = { it.second },
+                    )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val texture = SurfaceTexture(0)
-                            texture.setDefaultBufferSize(1280, 720)
-                            val surface = Surface(texture)
-                            try {
-                                outputConfigResult = planner.buildOutputConfiguration(
-                                    surface = surface,
-                                    streamUseCase = selectedStreamUseCase,
-                                    mirrorMode = selectedMirrorMode,
-                                    enableSurfaceSharing = enableSurfaceSharing
-                                )
-                            } finally {
-                                surface.release()
-                                texture.release()
-                            }
-                        }
-                    ) {
-                        Text("Build OutputConfig")
-                    }
-
-                    Button(
-                        onClick = {
-                            val texture = SurfaceTexture(0)
-                            texture.setDefaultBufferSize(1280, 720)
-                            val surface = Surface(texture)
-                            try {
-                                val outRes = planner.buildOutputConfiguration(
-                                    surface = surface,
-                                    streamUseCase = selectedStreamUseCase,
-                                    mirrorMode = selectedMirrorMode,
-                                    enableSurfaceSharing = enableSurfaceSharing
-                                )
-                                outputConfigResult = outRes
-                                if (outRes is CameraProResult.Success) {
-                                    sessionConfigResult = planner.buildSessionConfiguration(
-                                        sessionType = selectedSessionType,
-                                        outputConfigurations = listOf(outRes.data),
-                                        executor = ContextCompat.getMainExecutor(context),
-                                        stateCallback = object : CameraCaptureSession.StateCallback() {
-                                            override fun onConfigured(session: CameraCaptureSession) {}
-                                            override fun onConfigureFailed(session: CameraCaptureSession) {}
-                                        }
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = "Build OutputConfig",
+                            style = LabActionStyle.OUTLINED,
+                            onClick = {
+                                val texture = SurfaceTexture(0)
+                                texture.setDefaultBufferSize(1280, 720)
+                                val surface = Surface(texture)
+                                try {
+                                    outputConfigResult = planner.buildOutputConfiguration(
+                                        surface = surface,
+                                        streamUseCase = selectedStreamUseCase,
+                                        mirrorMode = selectedMirrorMode,
+                                        enableSurfaceSharing = enableSurfaceSharing,
                                     )
+                                } finally {
+                                    surface.release()
+                                    texture.release()
                                 }
-                            } finally {
-                                surface.release()
-                                texture.release()
-                            }
-                        }
-                    ) {
-                        Text("Build SessionConfig")
-                    }
-                }
+                            },
+                        ),
+                        LabAction(
+                            label = "Build SessionConfig",
+                            onClick = {
+                                val texture = SurfaceTexture(0)
+                                texture.setDefaultBufferSize(1280, 720)
+                                val surface = Surface(texture)
+                                try {
+                                    val outRes = planner.buildOutputConfiguration(
+                                        surface = surface,
+                                        streamUseCase = selectedStreamUseCase,
+                                        mirrorMode = selectedMirrorMode,
+                                        enableSurfaceSharing = enableSurfaceSharing,
+                                    )
+                                    outputConfigResult = outRes
+                                    if (outRes is CameraProResult.Success) {
+                                        sessionConfigResult = planner.buildSessionConfiguration(
+                                            sessionType = selectedSessionType,
+                                            outputConfigurations = listOf(outRes.data),
+                                            executor = ContextCompat.getMainExecutor(context),
+                                            stateCallback = object : CameraCaptureSession.StateCallback() {
+                                                override fun onConfigured(session: CameraCaptureSession) {}
+                                                override fun onConfigureFailed(session: CameraCaptureSession) {}
+                                            },
+                                        )
+                                    }
+                                } finally {
+                                    surface.release()
+                                    texture.release()
+                                }
+                            },
+                        ),
+                    ),
+                )
 
                 CameraProResultBanner(
                     result = outputConfigResult,
@@ -338,7 +311,7 @@ internal fun StreamUseCasesTab(
                         } else {
                             "OutputConfiguration ready (surfaceGroup=${cfg.surfaceGroupId})"
                         }
-                    }
+                    },
                 )
 
                 CameraProResultBanner(
@@ -349,7 +322,7 @@ internal fun StreamUseCasesTab(
                         } else {
                             "SessionConfiguration built"
                         }
-                    }
+                    },
                 )
             }
         }

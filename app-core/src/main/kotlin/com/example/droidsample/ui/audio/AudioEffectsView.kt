@@ -3,426 +3,210 @@ package com.example.droidsample.ui.audio
 import android.media.audiofx.AudioEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.droidsample.audio.AudioEffectsManager
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabDropdownSelector
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricGrid
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
+import java.util.Locale
 
 /**
  * Displays controls for attaching to an audio session and configuring hardware preprocessing
  * effects (AEC, NS, AGC), equalizer presets and bands, acoustic enhancements, and inspecting
  * available system DSP effects.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioEffectsView(
     effectsManager: AudioEffectsManager,
     activeAudioSessionId: Int = 0,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val state by effectsManager.effectsState.collectAsState()
-    val scrollState = rememberScrollState()
+    val sessionStatusCode = when {
+        state.lastErrorMessage != null -> AudioEffect.ERROR
+        state.attachedEffectsInfo.isNotEmpty() -> AudioEffect.SUCCESS
+        else -> AudioEffect.ERROR_NO_INIT
+    }
+    val dynamicsStatus = if (state.isDynamicsProcessingAvailable) {
+        if (state.isDynamicsProcessingEnabled) "Enabled" else "Ready"
+    } else {
+        "Unsupported"
+    }
 
-    var targetSessionId by remember { mutableIntStateOf(activeAudioSessionId) }
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Session Attachment Header
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "Audio Session Attachment",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Active Session: ${if (activeAudioSessionId > 0) "#$activeAudioSessionId (PCM Recorder)" else "0 (Global Mix)"}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Text(
-                    text = "EQ Control: ${state.hasEqualizerControl} | Dynamics Processing: ${if (state.isDynamicsProcessingAvailable) (if (state.isDynamicsProcessingEnabled) "Enabled" else "Ready") else "Unsupported"}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                val sessionStatusCode = when {
-                    state.lastErrorMessage != null -> AudioEffect.ERROR
-                    state.attachedEffectsInfo.isNotEmpty() -> AudioEffect.SUCCESS
-                    else -> AudioEffect.ERROR_NO_INIT
-                }
-                Text(
-                    text = "Effect Status: ${AudioEffectsManager.formatEffectStatus(sessionStatusCode)}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                if (state.lastErrorMessage != null) {
-                    Text(
-                        text = "Last Effect Error: ${state.lastErrorMessage}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+    LabTabPage(modifier = modifier) {
+        item(key = "session_attachment") {
+            LabSectionCard(
+                title = "Audio Session Attachment",
+                icon = Icons.Default.Tune,
+                tone = if (state.lastErrorMessage != null) LabTone.ERROR else LabTone.PRIMARY,
+                badge = {
+                    LabStatusBadge(
+                        text = AudioEffectsManager.formatEffectStatus(sessionStatusCode),
+                        tone = when {
+                            state.lastErrorMessage != null -> LabTone.ERROR
+                            state.attachedEffectsInfo.isNotEmpty() -> LabTone.SUCCESS
+                            else -> LabTone.NEUTRAL
+                        },
                     )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Button(
-                    onClick = { effectsManager.attachToSession(activeAudioSessionId) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Attach Effects to Active Session ($activeAudioSessionId)")
-                }
+                },
+            ) {
+                LabMetricGrid(
+                    metrics = listOf(
+                        LabMetric("Session", if (activeAudioSessionId > 0) "#$activeAudioSessionId" else "0 (Mix)", tone = LabTone.PRIMARY),
+                        LabMetric("Attached", "${state.attachedEffectsInfo.size}", tone = if (state.attachedEffectsInfo.isNotEmpty()) LabTone.SUCCESS else LabTone.NEUTRAL),
+                        LabMetric("EQ Control", if (state.hasEqualizerControl) "Granted" else "Inactive", tone = if (state.hasEqualizerControl) LabTone.SUCCESS else LabTone.NEUTRAL),
+                        LabMetric("Dynamics", dynamicsStatus, tone = if (state.isDynamicsProcessingEnabled) LabTone.INFO else LabTone.NEUTRAL),
+                    ),
+                    columns = 2,
+                )
+                LabKeyValueList(
+                    "Active Session" to if (activeAudioSessionId > 0) "#$activeAudioSessionId (PCM Recorder)" else "0 (Global Mix)",
+                    "Dynamics Processing" to dynamicsStatus,
+                    monospace = true,
+                )
+                state.lastErrorMessage?.let { LabBanner(title = "Last Effect Error", message = it, tone = LabTone.ERROR) }
+                LabQuickActions(
+                    "Attach Effects to Active Session ($activeAudioSessionId)" to { effectsManager.attachToSession(activeAudioSessionId) },
+                    style = LabActionStyle.FILLED,
+                )
             }
         }
 
-        // Capture Preprocessing Effects (AEC, NS, AGC)
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Hardware Capture Preprocessing",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-
-                // Acoustic Echo Canceler
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Acoustic Echo Canceler (AEC)", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = if (state.isAecAvailable) "Supported by hardware DSP" else "Not supported on device",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    Switch(
-                        checked = state.isAecEnabled,
-                        onCheckedChange = { effectsManager.setAecEnabled(it) },
-                        enabled = state.isAecAvailable
-                    )
-                }
-
-                // Noise Suppressor
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Noise Suppressor (NS)", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = if (state.isNsAvailable) "Supported by hardware DSP" else "Not supported on device",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    Switch(
-                        checked = state.isNsEnabled,
-                        onCheckedChange = { effectsManager.setNsEnabled(it) },
-                        enabled = state.isNsAvailable
-                    )
-                }
-
-                // Automatic Gain Control
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Automatic Gain Control (AGC)", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = if (state.isAgcAvailable) "Supported by hardware DSP" else "Not supported on device",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    Switch(
-                        checked = state.isAgcEnabled,
-                        onCheckedChange = { effectsManager.setAgcEnabled(it) },
-                        enabled = state.isAgcAvailable
+        item(key = "preprocessing") {
+            val toggles = listOf(
+                Triple("Acoustic Echo Canceler (AEC)", state.isAecAvailable to state.isAecEnabled) { v: Boolean -> effectsManager.setAecEnabled(v) },
+                Triple("Noise Suppressor (NS)", state.isNsAvailable to state.isNsEnabled) { v: Boolean -> effectsManager.setNsEnabled(v) },
+                Triple("Automatic Gain Control (AGC)", state.isAgcAvailable to state.isAgcEnabled) { v: Boolean -> effectsManager.setAgcEnabled(v) },
+            )
+            LabSectionCard(title = "Hardware Capture Preprocessing", icon = Icons.Default.Mic) {
+                toggles.forEach { (title, flags, onChange) ->
+                    val (available, enabled) = flags
+                    LabSwitchRow(
+                        title = title,
+                        subtitle = if (available) "Supported by hardware DSP" else "Not supported on device",
+                        checked = enabled,
+                        onCheckedChange = onChange,
+                        enabled = available,
                     )
                 }
             }
         }
 
-        // Equalizer Section
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Equalizer Console",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-
+        item(key = "equalizer") {
+            LabSectionCard(title = "Equalizer Console", icon = Icons.Default.Equalizer) {
                 if (state.equalizerPresets.isNotEmpty()) {
-                    var presetExpanded by remember { mutableStateOf(false) }
-                    val currentPresetName = if (state.currentPresetIndex >= 0 && state.currentPresetIndex < state.equalizerPresets.size) {
-                        state.equalizerPresets[state.currentPresetIndex.toInt()]
-                    } else "Custom"
+                    LabDropdownSelector(
+                        label = "EQ Preset",
+                        options = state.equalizerPresets.indices.toList(),
+                        selected = state.currentPresetIndex.toInt(),
+                        onSelect = { effectsManager.setEqualizerPreset(it.toShort()) },
+                        labelProvider = { idx -> state.equalizerPresets.getOrNull(idx) ?: "Custom" },
+                    )
+                }
+                state.equalizerBands.forEach { band ->
+                    val db = band.currentLevelMb / 100.0f
+                    val dbText = "${if (db > 0) "+" else ""}${String.format(Locale.US, "%.1f", db)} dB"
+                    LabLabeledSlider(
+                        label = "${band.centerFreqHz} Hz",
+                        value = band.currentLevelMb.toFloat(),
+                        onValueChange = { effectsManager.setEqualizerBandLevel(band.bandIndex, it.toInt().toShort()) },
+                        valueText = dbText,
+                        valueRange = band.minLevelMb.toFloat()..band.maxLevelMb.toFloat(),
+                    )
+                }
+            }
+        }
 
-                    ExposedDropdownMenuBox(
-                        expanded = presetExpanded,
-                        onExpandedChange = { presetExpanded = it }
-                    ) {
-                        OutlinedTextField(
-                            value = currentPresetName,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("EQ Preset") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = presetExpanded) },
-                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
-                        )
-                        ExposedDropdownMenu(
-                            expanded = presetExpanded,
-                            onDismissRequest = { presetExpanded = false }
-                        ) {
-                            state.equalizerPresets.forEachIndexed { index, name ->
-                                DropdownMenuItem(
-                                    text = { Text(name) },
-                                    onClick = {
-                                        effectsManager.setEqualizerPreset(index.toShort())
-                                        presetExpanded = false
-                                    }
+        item(key = "enhancements") {
+            LabSectionCard(title = "Acoustic Enhancements", icon = Icons.Default.GraphicEq) {
+                LabLabeledSlider("Bass Boost", state.bassBoostStrength.toFloat(), { effectsManager.setBassBoostStrength(it.toInt().toShort()) }, "${state.bassBoostStrength / 10}%", valueRange = 0f..1000f, enabled = state.isBassBoostAvailable)
+                LabLabeledSlider("Virtualizer (Spatializer)", state.virtualizerStrength.toFloat(), { effectsManager.setVirtualizerStrength(it.toInt().toShort()) }, "${state.virtualizerStrength / 10}%", valueRange = 0f..1000f, enabled = state.isVirtualizerAvailable)
+                LabLabeledSlider("Loudness Enhancer", state.loudnessGainMb.toFloat(), { effectsManager.setLoudnessGainMb(it.toInt()) }, "+${state.loudnessGainMb / 100} dB", valueRange = 0f..2000f, enabled = state.isLoudnessEnhancerAvailable)
+            }
+        }
+
+        item(key = "attached_runtime") {
+            LabSectionCard(
+                title = "Attached Runtime Info",
+                badge = { LabStatusBadge(text = "${state.attachedEffectsInfo.size}", tone = if (state.attachedEffectsInfo.isNotEmpty()) LabTone.PRIMARY else LabTone.NEUTRAL) },
+                headerAction = {
+                    IconButton(onClick = { effectsManager.refreshAttachedEffectMetadata() }) {
+                        Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh attached effects")
+                    }
+                },
+            ) {
+                if (state.attachedEffectsInfo.isEmpty()) {
+                    LabBanner(message = "No effects currently attached. Tap Attach Effects above.", tone = LabTone.INFO)
+                } else {
+                    state.attachedEffectsInfo.forEach { info ->
+                        val runtimeStatusCode = if (info.hasControl) AudioEffect.SUCCESS else AudioEffect.ERROR_INVALID_OPERATION
+                        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(DroidSpacing.tileCorner), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Column(modifier = Modifier.padding(DroidSpacing.md), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+                                Text(text = "${info.descriptor.name} (ID: ${info.effectId})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                LabKeyValueRow("Status", AudioEffectsManager.formatEffectStatus(runtimeStatusCode), tone = if (info.hasControl) LabTone.SUCCESS else LabTone.WARNING)
+                                LabBooleanList("Enabled" to info.enabled, "Has Control" to info.hasControl, trueLabel = "Yes", falseLabel = "No")
+                                LabKeyValueList(
+                                    "Category" to AudioEffectsManager.classifyEffectType(info.descriptor.type),
+                                    "Mode" to AudioEffectsManager.classifyConnectMode(info.descriptor.connectMode),
+                                    "Implementor" to info.descriptor.implementor,
                                 )
                             }
                         }
                     }
                 }
-
-                // EQ Band Sliders
-                state.equalizerBands.forEach { band ->
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("${band.centerFreqHz} Hz", fontWeight = FontWeight.Medium)
-                            val db = band.currentLevelMb / 100.0f
-                            Text("${if (db > 0) "+" else ""}${String.format("%.1f", db)} dB")
-                        }
-                        Slider(
-                            value = band.currentLevelMb.toFloat(),
-                            onValueChange = { effectsManager.setEqualizerBandLevel(band.bandIndex, it.toInt().toShort()) },
-                            valueRange = band.minLevelMb.toFloat()..band.maxLevelMb.toFloat()
-                        )
-                    }
-                }
             }
         }
 
-        // Enhancements: Bass Boost, Virtualizer, Loudness Enhancer
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+        item(key = "system_effects") {
+            LabCollapsibleSection(
+                title = "Discovered System Effects",
+                badge = { LabStatusBadge(text = "${state.availableSystemEffects.size}", tone = LabTone.NEUTRAL) },
             ) {
-                Text(
-                    text = "Acoustic Enhancements",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-
-                // Bass Boost
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Bass Boost", fontWeight = FontWeight.SemiBold)
-                        Text("${state.bassBoostStrength / 10}%")
-                    }
-                    Slider(
-                        value = state.bassBoostStrength.toFloat(),
-                        onValueChange = { effectsManager.setBassBoostStrength(it.toInt().toShort()) },
-                        valueRange = 0f..1000f,
-                        enabled = state.isBassBoostAvailable
-                    )
-                }
-
-                // Virtualizer (Spatializer)
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Virtualizer (Spatializer)", fontWeight = FontWeight.SemiBold)
-                        Text("${state.virtualizerStrength / 10}%")
-                    }
-                    Slider(
-                        value = state.virtualizerStrength.toFloat(),
-                        onValueChange = { effectsManager.setVirtualizerStrength(it.toInt().toShort()) },
-                        valueRange = 0f..1000f,
-                        enabled = state.isVirtualizerAvailable
-                    )
-                }
-
-                // Loudness Enhancer
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Loudness Enhancer", fontWeight = FontWeight.SemiBold)
-                        Text("+${state.loudnessGainMb / 100} dB")
-                    }
-                    Slider(
-                        value = state.loudnessGainMb.toFloat(),
-                        onValueChange = { effectsManager.setLoudnessGainMb(it.toInt()) },
-                        valueRange = 0f..2000f,
-                        enabled = state.isLoudnessEnhancerAvailable
-                    )
-                }
-            }
-        }
-
-        // Attached Effect Runtime Info
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Attached Runtime Info (${state.attachedEffectsInfo.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    OutlinedButton(onClick = { effectsManager.refreshAttachedEffectMetadata() }) {
-                        Text("Refresh")
-                    }
-                }
-
-                if (state.attachedEffectsInfo.isEmpty()) {
-                    Text(
-                        text = "No effects currently attached. Tap Attach Effects above.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-
-                state.attachedEffectsInfo.forEach { info ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text(
-                                text = "${info.descriptor.name} (ID: ${info.effectId})",
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Category: ${AudioEffectsManager.classifyEffectType(info.descriptor.type)}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            val runtimeStatusCode = if (info.hasControl) {
-                                AudioEffect.SUCCESS
-                            } else {
-                                AudioEffect.ERROR_INVALID_OPERATION
-                            }
-                            Text(
-                                text = "Status: ${AudioEffectsManager.formatEffectStatus(runtimeStatusCode)} | Enabled: ${info.enabled} | Has Control: ${info.hasControl} | Mode: ${AudioEffectsManager.classifyConnectMode(info.descriptor.connectMode)}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                text = "Implementor: ${info.descriptor.implementor}",
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // System DSP Effects Catalog
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Discovered System Effects (${state.availableSystemEffects.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    OutlinedButton(onClick = { effectsManager.scanSystemEffects() }) {
-                        Text("Rescan")
-                    }
-                }
-
+                LabActionRow(listOf(LabAction("Rescan", { effectsManager.scanSystemEffects() }, Icons.Default.Refresh, LabActionStyle.OUTLINED)))
                 state.availableSystemEffects.forEach { effect ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text(effect.name, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                text = "Category: ${AudioEffectsManager.classifyEffectType(effect.type)}",
-                                style = MaterialTheme.typography.bodySmall
+                    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(DroidSpacing.tileCorner), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Column(modifier = Modifier.padding(DroidSpacing.md), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+                            Text(text = effect.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            LabKeyValueList(
+                                "Category" to AudioEffectsManager.classifyEffectType(effect.type),
+                                "Implementor" to effect.implementor,
+                                "Connect Mode" to AudioEffectsManager.classifyConnectMode(effect.connectMode),
                             )
-                            Text("Implementor: ${effect.implementor}", style = MaterialTheme.typography.bodySmall)
-                            Text("UUID: ${effect.uuid}", style = MaterialTheme.typography.bodySmall)
-                            Text(
-                                text = "Connect Mode: ${AudioEffectsManager.classifyConnectMode(effect.connectMode)}",
-                                style = MaterialTheme.typography.labelSmall
-                            )
+                            LabKeyValueRow("UUID", effect.uuid.toString(), monospace = true, copyable = true)
                         }
                     }
                 }

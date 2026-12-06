@@ -3,28 +3,19 @@ package com.example.droidsample.ui.graphics
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,14 +25,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,13 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -71,6 +55,20 @@ import com.example.droidsample.graphics.AgslShaderLibrary
 import com.example.droidsample.graphics.AgslShaderPreset
 import com.example.droidsample.graphics.AgslUniformValue
 import com.example.droidsample.graphics.RenderEffectFactory
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.theme.droidColors
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 import java.util.Locale
 
 /** AGSL RuntimeShader playground tab with an API 33+ availability gate. */
@@ -79,12 +77,19 @@ internal fun AgslPlaygroundTab(
     modifier: Modifier = Modifier,
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        ApiRequirementCard(
-            title = "AGSL RuntimeShader Requires API 33+",
-            description = "Android Graphics Shading Language (RuntimeShader) was introduced in Android 13 (API 33). " +
-                "This device is running API ${Build.VERSION.SDK_INT}.",
-            modifier = modifier.padding(16.dp),
-        )
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(DroidSpacing.lg),
+        ) {
+            LabBanner(
+                title = "AGSL RuntimeShader Requires API 33+",
+                message = "Android Graphics Shading Language (RuntimeShader) was introduced in Android 13 (API 33). " +
+                    "This device is running API ${Build.VERSION.SDK_INT}.",
+                tone = LabTone.WARNING,
+                icon = Icons.Default.WarningAmber,
+            )
+        }
         return
     }
 
@@ -92,7 +97,6 @@ internal fun AgslPlaygroundTab(
 }
 
 /** Interactive AGSL shader playground UI requiring Android 13 (API 33) or higher. */
-@OptIn(ExperimentalLayoutApi::class)
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
 private fun AgslPlaygroundApi33(
@@ -121,7 +125,6 @@ private fun AgslPlaygroundApi33(
     var touchPos by remember(selectedPreset.id) {
         mutableStateOf(Offset(canvasSize.width / 2f, canvasSize.height / 2f))
     }
-    var showSource by remember { mutableStateOf(false) }
 
     // Drive uTime smoothly from frame callbacks while playing.
     LaunchedEffect(isPlaying, timeSpeed, selectedPreset.id) {
@@ -142,56 +145,31 @@ private fun AgslPlaygroundApi33(
         AgslShaderLibrary.createRuntimeShader(selectedPreset)
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        // Preset Selector
+    LabTabPage(modifier = modifier) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Shader Presets (${presets.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    presets.forEach { preset ->
-                        FilterChip(
-                            selected = preset.id == selectedPreset.id,
-                            onClick = { selectedPresetId = preset.id },
-                            label = { Text(preset.title) },
-                        )
-                    }
-                }
-                Text(
-                    text = selectedPreset.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            LabSectionCard(
+                title = "Shader Presets (${presets.size})",
+                subtitle = selectedPreset.description,
+            ) {
+                LabChipSelector(
+                    options = presets,
+                    selected = selectedPreset,
+                    onSelect = { selectedPresetId = it.id },
+                    labelProvider = { it.title },
                 )
             }
         }
 
-        // Shader Preview Surface
         item {
             val shader = shaderResult.getOrNull()
             val error = shaderResult.exceptionOrNull()
 
             if (error != null || shader == null) {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                    ),
-                ) {
-                    Text(
-                        text = "Failed to compile shader: ${error?.message ?: "Unknown error"}",
-                        modifier = Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                }
+                LabBanner(
+                    title = "Shader Compilation Failed",
+                    message = error?.message ?: "Unknown error",
+                    tone = LabTone.ERROR,
+                )
             } else {
                 AgslPreviewCard(
                     preset = selectedPreset,
@@ -217,130 +195,90 @@ private fun AgslPlaygroundApi33(
             }
         }
 
-        // Playback & Uniform Controls
         item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                ),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Button(
+            LabSectionCard(title = "Playback & Uniforms") {
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = if (isPlaying) "Pause uTime" else "Play uTime",
+                            icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            style = LabActionStyle.FILLED,
                             onClick = { isPlaying = !isPlaying },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = null,
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isPlaying) "Pause uTime" else "Play uTime")
-                        }
-                        OutlinedButton(
+                        ),
+                        LabAction(
+                            label = "Reset",
+                            icon = Icons.Default.RestartAlt,
+                            style = LabActionStyle.OUTLINED,
                             onClick = { elapsedTime = 0f },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.RestartAlt,
-                                contentDescription = "Reset uTime",
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text("Reset")
-                        }
-                    }
+                        ),
+                    ),
+                )
 
-                    // Time speed or manual scrub
-                    if (isPlaying) {
-                        LabeledSlider(
-                            label = "Animation Speed",
-                            valueText = String.format(Locale.US, "%.2fx", timeSpeed),
-                            value = timeSpeed,
-                            onValueChange = { timeSpeed = it },
-                            valueRange = 0.1f..3.0f,
-                        )
-                    } else {
-                        LabeledSlider(
-                            label = "Manual uTime",
-                            valueText = String.format(Locale.US, "%.2fs", elapsedTime),
-                            value = elapsedTime.coerceIn(0f, 10f),
-                            onValueChange = { elapsedTime = it },
-                            valueRange = 0f..10f,
-                        )
-                    }
+                if (isPlaying) {
+                    LabLabeledSlider(
+                        label = "Animation Speed",
+                        value = timeSpeed,
+                        onValueChange = { timeSpeed = it },
+                        valueText = String.format(Locale.US, "%.2fx", timeSpeed),
+                        valueRange = 0.1f..3.0f,
+                    )
+                } else {
+                    LabLabeledSlider(
+                        label = "Manual uTime",
+                        value = elapsedTime.coerceIn(0f, 10f),
+                        onValueChange = { elapsedTime = it },
+                        valueText = String.format(Locale.US, "%.2fs", elapsedTime),
+                        valueRange = 0f..10f,
+                    )
+                }
 
-                    if (selectedPreset.defaultUniforms.containsKey("uIntensity")) {
-                        LabeledSlider(
-                            label = "uIntensity",
-                            valueText = String.format(Locale.US, "%.2f", intensity),
-                            value = intensity,
-                            onValueChange = { intensity = it },
-                            valueRange = 0f..2.0f,
-                        )
-                    }
+                if (selectedPreset.defaultUniforms.containsKey("uIntensity")) {
+                    LabLabeledSlider(
+                        label = "uIntensity",
+                        value = intensity,
+                        onValueChange = { intensity = it },
+                        valueText = String.format(Locale.US, "%.2f", intensity),
+                        valueRange = 0f..2.0f,
+                    )
+                }
 
-                    if (selectedPreset.defaultUniforms.containsKey("uNoiseAmount")) {
-                        LabeledSlider(
-                            label = "uNoiseAmount",
-                            valueText = String.format(Locale.US, "%.2f", noiseAmount),
-                            value = noiseAmount,
-                            onValueChange = { noiseAmount = it },
-                            valueRange = 0f..1.0f,
-                        )
-                    }
+                if (selectedPreset.defaultUniforms.containsKey("uNoiseAmount")) {
+                    LabLabeledSlider(
+                        label = "uNoiseAmount",
+                        value = noiseAmount,
+                        onValueChange = { noiseAmount = it },
+                        valueText = String.format(Locale.US, "%.2f", noiseAmount),
+                        valueRange = 0f..1.0f,
+                    )
+                }
 
-                    Text(
-                        text = buildString {
-                            append("uResolution: ${canvasSize.width}x${canvasSize.height}px")
-                            if (selectedPreset.defaultUniforms.containsKey("uTouchPos")) {
-                                append("  |  uTouchPos: (${touchPos.x.toInt()}, ${touchPos.y.toInt()})")
-                            }
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                LabKeyValueRow(
+                    label = "uResolution",
+                    value = "${canvasSize.width}x${canvasSize.height}px",
+                    monospace = true,
+                )
+                if (selectedPreset.defaultUniforms.containsKey("uTouchPos")) {
+                    LabKeyValueRow(
+                        label = "uTouchPos",
+                        value = "(${touchPos.x.toInt()}, ${touchPos.y.toInt()})",
+                        monospace = true,
                     )
                 }
             }
         }
 
-        // AGSL Source Viewer Toggle
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { showSource = !showSource },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Default.Code, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (showSource) "Hide AGSL Source" else "Inspect AGSL Source")
-                }
-
-                AnimatedVisibility(visible = showSource) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = selectedPreset.agslSource,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                            ),
-                            modifier = Modifier
-                                .horizontalScroll(rememberScrollState())
-                                .padding(12.dp),
-                        )
-                    }
-                }
+            LabCollapsibleSection(
+                title = "AGSL Shader Source",
+                icon = Icons.Default.Code,
+                initialExpanded = false,
+            ) {
+                LabCodeBlock(
+                    text = selectedPreset.agslSource,
+                    title = "${selectedPreset.title}.agsl",
+                    copyable = true,
+                    maxHeight = 260.dp,
+                )
             }
         }
     }
@@ -380,14 +318,14 @@ private fun AgslPreviewCard(
     }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(DroidSpacing.cardCorner),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(260.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(DroidSpacing.cardCorner))
                 .onSizeChanged(onSizeChanged)
                 .pointerInput(preset.id) {
                     detectTapGestures { offset -> onTouch(offset) }
@@ -400,7 +338,6 @@ private fun AgslPreviewCard(
                 },
         ) {
             if (preset.requiresChildShader) {
-                // Apply RuntimeShader as a RenderEffect wrapping colorful Compose sample content.
                 AgslShaderLibrary.applyUniforms(shader, currentUniforms)
                 val childUniformName = preset.childShaderUniformName ?: "inputShader"
                 val composeEffect = RenderEffectFactory
@@ -415,9 +352,7 @@ private fun AgslPreviewCard(
                         },
                 )
             } else {
-                // Direct Canvas ShaderBrush rendering.
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    // Read elapsedTime & uniform values inside draw scope so every frame invalidates.
                     val frameUniforms = currentUniforms
                     AgslShaderLibrary.applyUniforms(shader, frameUniforms)
                     drawRect(brush = ShaderBrush(shader))
@@ -430,10 +365,10 @@ private fun AgslPreviewCard(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(12.dp),
+                        .padding(DroidSpacing.md),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = DroidSpacing.md, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -458,15 +393,13 @@ private fun AgslPreviewCard(
 internal fun SampleShaderTargetContent(
     modifier: Modifier = Modifier,
 ) {
+    val droid = MaterialTheme.droidColors
+    val palette = droid.chartPalette
     Box(
         modifier = modifier
             .background(
                 Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF1A237E),
-                        Color(0xFF6A1B9A),
-                        Color(0xFF00838F),
-                    ),
+                    colors = listOf(palette[0], palette[3], palette[4]),
                 ),
             )
             .padding(20.dp),
@@ -474,7 +407,7 @@ internal fun SampleShaderTargetContent(
         Row(
             modifier = Modifier.align(Alignment.Center),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(DroidSpacing.lg),
         ) {
             Box(
                 modifier = Modifier
@@ -482,108 +415,32 @@ internal fun SampleShaderTargetContent(
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
-                            colors = listOf(Color(0xFFFFEA00), Color(0xFFFF3D00)),
+                            colors = listOf(droid.warning, palette[2]),
                         ),
                     ),
             )
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
                 Text(
                     text = "DROID SAMPLE",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
+                    color = droid.onOverlaySurface,
                 )
                 Text(
                     text = "Hardware-accelerated GPU pipeline",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.85f),
+                    color = droid.onOverlaySurface.copy(alpha = 0.85f),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(Color(0xFF00E676), Color(0xFF00B0FF), Color(0xFFFF4081)).forEach { swatch ->
+                    listOf(palette[1], palette[0], palette[5]).forEach { swatch ->
                         Box(
                             modifier = Modifier
                                 .size(24.dp, 8.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RoundedCornerShape(DroidSpacing.xs))
                                 .background(swatch),
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-/** Slider control paired with a descriptive label and formatted value readout. */
-@Composable
-internal fun LabeledSlider(
-    label: String,
-    valueText: String,
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    valueRange: ClosedFloatingPointRange<Float>,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-        )
-    }
-}
-
-/** Informational card displayed when the device API level does not meet a lab requirement. */
-@Composable
-internal fun ApiRequirementCard(
-    title: String,
-    description: String,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        ),
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Icon(
-                imageVector = Icons.Default.WarningAmber,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
             }
         }
     }

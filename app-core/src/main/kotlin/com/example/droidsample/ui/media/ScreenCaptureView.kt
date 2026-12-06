@@ -15,21 +15,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
 import androidx.compose.material.icons.automirrored.filled.StopScreenShare
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -37,9 +35,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -54,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +56,14 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.media.ScreenRecorderManager
 import com.example.droidsample.media.ScreenRecorderManager.ScreenConfig
 import com.example.droidsample.media.ScreenRecorderManager.ScreenRecordState
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabScrollPage
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTone
 import java.util.Locale
 
 /**
@@ -69,7 +71,7 @@ import java.util.Locale
  */
 @Composable
 fun ScreenCaptureView(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val manager = remember { ScreenRecorderManager(context) }
@@ -83,7 +85,7 @@ fun ScreenCaptureView(
     val isRecording = recordState is ScreenRecordState.Recording
 
     val captureLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
+        ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
             val recConfig = manager.getRecommendedConfig()
@@ -98,7 +100,7 @@ fun ScreenCaptureView(
                 densityDpi = recConfig.densityDpi,
                 frameRate = selectedFps,
                 bitrate = (selectedBitrateMbps * 1_000_000).toInt(),
-                enableAudio = enableAudio
+                enableAudio = enableAudio,
             )
             manager.startRecording(result.resultCode, result.data!!, config)
         }
@@ -110,27 +112,27 @@ fun ScreenCaptureView(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+    LabScrollPage(
+        modifier = modifier,
+        verticalSpacing = DroidSpacing.lg,
     ) {
         // Hero Status Card
         Card(
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(DroidSpacing.cardCorner),
             colors = CardDefaults.cardColors(
                 containerColor = if (isRecording) {
                     MaterialTheme.colorScheme.errorContainer
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                }
-            )
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+            ),
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (isRecording) {
                     val recording = recordState as ScreenRecordState.Recording
@@ -144,45 +146,45 @@ fun ScreenCaptureView(
                         targetValue = 1.3f,
                         animationSpec = infiniteRepeatable(
                             animation = tween(600),
-                            repeatMode = RepeatMode.Reverse
+                            repeatMode = RepeatMode.Reverse,
                         ),
-                        label = "scale"
+                        label = "scale",
                     )
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(DroidSpacing.md),
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(16.dp)
                                 .scale(scale)
                                 .clip(CircleShape)
-                                .background(Color.Red)
+                                .background(MaterialTheme.colorScheme.error),
                         )
                         Text(
                             text = "RECORDING: $timeString",
                             style = MaterialTheme.typography.headlineSmall,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onErrorContainer
+                            color = MaterialTheme.colorScheme.onErrorContainer,
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(DroidSpacing.sm))
                     Text(
                         text = "Output: ${recording.outputFile.name}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer
+                        color = MaterialTheme.colorScheme.onErrorContainer,
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(DroidSpacing.lg))
 
                     Button(
                         onClick = { manager.stopRecording() },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.StopScreenShare, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(DroidSpacing.sm))
                         Text("Stop Screen Recording")
                     }
                 } else {
@@ -190,27 +192,27 @@ fun ScreenCaptureView(
                         imageVector = Icons.AutoMirrored.Filled.ScreenShare,
                         contentDescription = null,
                         modifier = Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = MaterialTheme.colorScheme.primary,
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(DroidSpacing.sm))
                     Text(
                         text = "Screen Recording Studio",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = "Hardware-accelerated VirtualDisplay capture with MediaProjection",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(DroidSpacing.lg))
 
                     Button(
                         onClick = { captureLauncher.launch(manager.createScreenCaptureIntent()) },
-                        modifier = Modifier.fillMaxWidth(0.8f)
+                        modifier = Modifier.fillMaxWidth(0.8f),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ScreenShare, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(DroidSpacing.sm))
                         Text("Start Screen Capture")
                     }
                 }
@@ -218,150 +220,83 @@ fun ScreenCaptureView(
         }
 
         // Configuration Panel
-        OutlinedCard(
-            modifier = Modifier.fillMaxWidth()
+        LabSectionCard(
+            title = "Recording Configuration",
+            icon = Icons.Default.Tune,
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    text = "Recording Configuration",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-
-                // Resolution options
-                Column {
-                    Text("Target Resolution", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("720p", "1080p").forEach { res ->
-                            FilterChip(
-                                selected = selectedResolution == res,
-                                onClick = { selectedResolution = res },
-                                label = { Text(res) },
-                                enabled = !isRecording
-                            )
-                        }
-                    }
-                }
-
-                // Frame rate
-                Column {
-                    Text("Target Frame Rate", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(30, 60).forEach { fps ->
-                            FilterChip(
-                                selected = selectedFps == fps,
-                                onClick = { selectedFps = fps },
-                                label = { Text("$fps FPS") },
-                                enabled = !isRecording
-                            )
-                        }
-                    }
-                }
-
-                // Bitrate slider
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Video Bitrate", style = MaterialTheme.typography.labelLarge)
-                        Text("${selectedBitrateMbps.toInt()} Mbps", fontWeight = FontWeight.Bold)
-                    }
-                    Slider(
-                        value = selectedBitrateMbps,
-                        onValueChange = { selectedBitrateMbps = it },
-                        valueRange = 2f..20f,
-                        steps = 8,
-                        enabled = !isRecording
-                    )
-                }
-
-                // Audio toggle
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (enableAudio) Icons.Default.Mic else Icons.Default.MicOff,
-                            contentDescription = null
-                        )
-                        Column {
-                            Text("Microphone Audio", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            Text("Mix ambient / voice commentary", style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    Switch(
-                        checked = enableAudio,
-                        onCheckedChange = { enableAudio = it },
-                        enabled = !isRecording
+            Text("Target Resolution", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
+                listOf("720p", "1080p").forEach { res ->
+                    FilterChip(
+                        selected = selectedResolution == res,
+                        onClick = { selectedResolution = res },
+                        label = { Text(res) },
+                        enabled = !isRecording,
                     )
                 }
             }
+
+            Text("Target Frame Rate", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
+                listOf(30, 60).forEach { fps ->
+                    FilterChip(
+                        selected = selectedFps == fps,
+                        onClick = { selectedFps = fps },
+                        label = { Text("$fps FPS") },
+                        enabled = !isRecording,
+                    )
+                }
+            }
+
+            LabLabeledSlider(
+                label = "Video Bitrate",
+                value = selectedBitrateMbps,
+                onValueChange = { selectedBitrateMbps = it },
+                valueText = "${selectedBitrateMbps.toInt()} Mbps",
+                valueRange = 2f..20f,
+                steps = 8,
+                enabled = !isRecording,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
+            ) {
+                Icon(
+                    imageVector = if (enableAudio) Icons.Default.Mic else Icons.Default.MicOff,
+                    contentDescription = null,
+                    tint = if (enableAudio) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LabSwitchRow(
+                    title = "Microphone Audio",
+                    subtitle = "Mix ambient / voice commentary",
+                    checked = enableAudio,
+                    onCheckedChange = { enableAudio = it },
+                    enabled = !isRecording,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
-        // Completion Card
         AnimatedVisibility(visible = recordState is ScreenRecordState.Completed) {
             val completed = recordState as? ScreenRecordState.Completed
             if (completed != null) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(32.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "Screen Recording Saved",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Path: ${completed.outputFile.absolutePath}",
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "Duration: ${completed.durationSeconds}s | Size: ${completed.outputFile.length() / 1024} KB",
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    }
-                }
+                LabBanner(
+                    title = "Screen Recording Saved",
+                    message = "Path: ${completed.outputFile.absolutePath}\nDuration: ${completed.durationSeconds}s | Size: ${LabFormatters.formatBytes(completed.outputFile.length())}",
+                    tone = LabTone.SUCCESS,
+                )
             }
         }
 
-        // Error Card
         AnimatedVisibility(visible = recordState is ScreenRecordState.Error) {
             val err = recordState as? ScreenRecordState.Error
             if (err != null) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Text(
-                        text = err.message,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(16.dp),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
+                LabBanner(
+                    message = err.message,
+                    tone = LabTone.ERROR,
+                )
             }
         }
     }

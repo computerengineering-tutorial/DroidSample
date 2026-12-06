@@ -2,35 +2,15 @@ package com.example.droidsample.ui.localnet
 
 import android.Manifest
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.WifiFind
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -43,40 +23,50 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.droidsample.localnet.RttAccessPoint
 import com.example.droidsample.localnet.RttMeasurement
 import com.example.droidsample.localnet.WifiRttRangingManager
 import com.example.droidsample.localnet.WifiRttSecurityMode
 import com.example.droidsample.localnet.WifiRttState
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabPermissionBanner
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
+import com.example.droidsample.ui.common.rememberLabPermissionState
 import kotlinx.coroutines.launch
 
 /** Wi-Fi RTT (IEEE 802.11mc) tab gated for Android 9.0 (API 28) and higher. */
 @Composable
 internal fun WifiRttTab(modifier: Modifier = Modifier) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            StatusBannerCard(
-                title = "Wi-Fi RTT Requires Android 9.0+",
-                subtitle = "Current device is API ${Build.VERSION.SDK_INT}; IEEE 802.11mc RTT ranging was introduced in API 28.",
-                badgeText = "API 28+",
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        Box(modifier.fillMaxSize().padding(DroidSpacing.lg), contentAlignment = Alignment.Center) {
+            LabBanner(
+                title = "Wi-Fi RTT Requires Android 9.0+ (API 28+)",
+                message = "Current device is API ${Build.VERSION.SDK_INT}; IEEE 802.11mc RTT ranging was introduced in API 28.",
+                tone = LabTone.WARNING,
             )
         }
         return
     }
-
     WifiRttTabApi28(modifier = modifier)
 }
 
 /** Wi-Fi RTT access point discovery and ranging UI for API 28+. */
-@OptIn(ExperimentalLayoutApi::class)
 @RequiresApi(Build.VERSION_CODES.P)
 @Composable
 private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
@@ -84,9 +74,7 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val manager = remember(context) { WifiRttRangingManager(context) }
 
-    DisposableEffect(manager) {
-        onDispose { manager.close() }
-    }
+    DisposableEffect(manager) { onDispose { manager.close() } }
 
     val isSupported by manager.isSupported.collectAsState()
     val rttState by manager.rttState.collectAsState()
@@ -94,16 +82,12 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
     val measurements by manager.measurements.collectAsState()
     val configDiagnostics by manager.configDiagnostics.collectAsState()
 
-    var hasPermission by remember { mutableStateOf(manager.hasRequiredPermission()) }
-    val requiredPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        Manifest.permission.NEARBY_WIFI_DEVICES
-    } else {
-        Manifest.permission.ACCESS_FINE_LOCATION
+    val requiredPermission = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
     }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        hasPermission = granted || manager.hasRequiredPermission()
+    var hasPermission by remember { mutableStateOf(manager.hasRequiredPermission()) }
+    val permissionState = rememberLabPermissionState(listOf(requiredPermission)) {
+        hasPermission = it.values.all { g -> g } || manager.hasRequiredPermission()
     }
 
     var actionFeedback by remember { mutableStateOf<String?>(null) }
@@ -111,252 +95,119 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
     var enable80211azSecure by remember { mutableStateOf(false) }
     val defaultBurstSize = remember(manager) { manager.getDefaultBurstSize() }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    val (stateTitle, stateMsg, stateTone) = when (val state = rttState) {
+        WifiRttState.Unsupported -> Triple("Wi-Fi RTT Unsupported", "Hardware feature android.hardware.wifi.rtt not present", LabTone.WARNING)
+        WifiRttState.Unavailable -> Triple("Wi-Fi RTT Unavailable", "Enable Wi-Fi and Location services to use 802.11mc", LabTone.WARNING)
+        WifiRttState.Idle -> Triple("Wi-Fi RTT Ready", "Scan for 802.11mc responders and start ranging", LabTone.NEUTRAL)
+        WifiRttState.Ranging -> Triple("Ranging in Progress...", "Measuring round-trip time to nearby APs", LabTone.PRIMARY)
+        is WifiRttState.Results -> Triple("Ranging Complete", "${state.measurements.size} responder measurement(s) received", LabTone.SUCCESS)
+        is WifiRttState.Error -> Triple("RTT Error (${state.statusCode ?: "ERR"})", state.message, LabTone.ERROR)
+    }
+
+    LabTabPage(modifier = modifier) {
         item {
-            val (title, subtitle, badge) = when (val state = rttState) {
-                WifiRttState.Unsupported -> Triple(
-                    "Wi-Fi RTT Unsupported",
-                    "Hardware feature android.hardware.wifi.rtt not present",
-                    "UNSUPPORTED"
-                )
-                WifiRttState.Unavailable -> Triple(
-                    "Wi-Fi RTT Unavailable",
-                    "Enable Wi-Fi and Location services to use 802.11mc",
-                    "UNAVAILABLE"
-                )
-                WifiRttState.Idle -> Triple(
-                    "Wi-Fi RTT Ready",
-                    "Scan for 802.11mc responders and start ranging",
-                    "READY"
-                )
-                WifiRttState.Ranging -> Triple(
-                    "Ranging in Progress...",
-                    "Measuring round-trip time to nearby APs",
-                    "RANGING"
-                )
-                is WifiRttState.Results -> Triple(
-                    "Ranging Complete",
-                    "${state.measurements.size} responder measurement(s) received",
-                    "RESULTS"
-                )
-                is WifiRttState.Error -> Triple(
-                    "RTT Error",
-                    state.message,
-                    state.statusCode?.let { "ERR $it" } ?: "ERROR"
-                )
-            }
-            StatusBannerCard(
-                title = title,
-                subtitle = subtitle,
-                badgeText = badge,
-                containerColor = when (rttState) {
-                    is WifiRttState.Results -> MaterialTheme.colorScheme.primaryContainer
-                    is WifiRttState.Error -> MaterialTheme.colorScheme.errorContainer
-                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                contentColor = when (rttState) {
-                    is WifiRttState.Results -> MaterialTheme.colorScheme.onPrimaryContainer
-                    is WifiRttState.Error -> MaterialTheme.colorScheme.onErrorContainer
-                    else -> MaterialTheme.colorScheme.onSurface
-                }
+            LabMetricCard(
+                title = "Wi-Fi RTT Overview",
+                icon = Icons.Default.Radar,
+                columns = 3,
+                metrics = listOf(
+                    LabMetric("RTT APs", "${accessPoints.size}", tone = if (accessPoints.isNotEmpty()) LabTone.INFO else LabTone.NEUTRAL),
+                    LabMetric("Results", "${measurements.size}", tone = if (measurements.isNotEmpty()) LabTone.SUCCESS else LabTone.NEUTRAL),
+                    LabMetric("Burst", "$defaultBurstSize", tone = LabTone.PRIMARY),
+                ),
             )
         }
+
+        item { LabBanner(message = stateMsg, title = stateTitle, tone = stateTone) }
 
         if (!hasPermission) {
             item {
-                PermissionBanner(
-                    permissionLabel = requiredPermission.substringAfterLast('.'),
-                    onRequestPermission = { permissionLauncher.launch(requiredPermission) }
+                LabPermissionBanner(
+                    state = permissionState,
+                    title = "Wi-Fi RTT Permission Required",
+                    description = "Grant ${requiredPermission.substringAfterLast('.')} to scan and range 802.11mc responders.",
                 )
             }
         }
 
         item {
-            SectionHeader("802.11mc / 802.11az Controls (Default Burst: $defaultBurstSize)")
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Security Mode (API 36+)",
-                style = MaterialTheme.typography.labelMedium
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            LabSectionCard(
+                title = "802.11mc / 802.11az Controls",
+                subtitle = "Default Burst: $defaultBurstSize",
+                icon = Icons.Default.Radar,
             ) {
-                WifiRttSecurityMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = selectedSecurityMode == mode,
-                        onClick = { selectedSecurityMode = mode },
-                        label = { Text(mode.name) }
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "802.11az NTB + PASN Secure Ranging (API 36+)",
-                    style = MaterialTheme.typography.bodyMedium
+                Text("Security Mode (API 36+)", style = MaterialTheme.typography.labelMedium)
+                LabChipSelector(WifiRttSecurityMode.entries, selectedSecurityMode, { selectedSecurityMode = it }, { it.name })
+                LabSwitchRow("802.11az NTB + PASN Secure Ranging (API 36+)", enable80211azSecure, { enable80211azSecure = it })
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Scan 802.11mc APs",
+                            icon = Icons.Default.WifiFind,
+                            style = LabActionStyle.TONAL,
+                            onClick = {
+                                actionFeedback = manager.scanRttCapableAccessPoints().fold(
+                                    onSuccess = { "Found ${it.size} 802.11mc responder(s) in scan cache" },
+                                    onFailure = { it.message ?: "Scan failed" },
+                                )
+                            },
+                        ),
+                        LabAction(
+                            label = "Start Ranging",
+                            icon = Icons.Default.Radar,
+                            enabled = isSupported && rttState !is WifiRttState.Ranging,
+                            onClick = {
+                                scope.launch {
+                                    actionFeedback = manager.startRanging(defaultBurstSize, selectedSecurityMode, enable80211azSecure).fold(
+                                        onSuccess = { "Ranging succeeded (${it.size} measurements)" },
+                                        onFailure = { it.message ?: "Ranging failed" },
+                                    )
+                                }
+                            },
+                        ),
+                    ),
                 )
-                Switch(
-                    checked = enable80211azSecure,
-                    onCheckedChange = { enable80211azSecure = it }
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilledTonalButton(
-                    onClick = {
-                        val res = manager.scanRttCapableAccessPoints()
-                        actionFeedback = res.fold(
-                            onSuccess = { found -> "Found ${found.size} 802.11mc responder(s) in scan cache" },
-                            onFailure = { it.message ?: "Scan failed" }
-                        )
-                    }
-                ) {
-                    Icon(Icons.Default.WifiFind, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Scan 802.11mc APs")
-                }
-
-                Button(
-                    onClick = {
-                        scope.launch {
-                            val res = manager.startRanging(
-                                burstSize = defaultBurstSize,
-                                securityMode = selectedSecurityMode,
-                                enable80211azSecure = enable80211azSecure
-                            )
-                            actionFeedback = res.fold(
-                                onSuccess = { list -> "Ranging succeeded (${list.size} measurements)" },
-                                onFailure = { it.message ?: "Ranging failed" }
-                            )
-                        }
+                LabQuickActions(
+                    "RTT Characteristics" to {
+                        actionFeedback = manager.readRttCharacteristics().fold(onSuccess = { it }, onFailure = { it.message ?: "Read characteristics failed" })
                     },
-                    enabled = isSupported && rttState !is WifiRttState.Ranging
-                ) {
-                    Icon(Icons.Default.Radar, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Start Ranging")
-                }
-
-                FilledTonalButton(
-                    onClick = {
-                        actionFeedback = manager.readRttCharacteristics().fold(
-                            onSuccess = { it },
-                            onFailure = { it.message ?: "Read characteristics failed" }
-                        )
-                    }
-                ) {
-                    Text("RTT Characteristics")
-                }
-
-                FilledTonalButton(
-                    onClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                            actionFeedback = manager.buildDiagnosticRangingResult("02:00:00:00:00:01").fold(
-                                onSuccess = { m ->
-                                    "Diag RangingResult: ${m.bssid} dist=${m.distanceMm}mm (802.11az=${m.is80211azNtb})"
-                                },
-                                onFailure = { it.message ?: "Diag RangingResult failed" }
+                    "Diag Result (API 35+)" to {
+                        actionFeedback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                            manager.buildDiagnosticRangingResult("02:00:00:00:00:01").fold(
+                                onSuccess = { m -> "Diag RangingResult: ${m.bssid} dist=${m.distanceMm}mm (802.11az=${m.is80211azNtb})" },
+                                onFailure = { it.message ?: "Diag RangingResult failed" },
                             )
                         } else {
-                            actionFeedback = "Diagnostic RangingResult.Builder requires API 35+"
+                            "Diagnostic RangingResult.Builder requires API 35+"
                         }
-                    }
-                ) {
-                    Text("Diag Result (API 35+)")
-                }
-
-                FilledTonalButton(
-                    onClick = {
-                        actionFeedback = manager.buildCustomRangingRequestDiagnostics().fold(
-                            onSuccess = { it },
-                            onFailure = { it.message ?: "Custom RangingRequest failed" }
-                        )
-                    }
-                ) {
-                    Text("Inspect RangingRequest")
-                }
-            }
-        }
-
-        actionFeedback?.let { feedback ->
-            item {
-                Text(
-                    text = feedback,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
+                    },
+                    "Inspect RangingRequest" to {
+                        actionFeedback = manager.buildCustomRangingRequestDiagnostics().fold(onSuccess = { it }, onFailure = { it.message ?: "Custom RangingRequest failed" })
+                    },
                 )
             }
         }
+
+        actionFeedback?.let { feedback -> item { LabBanner(message = feedback, tone = LabTone.INFO) } }
 
         configDiagnostics?.let { diag ->
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = "Responder / PASN Diagnostics",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = diag,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                LabCollapsibleSection("Responder / PASN Diagnostics", initialExpanded = true) {
+                    LabCodeBlock(text = diag)
                 }
             }
         }
 
-        item {
-            SectionHeader("RTT-Capable Access Points (${accessPoints.size})")
-        }
-
         if (accessPoints.isEmpty()) {
-            item {
-                Text(
-                    text = "No 802.11mc Access Points found yet. Tap 'Scan 802.11mc APs'.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            item { LabEmptyState(Icons.Default.WifiFind, "No 802.11mc Access Points", "Tap 'Scan 802.11mc APs' to check scan cache.") }
         } else {
-            items(accessPoints, key = { it.bssid }) { ap ->
-                RttAccessPointCard(ap)
-            }
-        }
-
-        item {
-            SectionHeader("Live Ranging Measurements (${measurements.size})")
+            items(accessPoints, key = { it.bssid }) { ap -> RttAccessPointCard(ap) }
         }
 
         if (measurements.isEmpty()) {
-            item {
-                Text(
-                    text = "No ranging measurements yet. Tap 'Start Ranging' when 802.11mc APs are in range.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            item { LabEmptyState(Icons.Default.Radar, "No Ranging Measurements", "Tap 'Start Ranging' when 802.11mc APs are in range.") }
         } else {
-            items(measurements, key = { "${it.bssid}_${it.timestampMillis}" }) { m ->
-                RttMeasurementCard(m)
-            }
+            items(measurements, key = { "${it.bssid}_${it.timestampMillis}" }) { m -> RttMeasurementCard(m) }
         }
     }
 }
@@ -364,109 +215,55 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
 /** Card displaying an RTT-capable [RttAccessPoint] with its SSID, RSSI, BSSID, and frequency. */
 @Composable
 private fun RttAccessPointCard(ap: RttAccessPoint) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    val rows = buildList {
+        add("BSSID" to ap.bssid)
+        add("Frequency" to "${ap.frequencyMhz} MHz (width ${ap.channelWidth})")
+        ap.scanDetails?.let { add("Scan Details" to it) }
+    }
+    LabSectionCard(
+        title = ap.ssid.ifBlank { "<Hidden SSID>" },
+        badge = { LabStatusBadge("${ap.rssi} dBm", tone = LabTone.PRIMARY) },
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = ap.ssid.ifBlank { "<Hidden SSID>" },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "${ap.rssi} dBm",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            KeyValueRow("BSSID", ap.bssid)
-            KeyValueRow("Frequency", "${ap.frequencyMhz} MHz (width ${ap.channelWidth})")
-            ap.scanDetails?.let { details ->
-                KeyValueRow("Scan Details", details)
-            }
-        }
+        LabKeyValueList(items = rows, monospace = true)
     }
 }
 
 /** Card displaying a Wi-Fi [RttMeasurement] distance result. */
 @Composable
 private fun RttMeasurementCard(m: RttMeasurement) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = m.ssid?.takeIf { it.isNotBlank() } ?: m.bssid,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "${"%.2f".format(m.distanceMm / 1000f)} m",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            KeyValueRow("BSSID", m.bssid)
-            KeyValueRow("Distance ± StdDev", "${m.distanceMm} mm ± ${m.stdDevMm} mm")
-            KeyValueRow("RSSI", "${m.rssi} dBm")
-            KeyValueRow("Frames (OK/Tried)", "${m.numSuccessfulMeasurements} / ${m.numAttemptedMeasurements}")
-            KeyValueRow("Protocol", "802.11mc=${m.is80211mcMeasurement}, 802.11az=${m.is80211azNtb}")
-            if (m.measurementFrequencyMhz != null || m.measurementBandwidth != null) {
-                KeyValueRow(
-                    "Channel",
-                    "${m.measurementFrequencyMhz ?: 0} MHz (bw=${m.measurementBandwidth ?: 0})"
-                )
-            }
-            if (m.is80211azNtb) {
-                KeyValueRow(
-                    "802.11az LTF (Init/Resp)",
-                    "${m.initiatorTxLtfRepetitions ?: 0} / ${m.responderTxLtfRepetitions ?: 0}"
-                )
-                KeyValueRow(
-                    "802.11az Streams (Tx/Rx)",
-                    "${m.txSpatialStreams ?: 0} / ${m.rxSpatialStreams ?: 0}"
-                )
-                if (m.minTimeBetweenNtbMicros != null || m.maxTimeBetweenNtbMicros != null) {
-                    KeyValueRow(
-                        "NTB Interval (µs)",
-                        "${m.minTimeBetweenNtbMicros ?: 0} – ${m.maxTimeBetweenNtbMicros ?: 0}"
-                    )
-                }
-            }
-            if (m.isRangingAuthenticated || m.isRangingFrameProtected || m.isSecureHeLtfEnabled || m.pasnComebackAfterMillis != null) {
-                KeyValueRow(
-                    "Secure Ranging",
-                    "Auth=${m.isRangingAuthenticated}, Prot=${m.isRangingFrameProtected}, " +
-                        "HE-LTF=${m.isSecureHeLtfEnabled} (v${m.secureHeLtfProtocolVersion ?: 0}), " +
-                        "PASN=${m.pasnComebackAfterMillis ?: 0}ms/cookie=${m.hasPasnComebackCookie}"
-                )
-            }
-            m.lciHex?.let { KeyValueRow("LCI Hex", it.take(32)) }
-            m.lcrHex?.let { KeyValueRow("LCR Hex", it.take(32)) }
-            m.responderLocationSummary?.let { loc ->
-                KeyValueRow("Responder Location", loc)
-            }
-            m.responderLocationDetail?.let { detail ->
-                KeyValueRow("Location Detail", detail)
+    val rows = buildList {
+        add("BSSID" to m.bssid)
+        add("Distance ± StdDev" to "${m.distanceMm} mm ± ${m.stdDevMm} mm")
+        add("RSSI" to "${m.rssi} dBm")
+        add("Frames (OK/Tried)" to "${m.numSuccessfulMeasurements} / ${m.numAttemptedMeasurements}")
+        add("Protocol" to "802.11mc=${m.is80211mcMeasurement}, 802.11az=${m.is80211azNtb}")
+        if (m.measurementFrequencyMhz != null || m.measurementBandwidth != null) {
+            add("Channel" to "${m.measurementFrequencyMhz ?: 0} MHz (bw=${m.measurementBandwidth ?: 0})")
+        }
+        if (m.is80211azNtb) {
+            add("802.11az LTF (Init/Resp)" to "${m.initiatorTxLtfRepetitions ?: 0} / ${m.responderTxLtfRepetitions ?: 0}")
+            add("802.11az Streams (Tx/Rx)" to "${m.txSpatialStreams ?: 0} / ${m.rxSpatialStreams ?: 0}")
+            if (m.minTimeBetweenNtbMicros != null || m.maxTimeBetweenNtbMicros != null) {
+                add("NTB Interval (µs)" to "${m.minTimeBetweenNtbMicros ?: 0} – ${m.maxTimeBetweenNtbMicros ?: 0}")
             }
         }
+        if (m.isRangingAuthenticated || m.isRangingFrameProtected || m.isSecureHeLtfEnabled || m.pasnComebackAfterMillis != null) {
+            add(
+                "Secure Ranging" to "Auth=${m.isRangingAuthenticated}, Prot=${m.isRangingFrameProtected}, " +
+                    "HE-LTF=${m.isSecureHeLtfEnabled} (v${m.secureHeLtfProtocolVersion ?: 0}), " +
+                    "PASN=${m.pasnComebackAfterMillis ?: 0}ms/cookie=${m.hasPasnComebackCookie}",
+            )
+        }
+        m.lciHex?.let { add("LCI Hex" to it.take(32)) }
+        m.lcrHex?.let { add("LCR Hex" to it.take(32)) }
+        m.responderLocationSummary?.let { add("Responder Location" to it) }
+        m.responderLocationDetail?.let { add("Location Detail" to it) }
+    }
+    LabSectionCard(
+        title = m.ssid?.takeIf { it.isNotBlank() } ?: m.bssid,
+        tone = LabTone.SUCCESS,
+        badge = { LabStatusBadge("${"%.2f".format(m.distanceMm / 1000f)} m", tone = LabTone.SUCCESS) },
+    ) {
+        LabKeyValueList(items = rows, monospace = true)
     }
 }

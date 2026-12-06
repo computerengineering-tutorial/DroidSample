@@ -1,17 +1,6 @@
 package com.example.droidsample
 
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.entryProvider
@@ -57,10 +46,9 @@ import com.example.droidsample.ui.telephonypro.TelephonyProScreen
 
 /**
  * Top-level application navigation router.
- * Connects all 32 native Android capability screens to their respective [NavKey] entries
+ * Connects all 36 native Android capability screens to their respective [NavKey] entries
  * with backstack support via Jetpack Navigation 3.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainNavigation() {
     val backStack = rememberNavBackStack(HomeNavKey)
@@ -81,43 +69,23 @@ fun MainNavigation() {
             // Module 01: Camera Lab
             entry<CameraNavKey> {
                 CameraScreen(
+                    onBack = { backStack.removeLastOrNull() },
                     modifier = Modifier.fillMaxSize()
                 )
             }
 
             // Module 02: Audio Studio
             entry<AudioNavKey> {
-                Scaffold(
-                    topBar = {
-                        TopAppBar(
-                            title = { Text("Audio Studio") },
-                            navigationIcon = {
-                                IconButton(onClick = { backStack.removeLastOrNull() }) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Navigate Back"
-                                    )
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                titleContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
-                    }
-                ) { innerPadding ->
-                    AudioScreen(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    )
-                }
+                AudioScreen(
+                    onBack = { backStack.removeLastOrNull() },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             // Module 03: Video & Media Pipeline
             entry<MediaNavKey> {
                 MediaScreen(
-                    onNavigateBack = { backStack.removeLastOrNull() },
+                    onBack = { backStack.removeLastOrNull() },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -132,37 +100,16 @@ fun MainNavigation() {
 
             // Module 05: Calling & Telecom
             entry<CallingNavKey> {
-                Scaffold(
-                    topBar = {
-                        TopAppBar(
-                            title = { Text("Calling & Telecom") },
-                            navigationIcon = {
-                                IconButton(onClick = { backStack.removeLastOrNull() }) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Navigate Back"
-                                    )
-                                }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                titleContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
-                    }
-                ) { innerPadding ->
-                    CallingScreen(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    )
-                }
+                CallingScreen(
+                    onBack = { backStack.removeLastOrNull() },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             // Module 06: SMS & Messaging
             entry<SmsNavKey> {
                 SmsScreen(
-                    onNavigateUp = { backStack.removeLastOrNull() },
+                    onBack = { backStack.removeLastOrNull() },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -177,6 +124,7 @@ fun MainNavigation() {
             // Module 08: Sensor Suite
             entry<SensorsNavKey> {
                 SensorsScreen(
+                    onBack = { backStack.removeLastOrNull() },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -184,6 +132,7 @@ fun MainNavigation() {
             // Module 09: Bluetooth & USB Connectivity
             entry<ConnectivityNavKey> {
                 ConnectivityScreen(
+                    onBack = { backStack.removeLastOrNull() },
                     modifier = Modifier.fillMaxSize()
                 )
             }

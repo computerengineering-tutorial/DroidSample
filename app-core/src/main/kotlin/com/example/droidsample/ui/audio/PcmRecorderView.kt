@@ -12,38 +12,21 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -59,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -70,6 +52,25 @@ import com.example.droidsample.audio.AudioAnalyzer
 import com.example.droidsample.audio.AudioRoutingManager
 import com.example.droidsample.audio.MicrophoneCharacteristicsManager
 import com.example.droidsample.audio.PcmAudioRecorder
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.theme.droidColors
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabDropdownSelector
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricGrid
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 import java.util.Locale
 
 /**
@@ -78,30 +79,27 @@ import java.util.Locale
  * details, monotonic timestamps, routing, microphone directionality, and playback controls for
  * [PcmAudioRecorder].
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PcmRecorderView(
     pcmRecorder: PcmAudioRecorder,
     routingManager: AudioRoutingManager? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val droid = MaterialTheme.droidColors
     val micManager = remember { MicrophoneCharacteristicsManager(context) }
     val stats by pcmRecorder.stats.collectAsState()
     val state by pcmRecorder.state.collectAsState()
     val metrics by pcmRecorder.audioMetricsFlow.collectAsState(
-        initial = AudioAnalyzer.AudioMetrics(0f, 0f, -100f, FloatArray(100), FloatArray(8))
+        initial = AudioAnalyzer.AudioMetrics(0f, 0f, -100f, FloatArray(100), FloatArray(8)),
     )
-    val routingState = routingManager?.routingState?.collectAsState()?.value
-    val inputDevices = routingState?.inputDevices ?: emptyList()
+    val inputDevices = routingManager?.routingState?.collectAsState()?.value?.inputDevices ?: emptyList()
 
-    // Configuration selections
     var selectedSampleRate by remember { mutableIntStateOf(44100) }
     var selectedEncoding by remember { mutableIntStateOf(AudioFormat.ENCODING_PCM_16BIT) }
     var selectedChannels by remember { mutableIntStateOf(AudioFormat.CHANNEL_IN_MONO) }
-    var selectedSource by remember { mutableIntStateOf(MediaRecorder.AudioSource.MIC) }
+    val selectedSource = MediaRecorder.AudioSource.MIC
 
-    // Diagnostics & Routing states
     var preferredDevice by remember { mutableStateOf<AudioDeviceInfo?>(null) }
     var routedDeviceName by remember { mutableStateOf("Default") }
     var formatDetails by remember { mutableStateOf<PcmAudioRecorder.FormatDetails?>(null) }
@@ -112,17 +110,10 @@ fun PcmRecorderView(
     var micDirection by remember { mutableIntStateOf(MicrophoneDirection.MIC_DIRECTION_UNSPECIFIED) }
     var micZoom by remember { mutableFloatStateOf(0f) }
 
-    val previewConfig = PcmAudioRecorder.Config(
-        audioSource = selectedSource,
-        sampleRate = selectedSampleRate,
-        channelConfig = selectedChannels,
-        audioEncoding = selectedEncoding
-    )
     val minBufferSizeBytes = remember(selectedSampleRate, selectedChannels, selectedEncoding) {
-        pcmRecorder.calculateMinBufferSize(previewConfig)
+        pcmRecorder.calculateMinBufferSize(PcmAudioRecorder.Config(selectedSource, selectedSampleRate, selectedChannels, selectedEncoding))
     }
 
-    // Playback
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
 
@@ -133,409 +124,198 @@ fun PcmRecorderView(
         }
     }
 
-    val scrollState = rememberScrollState()
+    val sampleRateOptions = remember { listOf(8000, 11025, 16000, 22050, 32000, 44100, 48000, 96000, 192000).map { it to "$it Hz" } }
+    val encodingOptions = remember {
+        buildList {
+            add(AudioFormat.ENCODING_PCM_16BIT to "16-Bit Signed Integer (Default)")
+            add(AudioFormat.ENCODING_PCM_FLOAT to "32-Bit Float PCM (Direct)")
+            add(AudioFormat.ENCODING_PCM_8BIT to "8-Bit Unsigned Integer")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(AudioFormat.ENCODING_PCM_24BIT_PACKED to "24-Bit Packed PCM (API 31+)")
+                add(AudioFormat.ENCODING_PCM_32BIT to "32-Bit Signed Integer PCM (API 31+)")
+            }
+        }
+    }
+    val channelOptions = remember { listOf(AudioFormat.CHANNEL_IN_MONO to "Mono (1 Channel)", AudioFormat.CHANNEL_IN_STEREO to "Stereo (2 Channels)") }
+    val directionOptions = remember {
+        listOf(
+            MicrophoneDirection.MIC_DIRECTION_UNSPECIFIED to "Unspecified",
+            MicrophoneDirection.MIC_DIRECTION_TOWARDS_USER to "Towards User",
+            MicrophoneDirection.MIC_DIRECTION_AWAY_FROM_USER to "Away",
+            MicrophoneDirection.MIC_DIRECTION_EXTERNAL to "External",
+        )
+    }
+    val oscilloscopeAccent = droid.chartPalette.getOrElse(4) { droid.success }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Live Oscilloscope Screen
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(200.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF101418))
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "LIVE OSCILLOSCOPE (PCM)",
-                        color = Color(0xFF00FFCC),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "${selectedSampleRate} Hz | ${if (selectedChannels == AudioFormat.CHANNEL_IN_STEREO) "Stereo" else "Mono"}",
-                        color = Color.LightGray,
-                        style = MaterialTheme.typography.labelSmall
-                    )
+    LabTabPage(modifier = modifier) {
+        item(key = "oscilloscope") {
+            Surface(modifier = Modifier.fillMaxWidth().height(200.dp), shape = RoundedCornerShape(DroidSpacing.tileCorner), color = droid.terminalSurface, contentColor = droid.onTerminalSurface) {
+                Column(modifier = Modifier.padding(DroidSpacing.md)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("LIVE OSCILLOSCOPE (PCM)", color = oscilloscopeAccent, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text("$selectedSampleRate Hz | ${if (selectedChannels == AudioFormat.CHANNEL_IN_STEREO) "Stereo" else "Mono"}", color = droid.terminalMuted, style = MaterialTheme.typography.labelSmall)
+                    }
+                    Spacer(modifier = Modifier.height(DroidSpacing.sm))
+                    OscilloscopeCanvas(metrics.downsampledWaveform, Modifier.fillMaxWidth().weight(1f))
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OscilloscopeCanvas(
-                    waveform = metrics.downsampledWaveform,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                )
             }
         }
 
-        // Live VU Meter & Peak Level
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("RMS Level: ${String.format(Locale.US, "%.3f", metrics.rms)}", style = MaterialTheme.typography.bodySmall)
-                    Text("Peak: ${String.format(Locale.US, "%.1f", metrics.dbFs)} dBFS", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                VuMeterCanvas(
-                    rms = metrics.rms,
-                    peakDb = metrics.dbFs,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(24.dp)
-                )
-            }
-        }
-
-        // Live 8-Band Frequency Spectrum Visualizer
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(180.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF141923))
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = "FFT SPECTRUM BANDS",
-                    color = Color(0xFFFF9900),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                SpectrumBarsCanvas(
-                    frequencyBands = metrics.frequencyBands,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                )
-            }
-        }
-
-        // Stream Status & Controls
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            when (state) {
-                PcmAudioRecorder.State.RECORDING -> {
-                    Button(
-                        onClick = { pcmRecorder.pause() },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.Pause, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Pause")
-                    }
-                    Button(
-                        onClick = { pcmRecorder.stopRecording() },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                    ) {
-                        Icon(Icons.Default.Stop, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Stop PCM Stream")
-                    }
-                }
-                PcmAudioRecorder.State.PAUSED -> {
-                    Button(
-                        onClick = { pcmRecorder.resume() },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Resume")
-                    }
-                    Button(
-                        onClick = { pcmRecorder.stopRecording() },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                    ) {
-                        Icon(Icons.Default.Stop, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Stop PCM Stream")
-                    }
-                }
-                else -> {
-                    Button(
-                        onClick = {
-                            val config = PcmAudioRecorder.Config(
-                                audioSource = selectedSource,
-                                sampleRate = selectedSampleRate,
-                                channelConfig = selectedChannels,
-                                audioEncoding = selectedEncoding
-                            )
-                            pcmRecorder.startRecording(config)
-                            pcmRecorder.setRoutingChangedCallback { device ->
-                                routedDeviceName = device?.productName?.toString() ?: "Default"
-                            }
+        item(key = "vu_meter") {
+            LabSectionCard(
+                title = "Input Level & VU Meter",
+                icon = Icons.Default.GraphicEq,
+                badge = {
+                    LabStatusBadge(
+                        text = state.name,
+                        tone = when (state) {
+                            PcmAudioRecorder.State.RECORDING -> LabTone.SUCCESS
+                            PcmAudioRecorder.State.PAUSED -> LabTone.WARNING
+                            else -> LabTone.NEUTRAL
                         },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Icon(Icons.Default.FiberManualRecord, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Start PCM Stream")
-                    }
+                    )
+                },
+            ) {
+                LabMetricGrid(
+                    metrics = listOf(
+                        LabMetric("RMS Level", String.format(Locale.US, "%.3f", metrics.rms), tone = LabTone.PRIMARY),
+                        LabMetric("Peak Level", "${String.format(Locale.US, "%.1f", metrics.dbFs)} dBFS", tone = if (metrics.dbFs > -3f) LabTone.ERROR else LabTone.INFO),
+                    ),
+                    columns = 2,
+                )
+                VuMeterCanvas(metrics.rms, metrics.dbFs, Modifier.fillMaxWidth().height(24.dp))
+                val streamActions = when (state) {
+                    PcmAudioRecorder.State.RECORDING -> listOf(
+                        LabAction("Pause", { pcmRecorder.pause() }, Icons.Default.Pause, LabActionStyle.FILLED),
+                        LabAction("Stop PCM Stream", { pcmRecorder.stopRecording() }, Icons.Default.Stop, LabActionStyle.DESTRUCTIVE),
+                    )
+                    PcmAudioRecorder.State.PAUSED -> listOf(
+                        LabAction("Resume", { pcmRecorder.resume() }, Icons.Default.PlayArrow, LabActionStyle.FILLED),
+                        LabAction("Stop PCM Stream", { pcmRecorder.stopRecording() }, Icons.Default.Stop, LabActionStyle.DESTRUCTIVE),
+                    )
+                    else -> listOf(
+                        LabAction("Start PCM Stream", {
+                            pcmRecorder.startRecording(PcmAudioRecorder.Config(selectedSource, selectedSampleRate, selectedChannels, selectedEncoding))
+                            pcmRecorder.setRoutingChangedCallback { routedDeviceName = it?.productName?.toString() ?: "Default" }
+                        }, Icons.Default.FiberManualRecord, LabActionStyle.FILLED),
+                    )
+                }
+                LabActionRow(actions = streamActions)
+            }
+        }
+
+        item(key = "spectrum") {
+            Surface(modifier = Modifier.fillMaxWidth().height(180.dp), shape = RoundedCornerShape(DroidSpacing.tileCorner), color = droid.terminalSurface, contentColor = droid.onTerminalSurface) {
+                Column(modifier = Modifier.padding(DroidSpacing.md)) {
+                    Text("FFT SPECTRUM BANDS", color = droid.warning, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(DroidSpacing.sm))
+                    SpectrumBarsCanvas(metrics.frequencyBands, Modifier.fillMaxWidth().weight(1f))
                 }
             }
         }
 
-        // Configuration Card
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("AudioRecord Configuration", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-                // Sample Rate Dropdown
-                SampleRateDropdown(
-                    selected = selectedSampleRate,
-                    onSelected = { selectedSampleRate = it }
-                )
-
-                // Encoding Dropdown
-                EncodingDropdown(
-                    selected = selectedEncoding,
-                    onSelected = { selectedEncoding = it }
-                )
-
-                // Channel Dropdown
-                ChannelDropdown(
-                    selected = selectedChannels,
-                    onSelected = { selectedChannels = it }
-                )
-
-                Text(
-                    text = "Min Buffer Size: $minBufferSizeBytes bytes | Native State: ${if (pcmRecorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) "RECORDING" else "STOPPED"} | Privacy Sensitive: ${pcmRecorder.isPrivacySensitive()}",
-                    style = MaterialTheme.typography.bodySmall
-                )
+        item(key = "configuration") {
+            LabSectionCard(title = "AudioRecord Configuration", icon = Icons.Default.Settings) {
+                LabDropdownSelector("Sample Rate", sampleRateOptions.map { it.first }, selectedSampleRate, { selectedSampleRate = it }, { v -> sampleRateOptions.firstOrNull { it.first == v }?.second ?: "$v Hz" })
+                LabDropdownSelector("PCM Audio Format", encodingOptions.map { it.first }, selectedEncoding, { selectedEncoding = it }, { v -> encodingOptions.firstOrNull { it.first == v }?.second ?: "Format $v" })
+                LabDropdownSelector("Channel Configuration", channelOptions.map { it.first }, selectedChannels, { selectedChannels = it }, { v -> channelOptions.firstOrNull { it.first == v }?.second ?: "Channels $v" })
+                val isRecNative = pcmRecorder.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING
+                LabKeyValueRow("Min Buffer Size", "$minBufferSizeBytes bytes", monospace = true)
+                LabKeyValueRow("Native State", if (isRecNative) "RECORDING" else "STOPPED", tone = if (isRecNative) LabTone.SUCCESS else null)
+                LabBooleanRow("Privacy Sensitive", pcmRecorder.isPrivacySensitive(), trueLabel = "Yes", falseLabel = "No")
             }
         }
 
-        // PCM Stream Routing, Format Details & Timestamps
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Stream Diagnostics & Routing",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Routed Device: $routedDeviceName | Session #${pcmRecorder.audioSessionId}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-
+        item(key = "diagnostics_routing") {
+            LabCollapsibleSection(title = "Stream Diagnostics & Routing", icon = Icons.Default.GraphicEq, initialExpanded = true) {
+                LabKeyValueList("Routed Device" to routedDeviceName, "Audio Session" to "#${pcmRecorder.audioSessionId}", monospace = true)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    Text(
-                        text = "Preferred Input: ${preferredDevice?.productName ?: "Auto"}",
-                        style = MaterialTheme.typography.bodySmall
+                    LabKeyValueRow("Preferred Input", preferredDevice?.productName?.toString() ?: "Auto")
+                    val deviceOptions: List<AudioRoutingManager.AudioDeviceDescriptor?> = remember(inputDevices) { listOf(null) + inputDevices }
+                    LabChipSelector(
+                        options = deviceOptions,
+                        selected = deviceOptions.firstOrNull { it?.id == preferredDevice?.id },
+                        onSelect = { pcmRecorder.setPreferredDevice(it?.rawDevice); preferredDevice = pcmRecorder.getPreferredDevice() },
+                        labelProvider = { it?.productName ?: "Auto" },
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FilterChip(
-                            selected = preferredDevice == null,
-                            onClick = {
-                                pcmRecorder.setPreferredDevice(null)
-                                preferredDevice = pcmRecorder.getPreferredDevice()
-                            },
-                            label = { Text("Auto") }
-                        )
-                        inputDevices.forEach { dev ->
-                            FilterChip(
-                                selected = preferredDevice?.id == dev.id,
-                                onClick = {
-                                    pcmRecorder.setPreferredDevice(dev.rawDevice)
-                                    preferredDevice = pcmRecorder.getPreferredDevice()
-                                },
-                                label = { Text(dev.productName) }
-                            )
-                        }
-                    }
                 }
-
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            MicrophoneDirection.MIC_DIRECTION_UNSPECIFIED to "Unspecified",
-                            MicrophoneDirection.MIC_DIRECTION_TOWARDS_USER to "Towards User",
-                            MicrophoneDirection.MIC_DIRECTION_AWAY_FROM_USER to "Away",
-                            MicrophoneDirection.MIC_DIRECTION_EXTERNAL to "External"
-                        ).forEach { (dir, label) ->
-                            FilterChip(
-                                selected = micDirection == dir,
-                                onClick = {
-                                    micDirection = dir
-                                    pcmRecorder.setPreferredMicrophoneDirection(dir)
-                                    micManager.setDirection(pcmRecorder.getActiveAudioRecord(), dir)
-                                },
-                                label = { Text(label) }
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = String.format(Locale.US, "Mic Field Dimension: %.2f", micZoom),
-                        style = MaterialTheme.typography.bodySmall
+                    Text(text = "Microphone Directionality", style = MaterialTheme.typography.labelLarge)
+                    LabChipSelector(
+                        options = directionOptions.map { it.first },
+                        selected = micDirection,
+                        onSelect = { dir ->
+                            micDirection = dir
+                            pcmRecorder.setPreferredMicrophoneDirection(dir)
+                            micManager.setDirection(pcmRecorder.getActiveAudioRecord(), dir)
+                        },
+                        labelProvider = { dir -> directionOptions.firstOrNull { it.first == dir }?.second ?: "$dir" },
                     )
-                    Slider(
+                    LabLabeledSlider(
+                        label = "Mic Field Dimension",
                         value = micZoom,
                         onValueChange = {
                             micZoom = it
                             pcmRecorder.setPreferredMicrophoneFieldDimension(it)
                             micManager.setFieldDimension(pcmRecorder.getActiveAudioRecord(), it)
                         },
-                        valueRange = -1f..1f
+                        valueText = String.format(Locale.US, "%.2f", micZoom),
+                        valueRange = -1f..1f,
                     )
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { formatDetails = pcmRecorder.getFormatDetails() },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Format Details")
-                    }
-                    OutlinedButton(
-                        onClick = { timestamp = pcmRecorder.getCurrentTimestamp() },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Timestamp")
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = {
+                LabQuickActions(
+                    "Format Details" to { formatDetails = pcmRecorder.getFormatDetails() },
+                    "Timestamp" to { timestamp = pcmRecorder.getCurrentTimestamp() },
+                    "Inspect Active Config & Mics" to {
                         val cfg = pcmRecorder.getActiveRecordingConfiguration()
                         activeConfigText = if (cfg != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             "Session #${cfg.clientAudioSessionId} | Source=${cfg.clientAudioSource} | ${cfg.format.sampleRate} Hz, ${cfg.format.channelCount}ch | Silenced=${cfg.isClientSilenced}"
-                        } else {
-                            "No active recording configuration"
-                        }
+                        } else "No active recording configuration"
                         val activeMics = micManager.queryActiveMicrophones(pcmRecorder.getActiveAudioRecord())
                         activeMicsSummary = if (activeMics.isNotEmpty()) {
                             "Active Mics (${activeMics.size}): " + activeMics.joinToString { "${it.typeName} (#${it.id})" }
-                        } else {
-                            "Active Mics: Start recording on API 28+ to query active microphones"
-                        }
-                        val sampleBytes = byteArrayOf(0x00, 0x10, 0x00, 0x20, 0x00, 0x30, 0x00, 0x40)
-                        val shorts = AudioAnalyzer.byteArrayToShortArray(sampleBytes)
+                        } else "Active Mics: Start recording on API 28+ to query active microphones"
+                        val shorts = AudioAnalyzer.byteArrayToShortArray(byteArrayOf(0x00, 0x10, 0x00, 0x20, 0x00, 0x30, 0x00, 0x40))
                         pcmDecodeSummary = "PCM16 LE Probe: ${shorts.joinToString(", ")}"
                     },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Inspect Active Recording Config & Mics")
-                }
-
-                activeMicsSummary?.let {
-                    Text(text = it, style = MaterialTheme.typography.bodySmall)
-                }
-                pcmDecodeSummary?.let {
-                    Text(text = it, style = MaterialTheme.typography.bodySmall)
-                }
-
-                formatDetails?.let { details ->
-                    Text(
-                        text = "Format: ${details.sampleRate} Hz, ${details.channelCount}ch, frame=${details.frameSizeInBytes}B, buf=${details.bufferSizeInFrames} frames, mask=${details.channelMask}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-
-                timestamp?.let { ts ->
-                    Text(
-                        text = "AudioTimestamp: frame=${ts.framePosition}, nanoTime=${ts.nanoTime}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-
-                activeConfigText?.let { cfgText ->
-                    Text(
-                        text = cfgText,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+                    style = LabActionStyle.OUTLINED,
+                )
+                activeMicsSummary?.let { LabKeyValueRow("Active Mics", it, maxLines = 3) }
+                pcmDecodeSummary?.let { LabKeyValueRow("PCM16 LE Probe", it, monospace = true) }
+                formatDetails?.let { d -> LabKeyValueRow("Format", "${d.sampleRate} Hz, ${d.channelCount}ch, frame=${d.frameSizeInBytes}B, buf=${d.bufferSizeInFrames} frames, mask=${d.channelMask}", monospace = true, maxLines = 3) }
+                timestamp?.let { LabKeyValueRow("AudioTimestamp", "frame=${it.framePosition}, nanoTime=${it.nanoTime}", monospace = true) }
+                activeConfigText?.let { LabKeyValueRow("Active Config", it, monospace = true, maxLines = 3) }
             }
         }
 
-        // Recorded WAV Playback Preview
         val lastFile = stats.outputFile
         if (lastFile != null && lastFile.exists()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Captured PCM / WAV File",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(text = lastFile.name, style = MaterialTheme.typography.bodyMedium)
-                    Text(text = "Size: ${lastFile.length() / 1024} KB (${stats.totalBytesRecorded} bytes)", style = MaterialTheme.typography.bodySmall)
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
+            item(key = "wav_playback") {
+                LabSectionCard(title = "Captured PCM / WAV File", subtitle = lastFile.name, icon = Icons.Default.PlayArrow, tone = LabTone.INFO) {
+                    LabKeyValueRow("File Size", "${lastFile.length() / 1024} KB (${stats.totalBytesRecorded} bytes)", monospace = true)
                     if (lastFile.extension == "wav") {
-                        Button(
-                            onClick = {
-                                if (isPlaying) {
-                                    mediaPlayer?.stop()
-                                    mediaPlayer?.release()
-                                    mediaPlayer = null
-                                    isPlaying = false
-                                } else {
-                                    try {
-                                        mediaPlayer = MediaPlayer().apply {
-                                            setDataSource(lastFile.absolutePath)
-                                            prepare()
-                                            setOnCompletionListener { isPlaying = false }
-                                            start()
+                        LabActionRow(
+                            listOf(
+                                LabAction(
+                                    label = if (isPlaying) "Stop WAV Playback" else "Play Generated WAV",
+                                    onClick = {
+                                        if (isPlaying) {
+                                            mediaPlayer?.stop(); mediaPlayer?.release(); mediaPlayer = null; isPlaying = false
+                                        } else {
+                                            try {
+                                                mediaPlayer = MediaPlayer().apply {
+                                                    setDataSource(lastFile.absolutePath); prepare()
+                                                    setOnCompletionListener { isPlaying = false }; start()
+                                                }
+                                                isPlaying = true
+                                            } catch (_: Exception) { isPlaying = false }
                                         }
-                                        isPlaying = true
-                                    } catch (e: Exception) {
-                                        isPlaying = false
-                                    }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (isPlaying) "Stop WAV Playback" else "Play Generated WAV")
-                        }
+                                    },
+                                    icon = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                    style = LabActionStyle.FILLED,
+                                ),
+                            ),
+                        )
                     }
                 }
             }
@@ -548,39 +328,22 @@ fun PcmRecorderView(
  */
 @Composable
 private fun OscilloscopeCanvas(waveform: FloatArray, modifier: Modifier = Modifier) {
+    val droid = MaterialTheme.droidColors
+    val referenceColor = droid.terminalMuted.copy(alpha = 0.35f)
+    val traceColor = droid.chartPalette.getOrElse(4) { droid.success }
+
     Canvas(modifier = modifier) {
-        val width = size.width
-        val height = size.height
-        val centerY = height / 2f
-
-        // Draw center reference line
-        drawLine(
-            color = Color(0xFF253342),
-            start = Offset(0f, centerY),
-            end = Offset(width, centerY),
-            strokeWidth = 1.dp.toPx()
-        )
-
+        val centerY = size.height / 2f
+        drawLine(referenceColor, Offset(0f, centerY), Offset(size.width, centerY), strokeWidth = 1.dp.toPx())
         if (waveform.isEmpty()) return@Canvas
-
         val path = Path()
-        val stepX = width / (waveform.size - 1).coerceAtLeast(1)
-
+        val stepX = size.width / (waveform.size - 1).coerceAtLeast(1)
         for (i in waveform.indices) {
             val x = i * stepX
-            val y = centerY - (waveform[i] * (height / 2f) * 0.9f)
-            if (i == 0) {
-                path.moveTo(x, y)
-            } else {
-                path.lineTo(x, y)
-            }
+            val y = centerY - (waveform[i] * centerY * 0.9f)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
-
-        drawPath(
-            path = path,
-            color = Color(0xFF00FFCC),
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-        )
+        drawPath(path, traceColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
     }
 }
 
@@ -590,38 +353,18 @@ private fun OscilloscopeCanvas(waveform: FloatArray, modifier: Modifier = Modifi
 @Composable
 private fun VuMeterCanvas(rms: Float, peakDb: Float, modifier: Modifier = Modifier) {
     val animatedRms by animateFloatAsState(targetValue = rms.coerceIn(0f, 1f), label = "vuRms")
+    val droid = MaterialTheme.droidColors
+    val trackColor = droid.terminalSurface
+    val lowColor = droid.success
+    val midColor = droid.warning
+    val highColor = MaterialTheme.colorScheme.error
+    val peakTickColor = droid.onTerminalSurface
 
     Canvas(modifier = modifier) {
-        val width = size.width
-        val height = size.height
-
-        // Background track
-        drawRect(
-            color = Color(0xFF222222),
-            size = Size(width, height)
-        )
-
-        // RMS gradient bar (green -> yellow -> red)
-        val fillWidth = width * animatedRms
-        val gradient = Brush.horizontalGradient(
-            0.0f to Color(0xFF00E676),
-            0.7f to Color(0xFFFFD600),
-            1.0f to Color(0xFFFF1744)
-        )
-        drawRect(
-            brush = gradient,
-            size = Size(fillWidth, height)
-        )
-
-        // Peak dB indicator tick
-        val peakNormalized = ((peakDb + 60f) / 60f).coerceIn(0f, 1f)
-        val peakX = width * peakNormalized
-        drawLine(
-            color = Color.White,
-            start = Offset(peakX, 0f),
-            end = Offset(peakX, height),
-            strokeWidth = 2.dp.toPx()
-        )
+        drawRect(trackColor, size = Size(size.width, size.height))
+        drawRect(Brush.horizontalGradient(0.0f to lowColor, 0.7f to midColor, 1.0f to highColor), size = Size(size.width * animatedRms, size.height))
+        val peakX = size.width * ((peakDb + 60f) / 60f).coerceIn(0f, 1f)
+        drawLine(peakTickColor, Offset(peakX, 0f), Offset(peakX, size.height), strokeWidth = 2.dp.toPx())
     }
 }
 
@@ -630,160 +373,20 @@ private fun VuMeterCanvas(rms: Float, peakDb: Float, modifier: Modifier = Modifi
  */
 @Composable
 private fun SpectrumBarsCanvas(frequencyBands: FloatArray, modifier: Modifier = Modifier) {
-    val labels = listOf("Sub", "Bass", "LoMid", "Mid", "HiMid", "Pres", "Brill", "Ultra")
+    val droid = MaterialTheme.droidColors
+    val highColor = MaterialTheme.colorScheme.error
+    val midColor = droid.warning
+    val lowColor = droid.success
 
     Canvas(modifier = modifier) {
-        val width = size.width
-        val height = size.height
         val numBars = frequencyBands.size.coerceAtLeast(1)
         val barSpacing = 8.dp.toPx()
-        val totalSpacing = barSpacing * (numBars + 1)
-        val barWidth = (width - totalSpacing) / numBars
-
+        val barWidth = (size.width - barSpacing * (numBars + 1)) / numBars
         for (i in frequencyBands.indices) {
-            val mag = frequencyBands[i].coerceIn(0f, 1f)
-            val barHeight = height * mag
+            val barHeight = size.height * frequencyBands[i].coerceIn(0f, 1f)
             val left = barSpacing + i * (barWidth + barSpacing)
-            val top = height - barHeight
-
-            val gradient = Brush.verticalGradient(
-                colors = listOf(Color(0xFFFF1744), Color(0xFFFF9900), Color(0xFF00E676)),
-                startY = top,
-                endY = height
-            )
-
-            drawRect(
-                brush = gradient,
-                topLeft = Offset(left, top),
-                size = Size(barWidth, barHeight)
-            )
-        }
-    }
-}
-
-/**
- * Dropdown selector for choosing the PCM capture sample rate in Hz.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SampleRateDropdown(selected: Int, onSelected: (Int) -> Unit) {
-    val rates = listOf(8000, 11025, 16000, 22050, 32000, 44100, 48000, 96000, 192000)
-    var expanded by remember { mutableStateOf(false) }
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it }
-    ) {
-        OutlinedTextField(
-            value = "$selected Hz",
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("Sample Rate") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            rates.forEach { rate ->
-                DropdownMenuItem(
-                    text = { Text("$rate Hz") },
-                    onClick = {
-                        onSelected(rate)
-                        expanded = false
-                    }
-                )
-            }
-        }
-    }
-}
-
-/**
- * Dropdown selector for choosing the [AudioFormat] PCM sample encoding.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun EncodingDropdown(selected: Int, onSelected: (Int) -> Unit) {
-    val encodings = buildList {
-        add(AudioFormat.ENCODING_PCM_16BIT to "16-Bit Signed Integer (Default)")
-        add(AudioFormat.ENCODING_PCM_FLOAT to "32-Bit Float PCM (Direct)")
-        add(AudioFormat.ENCODING_PCM_8BIT to "8-Bit Unsigned Integer")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            add(AudioFormat.ENCODING_PCM_24BIT_PACKED to "24-Bit Packed PCM (API 31+)")
-            add(AudioFormat.ENCODING_PCM_32BIT to "32-Bit Signed Integer PCM (API 31+)")
-        }
-    }
-    var expanded by remember { mutableStateOf(false) }
-    val label = encodings.firstOrNull { it.first == selected }?.second ?: "Format $selected"
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it }
-    ) {
-        OutlinedTextField(
-            value = label,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("PCM Audio Format") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            encodings.forEach { (enc, name) ->
-                DropdownMenuItem(
-                    text = { Text(name) },
-                    onClick = {
-                        onSelected(enc)
-                        expanded = false
-                    }
-                )
-            }
-        }
-    }
-}
-
-/**
- * Dropdown selector for choosing mono or stereo [AudioFormat] input channels.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ChannelDropdown(selected: Int, onSelected: (Int) -> Unit) {
-    val channels = listOf(
-        AudioFormat.CHANNEL_IN_MONO to "Mono (1 Channel)",
-        AudioFormat.CHANNEL_IN_STEREO to "Stereo (2 Channels)"
-    )
-    var expanded by remember { mutableStateOf(false) }
-    val label = channels.firstOrNull { it.first == selected }?.second ?: "Channels $selected"
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it }
-    ) {
-        OutlinedTextField(
-            value = label,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text("Channel Configuration") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            channels.forEach { (ch, name) ->
-                DropdownMenuItem(
-                    text = { Text(name) },
-                    onClick = {
-                        onSelected(ch)
-                        expanded = false
-                    }
-                )
-            }
+            val top = size.height - barHeight
+            drawRect(Brush.verticalGradient(listOf(highColor, midColor, lowColor), startY = top, endY = size.height), topLeft = Offset(left, top), size = Size(barWidth, barHeight))
         }
     }
 }

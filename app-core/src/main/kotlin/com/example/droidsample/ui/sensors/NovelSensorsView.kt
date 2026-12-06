@@ -1,32 +1,15 @@
 package com.example.droidsample.ui.sensors
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CompassCalibration
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Timeline
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,10 +17,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -50,7 +31,16 @@ import com.example.droidsample.sensors.HingeAngleSample
 import com.example.droidsample.sensors.NovelSensorManager
 import com.example.droidsample.sensors.Pose6DofSample
 import com.example.droidsample.sensors.SamplingDelay
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.theme.droidColors
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabScrollPage
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTone
+import com.example.droidsample.ui.common.resolveLabToneColors
 import kotlinx.coroutines.flow.collectLatest
+import java.util.Locale
 
 /**
  * Displays emerging and spatial hardware sensors managed by [NovelSensorManager], including
@@ -60,7 +50,7 @@ import kotlinx.coroutines.flow.collectLatest
 @Composable
 fun NovelSensorsView(
     samplingDelay: SamplingDelay,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val novelManager = remember(context) { NovelSensorManager(context) }
@@ -99,106 +89,79 @@ fun NovelSensorsView(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text(
-            text = "Novel & Spatial Sensors",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = "Foldable hinge angle, head tracking, true-north heading, and 6-DoF pose",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    LabScrollPage(modifier = modifier) {
+        LabSectionCard(
+            title = "Novel & Spatial Sensors",
+            subtitle = "Foldable hinge angle, head tracking, true-north heading, and 6-DoF pose",
+            icon = Icons.Default.Sensors,
+        ) {
+            HingeAngleCard(
+                hasHinge = hasHinge,
+                sample = hingeSample,
+            )
+        }
 
-        // Foldable Hinge Angle & DevicePosture Card
-        HingeAngleCard(
-            hasHinge = hasHinge,
-            sample = hingeSample
-        )
-
-        // True-North Heading Card (API 33+)
         NovelSensorCard(
             title = "True-North Heading (API 33+)",
             isAvailable = hasHeading,
             icon = Icons.Default.CompassCalibration,
-            accentColor = Color(0xFF00897B)
+            tone = LabTone.SUCCESS,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Heading: ${String.format("%.1f", headingSample.headingDegrees)}°",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Accuracy: ±${String.format("%.1f", headingSample.accuracyDegrees)}°",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            LabKeyValueRow(
+                label = "Heading",
+                value = "${String.format(Locale.US, "%.1f", headingSample.headingDegrees)}°",
+                monospace = true,
+            )
+            LabKeyValueRow(
+                label = "Accuracy",
+                value = "±${String.format(Locale.US, "%.1f", headingSample.accuracyDegrees)}°",
+                monospace = true,
+            )
         }
 
-        // Head Tracker Card (API 33+)
         NovelSensorCard(
             title = "Head Tracker (API 33+)",
             isAvailable = hasHeadTracker,
             icon = Icons.Default.Sensors,
-            accentColor = Color(0xFF5E35B1)
+            tone = LabTone.PRIMARY,
         ) {
-            Text(
-                text = "Rotation (rad): rx=${String.format("%+.3f", headTrackerSample.rx)}  ry=${String.format("%+.3f", headTrackerSample.ry)}  rz=${String.format("%+.3f", headTrackerSample.rz)}",
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace
+            LabKeyValueRow(
+                label = "Rotation (rad)",
+                value = "rx=${String.format(Locale.US, "%+.3f", headTrackerSample.rx)}  ry=${String.format(Locale.US, "%+.3f", headTrackerSample.ry)}  rz=${String.format(Locale.US, "%+.3f", headTrackerSample.rz)}",
+                monospace = true,
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Velocity (rad/s): vx=${String.format("%+.3f", headTrackerSample.vx)}  vy=${String.format("%+.3f", headTrackerSample.vy)}  vz=${String.format("%+.3f", headTrackerSample.vz)}",
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace
+            LabKeyValueRow(
+                label = "Velocity (rad/s)",
+                value = "vx=${String.format(Locale.US, "%+.3f", headTrackerSample.vx)}  vy=${String.format(Locale.US, "%+.3f", headTrackerSample.vy)}  vz=${String.format(Locale.US, "%+.3f", headTrackerSample.vz)}",
+                monospace = true,
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Discontinuities: ${headTrackerSample.discontinuityCount}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            LabKeyValueRow(
+                label = "Discontinuities",
+                value = "${headTrackerSample.discontinuityCount}",
+                monospace = true,
             )
         }
 
-        // 6-DoF Pose Card (API 24+)
         NovelSensorCard(
             title = "6-DoF Pose (API 24+)",
             isAvailable = hasPose6Dof,
             icon = Icons.Default.Timeline,
-            accentColor = Color(0xFF1E88E5)
+            tone = LabTone.INFO,
         ) {
-            Text(
-                text = "Quaternion: (${String.format("%+.3f", pose6DofSample.qx)}, ${String.format("%+.3f", pose6DofSample.qy)}, ${String.format("%+.3f", pose6DofSample.qz)}, w=${String.format("%+.3f", pose6DofSample.qw)})",
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace
+            LabKeyValueRow(
+                label = "Quaternion",
+                value = "(${String.format(Locale.US, "%+.3f", pose6DofSample.qx)}, ${String.format(Locale.US, "%+.3f", pose6DofSample.qy)}, ${String.format(Locale.US, "%+.3f", pose6DofSample.qz)}, w=${String.format(Locale.US, "%+.3f", pose6DofSample.qw)})",
+                monospace = true,
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Translation (m): tx=${String.format("%+.3f", pose6DofSample.tx)}  ty=${String.format("%+.3f", pose6DofSample.ty)}  tz=${String.format("%+.3f", pose6DofSample.tz)}",
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace
+            LabKeyValueRow(
+                label = "Translation (m)",
+                value = "tx=${String.format(Locale.US, "%+.3f", pose6DofSample.tx)}  ty=${String.format(Locale.US, "%+.3f", pose6DofSample.ty)}  tz=${String.format(Locale.US, "%+.3f", pose6DofSample.tz)}",
+                monospace = true,
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Delta Trans: (${String.format("%+.3f", pose6DofSample.deltaTx)}, ${String.format("%+.3f", pose6DofSample.deltaTy)}, ${String.format("%+.3f", pose6DofSample.deltaTz)})  Seq #${pose6DofSample.sequenceNumber}",
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            LabKeyValueRow(
+                label = "Delta Trans / Seq",
+                value = "(${String.format(Locale.US, "%+.3f", pose6DofSample.deltaTx)}, ${String.format(Locale.US, "%+.3f", pose6DofSample.deltaTy)}, ${String.format(Locale.US, "%+.3f", pose6DofSample.deltaTz)})  #${pose6DofSample.sequenceNumber}",
+                monospace = true,
             )
         }
     }
@@ -210,76 +173,48 @@ fun NovelSensorsView(
 @Composable
 private fun HingeAngleCard(
     hasHinge: Boolean,
-    sample: HingeAngleSample
+    sample: HingeAngleSample,
 ) {
-    val postureColor = when (sample.posture) {
-        DevicePosture.CLOSED -> Color(0xFFE53935)
-        DevicePosture.HALF_OPENED -> Color(0xFFFB8C00)
-        DevicePosture.FLAT -> Color(0xFF43A047)
-        DevicePosture.REVERSE_FLEX -> Color(0xFF1E88E5)
-        DevicePosture.FLIPPED -> Color(0xFF8E24AA)
-        DevicePosture.UNKNOWN -> Color.Gray
+    val postureTone = when (sample.posture) {
+        DevicePosture.CLOSED -> LabTone.ERROR
+        DevicePosture.HALF_OPENED -> LabTone.WARNING
+        DevicePosture.FLAT -> LabTone.SUCCESS
+        DevicePosture.REVERSE_FLEX -> LabTone.INFO
+        DevicePosture.FLIPPED -> LabTone.PRIMARY
+        DevicePosture.UNKNOWN -> LabTone.NEUTRAL
+    }
+    val postureColor = if (sample.posture == DevicePosture.FLIPPED) {
+        MaterialTheme.droidColors.chartPalette[3]
+    } else {
+        resolveLabToneColors(postureTone).accent
     }
 
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        )
+    LabSectionCard(
+        title = "Foldable Hinge Angle",
+        subtitle = sample.posture.description,
+        badge = {
+            LabStatusBadge(
+                text = if (hasHinge) sample.posture.displayName else "Unavailable",
+                tone = if (hasHinge) postureTone else LabTone.ERROR,
+            )
+        },
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Foldable Hinge Angle",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (hasHinge) postureColor.copy(alpha = 0.16f) else MaterialTheme.colorScheme.errorContainer
-                ) {
-                    Text(
-                        text = if (hasHinge) sample.posture.displayName else "Unavailable",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (hasHinge) postureColor else MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-            }
+        Text(
+            text = if (hasHinge) "${String.format(Locale.US, "%.1f", sample.angleDegrees)}°" else "No Hinge Sensor",
+            style = MaterialTheme.typography.headlineMedium,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+        )
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = if (hasHinge) "${String.format("%.1f", sample.angleDegrees)}°" else "No Hinge Sensor",
-                style = MaterialTheme.typography.headlineMedium,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
-            )
-
-            Text(
-                text = sample.posture.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            LinearProgressIndicator(
-                progress = { (sample.angleDegrees / 360f).coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                color = postureColor,
-                trackColor = postureColor.copy(alpha = 0.15f)
-            )
-        }
+        LinearProgressIndicator(
+            progress = { (sample.angleDegrees / 360f).coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(DroidSpacing.xs)),
+            color = postureColor,
+            trackColor = postureColor.copy(alpha = 0.15f),
+        )
     }
 }
 
@@ -291,67 +226,28 @@ private fun NovelSensorCard(
     title: String,
     isAvailable: Boolean,
     icon: ImageVector,
-    accentColor: Color,
-    content: @Composable () -> Unit
+    tone: LabTone,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    OutlinedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp)
+    LabSectionCard(
+        title = title,
+        icon = icon,
+        tone = tone,
+        badge = {
+            LabStatusBadge(
+                text = if (isAvailable) "Supported" else "Absent",
+                tone = if (isAvailable) LabTone.SUCCESS else LabTone.NEUTRAL,
+            )
+        },
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(accentColor.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = accentColor,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = if (isAvailable) accentColor.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Text(
-                        text = if (isAvailable) "Supported" else "Absent",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isAvailable) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (isAvailable) {
-                content()
-            } else {
-                Text(
-                    text = "Hardware sensor not present on this device.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        if (isAvailable) {
+            content()
+        } else {
+            Text(
+                text = "Hardware sensor not present on this device.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

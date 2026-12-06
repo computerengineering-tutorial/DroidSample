@@ -18,19 +18,7 @@ import android.media.ImageReader
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,27 +27,33 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.camerapro.CameraIspPipelineLab
 import com.example.droidsample.camerapro.CameraProResult
 import com.example.droidsample.camerapro.IspCapabilityReport
 import com.example.droidsample.camerapro.IspPipelineConfig
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
 import kotlin.math.pow
 
 /** Tab UI for inspecting ISP capabilities and running live captures via [CameraIspPipelineLab]. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun IspPipelineLabTab(
     cameraId: String?,
     cameraManager: CameraManager,
     ispLab: CameraIspPipelineLab,
     onRequestCameraPermission: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val capabilityReport by ispLab.capabilityReport.collectAsStateWithLifecycle()
@@ -101,13 +95,13 @@ internal fun IspPipelineLabTab(
         selectedShadingMode,
         selectedFaceDetectMode,
         autoframingEnabled,
-        lowLightBoostEnabled
+        lowLightBoostEnabled,
     ) {
         val curve = if (useCustomCurve) {
             Triple(
                 buildGammaCurve(redGamma),
                 buildGammaCurve(greenGamma),
-                buildGammaCurve(blueGamma)
+                buildGammaCurve(blueGamma),
             )
         } else {
             null
@@ -129,7 +123,7 @@ internal fun IspPipelineLabTab(
             shadingMode = selectedShadingMode,
             faceDetectMode = selectedFaceDetectMode,
             autoframingMode = autoframingMode,
-            enableLowLightBoostAe = lowLightBoostEnabled
+            enableLowLightBoostAe = lowLightBoostEnabled,
         )
     }
 
@@ -148,309 +142,257 @@ internal fun IspPipelineLabTab(
         capabilityReport?.tonemapModes?.takeIf { it.isNotEmpty() } ?: listOf(
             CameraMetadata.TONEMAP_MODE_FAST,
             CameraMetadata.TONEMAP_MODE_HIGH_QUALITY,
-            CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE
+            CameraMetadata.TONEMAP_MODE_CONTRAST_CURVE,
         )
     }
     val colorCorrectionOptions = remember(capabilityReport) {
         capabilityReport?.colorCorrectionModes?.takeIf { it.isNotEmpty() } ?: listOf(
             CameraMetadata.COLOR_CORRECTION_MODE_FAST,
-            CameraMetadata.COLOR_CORRECTION_MODE_HIGH_QUALITY
+            CameraMetadata.COLOR_CORRECTION_MODE_HIGH_QUALITY,
         )
     }
     val hotPixelOptions = remember(capabilityReport) {
         capabilityReport?.hotPixelModes?.takeIf { it.isNotEmpty() } ?: listOf(
             CameraMetadata.HOT_PIXEL_MODE_OFF,
             CameraMetadata.HOT_PIXEL_MODE_FAST,
-            CameraMetadata.HOT_PIXEL_MODE_HIGH_QUALITY
+            CameraMetadata.HOT_PIXEL_MODE_HIGH_QUALITY,
         )
     }
     val shadingOptions = remember(capabilityReport) {
         capabilityReport?.shadingModes?.takeIf { it.isNotEmpty() } ?: listOf(
             CameraMetadata.SHADING_MODE_OFF,
             CameraMetadata.SHADING_MODE_FAST,
-            CameraMetadata.SHADING_MODE_HIGH_QUALITY
+            CameraMetadata.SHADING_MODE_HIGH_QUALITY,
         )
     }
     val faceDetectOptions = remember(capabilityReport) {
         capabilityReport?.faceDetectModes?.takeIf { it.isNotEmpty() } ?: listOf(
             CameraMetadata.STATISTICS_FACE_DETECT_MODE_OFF,
-            CameraMetadata.STATISTICS_FACE_DETECT_MODE_SIMPLE
+            CameraMetadata.STATISTICS_FACE_DETECT_MODE_SIMPLE,
         )
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    LabTabPage(modifier = modifier) {
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "ISP Capabilities Inspection",
-                subtitle = "Inspect tonemap, hot pixel, shading, color correction, face detect, autoframing (API 34+), & low-light boost (API 35+)"
+                subtitle = "Inspect tonemap, hot pixel, shading, color correction, face detect, autoframing (API 34+), & low-light boost (API 35+)",
             ) {
-                Button(
-                    onClick = {
-                        if (cameraId != null) {
-                            inspectResult = ispLab.inspectCapabilities(cameraId)
-                        }
-                    },
-                    enabled = cameraId != null
-                ) {
-                    Text("Inspect ISP Capabilities")
-                }
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = "Inspect ISP Capabilities",
+                            enabled = cameraId != null,
+                            onClick = {
+                                if (cameraId != null) {
+                                    inspectResult = ispLab.inspectCapabilities(cameraId)
+                                }
+                            },
+                        ),
+                    ),
+                )
 
                 CameraProResultBanner(
                     result = inspectResult,
                     successSummary = { report ->
                         "Camera ${report.cameraId}: ${report.tonemapModes.size} tonemap, ${report.hotPixelModes.size} hot-pixel, ${report.shadingModes.size} shading modes"
                     },
-                    onRequestPermission = onRequestCameraPermission
+                    onRequestPermission = onRequestCameraPermission,
                 )
 
                 capabilityReport?.let { report ->
-                    KeyValueRow("Camera ID", report.cameraId)
-                    KeyValueRow("Tonemap Max Curve Pts", report.tonemapMaxCurvePoints.toString())
-                    KeyValueRow(
+                    LabKeyValueRow("Camera ID", report.cameraId, monospace = true)
+                    LabKeyValueRow(
+                        "Tonemap Max Curve Pts",
+                        report.tonemapMaxCurvePoints.toString(),
+                        monospace = true,
+                    )
+                    LabKeyValueRow(
                         "Tonemap Modes",
-                        report.tonemapModes.joinToString(", ") { tonemapModeLabel(it) }
+                        report.tonemapModes.joinToString(", ") { tonemapModeLabel(it) },
+                        monospace = true,
                     )
-                    KeyValueRow(
+                    LabKeyValueRow(
                         "Hot Pixel Modes",
-                        report.hotPixelModes.joinToString(", ") { hotPixelModeLabel(it) }
+                        report.hotPixelModes.joinToString(", ") { hotPixelModeLabel(it) },
+                        monospace = true,
                     )
-                    KeyValueRow(
+                    LabKeyValueRow(
                         "Shading Modes",
-                        report.shadingModes.joinToString(", ") { shadingModeLabel(it) }
+                        report.shadingModes.joinToString(", ") { shadingModeLabel(it) },
+                        monospace = true,
                     )
-                    KeyValueRow(
+                    LabKeyValueRow(
                         "Color Correction",
-                        report.colorCorrectionModes.joinToString(", ") { colorCorrectionModeLabel(it) }
+                        report.colorCorrectionModes.joinToString(", ") { colorCorrectionModeLabel(it) },
+                        monospace = true,
                     )
-                    KeyValueRow(
+                    LabKeyValueRow(
                         "Face Detect Modes",
-                        report.faceDetectModes.joinToString(", ") { faceDetectModeLabel(it) }
+                        report.faceDetectModes.joinToString(", ") { faceDetectModeLabel(it) },
+                        monospace = true,
                     )
-                    KeyValueRow("Autoframing (API 34+)", report.autoframingSupported.toString())
-                    KeyValueRow("Low-Light Boost (API 35+)", report.lowLightBoostSupported.toString())
+                    LabBooleanRow("Autoframing (API 34+)", report.autoframingSupported)
+                    LabBooleanRow("Low-Light Boost (API 35+)", report.lowLightBoostSupported)
                 }
             }
         }
 
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "ISP Pipeline Configurator",
-                subtitle = "Configure IspPipelineConfig keys applied to CaptureRequest.Builder"
+                subtitle = "Configure IspPipelineConfig keys applied to CaptureRequest.Builder",
             ) {
                 Text("Tonemap Mode", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    tonemapOptions.forEach { mode ->
-                        FilterChip(
-                            selected = !useCustomCurve && selectedTonemapMode == mode,
-                            onClick = {
-                                useCustomCurve = false
-                                selectedTonemapMode = mode
-                            },
-                            label = { Text(tonemapModeLabel(mode)) }
-                        )
-                    }
-                }
+                LabChipSelector<Int?>(
+                    options = tonemapOptions,
+                    selected = if (useCustomCurve) null else selectedTonemapMode,
+                    onSelect = { mode ->
+                        useCustomCurve = false
+                        selectedTonemapMode = mode
+                    },
+                    labelProvider = { tonemapModeLabel(it) },
+                )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Custom RGB Tonemap Curve", style = MaterialTheme.typography.bodyMedium)
-                    Switch(
-                        checked = useCustomCurve,
-                        onCheckedChange = { useCustomCurve = it }
-                    )
-                }
+                LabSwitchRow(
+                    title = "Custom RGB Tonemap Curve",
+                    checked = useCustomCurve,
+                    onCheckedChange = { useCustomCurve = it },
+                )
 
                 if (useCustomCurve) {
-                    Text(
-                        text = "Red Gamma: ${"%.2f".format(redGamma)}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Slider(
+                    LabLabeledSlider(
+                        label = "Red Gamma",
                         value = redGamma,
                         onValueChange = { redGamma = it },
-                        valueRange = 0.5f..2.2f
+                        valueText = "%.2f".format(redGamma),
+                        valueRange = 0.5f..2.2f,
                     )
-                    Text(
-                        text = "Green Gamma: ${"%.2f".format(greenGamma)}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Slider(
+                    LabLabeledSlider(
+                        label = "Green Gamma",
                         value = greenGamma,
                         onValueChange = { greenGamma = it },
-                        valueRange = 0.5f..2.2f
+                        valueText = "%.2f".format(greenGamma),
+                        valueRange = 0.5f..2.2f,
                     )
-                    Text(
-                        text = "Blue Gamma: ${"%.2f".format(blueGamma)}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Slider(
+                    LabLabeledSlider(
+                        label = "Blue Gamma",
                         value = blueGamma,
                         onValueChange = { blueGamma = it },
-                        valueRange = 0.5f..2.2f
+                        valueText = "%.2f".format(blueGamma),
+                        valueRange = 0.5f..2.2f,
                     )
                 }
 
                 Text("Color Correction Mode", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    colorCorrectionOptions.forEach { mode ->
-                        FilterChip(
-                            selected = selectedColorCorrectionMode == mode,
-                            onClick = { selectedColorCorrectionMode = mode },
-                            label = { Text(colorCorrectionModeLabel(mode)) }
-                        )
-                    }
-                }
+                LabChipSelector<Int?>(
+                    options = colorCorrectionOptions,
+                    selected = selectedColorCorrectionMode,
+                    onSelect = { selectedColorCorrectionMode = it },
+                    labelProvider = { colorCorrectionModeLabel(it) },
+                )
 
                 Text("Hot Pixel Mode", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    hotPixelOptions.forEach { mode ->
-                        FilterChip(
-                            selected = selectedHotPixelMode == mode,
-                            onClick = { selectedHotPixelMode = mode },
-                            label = { Text(hotPixelModeLabel(mode)) }
-                        )
-                    }
-                }
+                LabChipSelector<Int?>(
+                    options = hotPixelOptions,
+                    selected = selectedHotPixelMode,
+                    onSelect = { selectedHotPixelMode = it },
+                    labelProvider = { hotPixelModeLabel(it) },
+                )
 
                 Text("Shading Mode", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    shadingOptions.forEach { mode ->
-                        FilterChip(
-                            selected = selectedShadingMode == mode,
-                            onClick = { selectedShadingMode = mode },
-                            label = { Text(shadingModeLabel(mode)) }
-                        )
-                    }
-                }
+                LabChipSelector<Int?>(
+                    options = shadingOptions,
+                    selected = selectedShadingMode,
+                    onSelect = { selectedShadingMode = it },
+                    labelProvider = { shadingModeLabel(it) },
+                )
 
                 Text("Face Detect Mode", style = MaterialTheme.typography.labelLarge)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    faceDetectOptions.forEach { mode ->
-                        FilterChip(
-                            selected = selectedFaceDetectMode == mode,
-                            onClick = { selectedFaceDetectMode = mode },
-                            label = { Text(faceDetectModeLabel(mode)) }
-                        )
-                    }
-                }
+                LabChipSelector<Int?>(
+                    options = faceDetectOptions,
+                    selected = selectedFaceDetectMode,
+                    onSelect = { selectedFaceDetectMode = it },
+                    labelProvider = { faceDetectModeLabel(it) },
+                )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Autoframing (API 34+)",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Switch(
-                        checked = autoframingEnabled,
-                        onCheckedChange = { autoframingEnabled = it },
-                        enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-                    )
-                }
+                LabSwitchRow(
+                    title = "Autoframing (API 34+)",
+                    checked = autoframingEnabled,
+                    onCheckedChange = { autoframingEnabled = it },
+                    enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Low-Light Boost AE (API 35+)",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Switch(
-                        checked = lowLightBoostEnabled,
-                        onCheckedChange = { lowLightBoostEnabled = it },
-                        enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
-                    )
-                }
+                LabSwitchRow(
+                    title = "Low-Light Boost AE (API 35+)",
+                    checked = lowLightBoostEnabled,
+                    onCheckedChange = { lowLightBoostEnabled = it },
+                    enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM,
+                )
 
-                Button(
-                    onClick = {
-                        if (cameraId != null && !isCapturing) {
-                            isCapturing = true
-                            runLiveIspCapture(
-                                context = context,
-                                cameraManager = cameraManager,
-                                cameraId = cameraId,
-                                handler = cameraHandler,
-                                ispLab = ispLab,
-                                config = activeConfig,
-                                onComplete = { result ->
-                                    liveCaptureResult = result
-                                    isCapturing = false
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = if (isCapturing) {
+                                "Capturing ISP Telemetry..."
+                            } else {
+                                "Apply & Capture Live Telemetry"
+                            },
+                            enabled = cameraId != null && !isCapturing,
+                            onClick = {
+                                if (cameraId != null && !isCapturing) {
+                                    isCapturing = true
+                                    runLiveIspCapture(
+                                        context = context,
+                                        cameraManager = cameraManager,
+                                        cameraId = cameraId,
+                                        handler = cameraHandler,
+                                        ispLab = ispLab,
+                                        config = activeConfig,
+                                        onComplete = { result ->
+                                            liveCaptureResult = result
+                                            isCapturing = false
+                                        },
+                                    )
                                 }
-                            )
-                        }
-                    },
-                    enabled = cameraId != null && !isCapturing
-                ) {
-                    Text(
-                        if (isCapturing) {
-                            "Capturing ISP Telemetry..."
-                        } else {
-                            "Apply & Capture Live Telemetry"
-                        }
-                    )
-                }
+                            },
+                        ),
+                    ),
+                )
 
                 CameraProResultBanner(
                     result = liveCaptureResult,
                     successSummary = { "ISP config applied and TotalCaptureResult telemetry extracted" },
-                    onRequestPermission = onRequestCameraPermission
+                    onRequestPermission = onRequestCameraPermission,
                 )
             }
         }
 
         item {
-            SectionCard(
+            LabSectionCard(
                 title = "Live ISP Telemetry Snapshot",
-                subtitle = "Extracted from TotalCaptureResult via extractTelemetry()"
+                subtitle = "Extracted from TotalCaptureResult via extractTelemetry()",
             ) {
                 val snap = latestTelemetry
                 if (snap == null) {
                     Text(
                         text = "No capture telemetry recorded yet. Tap 'Apply & Capture Live Telemetry' above.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    KeyValueRow("Frame Number", snap.frameNumber.toString())
-                    KeyValueRow("Sensor Timestamp (ns)", snap.sensorTimestampNs.toString())
-                    KeyValueRow("Tonemap Mode", tonemapModeLabel(snap.tonemapMode))
-                    KeyValueRow("Color Correction", colorCorrectionModeLabel(snap.colorCorrectionMode))
-                    KeyValueRow("Hot Pixel Mode", hotPixelModeLabel(snap.hotPixelMode))
-                    KeyValueRow("Shading Mode", shadingModeLabel(snap.shadingMode))
-                    KeyValueRow("Face Detect Mode", faceDetectModeLabel(snap.faceDetectMode))
-                    KeyValueRow("Detected Faces", snap.detectedFaceCount.toString())
-                    KeyValueRow("Autoframing State", snap.autoframingState?.toString() ?: "N/A")
-                    KeyValueRow("Low-Light Boost State", snap.lowLightBoostState?.toString() ?: "N/A")
-                    KeyValueRow("Exposure Time (ns)", snap.exposureTimeNs?.toString() ?: "N/A")
-                    KeyValueRow("ISO Sensitivity", snap.isoSensitivity?.toString() ?: "N/A")
+                    LabKeyValueRow("Frame Number", snap.frameNumber.toString(), monospace = true)
+                    LabKeyValueRow("Sensor Timestamp (ns)", snap.sensorTimestampNs.toString(), monospace = true)
+                    LabKeyValueRow("Tonemap Mode", tonemapModeLabel(snap.tonemapMode), monospace = true)
+                    LabKeyValueRow("Color Correction", colorCorrectionModeLabel(snap.colorCorrectionMode), monospace = true)
+                    LabKeyValueRow("Hot Pixel Mode", hotPixelModeLabel(snap.hotPixelMode), monospace = true)
+                    LabKeyValueRow("Shading Mode", shadingModeLabel(snap.shadingMode), monospace = true)
+                    LabKeyValueRow("Face Detect Mode", faceDetectModeLabel(snap.faceDetectMode), monospace = true)
+                    LabKeyValueRow("Detected Faces", snap.detectedFaceCount.toString(), monospace = true)
+                    LabKeyValueRow("Autoframing State", snap.autoframingState?.toString() ?: "N/A", monospace = true)
+                    LabKeyValueRow("Low-Light Boost State", snap.lowLightBoostState?.toString() ?: "N/A", monospace = true)
+                    LabKeyValueRow("Exposure Time (ns)", snap.exposureTimeNs?.toString() ?: "N/A", monospace = true)
+                    LabKeyValueRow("ISO Sensitivity", snap.isoSensitivity?.toString() ?: "N/A", monospace = true)
                 }
             }
         }
@@ -463,7 +405,7 @@ private fun buildGammaCurve(gamma: Float): FloatArray {
     return floatArrayOf(
         0.0f, 0.0f,
         0.5f, mid,
-        1.0f, 1.0f
+        1.0f, 1.0f,
     )
 }
 
@@ -476,7 +418,7 @@ private fun runLiveIspCapture(
     handler: Handler,
     ispLab: CameraIspPipelineLab,
     config: IspPipelineConfig,
-    onComplete: (CameraProResult<Unit>) -> Unit
+    onComplete: (CameraProResult<Unit>) -> Unit,
 ) {
     if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
         != PackageManager.PERMISSION_GRANTED
@@ -520,7 +462,7 @@ private fun runLiveIspCapture(
                                         override fun onCaptureCompleted(
                                             session: CameraCaptureSession,
                                             request: CaptureRequest,
-                                            result: TotalCaptureResult
+                                            result: TotalCaptureResult,
                                         ) {
                                             ispLab.extractTelemetry(result)
                                             cleanup()
@@ -530,17 +472,17 @@ private fun runLiveIspCapture(
                                         override fun onCaptureFailed(
                                             session: CameraCaptureSession,
                                             request: CaptureRequest,
-                                            failure: CaptureFailure
+                                            failure: CaptureFailure,
                                         ) {
                                             cleanup()
                                             onComplete(
                                                 CameraProResult.Error(
-                                                    "Capture failed (reason=${failure.reason})"
-                                                )
+                                                    "Capture failed (reason=${failure.reason})",
+                                                ),
                                             )
                                         }
                                     },
-                                    handler
+                                    handler,
                                 )
                             } catch (e: Exception) {
                                 cleanup()
@@ -560,7 +502,7 @@ private fun runLiveIspCapture(
                                 SessionConfiguration.SESSION_REGULAR,
                                 listOf(OutputConfiguration(surface)),
                                 { runnable -> handler.post(runnable) },
-                                sessionStateCallback
+                                sessionStateCallback,
                             )
                             camera.createCaptureSession(sessionConfig)
                         } else {
@@ -583,7 +525,7 @@ private fun runLiveIspCapture(
                     onComplete(CameraProResult.Error("Camera $cameraId error code: $error"))
                 }
             },
-            handler
+            handler,
         )
     } catch (e: SecurityException) {
         cleanup()

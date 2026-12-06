@@ -1,21 +1,41 @@
 package com.example.droidsample.ui.sms
 
-import android.app.Activity
-import android.os.Build
+import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Password
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,40 +46,63 @@ import com.example.droidsample.sms.SmsDiagnosticsHelper
 import com.example.droidsample.sms.SmsRetrieverHelper
 import com.example.droidsample.sms.SmsRolePrivilege
 import com.example.droidsample.sms.SmsSenderHelper
+import com.example.droidsample.ui.common.DroidLabScaffold
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabPermissionBanner
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTab
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
+import com.example.droidsample.ui.common.rememberLabPermissionState
 
 /**
  * Tabs available in [SmsScreen], each corresponding to a messaging feature view.
+ *
+ * @property title Short tab label displayed in the scrollable tab bar.
+ * @property icon Material icon paired with the tab label.
  */
-enum class SmsTab(val title: String) {
-    COMPOSER("Composer"),
-    INBOX("Inbox & Threads"),
-    MONITOR("Live Monitor"),
-    OTP("OTP Lab"),
-    DIAGNOSTICS("Diagnostics"),
-    ROLE("Default Role")
+enum class SmsTab(val title: String, val icon: ImageVector) {
+    /** SMS composer, encoding HUD, SIM routing, and dispatch history. */
+    COMPOSER("Composer", Icons.AutoMirrored.Filled.Send),
+
+    /** Telephony SMS conversation browser, thread reader, and quick reply. */
+    INBOX("Inbox & Threads", Icons.Default.Forum),
+
+    /** Real-time SMS_RECEIVED PDU and WAP_PUSH_RECEIVED MMS broadcast monitor. */
+    MONITOR("Live Monitor", Icons.Default.Sensors),
+
+    /** Zero-permission SMS Retriever, User Consent, and OTP parsing lab. */
+    OTP("OTP Lab", Icons.Default.Password),
+
+    /** SmsManager, carrier config, SubmitPdu, raw PDU, and MMS diagnostics. */
+    DIAGNOSTICS("Diagnostics", Icons.Default.Terminal),
+
+    /** Default SMS app role status and Android privilege matrix. */
+    ROLE("Default Role", Icons.Default.AdminPanelSettings),
 }
 
 /**
  * Top-level SMS, MMS, and Messaging screen hosting a scrollable tab bar for composer, inbox,
- * live monitor, OTP verification lab, and default SMS role management.
+ * live monitor, OTP verification lab, carrier diagnostics, and default SMS role management.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmsScreen(
-    onNavigateUp: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onBack: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val senderHelper = remember(context) { SmsSenderHelper(context) }
+    val dbRepository = remember(context) { SmsDatabaseRepository(context) }
+    val retrieverHelper = remember(context) { SmsRetrieverHelper(context) }
+    val mmsHelper = remember(context) { MmsMetadataHelper(context) }
+    val roleManager = remember(context) { DefaultSmsRoleManager(context) }
+    val diagnosticsHelper = remember(context) { SmsDiagnosticsHelper(context) }
 
-    // Instantiate helpers
-    val senderHelper = remember { SmsSenderHelper(context) }
-    val dbRepository = remember { SmsDatabaseRepository(context) }
-    val retrieverHelper = remember { SmsRetrieverHelper(context) }
-    val mmsHelper = remember { MmsMetadataHelper(context) }
-    val roleManager = remember { DefaultSmsRoleManager(context) }
-    val diagnosticsHelper = remember { SmsDiagnosticsHelper(context) }
-
-    // Register / clean up lifecycle listeners
     DisposableEffect(Unit) {
         senderHelper.registerCallbacks()
         mmsHelper.registerWapPushReceiver()
@@ -70,128 +113,62 @@ fun SmsScreen(
         }
     }
 
-    var selectedTab by remember { mutableStateOf(SmsTab.COMPOSER) }
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var isDefaultSms by remember { mutableStateOf(roleManager.isDefaultSmsApp()) }
 
-    // Role request launcher
     val roleLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        isDefaultSms = roleManager.isDefaultSmsApp()
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { isDefaultSms = roleManager.isDefaultSmsApp() }
+
+    val permissionState = rememberLabPermissionState(
+        listOf(
+            Manifest.permission.SEND_SMS,
+            Manifest.permission.READ_SMS,
+            Manifest.permission.RECEIVE_SMS,
+            Manifest.permission.RECEIVE_WAP_PUSH,
+            Manifest.permission.READ_PHONE_STATE,
+        ),
+    )
+
+    val tabs = remember { SmsTab.entries.map { LabTab(it.title, it.icon) } }
+    val launchRoleRequest: () -> Unit = {
+        roleManager.createRequestRoleIntent()?.let(roleLauncher::launch)
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "SMS, MMS & Messaging",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isDefaultSms) "Role: Default SMS App (Full R/W)" else "Role: Standard Client (Read Only)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isDefaultSms) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                        )
-                    }
-                },
-                navigationIcon = {
-                    if (onNavigateUp != null) {
-                        IconButton(onClick = onNavigateUp) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    }
-                },
-                actions = {
-                    if (!isDefaultSms && roleManager.isRoleAvailable()) {
-                        FilledTonalButton(
-                            onClick = {
-                                val intent = roleManager.createRequestRoleIntent()
-                                if (intent != null) {
-                                    roleLauncher.launch(intent)
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.padding(end = 8.dp)
-                        ) {
-                            Text("Set Default", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
+    DroidLabScaffold(
+        title = "SMS, MMS & Messaging",
+        subtitle = if (isDefaultSms) "Role: Default SMS App (Full R/W)" else "Role: Standard Client (Read Only)",
+        onBack = onBack,
+        tabs = tabs,
+        selectedTabIndex = selectedTabIndex,
+        onSelectTab = { selectedTabIndex = it },
+        actions = {
+            if (!isDefaultSms && roleManager.isRoleAvailable()) {
+                FilledTonalButton(onClick = launchRoleRequest) { Text("Set Default") }
+            }
+        },
+        topBanner = {
+            LabPermissionBanner(
+                state = permissionState,
+                title = "SMS & Telephony Permissions",
+                description = "Grant SMS and phone permissions for sending, reading threads, and live PDU monitoring.",
+                optional = true,
             )
         },
-        modifier = modifier.fillMaxSize()
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            // Scrollable Tab Row
-            PrimaryScrollableTabRow(
-                selectedTabIndex = selectedTab.ordinal,
-                edgePadding = 12.dp
-            ) {
-                SmsTab.values().forEach { tab ->
-                    Tab(
-                        selected = selectedTab == tab,
-                        onClick = { selectedTab = tab },
-                        text = { Text(tab.title) }
-                    )
-                }
-            }
-
-            // Tab Content
-            when (selectedTab) {
-                SmsTab.COMPOSER -> {
-                    SmsComposerView(
-                        smsSenderHelper = senderHelper,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                SmsTab.INBOX -> {
-                    SmsInboxView(
-                        repository = dbRepository,
-                        senderHelper = senderHelper,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                SmsTab.MONITOR -> {
-                    SmsMonitorView(
-                        mmsHelper = mmsHelper,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                SmsTab.OTP -> {
-                    SmsVerificationView(
-                        retrieverHelper = retrieverHelper,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                SmsTab.DIAGNOSTICS -> {
-                    SmsDiagnosticsView(
-                        diagnosticsHelper = diagnosticsHelper,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-                SmsTab.ROLE -> {
-                    SmsRoleDetailsView(
-                        roleManager = roleManager,
-                        isDefault = isDefaultSms,
-                        onRequestRole = {
-                            val intent = roleManager.createRequestRoleIntent()
-                            if (intent != null) {
-                                roleLauncher.launch(intent)
-                            }
-                        },
-                        onRefresh = {
-                            isDefaultSms = roleManager.isDefaultSmsApp()
-                        }
-                    )
-                }
-            }
+        modifier = modifier,
+    ) {
+        when (SmsTab.entries[selectedTabIndex.coerceIn(0, SmsTab.entries.lastIndex)]) {
+            SmsTab.COMPOSER -> SmsComposerView(senderHelper, Modifier.fillMaxSize())
+            SmsTab.INBOX -> SmsInboxView(dbRepository, senderHelper, Modifier.fillMaxSize())
+            SmsTab.MONITOR -> SmsMonitorView(mmsHelper, Modifier.fillMaxSize())
+            SmsTab.OTP -> SmsVerificationView(retrieverHelper, Modifier.fillMaxSize())
+            SmsTab.DIAGNOSTICS -> SmsDiagnosticsView(diagnosticsHelper, Modifier.fillMaxSize())
+            SmsTab.ROLE -> SmsRoleDetailsView(
+                roleManager = roleManager,
+                isDefault = isDefaultSms,
+                onRequestRole = launchRoleRequest,
+                onRefresh = { isDefaultSms = roleManager.isDefaultSmsApp() },
+            )
         }
     }
 }
@@ -205,127 +182,62 @@ fun SmsRoleDetailsView(
     roleManager: DefaultSmsRoleManager,
     isDefault: Boolean,
     onRequestRole: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
 ) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
+    LabTabPage {
         item {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isDefault)
-                        MaterialTheme.colorScheme.primaryContainer
-                    else
-                        MaterialTheme.colorScheme.surfaceVariant
+            LabInfoSection(
+                "Default SMS Role Status",
+                "Active Role" to if (isDefault) "Default SMS App Active" else "Secondary SMS Client",
+                "System Default Package" to roleManager.getCurrentDefaultSmsPackage(),
+                "Role.ROLE_SMS Available" to if (roleManager.isRoleAvailable()) "Yes" else "No",
+                icon = Icons.Default.AdminPanelSettings,
+                tone = if (isDefault) LabTone.SUCCESS else LabTone.INFO,
+                badge = { LabStatusBadge(if (isDefault) "Default" else "Read-Only", if (isDefault) LabTone.SUCCESS else LabTone.NEUTRAL) },
+            )
+        }
+        item {
+            LabActionRow(
+                listOf(
+                    LabAction("Request Role.ROLE_SMS", onRequestRole, Icons.Default.VpnKey, enabled = !isDefault && roleManager.isRoleAvailable()),
+                    LabAction("Refresh Status", onRefresh, style = LabActionStyle.OUTLINED),
                 ),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isDefault) "Default SMS App Active" else "Secondary SMS Client",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Icon(
-                            if (isDefault) Icons.Default.CheckCircle else Icons.Default.Info,
-                            contentDescription = null,
-                            tint = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Current system default: ${roleManager.getCurrentDefaultSmsPackage()}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = onRequestRole,
-                            enabled = !isDefault && roleManager.isRoleAvailable()
-                        ) {
-                            Text("Request Role.ROLE_SMS")
-                        }
-
-                        OutlinedButton(onClick = onRefresh) {
-                            Text("Refresh Status")
-                        }
-                    }
-                }
-            }
+            )
         }
-
         item {
-            Text(
-                text = "Android Default SMS App Security Matrix",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "Since Android 4.4 (KitKat) and Android 10 (Q) RoleManager, core SMS database write access is restricted to the single user-selected Default SMS application.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline
+            LabBanner(
+                title = "Android Default SMS App Security Matrix",
+                message = "Since Android 4.4 (KitKat) and Android 10 (Q) RoleManager, core SMS database write access is restricted to the single user-selected Default SMS application.",
+                tone = LabTone.INFO,
             )
         }
-
         items(DefaultSmsRoleManager.PRIVILEGES) { privilege: SmsRolePrivilege ->
-            Card(
-                shape = RoundedCornerShape(10.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
+            LabSectionCard(
+                title = privilege.title,
+                icon = if (privilege.isDefaultOnly) Icons.Default.VpnKey else Icons.Default.Check,
+                tone = if (privilege.isDefaultOnly) LabTone.PRIMARY else LabTone.SUCCESS,
+                badge = {
+                    if (privilege.isDefaultOnly) LabStatusBadge("Default Only", LabTone.ERROR)
+                },
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.Top
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = if (privilege.isDefaultOnly) Icons.Default.VpnKey else Icons.Default.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = if (privilege.isDefaultOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = privilege.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            if (privilege.isDefaultOnly) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = MaterialTheme.colorScheme.errorContainer
-                                ) {
-                                    Text(
-                                        text = "Default Only",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(2.dp))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = privilege.description,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (privilege.isDefaultOnly) Icons.Default.VpnKey else Icons.Default.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    )
                 }
             }
         }

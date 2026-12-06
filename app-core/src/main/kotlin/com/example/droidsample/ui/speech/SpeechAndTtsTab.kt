@@ -3,33 +3,19 @@ package com.example.droidsample.ui.speech
 import android.Manifest
 import android.os.Build
 import android.speech.tts.TextToSpeech
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -38,13 +24,30 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.droidsample.speech.SpeechAndTtsManager
 import com.example.droidsample.speech.SpeechAndTtsState
 import com.example.droidsample.speech.SpeechLanguageModel
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricGrid
+import com.example.droidsample.ui.common.LabPermissionBanner
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
+import com.example.droidsample.ui.common.rememberLabPermissionState
 import java.util.Locale
 
 /**
@@ -54,7 +57,7 @@ import java.util.Locale
 fun SpeechAndTtsTab(
     manager: SpeechAndTtsManager,
     onShowMessage: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val state by manager.state.collectAsState()
     var hasMicPermission by remember { mutableStateOf(manager.hasRecordAudioPermission()) }
@@ -62,9 +65,10 @@ fun SpeechAndTtsTab(
         mutableStateOf("Hello from DroidSample! Testing Android TextToSpeech synthesis.")
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
+    val micPermissionState = rememberLabPermissionState(
+        permissions = listOf(Manifest.permission.RECORD_AUDIO),
+    ) { results ->
+        val granted = results[Manifest.permission.RECORD_AUDIO] == true
         hasMicPermission = granted
         if (granted) {
             onShowMessage("Microphone permission granted")
@@ -74,47 +78,56 @@ fun SpeechAndTtsTab(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        SpeechRecognitionSection(
-            state = state,
-            hasMicPermission = hasMicPermission,
-            onRequestPermission = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-            onStartListening = {
-                if (manager.hasRecordAudioPermission()) {
-                    hasMicPermission = true
-                    manager.startListening()
-                } else {
-                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                }
-            },
-            onStopListening = manager::stopListening,
-            onCancelListening = manager::cancelListening,
-            onToggleUseOnDevice = { manager.updateRecognitionConfig(useOnDevice = it) },
-            onTogglePreferOffline = { manager.updateRecognitionConfig(preferOffline = it) },
-            onTogglePartialResults = { manager.updateRecognitionConfig(partialResults = it) },
-            onToggleFormatting = { manager.updateRecognitionConfig(enableFormatting = it) },
-            onSelectLanguageModel = { manager.updateRecognitionConfig(languageModel = it) },
-            onCheckSupport = manager::checkOnDeviceSupport,
-            onTriggerDownload = manager::triggerOnDeviceModelDownload
-        )
+    LabTabPage(modifier = modifier) {
+        if (!hasMicPermission && !micPermissionState.allGranted) {
+            item(key = "mic_permission_banner") {
+                LabPermissionBanner(
+                    state = micPermissionState,
+                    title = "RECORD_AUDIO Permission Needed",
+                    description = "Grant microphone access to stream speech into SpeechRecognizer.",
+                    actionLabel = "Grant",
+                )
+            }
+        }
 
-        TextToSpeechSection(
-            state = state,
-            inputText = ttsInputText,
-            onInputTextChange = { ttsInputText = it },
-            onSpeak = { manager.speak(ttsInputText) },
-            onStopSpeaking = manager::stopSpeaking,
-            onPitchChange = manager::updatePitch,
-            onRateChange = manager::updateSpeechRate,
-            onQueueModeChange = manager::updateQueueMode,
-            onSelectLocale = manager::setTtsLocale
-        )
+        item(key = "speech_recognition") {
+            SpeechRecognitionSection(
+                state = state,
+                hasMicPermission = hasMicPermission || micPermissionState.allGranted,
+                onRequestPermission = { micPermissionState.launchRequest() },
+                onStartListening = {
+                    if (manager.hasRecordAudioPermission()) {
+                        hasMicPermission = true
+                        manager.startListening()
+                    } else {
+                        micPermissionState.launchRequest()
+                    }
+                },
+                onStopListening = manager::stopListening,
+                onCancelListening = manager::cancelListening,
+                onToggleUseOnDevice = { manager.updateRecognitionConfig(useOnDevice = it) },
+                onTogglePreferOffline = { manager.updateRecognitionConfig(preferOffline = it) },
+                onTogglePartialResults = { manager.updateRecognitionConfig(partialResults = it) },
+                onToggleFormatting = { manager.updateRecognitionConfig(enableFormatting = it) },
+                onSelectLanguageModel = { manager.updateRecognitionConfig(languageModel = it) },
+                onCheckSupport = manager::checkOnDeviceSupport,
+                onTriggerDownload = manager::triggerOnDeviceModelDownload,
+            )
+        }
+
+        item(key = "tts") {
+            TextToSpeechSection(
+                state = state,
+                inputText = ttsInputText,
+                onInputTextChange = { ttsInputText = it },
+                onSpeak = { manager.speak(ttsInputText) },
+                onStopSpeaking = manager::stopSpeaking,
+                onPitchChange = manager::updatePitch,
+                onRateChange = manager::updateSpeechRate,
+                onQueueModeChange = manager::updateQueueMode,
+                onSelectLocale = manager::setTtsLocale,
+            )
+        }
     }
 }
 
@@ -134,203 +147,207 @@ private fun SpeechRecognitionSection(
     onToggleFormatting: (Boolean) -> Unit,
     onSelectLanguageModel: (SpeechLanguageModel) -> Unit,
     onCheckSupport: () -> Unit,
-    onTriggerDownload: () -> Unit
+    onTriggerDownload: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    LabSectionCard(
+        title = "Speech Recognition",
+        subtitle = "SpeechRecognizer",
+        icon = Icons.Default.Mic,
+        badge = {
+            LabStatusBadge(
+                text = if (state.isListening) "Listening" else state.speechStatus,
+                tone = if (state.isListening) LabTone.SUCCESS else LabTone.NEUTRAL,
+            )
+        },
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
         ) {
-            Text(
-                text = "Speech Recognition (SpeechRecognizer)",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+            LabStatusBadge(
+                text = "Standard: ${if (state.isRecognitionAvailable) "Available" else "Unavailable"}",
+                tone = if (state.isRecognitionAvailable) LabTone.SUCCESS else LabTone.NEUTRAL,
             )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                StatusBadge(
-                    label = "Standard: ${if (state.isRecognitionAvailable) "Available" else "Unavailable"}",
-                    active = state.isRecognitionAvailable
-                )
-                StatusBadge(
-                    label = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        "On-Device: ${if (state.isOnDeviceAvailable) "Available" else "Unavailable"}"
-                    } else {
-                        "On-Device: API 31+"
-                    },
-                    active = state.isOnDeviceAvailable
-                )
-                StatusBadge(
-                    label = "Mic: ${if (hasMicPermission) "Granted" else "Needed"}",
-                    active = hasMicPermission
-                )
-            }
-
-            if (!hasMicPermission) {
-                OutlinedButton(onClick = onRequestPermission) {
-                    Text("Grant RECORD_AUDIO Permission")
-                }
-            }
-
-            HorizontalDivider()
-
-            SwitchRow(
-                title = "Use On-Device Recognizer (API 31+)",
-                checked = state.useOnDevice,
-                enabled = state.isOnDeviceAvailable,
-                onCheckedChange = onToggleUseOnDevice
+            LabStatusBadge(
+                text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    "On-Device: ${if (state.isOnDeviceAvailable) "Available" else "Unavailable"}"
+                } else {
+                    "On-Device: API 31+"
+                },
+                tone = if (state.isOnDeviceAvailable) LabTone.SUCCESS else LabTone.NEUTRAL,
             )
-            SwitchRow(
-                title = "Prefer Offline (EXTRA_PREFER_OFFLINE)",
-                checked = state.preferOffline,
-                onCheckedChange = onTogglePreferOffline
+            LabStatusBadge(
+                text = "Mic: ${if (hasMicPermission) "Granted" else "Needed"}",
+                tone = if (hasMicPermission) LabTone.SUCCESS else LabTone.WARNING,
             )
-            SwitchRow(
-                title = "Partial Results (EXTRA_PARTIAL_RESULTS)",
-                checked = state.partialResults,
-                onCheckedChange = onTogglePartialResults
-            )
-            SwitchRow(
-                title = "Enable Formatting (API 33+)",
-                checked = state.enableFormatting,
-                enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
-                onCheckedChange = onToggleFormatting
-            )
+        }
 
-            Text(
-                text = "Language Model",
-                style = MaterialTheme.typography.labelLarge
+        if (!hasMicPermission) {
+            LabActionRow(
+                actions = listOf(
+                    LabAction(
+                        label = "Grant RECORD_AUDIO Permission",
+                        onClick = onRequestPermission,
+                        style = LabActionStyle.OUTLINED,
+                    ),
+                ),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SpeechLanguageModel.entries.forEach { model ->
-                    FilterChip(
-                        selected = state.languageModel == model,
-                        onClick = { onSelectLanguageModel(model) },
-                        label = { Text(model.label) }
-                    )
-                }
-            }
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
+        HorizontalDivider()
+
+        LabSwitchRow(
+            title = "Use On-Device Recognizer (API 31+)",
+            checked = state.useOnDevice,
+            enabled = state.isOnDeviceAvailable,
+            onCheckedChange = onToggleUseOnDevice,
+        )
+        LabSwitchRow(
+            title = "Prefer Offline (EXTRA_PREFER_OFFLINE)",
+            checked = state.preferOffline,
+            onCheckedChange = onTogglePreferOffline,
+        )
+        LabSwitchRow(
+            title = "Partial Results (EXTRA_PARTIAL_RESULTS)",
+            checked = state.partialResults,
+            onCheckedChange = onTogglePartialResults,
+        )
+        LabSwitchRow(
+            title = "Enable Formatting (API 33+)",
+            checked = state.enableFormatting,
+            enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+            onCheckedChange = onToggleFormatting,
+        )
+
+        Text(
+            text = "Language Model",
+            style = MaterialTheme.typography.labelLarge,
+        )
+        LabChipSelector(
+            options = SpeechLanguageModel.entries,
+            selected = state.languageModel,
+            onSelect = onSelectLanguageModel,
+            labelProvider = { it.label },
+        )
+
+        LabActionRow(
+            actions = listOf(
+                LabAction(
+                    label = "Start Listening",
                     onClick = onStartListening,
+                    icon = Icons.Default.Mic,
+                    style = LabActionStyle.FILLED,
                     enabled = !state.isListening,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Start Listening")
-                }
-                OutlinedButton(
+                ),
+                LabAction(
+                    label = "Stop",
                     onClick = onStopListening,
-                    enabled = state.isListening
-                ) {
-                    Text("Stop")
-                }
-                OutlinedButton(
+                    icon = Icons.Default.Stop,
+                    style = LabActionStyle.OUTLINED,
+                    enabled = state.isListening,
+                ),
+                LabAction(
+                    label = "Cancel",
                     onClick = onCancelListening,
-                    enabled = state.isListening
-                ) {
-                    Text("Cancel")
-                }
-            }
+                    style = LabActionStyle.OUTLINED,
+                    enabled = state.isListening,
+                ),
+            ),
+        )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(
+        LabActionRow(
+            actions = listOf(
+                LabAction(
+                    label = "Check Support (API 33+)",
                     onClick = onCheckSupport,
-                    label = { Text("Check Support (API 33+)") }
-                )
-                AssistChip(
+                    style = LabActionStyle.TONAL,
+                ),
+                LabAction(
+                    label = "Download Model",
                     onClick = onTriggerDownload,
-                    label = { Text("Download Model") }
-                )
-            }
+                    icon = Icons.Default.Download,
+                    style = LabActionStyle.OUTLINED,
+                ),
+            ),
+        )
 
-            state.recognitionSupportSummary?.let { summary ->
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            HorizontalDivider()
-
-            Text(
-                text = "Status: ${state.speechStatus}",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+        state.recognitionSupportSummary?.let { summary ->
+            LabBanner(
+                message = summary,
+                tone = LabTone.INFO,
             )
+        }
 
-            if (state.isListening) {
-                val normalizedRms = ((state.rmsDb + 2f) / 12f).coerceIn(0f, 1f)
-                LinearProgressIndicator(
-                    progress = { normalizedRms },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = "Input level: ${String.format(Locale.US, "%.1f", state.rmsDb)} dB",
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
+        HorizontalDivider()
 
-            if (state.partialText.isNotEmpty()) {
-                Text(
-                    text = "Partial: ${state.partialText}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+        LabKeyValueRow(
+            label = "Status",
+            value = state.speechStatus,
+            tone = if (state.isListening) LabTone.SUCCESS else null,
+        )
 
-            state.lastSpeechError?.let { error ->
-                Text(
-                    text = "Error: $error",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
+        if (state.isListening) {
+            val normalizedRms = ((state.rmsDb + 2f) / 12f).coerceIn(0f, 1f)
+            LinearProgressIndicator(
+                progress = { normalizedRms },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            LabKeyValueRow(
+                label = "Input Level",
+                value = "${String.format(Locale.US, "%.1f", state.rmsDb)} dB",
+                monospace = true,
+            )
+        }
 
-            if (state.detectedLanguage != null || state.alternativesCount > 0) {
-                Text(
-                    text = buildString {
-                        state.detectedLanguage?.let { append("Detected Language: $it  ") }
-                        if (state.alternativesCount > 0) {
-                            append("Alternatives: ${state.alternativesCount}")
-                        }
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+        if (state.partialText.isNotEmpty()) {
+            LabBanner(
+                title = "Partial Hypothesis",
+                message = state.partialText,
+                tone = LabTone.PRIMARY,
+            )
+        }
 
-            if (state.recognizedResults.isNotEmpty()) {
-                Text(
-                    text = "Recognized Hypotheses",
-                    style = MaterialTheme.typography.labelLarge
+        state.lastSpeechError?.let { error ->
+            LabBanner(
+                title = "Recognition Error",
+                message = error,
+                tone = LabTone.ERROR,
+            )
+        }
+
+        state.detectedLanguage?.let { lang ->
+            LabKeyValueRow(label = "Detected Language", value = lang)
+        }
+        if (state.alternativesCount > 0) {
+            LabKeyValueRow(
+                label = "Alternatives",
+                value = state.alternativesCount.toString(),
+                monospace = true,
+            )
+        }
+
+        if (state.recognizedResults.isNotEmpty()) {
+            Text(
+                text = "Recognized Hypotheses",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            state.recognizedResults.forEachIndexed { index, hypothesis ->
+                val confText = hypothesis.confidence?.let {
+                    String.format(Locale.US, "%.0f%%", it * 100f)
+                } ?: "—"
+                LabKeyValueRow(
+                    label = "#${index + 1} ($confText)",
+                    value = hypothesis.text,
+                    copyable = true,
+                    maxLines = 4,
                 )
-                state.recognizedResults.forEachIndexed { index, hypothesis ->
-                    val confText = hypothesis.confidence?.let {
-                        " (${String.format(Locale.US, "%.0f%%", it * 100f)})"
-                    }.orEmpty()
-                    Text(
-                        text = "${index + 1}. ${hypothesis.text}$confText",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
             }
         }
     }
 }
 
 /** Interactive card for configuring and synthesizing speech with `TextToSpeech`. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TextToSpeechSection(
     state: SpeechAndTtsState,
@@ -341,7 +358,7 @@ private fun TextToSpeechSection(
     onPitchChange: (Float) -> Unit,
     onRateChange: (Float) -> Unit,
     onQueueModeChange: (Int) -> Unit,
-    onSelectLocale: (Locale) -> Unit
+    onSelectLocale: (Locale) -> Unit,
 ) {
     val sampleLocales = remember {
         listOf(
@@ -349,191 +366,112 @@ private fun TextToSpeechSection(
             Locale.UK,
             Locale.GERMANY,
             Locale.FRANCE,
-            Locale.JAPAN
+            Locale.JAPAN,
+        )
+    }
+    val queueModes = remember {
+        listOf(
+            TextToSpeech.QUEUE_FLUSH to "QUEUE_FLUSH",
+            TextToSpeech.QUEUE_ADD to "QUEUE_ADD",
         )
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Text-to-Speech (TextToSpeech)",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+    LabSectionCard(
+        title = "Text-to-Speech",
+        subtitle = "TextToSpeech",
+        icon = Icons.Default.RecordVoiceOver,
+        badge = {
+            LabStatusBadge(
+                text = state.ttsStatus,
+                tone = if (state.ttsInitialized) LabTone.SUCCESS else LabTone.NEUTRAL,
             )
-
-            Text(
-                text = "Status: ${state.ttsStatus} | Speaking: ${state.isSpeaking}",
-                style = MaterialTheme.typography.bodyMedium
-            )
-
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "Engine & Voice Info",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = "Default Engine: ${state.defaultEngine ?: "Unknown"}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        text = "Installed Engines: ${state.engines.size} | Voices: ${state.voicesCount} | Locales: ${state.availableLocalesCount}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        text = "Active Locale: ${state.selectedLocaleTag} (${state.languageStatusLabel})",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = onInputTextChange,
-                label = { Text("Text to speak") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 2,
-                maxLines = 4
-            )
-
-            Column {
-                Text(
-                    text = "Pitch: ${String.format(Locale.US, "%.2f", state.pitch)}",
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Slider(
-                    value = state.pitch,
-                    onValueChange = onPitchChange,
-                    valueRange = 0.5f..2.0f
-                )
-                Text(
-                    text = "Speech Rate: ${String.format(Locale.US, "%.2f", state.speechRate)}",
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Slider(
-                    value = state.speechRate,
-                    onValueChange = onRateChange,
-                    valueRange = 0.5f..2.0f
-                )
-            }
-
-            Text(
-                text = "Queue Mode",
-                style = MaterialTheme.typography.labelLarge
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = state.queueMode == TextToSpeech.QUEUE_FLUSH,
-                    onClick = { onQueueModeChange(TextToSpeech.QUEUE_FLUSH) },
-                    label = { Text("QUEUE_FLUSH") }
-                )
-                FilterChip(
-                    selected = state.queueMode == TextToSpeech.QUEUE_ADD,
-                    onClick = { onQueueModeChange(TextToSpeech.QUEUE_ADD) },
-                    label = { Text("QUEUE_ADD") }
-                )
-            }
-
-            Text(
-                text = "Locale",
-                style = MaterialTheme.typography.labelLarge
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                sampleLocales.forEach { locale ->
-                    FilterChip(
-                        selected = state.selectedLocaleTag == locale.toLanguageTag(),
-                        onClick = { onSelectLocale(locale) },
-                        label = { Text(locale.toLanguageTag()) }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onSpeak,
-                    enabled = state.ttsInitialized,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Speak")
-                }
-                OutlinedButton(
-                    onClick = onStopSpeaking,
-                    enabled = state.ttsInitialized
-                ) {
-                    Text("Stop")
-                }
-            }
-        }
-    }
-}
-
-/** Pill badge indicating an active or inactive speech/TTS status. */
-@Composable
-private fun StatusBadge(label: String, active: Boolean) {
-    Surface(
-        color = if (active) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
         },
-        shape = MaterialTheme.shapes.small
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (active) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        LabBooleanRow(
+            label = "Speaking",
+            enabled = state.isSpeaking,
+            trueLabel = "Active",
+            falseLabel = "Idle",
         )
-    }
-}
+        LabKeyValueRow(
+            label = "Default Engine",
+            value = state.defaultEngine ?: "Unknown",
+            monospace = true,
+        )
+        LabKeyValueRow(
+            label = "Active Locale",
+            value = "${state.selectedLocaleTag} (${state.languageStatusLabel})",
+        )
+        LabMetricGrid(
+            metrics = listOf(
+                LabMetric("Engines", state.engines.size.toString(), tone = LabTone.PRIMARY),
+                LabMetric("Voices", state.voicesCount.toString(), tone = LabTone.INFO),
+                LabMetric("Locales", state.availableLocalesCount.toString(), tone = LabTone.NEUTRAL),
+            ),
+            columns = 3,
+        )
 
-/** Labeled toggle switch row for speech recognition options. */
-@Composable
-private fun SwitchRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    enabled: Boolean = true
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
+        LabTextField(
+            value = inputText,
+            onValueChange = onInputTextChange,
+            label = "Text to speak",
+            singleLine = false,
         )
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            enabled = enabled
+
+        LabLabeledSlider(
+            label = "Pitch",
+            value = state.pitch,
+            onValueChange = onPitchChange,
+            valueText = String.format(Locale.US, "%.2f", state.pitch),
+            valueRange = 0.5f..2.0f,
+        )
+        LabLabeledSlider(
+            label = "Speech Rate",
+            value = state.speechRate,
+            onValueChange = onRateChange,
+            valueText = String.format(Locale.US, "%.2f", state.speechRate),
+            valueRange = 0.5f..2.0f,
+        )
+
+        Text(
+            text = "Queue Mode",
+            style = MaterialTheme.typography.labelLarge,
+        )
+        LabChipSelector(
+            options = queueModes.map { it.first },
+            selected = state.queueMode,
+            onSelect = onQueueModeChange,
+            labelProvider = { mode -> queueModes.firstOrNull { it.first == mode }?.second ?: "$mode" },
+        )
+
+        Text(
+            text = "Locale",
+            style = MaterialTheme.typography.labelLarge,
+        )
+        LabChipSelector<Locale?>(
+            options = sampleLocales,
+            selected = sampleLocales.firstOrNull { it.toLanguageTag() == state.selectedLocaleTag },
+            onSelect = { it?.let(onSelectLocale) },
+            labelProvider = { it?.toLanguageTag().orEmpty() },
+        )
+
+        LabActionRow(
+            actions = listOf(
+                LabAction(
+                    label = "Speak",
+                    onClick = onSpeak,
+                    icon = Icons.Default.PlayArrow,
+                    style = LabActionStyle.FILLED,
+                    enabled = state.ttsInitialized,
+                ),
+                LabAction(
+                    label = "Stop",
+                    onClick = onStopSpeaking,
+                    icon = Icons.Default.Stop,
+                    style = LabActionStyle.OUTLINED,
+                    enabled = state.ttsInitialized,
+                ),
+            ),
         )
     }
 }

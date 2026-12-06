@@ -1,7 +1,6 @@
 package com.example.droidsample.ui.media3lab
 
 import androidx.annotation.OptIn
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,23 +8,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VideoSettings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,26 +31,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import com.example.droidsample.media3lab.Media3TransformerEngine
 import com.example.droidsample.media3lab.TranscodeProgress
 import com.example.droidsample.media3lab.TranscodeRequest
 import com.example.droidsample.media3lab.VideoEncoderCapability
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Target output video MIME type preset for transcoding. */
 private data class VideoMimePreset(
     val label: String,
-    val mimeType: String
+    val mimeType: String,
 )
 
 private val VIDEO_MIME_PRESETS = listOf(
     VideoMimePreset("H.264 (AVC)", MimeTypes.VIDEO_H264),
     VideoMimePreset("H.265 (HEVC)", MimeTypes.VIDEO_H265),
-    VideoMimePreset("AV1", MimeTypes.VIDEO_AV1)
+    VideoMimePreset("AV1", MimeTypes.VIDEO_AV1),
 )
 
 private val TARGET_HEIGHT_PRESETS: List<Pair<String, Int?>> = listOf(
@@ -65,7 +72,7 @@ private val TARGET_HEIGHT_PRESETS: List<Pair<String, Int?>> = listOf(
     "1080p" to 1080,
     "720p" to 720,
     "480p" to 480,
-    "360p" to 360
+    "360p" to 360,
 )
 
 /** Tab UI for configuring and running Media3 Transformer transcoding jobs via [Media3TransformerEngine]. */
@@ -74,7 +81,7 @@ private val TARGET_HEIGHT_PRESETS: List<Pair<String, Int?>> = listOf(
 internal fun TransformerTab(
     engine: Media3TransformerEngine,
     defaultCacheDir: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
 
@@ -106,166 +113,143 @@ internal fun TransformerTab(
 
     val isRunning = progress is TranscodeProgress.Preparing || progress is TranscodeProgress.Running
 
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Transcode Configuration
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+    LabTabPage(modifier = modifier) {
+        item {
+            LabSectionCard(
+                title = "Media3 Transformer Job",
+                icon = Icons.Default.Movie,
             ) {
-                Text("Media3 Transformer Job", style = MaterialTheme.typography.titleMedium)
-
-                OutlinedTextField(
+                LabTextField(
                     value = inputUri,
                     onValueChange = { inputUri = it },
-                    label = { Text("Input URI / File Path") },
-                    singleLine = true,
+                    label = "Input URI / File Path",
                     enabled = !isRunning,
-                    modifier = Modifier.fillMaxWidth()
+                    monospace = true,
                 )
 
-                OutlinedTextField(
+                LabTextField(
                     value = outputPath,
                     onValueChange = { outputPath = it },
-                    label = { Text("Output File Path") },
-                    singleLine = true,
+                    label = "Output File Path",
                     enabled = !isRunning,
-                    modifier = Modifier.fillMaxWidth()
+                    monospace = true,
                 )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
                 ) {
-                    OutlinedTextField(
+                    LabTextField(
                         value = trimStartMsInput,
                         onValueChange = { trimStartMsInput = it.filter(Char::isDigit) },
-                        label = { Text("Trim Start (ms)") },
-                        singleLine = true,
+                        label = "Trim Start (ms)",
                         enabled = !isRunning,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
+                        keyboardType = KeyboardType.Number,
+                        modifier = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
+                    LabTextField(
                         value = trimEndMsInput,
                         onValueChange = { trimEndMsInput = it.filter(Char::isDigit) },
-                        label = { Text("Trim End (ms, optional)") },
-                        singleLine = true,
+                        label = "Trim End (ms, optional)",
                         enabled = !isRunning,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
+                        keyboardType = KeyboardType.Number,
+                        modifier = Modifier.weight(1f),
                     )
                 }
 
                 Text("Target Video Codec", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    VIDEO_MIME_PRESETS.forEach { preset ->
-                        FilterChip(
-                            selected = selectedMimeType == preset.mimeType,
-                            onClick = { if (!isRunning) selectedMimeType = preset.mimeType },
-                            label = { Text(preset.label) }
-                        )
-                    }
-                }
+                LabChipSelector(
+                    options = VIDEO_MIME_PRESETS,
+                    selected = VIDEO_MIME_PRESETS.firstOrNull { it.mimeType == selectedMimeType }
+                        ?: VIDEO_MIME_PRESETS.first(),
+                    onSelect = { preset -> if (!isRunning) selectedMimeType = preset.mimeType },
+                    labelProvider = { it.label },
+                    scrollable = true,
+                )
 
                 Text("Target Height", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TARGET_HEIGHT_PRESETS.forEach { (label, height) ->
-                        FilterChip(
-                            selected = selectedTargetHeight == height,
-                            onClick = { if (!isRunning) selectedTargetHeight = height },
-                            label = { Text(label) }
-                        )
-                    }
-                }
+                LabChipSelector(
+                    options = TARGET_HEIGHT_PRESETS,
+                    selected = TARGET_HEIGHT_PRESETS.firstOrNull { it.second == selectedTargetHeight }
+                        ?: TARGET_HEIGHT_PRESETS.first(),
+                    onSelect = { pair -> if (!isRunning) selectedTargetHeight = pair.second },
+                    labelProvider = { it.first },
+                    scrollable = true,
+                )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Remove Audio Track", style = MaterialTheme.typography.bodyMedium)
-                    Switch(
-                        checked = removeAudio,
-                        onCheckedChange = { removeAudio = it },
-                        enabled = !isRunning
-                    )
-                }
+                LabSwitchRow(
+                    title = "Remove Audio Track",
+                    checked = removeAudio,
+                    onCheckedChange = { removeAudio = it },
+                    enabled = !isRunning,
+                )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            val startMs = trimStartMsInput.toLongOrNull() ?: 0L
-                            val endMs = trimEndMsInput.toLongOrNull()
-                            val request = TranscodeRequest(
-                                inputUri = inputUri.trim(),
-                                outputPath = outputPath.trim(),
-                                trimStartMs = startMs,
-                                trimEndMs = endMs,
-                                targetVideoMimeType = selectedMimeType,
-                                targetHeight = selectedTargetHeight,
-                                removeAudio = removeAudio
-                            )
-                            activeJob?.cancel()
-                            activeJob = scope.launch {
-                                engine.transcode(request).collect { state ->
-                                    progress = state
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = "Start Transcode",
+                            icon = Icons.Default.PlayArrow,
+                            style = LabActionStyle.FILLED,
+                            enabled = !isRunning && inputUri.isNotBlank() && outputPath.isNotBlank(),
+                            onClick = {
+                                val startMs = trimStartMsInput.toLongOrNull() ?: 0L
+                                val endMs = trimEndMsInput.toLongOrNull()
+                                val request = TranscodeRequest(
+                                    inputUri = inputUri.trim(),
+                                    outputPath = outputPath.trim(),
+                                    trimStartMs = startMs,
+                                    trimEndMs = endMs,
+                                    targetVideoMimeType = selectedMimeType,
+                                    targetHeight = selectedTargetHeight,
+                                    removeAudio = removeAudio,
+                                )
+                                activeJob?.cancel()
+                                activeJob = scope.launch {
+                                    engine.transcode(request).collect { state ->
+                                        progress = state
+                                    }
                                 }
-                            }
-                        },
-                        enabled = !isRunning && inputUri.isNotBlank() && outputPath.isNotBlank(),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Start Transcode")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            activeJob?.cancel()
-                            activeJob = null
-                            progress = TranscodeProgress.Cancelled
-                        },
-                        enabled = isRunning,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Cancel")
-                    }
-                }
+                            },
+                        ),
+                        LabAction(
+                            label = "Cancel",
+                            icon = Icons.Default.Stop,
+                            style = LabActionStyle.OUTLINED,
+                            enabled = isRunning,
+                            onClick = {
+                                activeJob?.cancel()
+                                activeJob = null
+                                progress = TranscodeProgress.Cancelled
+                            },
+                        ),
+                    ),
+                )
             }
         }
 
-        // Progress Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Transcode Progress", style = MaterialTheme.typography.titleMedium)
+        item {
+            val statusBadge = when (val current = progress) {
+                TranscodeProgress.Idle -> "IDLE" to LabTone.NEUTRAL
+                TranscodeProgress.Preparing -> "PREPARING" to LabTone.INFO
+                is TranscodeProgress.Running -> "${current.progressPercent}%" to LabTone.PRIMARY
+                is TranscodeProgress.Completed -> "COMPLETED" to LabTone.SUCCESS
+                TranscodeProgress.Cancelled -> "CANCELLED" to LabTone.WARNING
+                is TranscodeProgress.Failed -> "FAILED" to LabTone.ERROR
+            }
 
+            LabSectionCard(
+                title = "Transcode Progress",
+                tone = statusBadge.second,
+                badge = {
+                    LabStatusBadge(text = statusBadge.first, tone = statusBadge.second)
+                },
+            ) {
                 when (val current = progress) {
                     TranscodeProgress.Idle -> {
-                        Text("Idle — configure parameters and tap Start Transcode.", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "Idle — configure parameters and tap Start Transcode.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
 
                     TranscodeProgress.Preparing -> {
@@ -274,94 +258,98 @@ internal fun TransformerTab(
                     }
 
                     is TranscodeProgress.Running -> {
-                        Text("Transcoding: ${current.progressPercent}%", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "Transcoding: ${current.progressPercent}%",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                         LinearProgressIndicator(
                             progress = { current.progressPercent / 100f },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
 
                     is TranscodeProgress.Completed -> {
-                        Text("Completed", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                        TelemetryRow("Output", current.outputPath)
-                        TelemetryRow("Duration", "${current.durationMs} ms")
-                        TelemetryRow("File Size", "${current.fileSizeBytes} bytes")
+                        LabBanner(
+                            message = "Transcoding completed successfully.",
+                            tone = LabTone.SUCCESS,
+                        )
+                        LabKeyValueRow(
+                            label = "Output",
+                            value = current.outputPath,
+                            monospace = true,
+                            copyable = true,
+                        )
+                        LabKeyValueRow(
+                            label = "Duration",
+                            value = LabFormatters.formatDurationMs(current.durationMs),
+                        )
+                        LabKeyValueRow(
+                            label = "File Size",
+                            value = LabFormatters.formatBytes(current.fileSizeBytes),
+                        )
                     }
 
                     TranscodeProgress.Cancelled -> {
-                        Text("Cancelled", style = MaterialTheme.typography.bodyMedium)
+                        LabBanner(message = "Transcode cancelled.", tone = LabTone.WARNING)
                     }
 
                     is TranscodeProgress.Failed -> {
-                        Text(
-                            text = "Failed${current.errorCode?.let { " (code $it)" } ?: ""}: ${current.message}",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodyMedium
+                        LabBanner(
+                            title = "Transcode Failed",
+                            message = "Failed${current.errorCode?.let { " (code $it)" } ?: ""}: ${current.message}",
+                            tone = LabTone.ERROR,
                         )
                     }
                 }
             }
         }
 
-        // Supported Video Encoders
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Supported Video Encoders (${encoders.size})",
-                        style = MaterialTheme.typography.titleMedium
-                    )
+        item {
+            LabSectionCard(
+                title = "Supported Video Encoders",
+                icon = Icons.Default.VideoSettings,
+                badge = {
+                    LabStatusBadge(text = encoders.size.toString(), tone = LabTone.NEUTRAL)
+                },
+                headerAction = {
                     IconButton(onClick = { encoders = engine.querySupportedVideoEncoders() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh Encoders")
                     }
-                }
-
+                },
+            ) {
                 if (encoders.isEmpty()) {
-                    Text(
-                        text = "No H.264, HEVC, or AV1 encoders reported by MediaCodecList.",
-                        style = MaterialTheme.typography.bodySmall
+                    LabEmptyState(
+                        icon = Icons.Default.VideoSettings,
+                        title = "No Video Encoders Reported",
+                        subtitle = "No H.264, HEVC, or AV1 encoders reported by MediaCodecList.",
                     )
                 } else {
                     encoders.forEachIndexed { index, encoder ->
-                        if (index > 0) {
-                            HorizontalDivider()
-                        }
+                        if (index > 0) HorizontalDivider()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = DroidSpacing.xs),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(encoder.codecName, style = MaterialTheme.typography.bodyMedium)
                                 Text(
                                     text = encoder.mimeType,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(DroidSpacing.sm))
                             val accelLabel = when (encoder.isHardwareAccelerated) {
                                 true -> "HW"
                                 false -> "SW"
                                 null -> "API < 29"
                             }
-                            Text(
+                            LabStatusBadge(
                                 text = accelLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (encoder.isHardwareAccelerated == true) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                tone = if (encoder.isHardwareAccelerated == true) LabTone.SUCCESS else LabTone.NEUTRAL,
                             )
                         }
                     }

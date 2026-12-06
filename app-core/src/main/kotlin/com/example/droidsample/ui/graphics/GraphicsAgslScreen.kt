@@ -1,34 +1,32 @@
 package com.example.droidsample.ui.graphics
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import com.example.droidsample.ui.common.DroidLabScaffold
+import com.example.droidsample.ui.common.LabTab
 
-/** Tabs displayed in [GraphicsAgslScreen]. */
+/**
+ * Top-level tabs displayed in [GraphicsAgslScreen].
+ *
+ * @property title Short tab label shown in the tab strip.
+ */
 private enum class GraphicsTab(val title: String) {
+    /** Interactive AGSL `RuntimeShader` editor and live preview. */
     AGSL_PLAYGROUND("AGSL Shaders"),
+
+    /** `RenderEffect` blur, color-filter, offset, and chained effect lab. */
     RENDER_EFFECT_LAB("RenderEffect Lab"),
+
+    /** Live Choreographer frame-pacing telemetry and ADPF hint controls. */
     FRAME_PACING_ADPF("Frame Pacing & ADPF"),
+
+    /** HardwareBuffer format and usage capability probing matrix. */
     HARDWARE_BUFFER_MATRIX("HardwareBuffer Matrix"),
 }
 
@@ -36,85 +34,36 @@ private enum class GraphicsTab(val title: String) {
  * Interactive lab for Android Graphics, AGSL RuntimeShaders, RenderEffect chains,
  * Choreographer/ADPF frame pacing, and HardwareBuffer capability probing.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GraphicsAgslScreen(
-    onBack: () -> Unit,
+    onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
-    val tabs = GraphicsTab.entries
+    val tabs = remember { GraphicsTab.entries.map { LabTab(title = it.title) } }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "Graphics & AGSL",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "Shaders, RenderEffect, ADPF & HardwareBuffer",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface,
-                ),
+    DroidLabScaffold(
+        title = "Graphics & AGSL",
+        subtitle = "Shaders, RenderEffect, ADPF & HardwareBuffer",
+        onBack = onBack,
+        modifier = modifier,
+        tabs = tabs,
+        selectedTabIndex = selectedTabIndex,
+        onSelectTab = { selectedTabIndex = it },
+    ) {
+        when (GraphicsTab.entries[selectedTabIndex.coerceIn(0, GraphicsTab.entries.lastIndex)]) {
+            GraphicsTab.AGSL_PLAYGROUND -> AgslPlaygroundTab(
+                modifier = Modifier.fillMaxSize(),
             )
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            PrimaryScrollableTabRow(
-                selectedTabIndex = selectedTabIndex,
-                edgePadding = 16.dp,
-            ) {
-                tabs.forEachIndexed { index, tab ->
-                    Tab(
-                        selected = selectedTabIndex == index,
-                        onClick = { selectedTabIndex = index },
-                        text = {
-                            Text(
-                                text = tab.title,
-                                maxLines = 1,
-                            )
-                        },
-                    )
-                }
-            }
-
-            when (tabs[selectedTabIndex]) {
-                GraphicsTab.AGSL_PLAYGROUND -> AgslPlaygroundTab(
-                    modifier = Modifier.fillMaxSize(),
-                )
-                GraphicsTab.RENDER_EFFECT_LAB -> RenderEffectLabTab(
-                    modifier = Modifier.fillMaxSize(),
-                )
-                GraphicsTab.FRAME_PACING_ADPF -> FramePacingAdpfTab(
-                    modifier = Modifier.fillMaxSize(),
-                )
-                GraphicsTab.HARDWARE_BUFFER_MATRIX -> HardwareBufferMatrixTab(
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+            GraphicsTab.RENDER_EFFECT_LAB -> RenderEffectLabTab(
+                modifier = Modifier.fillMaxSize(),
+            )
+            GraphicsTab.FRAME_PACING_ADPF -> FramePacingAdpfTab(
+                modifier = Modifier.fillMaxSize(),
+            )
+            GraphicsTab.HARDWARE_BUFFER_MATRIX -> HardwareBufferMatrixTab(
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

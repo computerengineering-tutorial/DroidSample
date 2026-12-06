@@ -1,20 +1,11 @@
 package com.example.droidsample.ui.ranging
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import android.Manifest
+import android.os.Build
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -24,35 +15,57 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.example.droidsample.ranging.RangingLabManager
+import com.example.droidsample.ui.common.DroidLabScaffold
+import com.example.droidsample.ui.common.LabPermissionBanner
+import com.example.droidsample.ui.common.LabTab
+import com.example.droidsample.ui.common.rememberLabPermissionState
 import kotlinx.coroutines.launch
 
 /**
  * Tabs hosted within [RangingLabScreen].
+ *
+ * @property title Tab label shown in the scaffold tab strip.
+ * @property icon Leading icon for the tab.
  */
-private enum class RangingTab(val title: String) {
-    CAPABILITIES("Capabilities & Technologies"),
-    SESSION_LAB("Ranging Session Lab")
+private enum class RangingTab(val title: String, val icon: ImageVector) {
+    /** Per-technology ranging capability matrix (`UWB`, `BLE_CS`, `BLE_RSSI`, `WIFI_NAN_RTT`). */
+    CAPABILITIES("Capabilities", Icons.Default.Sensors),
+
+    /** Interactive session builder, lifecycle controls, and live telemetry. */
+    SESSION_LAB("Session Lab", Icons.Default.Radar),
 }
 
 /**
  * Interactive screen showcasing Android 16 (API 36) `android.ranging` unified ranging
  * across `UWB`, `BLE_CS`, `BLE_RSSI`, and `WIFI_NAN_RTT`.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RangingLabScreen(
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    onBack: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val manager = remember(context) { RangingLabManager(context) }
 
-    DisposableEffect(manager) {
-        onDispose { manager.dispose() }
+    DisposableEffect(manager) { onDispose { manager.dispose() } }
+
+    val permissions = remember {
+        buildList {
+            if (Build.VERSION.SDK_INT >= 36) add("android.permission.RANGING")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.UWB_RANGING)
+                add(Manifest.permission.BLUETOOTH_SCAN)
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            }
+        }
     }
+    val permissionState = rememberLabPermissionState(permissions) { manager.refreshCapabilities() }
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -67,51 +80,27 @@ fun RangingLabScreen(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = { Text("Unified Ranging (API 36)") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                }
+    DroidLabScaffold(
+        title = "Unified Ranging (API 36)",
+        subtitle = "UWB • BLE CS • BLE RSSI • Wi-Fi NAN RTT",
+        onBack = onBack,
+        modifier = modifier,
+        tabs = RangingTab.entries.map { LabTab(it.title, it.icon) },
+        selectedTabIndex = selectedTabIndex,
+        onSelectTab = { selectedTabIndex = it },
+        snackbarHostState = snackbarHostState,
+        topBanner = {
+            LabPermissionBanner(
+                state = permissionState,
+                title = "Ranging Permissions",
+                description = "Grant UWB, Bluetooth, Wi-Fi NAN, and API 36 RANGING permissions to query capabilities and run sessions.",
+                optional = true,
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            PrimaryScrollableTabRow(
-                selectedTabIndex = selectedTabIndex,
-                edgePadding = 16.dp
-            ) {
-                RangingTab.entries.forEachIndexed { index, tab ->
-                    Tab(
-                        selected = selectedTabIndex == index,
-                        onClick = { selectedTabIndex = index },
-                        text = { Text(tab.title) }
-                    )
-                }
-            }
-
-            when (RangingTab.entries[selectedTabIndex]) {
-                RangingTab.CAPABILITIES -> RangingCapabilitiesTab(
-                    manager = manager,
-                    onShowMessage = showMessage
-                )
-                RangingTab.SESSION_LAB -> RangingSessionTab(
-                    manager = manager,
-                    onShowMessage = showMessage
-                )
-            }
+    ) {
+        when (RangingTab.entries[selectedTabIndex]) {
+            RangingTab.CAPABILITIES -> RangingCapabilitiesTab(manager = manager, onShowMessage = showMessage)
+            RangingTab.SESSION_LAB -> RangingSessionTab(manager = manager, onShowMessage = showMessage)
         }
     }
 }

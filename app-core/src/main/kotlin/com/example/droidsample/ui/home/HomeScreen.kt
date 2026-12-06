@@ -1,8 +1,6 @@
 package com.example.droidsample.ui.home
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,21 +22,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.SearchOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -46,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,11 +51,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.AppNavKey
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTone
+import java.util.Locale
 
 /**
  * Master catalog dashboard for DroidSample.
- * Serves as the central hub connecting all 12 native capability domains, displaying
- * live device telemetry, quick search filtering across 130+ native APIs, and module jump links.
+ * Groups all 36 native Android subsystem labs by category, displays live device telemetry,
+ * and supports instant search filtering and compact/detailed density switching.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,371 +68,300 @@ fun HomeScreen(
     onNavigate: (AppNavKey) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(FeatureCategory.ALL) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedCategory by rememberSaveable { mutableStateOf(FeatureCategory.ALL) }
+    var compactMode by rememberSaveable { mutableStateOf(false) }
 
     val filteredModules = remember(searchQuery, selectedCategory) {
         FeatureCatalog.search(searchQuery, selectedCategory)
     }
 
+    val groupedModules = remember(filteredModules, searchQuery, selectedCategory) {
+        if (searchQuery.isBlank() && selectedCategory == FeatureCategory.ALL) {
+            FeatureCategory.entries
+                .filter { it != FeatureCategory.ALL }
+                .mapNotNull { cat ->
+                    val items = filteredModules.filter { it.category == cat }
+                    if (items.isEmpty()) null else cat to items
+                }
+        } else {
+            emptyList()
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center
-                        ) {
+            Column {
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Android,
+                                    contentDescription = "DroidSample",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "DroidSample",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "${FeatureCatalog.modules.size} Native Labs • ${FeatureCatalog.totalApiCount()}+ APIs",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { compactMode = !compactMode }) {
                             Icon(
-                                imageVector = Icons.Default.Android,
-                                contentDescription = "DroidSample",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(22.dp)
+                                imageVector = if (compactMode) Icons.Default.ViewAgenda else Icons.Default.ViewStream,
+                                contentDescription = if (compactMode) "Detailed Cards" else "Compact Cards",
                             )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "DroidSample",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Android Native Subsystems Matrix",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
                 )
-            )
-        }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
+        },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(DroidSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(DroidSpacing.md),
         ) {
-            // Item 1: Device Telemetry & Capability Summary Card
-            item {
-                CapabilitySummaryCard()
-            }
+            item { CapabilitySummaryCard() }
 
-            // Item 2: Search & Category Filter Section
             item {
                 SearchFilterBar(
                     query = searchQuery,
                     onQueryChange = { searchQuery = it },
                     selectedCategory = selectedCategory,
                     onCategoryChange = { selectedCategory = it },
-                    resultCount = filteredModules.size
+                    resultCount = filteredModules.size,
                 )
             }
 
-            // Empty state if no modules match
             if (filteredModules.isEmpty()) {
                 item {
-                    EmptySearchState(
-                        query = searchQuery,
-                        onClear = {
+                    LabEmptyState(
+                        icon = Icons.Default.SearchOff,
+                        title = "No matching labs found",
+                        subtitle = "No native APIs or modules matched \"$searchQuery\".",
+                        actionLabel = "Reset Filters",
+                        onAction = {
                             searchQuery = ""
                             selectedCategory = FeatureCategory.ALL
-                        }
+                        },
                     )
                 }
+            } else if (groupedModules.isNotEmpty()) {
+                groupedModules.forEach { (category, modules) ->
+                    item(key = "header_${category.name}") {
+                        CategorySectionHeader(category = category, count = modules.size)
+                    }
+                    items(items = modules, key = { it.id }) { module ->
+                        ModuleCatalogCard(
+                            module = module,
+                            searchQuery = searchQuery,
+                            compact = compactMode,
+                            onClick = { onNavigate(module.navKey) },
+                        )
+                    }
+                }
             } else {
-                // Feature Modules List
-                items(
-                    items = filteredModules,
-                    key = { it.id }
-                ) { module ->
+                items(items = filteredModules, key = { it.id }) { module ->
                     ModuleCatalogCard(
                         module = module,
                         searchQuery = searchQuery,
-                        onClick = { onNavigate(module.navKey) }
+                        compact = compactMode,
+                        onClick = { onNavigate(module.navKey) },
                     )
                 }
             }
 
-            // Bottom space
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
-            }
+            item { Spacer(modifier = Modifier.height(DroidSpacing.sm)) }
         }
     }
 }
 
+/** Category divider header displaying icon, category name, and lab count badge. */
+@Composable
+private fun CategorySectionHeader(
+    category: FeatureCategory,
+    count: Int,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = DroidSpacing.xs),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = category.icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = category.displayName,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        LabStatusBadge(text = "$count labs", tone = LabTone.PRIMARY)
+    }
+}
+
 /**
- * Interactive card displaying an individual module descriptor with key APIs and jump button.
+ * Interactive card displaying an individual module descriptor, key APIs, and navigation trigger.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModuleCatalogCard(
     module: ModuleDescriptor,
     searchQuery: String,
+    compact: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(DroidSpacing.cardCorner))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(DroidSpacing.cardCorner),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp)
+                .padding(if (compact) DroidSpacing.md else DroidSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
         ) {
-            // Top Row: Module number, Icon, Title, Category Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(if (compact) 40.dp else 44.dp)
+                        .clip(RoundedCornerShape(DroidSpacing.tileCorner))
                         .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = module.icon,
                         contentDescription = module.name,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(22.dp),
                     )
                 }
 
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        ) {
-                            Text(
-                                text = String.format("#%02d", module.moduleNumber),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-
+                        LabStatusBadge(
+                            text = String.format(Locale.US, "#%02d", module.moduleNumber),
+                            tone = LabTone.PRIMARY,
+                        )
                         Text(
                             text = module.name,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
                     Text(
                         text = module.subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = "Open",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Module Description
-            Text(
-                text = module.description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Key APIs chips preview
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                // Show first 3 APIs as tags
-                module.keyApis.take(3).forEach { api ->
-                    val isMatched = searchQuery.isNotBlank() && (
-                        api.name.contains(searchQuery, ignoreCase = true) ||
-                        api.description.contains(searchQuery, ignoreCase = true)
-                    )
-
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isMatched) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        contentColor = if (isMatched) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    ) {
-                        Text(
-                            text = api.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                // Remaining APIs count badge
-                if (module.keyApis.size > 3) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                    ) {
-                        Text(
-                            text = "+${module.keyApis.size - 3} more",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Action row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = "${module.apiCount} Native APIs",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-
-                Button(
-                    onClick = onClick,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Text(
-                        text = "Open Lab",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    LabStatusBadge(text = "${module.apiCount} APIs", tone = LabTone.NEUTRAL)
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = "Open ${module.name}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-        }
-    }
-}
 
-/**
- * Empty state displayed when search query yields no matching modules or APIs.
- */
-@Composable
-private fun EmptySearchState(
-    query: String,
-    onClear: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 32.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = Icons.Default.SearchOff,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier.size(48.dp)
-            )
+            if (!compact) {
+                Text(
+                    text = module.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Text(
-                text = "No matching features found",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = "No native APIs or modules matched \"$query\".",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Button(
-                onClick = onClear,
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Reset Filters")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    module.keyApis.take(3).forEach { api ->
+                        val isMatched = searchQuery.isNotBlank() && (
+                            api.name.contains(searchQuery, ignoreCase = true) ||
+                                api.description.contains(searchQuery, ignoreCase = true)
+                            )
+                        LabStatusBadge(
+                            text = api.name,
+                            tone = if (isMatched) LabTone.PRIMARY else LabTone.NEUTRAL,
+                        )
+                    }
+                    if (module.keyApis.size > 3) {
+                        LabStatusBadge(
+                            text = "+${module.keyApis.size - 3} more",
+                            tone = LabTone.INFO,
+                        )
+                    }
+                }
             }
         }
     }

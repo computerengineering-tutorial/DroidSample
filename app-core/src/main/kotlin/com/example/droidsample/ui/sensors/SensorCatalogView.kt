@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorDirectChannel
 import android.os.Build
 import android.os.MemoryFile
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,29 +16,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,13 +50,26 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.droidsample.sensors.DynamicSensorEvent
 import com.example.droidsample.sensors.SensorCategory
 import com.example.droidsample.sensors.SensorInventoryManager
 import com.example.droidsample.sensors.SensorMetadata
 import com.example.droidsample.sensors.SensorReportingMode
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.theme.droidColors
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.flow.collectLatest
+import java.util.Locale
 
 /**
  * Displays a searchable, category-filterable list of hardware sensors on the device, dynamic
@@ -71,7 +79,7 @@ import kotlinx.coroutines.flow.collectLatest
 fun SensorCatalogView(
     sensors: List<SensorMetadata>,
     modifier: Modifier = Modifier,
-    inventoryManager: SensorInventoryManager? = null
+    inventoryManager: SensorInventoryManager? = null,
 ) {
     val context = LocalContext.current
     val resolvedInventory = inventoryManager ?: remember(context) { SensorInventoryManager(context) }
@@ -91,13 +99,9 @@ fun SensorCatalogView(
     LaunchedEffect(resolvedInventory, dynamicSupported) {
         if (dynamicSupported) {
             resolvedInventory.observeDynamicSensors().collectLatest { event ->
-                when (event) {
-                    is DynamicSensorEvent.Connected -> {
-                        lastDynamicEventText = "Connected: ${event.sensor.name}"
-                    }
-                    is DynamicSensorEvent.Disconnected -> {
-                        lastDynamicEventText = "Disconnected: ${event.sensor.name}"
-                    }
+                lastDynamicEventText = when (event) {
+                    is DynamicSensorEvent.Connected -> "Connected: ${event.sensor.name}"
+                    is DynamicSensorEvent.Disconnected -> "Disconnected: ${event.sensor.name}"
                 }
                 dynamicSensors = resolvedInventory.getDynamicSensors(Sensor.TYPE_ALL)
             }
@@ -124,115 +128,72 @@ fun SensorCatalogView(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .padding(DroidSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(DroidSpacing.md),
     ) {
-        // Search Input
-        OutlinedTextField(
+        LabTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search by name, vendor, or type...") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp)
+            label = "Search sensors",
+            placeholder = "Name, vendor, or type...",
+            trailingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
         )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        LabChipSelector(
+            options = SensorCategory.entries,
+            selected = selectedCategory,
+            onSelect = { selectedCategory = it },
+            labelProvider = { it.displayName },
+            scrollable = true,
+        )
 
-        // Category Filter Chips
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(horizontal = 2.dp)
-        ) {
-            items(SensorCategory.values()) { category ->
-                FilterChip(
-                    selected = selectedCategory == category,
-                    onClick = { selectedCategory = category },
-                    label = { Text(category.displayName) }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Total count badge & Dynamic sensor status
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "Detected Sensors: ${filteredSensors.size} / ${sensors.size}",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.secondary
+                color = MaterialTheme.colorScheme.secondary,
             )
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = if (dynamicSupported) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                }
-            ) {
-                Text(
-                    text = if (dynamicSupported) {
-                        "Dynamic: ${dynamicSensors.size} active"
-                    } else {
-                        "Dynamic: Unsupported"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-            }
+            LabStatusBadge(
+                text = if (dynamicSupported) "Dynamic: ${dynamicSensors.size} active" else "Dynamic: Unsupported",
+                tone = if (dynamicSupported) LabTone.INFO else LabTone.NEUTRAL,
+            )
         }
 
         lastDynamicEventText?.let { eventMsg ->
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = eventMsg,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
+            LabBanner(message = eventMsg, tone = LabTone.INFO)
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // List of sensors
         if (filteredSensors.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "No matching sensors found",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            LabEmptyState(
+                icon = Icons.Default.Search,
+                title = "No matching sensors found",
+                subtitle = "Try a different search query or category filter.",
+            )
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 24.dp)
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
+                contentPadding = PaddingValues(bottom = DroidSpacing.xl),
             ) {
                 items(filteredSensors, key = { "${it.type}_${it.name}_${it.vendor}" }) { sensor ->
                     SensorItemCard(
                         sensor = sensor,
-                        onClick = { selectedSensorForDetails = sensor }
+                        onClick = { selectedSensorForDetails = sensor },
                     )
                 }
             }
         }
     }
 
-    // Detail Dialog
     selectedSensorForDetails?.let { sensor ->
         SensorDetailDialog(
             sensor = sensor,
             inventoryManager = resolvedInventory,
-            onDismiss = { selectedSensorForDetails = null }
+            onDismiss = { selectedSensorForDetails = null },
         )
     }
 }
@@ -244,94 +205,92 @@ fun SensorCatalogView(
 @Composable
 private fun SensorItemCard(
     sensor: SensorMetadata,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
-    ElevatedCard(
+    Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() },
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        )
+        shape = RoundedCornerShape(DroidSpacing.cardCorner),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        ),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(
+            modifier = Modifier.padding(DroidSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 ) {
                     Box(
                         modifier = Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF4CAF50))
+                            .background(MaterialTheme.droidColors.success),
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(DroidSpacing.sm))
                     Text(
                         text = sensor.typeName,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.padding(start = 8.dp)
-                ) {
-                    Text(
-                        text = sensor.category.displayName,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
+                Spacer(modifier = Modifier.width(DroidSpacing.sm))
+                LabStatusBadge(
+                    text = sensor.category.displayName,
+                    tone = LabTone.PRIMARY,
+                )
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
 
             Text(
                 text = sensor.name,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
 
             Text(
                 text = "Vendor: ${sensor.vendor}",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
-
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = DroidSpacing.xs),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Power: ${String.format("%.2f", sensor.powerMa)} mA",
+                    text = "Power: ${String.format(Locale.US, "%.2f", sensor.powerMa)} mA",
                     style = MaterialTheme.typography.labelMedium,
                     fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Max: ${String.format("%.2f", sensor.maxRange)}",
+                    text = "Max: ${String.format(Locale.US, "%.2f", sensor.maxRange)}",
                     style = MaterialTheme.typography.labelMedium,
                     fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.secondary
+                    color = MaterialTheme.colorScheme.secondary,
                 )
                 Text(
                     text = sensor.reportingMode.displayName,
                     style = MaterialTheme.typography.labelMedium,
-                    color = reportingModeColor(sensor.reportingMode)
+                    color = reportingModeColor(sensor.reportingMode),
                 )
             }
         }
@@ -346,7 +305,7 @@ private fun SensorItemCard(
 private fun SensorDetailDialog(
     sensor: SensorMetadata,
     inventoryManager: SensorInventoryManager,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     val isAvailable = remember(sensor.type, inventoryManager) {
         inventoryManager.isSensorAvailable(sensor.type)
@@ -355,18 +314,12 @@ private fun SensorDetailDialog(
         inventoryManager.getDefaultSensor(sensor.type)
     }
     val memoryFileDirectSupported = remember(sensor.type, inventoryManager) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             inventoryManager.isDirectChannelSupported(sensor.type, SensorDirectChannel.TYPE_MEMORY_FILE)
-        } else {
-            false
-        }
     }
     val hwBufferDirectSupported = remember(sensor.type, inventoryManager) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             inventoryManager.isDirectChannelSupported(sensor.type, SensorDirectChannel.TYPE_HARDWARE_BUFFER)
-        } else {
-            false
-        }
     }
     var directProbeStatus by remember { mutableStateOf<String?>(null) }
 
@@ -375,11 +328,11 @@ private fun SensorDetailDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    Icons.Default.Info,
+                    imageVector = Icons.Default.Info,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
+                    tint = MaterialTheme.colorScheme.primary,
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(DroidSpacing.sm))
                 Text(text = sensor.typeName, style = MaterialTheme.typography.titleLarge)
             }
         },
@@ -387,83 +340,87 @@ private fun SensorDetailDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = DroidSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
             ) {
-                DetailRow("Full Name", sensor.name)
-                DetailRow("Vendor", sensor.vendor)
-                DetailRow("Version", "${sensor.version}")
-                DetailRow("Type ID", "${sensor.type}")
-                DetailRow("String Type", sensor.stringType)
-                DetailRow("Category", sensor.category.displayName)
-                DetailRow("Reporting Mode", sensor.reportingMode.displayName)
-                DetailRow("Power Consumption", "${sensor.powerMa} mA")
-                DetailRow("Maximum Range", "${sensor.maxRange}")
-                DetailRow("Resolution", "${sensor.resolution}")
-                DetailRow("Min Delay", "${sensor.minDelayUs} µs")
-                DetailRow("Max Delay", "${sensor.maxDelayUs} µs")
-                DetailRow("Wake-up Sensor", if (sensor.isWakeUpSensor) "Yes" else "No")
-                DetailRow("Dynamic Sensor", if (sensor.isDynamicSensor) "Yes" else "No")
-                DetailRow("Default Available", if (isAvailable && defaultSensor != null) "Yes" else "No")
-                DetailRow("Direct MemoryFile", if (memoryFileDirectSupported) "Supported" else "No")
-                DetailRow("Direct HwBuffer", if (hwBufferDirectSupported) "Supported" else "No")
-                DetailRow("FIFO Max Events", "${sensor.fifoMaxEventCount}")
-                DetailRow("FIFO Reserved", "${sensor.fifoReservedEventCount}")
+                LabKeyValueRow("Full Name", sensor.name, monospace = true, copyable = true)
+                LabKeyValueRow("Vendor", sensor.vendor, monospace = true)
+                LabKeyValueRow("Version", "${sensor.version}", monospace = true)
+                LabKeyValueRow("Type ID", "${sensor.type}", monospace = true)
+                LabKeyValueRow("String Type", sensor.stringType, monospace = true, copyable = true)
+                LabKeyValueRow("Category", sensor.category.displayName, monospace = true)
+                LabKeyValueRow("Reporting Mode", sensor.reportingMode.displayName, monospace = true)
+                LabKeyValueRow("Power Consumption", "${sensor.powerMa} mA", monospace = true)
+                LabKeyValueRow("Maximum Range", "${sensor.maxRange}", monospace = true)
+                LabKeyValueRow("Resolution", "${sensor.resolution}", monospace = true)
+                LabKeyValueRow("Min Delay", "${sensor.minDelayUs} µs", monospace = true)
+                LabKeyValueRow("Max Delay", "${sensor.maxDelayUs} µs", monospace = true)
+                LabBooleanRow("Wake-up Sensor", sensor.isWakeUpSensor, trueLabel = "Yes", falseLabel = "No")
+                LabBooleanRow("Dynamic Sensor", sensor.isDynamicSensor, trueLabel = "Yes", falseLabel = "No")
+                LabBooleanRow(
+                    "Default Available",
+                    isAvailable && defaultSensor != null,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
+                )
+                LabBooleanRow("Direct MemoryFile", memoryFileDirectSupported, falseLabel = "No")
+                LabBooleanRow("Direct HwBuffer", hwBufferDirectSupported, falseLabel = "No")
+                LabKeyValueRow("FIFO Max Events", "${sensor.fifoMaxEventCount}", monospace = true)
+                LabKeyValueRow("FIFO Reserved", "${sensor.fifoReservedEventCount}", monospace = true)
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                     (memoryFileDirectSupported || hwBufferDirectSupported)
                 ) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedButton(
-                        onClick = {
-                            val memResult = if (memoryFileDirectSupported) {
-                                try {
-                                    val mf = MemoryFile("sensor_direct_probe", 1024)
-                                    val ch = inventoryManager.createMemoryFileDirectChannel(mf)
-                                    val ok = ch != null
-                                    ch?.close()
-                                    mf.close()
-                                    if (ok) "MemFile: OK" else "MemFile: Failed"
-                                } catch (_: Exception) {
-                                    "MemFile: Error"
-                                }
-                            } else {
-                                "MemFile: N/A"
-                            }
+                    LabActionRow(
+                        actions = listOf(
+                            LabAction(
+                                label = "Probe Direct Channels",
+                                style = LabActionStyle.OUTLINED,
+                                onClick = {
+                                    val memResult = if (memoryFileDirectSupported) {
+                                        try {
+                                            val mf = MemoryFile("sensor_direct_probe", 1024)
+                                            val ch = inventoryManager.createMemoryFileDirectChannel(mf)
+                                            val ok = ch != null
+                                            ch?.close()
+                                            mf.close()
+                                            if (ok) "MemFile: OK" else "MemFile: Failed"
+                                        } catch (_: Exception) {
+                                            "MemFile: Error"
+                                        }
+                                    } else {
+                                        "MemFile: N/A"
+                                    }
 
-                            val hwResult = if (hwBufferDirectSupported) {
-                                try {
-                                    val hb = HardwareBuffer.create(
-                                        64,
-                                        1,
-                                        HardwareBuffer.BLOB,
-                                        1,
-                                        HardwareBuffer.USAGE_SENSOR_DIRECT_DATA
-                                    )
-                                    val ch = inventoryManager.createHardwareBufferDirectChannel(hb)
-                                    val ok = ch != null
-                                    ch?.close()
-                                    hb.close()
-                                    if (ok) "HwBuf: OK" else "HwBuf: Failed"
-                                } catch (_: Exception) {
-                                    "HwBuf: Error"
-                                }
-                            } else {
-                                "HwBuf: N/A"
-                            }
-                            directProbeStatus = "$memResult | $hwResult"
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Probe Direct Channels")
-                    }
+                                    val hwResult = if (hwBufferDirectSupported) {
+                                        try {
+                                            val hb = HardwareBuffer.create(
+                                                64,
+                                                1,
+                                                HardwareBuffer.BLOB,
+                                                1,
+                                                HardwareBuffer.USAGE_SENSOR_DIRECT_DATA,
+                                            )
+                                            val ch = inventoryManager.createHardwareBufferDirectChannel(hb)
+                                            val ok = ch != null
+                                            ch?.close()
+                                            hb.close()
+                                            if (ok) "HwBuf: OK" else "HwBuf: Failed"
+                                        } catch (_: Exception) {
+                                            "HwBuf: Error"
+                                        }
+                                    } else {
+                                        "HwBuf: N/A"
+                                    }
+                                    directProbeStatus = "$memResult | $hwResult"
+                                },
+                            ),
+                        ),
+                        modifier = Modifier.padding(top = DroidSpacing.xs),
+                    )
                     directProbeStatus?.let { status ->
-                        Text(
-                            text = status,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        LabBanner(message = status, tone = LabTone.INFO)
                     }
                 }
             }
@@ -472,7 +429,7 @@ private fun SensorDetailDialog(
             TextButton(onClick = onDismiss) {
                 Text("Close")
             }
-        }
+        },
     )
 }
 
@@ -481,36 +438,12 @@ private fun SensorDetailDialog(
  */
 @Composable
 private fun reportingModeColor(mode: SensorReportingMode): Color {
+    val droid = MaterialTheme.droidColors
     return when (mode) {
         SensorReportingMode.CONTINUOUS -> MaterialTheme.colorScheme.tertiary
-        SensorReportingMode.ON_CHANGE -> Color(0xFF00897B)
-        SensorReportingMode.ONE_SHOT -> Color(0xFFFB8C00)
-        SensorReportingMode.SPECIAL_TRIGGER -> Color(0xFF8E24AA)
+        SensorReportingMode.ON_CHANGE -> droid.chartPalette[4]
+        SensorReportingMode.ONE_SHOT -> droid.warning
+        SensorReportingMode.SPECIAL_TRIGGER -> droid.chartPalette[3]
         SensorReportingMode.UNKNOWN -> MaterialTheme.colorScheme.outline
-    }
-}
-
-/**
- * Renders a single key-value row inside [SensorDetailDialog].
- */
-@Composable
-private fun DetailRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
     }
 }

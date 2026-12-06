@@ -1,41 +1,29 @@
 package com.example.droidsample.ui.audiopro
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.droidsample.audiopro.AdsrEnvelope
 import com.example.droidsample.audiopro.PcmSynthGenerator
 import com.example.droidsample.audiopro.SynthState
 import com.example.droidsample.audiopro.SynthWaveform
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricGrid
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 import kotlin.math.roundToInt
 
 /** Preset musical note pairing a [label] with its frequency in hertz ([freqHz]). */
@@ -51,7 +39,6 @@ private val QUICK_NOTES = listOf(
 )
 
 /** Tab for controlling [PcmSynthGenerator] waveforms, frequencies, notes, and live audio telemetry. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PcmSynthTab(
     synth: PcmSynthGenerator,
@@ -59,234 +46,173 @@ internal fun PcmSynthTab(
     onActionFeedback: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // Live Telemetry Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.GraphicEq,
-                        contentDescription = null,
-                        tint = if (synthState.isPlaying) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+    LabTabPage(modifier = modifier) {
+        item {
+            LabSectionCard(
+                title = if (synthState.isPlaying) "Synthesizer Active" else "Synthesizer Idle",
+                subtitle = "Session ${synthState.audioSessionId} • ${synthState.sampleRateHz} Hz",
+                icon = Icons.Filled.GraphicEq,
+                tone = if (synthState.isPlaying) LabTone.SUCCESS else LabTone.NEUTRAL,
+                badge = {
+                    LabStatusBadge(
+                        text = if (synthState.isPlaying) "PLAYING" else "IDLE",
+                        tone = if (synthState.isPlaying) LabTone.SUCCESS else LabTone.NEUTRAL,
                     )
-                    Text(
-                        text = if (synthState.isPlaying) "Synthesizer Active" else "Synthesizer Idle",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Text(
-                    text = "Session ID: ${synthState.audioSessionId}  •  Sample Rate: ${synthState.sampleRateHz} Hz",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = "Waveform: ${synthState.waveform.label}  •  ${synthState.frequencyHz.roundToInt()} Hz  •  Amp ${(synthState.amplitude * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                synthState.errorMessage?.let { err ->
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        }
-
-        // Transport Controls
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(
-                onClick = {
-                    synth.startTone().onFailure {
-                        onActionFeedback(it.message ?: "Failed to start tone")
-                    }
                 },
-                modifier = Modifier.weight(1f),
             ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Play Tone")
-            }
-
-            OutlinedButton(
-                onClick = { synth.noteOff() },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("Note Off")
-            }
-
-            OutlinedButton(
-                onClick = { synth.stop() },
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error,
-                ),
-            ) {
-                Icon(Icons.Filled.Stop, contentDescription = "Stop")
-            }
-        }
-
-        OutlinedButton(
-            onClick = {
-                synth.prepare()
-                    .onSuccess { sessionId ->
-                        onActionFeedback("AudioTrack prepared (sessionId=$sessionId)")
-                    }
-                    .onFailure {
-                        onActionFeedback(it.message ?: "Failed to prepare AudioTrack")
-                    }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Prepare AudioTrack Session (for DSP Attachment)")
-        }
-
-        // Waveform Selector
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Waveform",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                LabMetricGrid(
+                    columns = 2,
+                    metrics = listOf(
+                        LabMetric(
+                            label = "Waveform",
+                            value = synthState.waveform.label,
+                            tone = LabTone.PRIMARY,
+                        ),
+                        LabMetric(
+                            label = "Frequency",
+                            value = "${synthState.frequencyHz.roundToInt()} Hz",
+                            tone = LabTone.INFO,
+                        ),
+                        LabMetric(
+                            label = "Amplitude",
+                            value = "${(synthState.amplitude * 100).roundToInt()}%",
+                        ),
+                        LabMetric(
+                            label = "Session ID",
+                            value = synthState.audioSessionId.toString(),
+                        ),
+                    ),
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    SynthWaveform.entries.forEach { waveform ->
-                        FilterChip(
-                            selected = synthState.waveform == waveform,
-                            onClick = { synth.setWaveform(waveform) },
-                            label = { Text(waveform.label) },
-                        )
-                    }
+
+                synthState.errorMessage?.let { err ->
+                    LabBanner(message = err, tone = LabTone.ERROR)
                 }
+
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = "Play Tone",
+                            icon = Icons.Filled.PlayArrow,
+                            style = LabActionStyle.FILLED,
+                            onClick = {
+                                synth.startTone().onFailure {
+                                    onActionFeedback(it.message ?: "Failed to start tone")
+                                }
+                            },
+                        ),
+                        LabAction(
+                            label = "Note Off",
+                            style = LabActionStyle.OUTLINED,
+                            onClick = { synth.noteOff() },
+                        ),
+                        LabAction(
+                            label = "Stop",
+                            icon = Icons.Filled.Stop,
+                            style = LabActionStyle.DESTRUCTIVE,
+                            onClick = { synth.stop() },
+                        ),
+                        LabAction(
+                            label = "Prepare DSP Session",
+                            style = LabActionStyle.TONAL,
+                            onClick = {
+                                synth.prepare()
+                                    .onSuccess { sessionId ->
+                                        onActionFeedback("AudioTrack prepared (sessionId=$sessionId)")
+                                    }
+                                    .onFailure {
+                                        onActionFeedback(it.message ?: "Failed to prepare AudioTrack")
+                                    }
+                            },
+                        ),
+                    ),
+                )
             }
         }
 
-        // Oscillator Controls (Frequency & Amplitude)
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+        item {
+            LabSectionCard(
+                title = "Waveform",
+                icon = Icons.Filled.GraphicEq,
             ) {
-                Text(
-                    text = "Oscillator",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                LabChipSelector(
+                    options = SynthWaveform.entries,
+                    selected = synthState.waveform,
+                    onSelect = { synth.setWaveform(it) },
+                    labelProvider = { it.label },
                 )
+            }
+        }
 
-                Text(
-                    text = "Frequency: ${synthState.frequencyHz.roundToInt()} Hz",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Slider(
+        item {
+            LabSectionCard(
+                title = "Oscillator",
+                subtitle = "Frequency, amplitude, and quick NoteOn triggers",
+                icon = Icons.Filled.MusicNote,
+            ) {
+                LabLabeledSlider(
+                    label = "Frequency",
                     value = synthState.frequencyHz.coerceIn(20f, 4000f),
                     onValueChange = { synth.setFrequency(it) },
+                    valueText = "${synthState.frequencyHz.roundToInt()} Hz",
                     valueRange = 20f..4000f,
                 )
 
-                Text(
-                    text = "Quick Note Triggers (NoteOn)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    QUICK_NOTES.forEach { note ->
-                        OutlinedButton(
+                LabActionRow(
+                    actions = QUICK_NOTES.map { note ->
+                        LabAction(
+                            label = note.label,
+                            style = LabActionStyle.OUTLINED,
                             onClick = {
                                 synth.noteOn(note.freqHz).onFailure {
                                     onActionFeedback(it.message ?: "NoteOn failed")
                                 }
                             },
-                        ) {
-                            Text(note.label)
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(4.dp))
-
-                Text(
-                    text = "Amplitude: ${(synthState.amplitude * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
                 )
-                Slider(
+
+                LabLabeledSlider(
+                    label = "Amplitude",
                     value = synthState.amplitude,
                     onValueChange = { synth.setAmplitude(it) },
+                    valueText = "${(synthState.amplitude * 100).roundToInt()}%",
                     valueRange = 0f..1f,
                 )
             }
         }
 
-        // ADSR Envelope Controls
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+        item {
+            val env: AdsrEnvelope = synthState.envelope
+            LabSectionCard(
+                title = "ADSR Envelope",
+                icon = Icons.Filled.Tune,
             ) {
-                val env: AdsrEnvelope = synthState.envelope
-                Text(
-                    text = "ADSR Envelope",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Text("Attack: ${env.attackMs.roundToInt()} ms", style = MaterialTheme.typography.bodySmall)
-                Slider(
+                LabLabeledSlider(
+                    label = "Attack",
                     value = env.attackMs.coerceIn(1f, 500f),
                     onValueChange = { synth.setEnvelope(env.copy(attackMs = it)) },
+                    valueText = "${env.attackMs.roundToInt()} ms",
                     valueRange = 1f..500f,
                 )
-
-                Text("Decay: ${env.decayMs.roundToInt()} ms", style = MaterialTheme.typography.bodySmall)
-                Slider(
+                LabLabeledSlider(
+                    label = "Decay",
                     value = env.decayMs.coerceIn(1f, 500f),
                     onValueChange = { synth.setEnvelope(env.copy(decayMs = it)) },
+                    valueText = "${env.decayMs.roundToInt()} ms",
                     valueRange = 1f..500f,
                 )
-
-                Text("Sustain: ${(env.sustainLevel * 100).roundToInt()}%", style = MaterialTheme.typography.bodySmall)
-                Slider(
+                LabLabeledSlider(
+                    label = "Sustain",
                     value = env.sustainLevel.coerceIn(0f, 1f),
                     onValueChange = { synth.setEnvelope(env.copy(sustainLevel = it)) },
+                    valueText = "${(env.sustainLevel * 100).roundToInt()}%",
                     valueRange = 0f..1f,
                 )
-
-                Text("Release: ${env.releaseMs.roundToInt()} ms", style = MaterialTheme.typography.bodySmall)
-                Slider(
+                LabLabeledSlider(
+                    label = "Release",
                     value = env.releaseMs.coerceIn(1f, 1000f),
                     onValueChange = { synth.setEnvelope(env.copy(releaseMs = it)) },
+                    valueText = "${env.releaseMs.roundToInt()} ms",
                     valueRange = 1f..1000f,
                 )
             }
