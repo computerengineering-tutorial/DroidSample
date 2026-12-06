@@ -568,7 +568,6 @@ class MbmsAndEmergencyLab(private val context: Context) {
             session.download(req)
             session.addProgressListener(req, context.mainExecutor, progressListener)
             session.addStatusListener(req, context.mainExecutor, statusListener)
-            session.requestDownloadState(req, FileInfo(Uri.parse(sourceUriText.trim()), "application/octet-stream"))
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 session.addServiceAnnouncement(ByteArray(0))
             }
