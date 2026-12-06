@@ -326,6 +326,7 @@ fun SystemProExtendedTab(
     }
 }
 
+/** Displays a label-value row for a system pro diagnostic metric. */
 @Composable
 private fun MetricRow(label: String, value: String) {
     Row(
@@ -346,6 +347,7 @@ private fun MetricRow(label: String, value: String) {
     }
 }
 
+/** Badge indicating whether a system pro API is supported on the device. */
 @Composable
 private fun ApiBadge(supported: Boolean) {
     Surface(

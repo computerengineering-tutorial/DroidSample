@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.droidsample.appsearch.AppSearchAiManager
 import kotlinx.coroutines.launch
 
+/** Top-level tabs for the AppSearch & AI screen. */
 private enum class AppSearchAiTab(val title: String) {
     APP_SEARCH("AppSearch Lab"),
     APP_FUNCTIONS_AND_CAPTURE("AppFunctions & Capture")

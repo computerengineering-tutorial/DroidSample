@@ -118,6 +118,7 @@ fun SpeechAndTtsTab(
     }
 }
 
+/** Interactive card for configuring and running `SpeechRecognizer` recognition sessions. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SpeechRecognitionSection(
@@ -328,6 +329,7 @@ private fun SpeechRecognitionSection(
     }
 }
 
+/** Interactive card for configuring and synthesizing speech with `TextToSpeech`. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TextToSpeechSection(
@@ -486,6 +488,7 @@ private fun TextToSpeechSection(
     }
 }
 
+/** Pill badge indicating an active or inactive speech/TTS status. */
 @Composable
 private fun StatusBadge(label: String, active: Boolean) {
     Surface(
@@ -509,6 +512,7 @@ private fun StatusBadge(label: String, active: Boolean) {
     }
 }
 
+/** Labeled toggle switch row for speech recognition options. */
 @Composable
 private fun SwitchRow(
     title: String,

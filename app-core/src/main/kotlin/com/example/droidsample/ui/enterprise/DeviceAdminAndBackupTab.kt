@@ -361,6 +361,7 @@ fun DeviceAdminAndBackupTab(
     }
 }
 
+/** Status chip indicating whether a device ownership role is active. */
 @Composable
 private fun OwnershipChip(label: String, active: Boolean) {
     AssistChip(
@@ -376,6 +377,7 @@ private fun OwnershipChip(label: String, active: Boolean) {
     )
 }
 
+/** Displays a label-value row for a device policy or backup metric. */
 @Composable
 internal fun PolicyMetricRow(
     label: String,
@@ -402,6 +404,7 @@ internal fun PolicyMetricRow(
     }
 }
 
+/** Outlined banner card listing diagnostic or observer log messages. */
 @Composable
 internal fun DiagnosticsBanner(
     title: String,

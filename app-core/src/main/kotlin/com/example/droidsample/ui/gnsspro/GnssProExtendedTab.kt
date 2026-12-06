@@ -201,6 +201,7 @@ fun GnssProExtendedTab(
     }
 }
 
+/** Renders decoded fields and state flags for a single [GnssMeasurementDecoded]. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MeasurementDecodedBlock(m: GnssMeasurementDecoded) {
@@ -274,6 +275,7 @@ private fun MeasurementDecodedBlock(m: GnssMeasurementDecoded) {
     }
 }
 
+/** Displays a key-value row for a GNSS measurement metric. */
 @Composable
 private fun GnssMetricRow(label: String, value: String) {
     Row(
@@ -294,6 +296,7 @@ private fun GnssMetricRow(label: String, value: String) {
     }
 }
 
+/** Badge indicating whether a GNSS feature is supported on the device. */
 @Composable
 private fun GnssSupportBadge(supported: Boolean) {
     Surface(

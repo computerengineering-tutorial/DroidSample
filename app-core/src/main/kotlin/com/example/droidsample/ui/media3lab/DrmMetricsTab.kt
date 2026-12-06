@@ -375,6 +375,7 @@ private fun MediaDrmApiLabCard(inspector: MediaDrmInspector) {
     }
 }
 
+/** Compact outlined button for triggering a DRM inspection or session action. */
 @Composable
 private fun DrmActionButton(
     label: String,

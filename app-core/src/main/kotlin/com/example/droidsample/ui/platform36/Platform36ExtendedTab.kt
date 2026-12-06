@@ -314,6 +314,7 @@ fun Platform36ExtendedTab(
     }
 }
 
+/** Displays startup reason, type, launch mode, and timestamp breakdown for a [StartInfoRecord]. */
 @Composable
 private fun StartInfoCardContent(record: StartInfoRecord) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -340,6 +341,7 @@ private fun StartInfoCardContent(record: StartInfoRecord) {
     }
 }
 
+/** Displays a label-value row for a platform capability or metric. */
 @Composable
 private fun InfoRow(label: String, value: String) {
     Row(
@@ -360,6 +362,7 @@ private fun InfoRow(label: String, value: String) {
     }
 }
 
+/** Badge indicating whether an Android 16 extended API is supported. */
 @Composable
 private fun ExtendedSupportBadge(supported: Boolean) {
     Surface(

@@ -347,6 +347,7 @@ fun AppFunctionsAndCaptureTab(
     }
 }
 
+/** Displays ContentCapture service availability, enablement toggle, and refresh controls. */
 @Composable
 private fun ContentCaptureDetails(
     snapshot: ContentCaptureSnapshot,

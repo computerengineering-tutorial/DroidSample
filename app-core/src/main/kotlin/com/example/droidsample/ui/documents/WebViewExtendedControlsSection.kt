@@ -54,6 +54,7 @@ import com.example.droidsample.documents.WebViewExtendedController
 import java.io.File
 import java.util.function.Consumer
 
+/** Categories of extended WebView SDK APIs shown in [WebViewExtendedControlsSection]. */
 private enum class ExtendedApiCategory(val label: String) {
     NAVIGATION("Nav & Content"),
     FIND_ZOOM("Find, Zoom & Scroll"),
@@ -162,6 +163,7 @@ internal fun WebViewExtendedControlsSection(
     }
 }
 
+/** Controls for WebView history navigation, URL loading, and content actions. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NavigationAndContentControls(
@@ -280,6 +282,7 @@ private fun NavigationAndContentControls(
     }
 }
 
+/** Controls for WebView in-page find, zoom, and scroll actions. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FindZoomAndScrollControls(
@@ -405,6 +408,7 @@ private fun FindZoomAndScrollControls(
     }
 }
 
+/** Controls for WebView lifecycle, state persistence, cache, and messaging APIs. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LifecycleAndMessagingControls(
@@ -516,6 +520,7 @@ private fun LifecycleAndMessagingControls(
     }
 }
 
+/** Controls for WebView SSL certificates, HTTP auth, and renderer process APIs. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SecurityAndProcessControls(
@@ -658,6 +663,7 @@ private fun SecurityAndProcessControls(
     }
 }
 
+/** Controls for WebView key events, drag-and-drop, focus, and autofill APIs. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EventsAndAutofillControls(
@@ -900,6 +906,7 @@ private fun EventsAndAutofillControls(
     }
 }
 
+/** Compact chip button for triggering an extended WebView API action. */
 @Composable
 private fun ActionChip(
     label: String,

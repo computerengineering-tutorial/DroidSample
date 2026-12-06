@@ -114,6 +114,7 @@ fun MediaSessionTab(
     }
 }
 
+/** Overview card showing `MediaSessionManager` state, media key session, and active controller count. */
 @Composable
 private fun MediaSessionOverviewCard(
     state: MediaSessionInspectorState,
@@ -170,6 +171,7 @@ private fun MediaSessionOverviewCard(
     }
 }
 
+/** Prompt card shown when Notification Listener access is required to inspect media sessions. */
 @Composable
 private fun NotificationListenerPromptCard(
     errorMessage: String?,
@@ -208,6 +210,7 @@ private fun NotificationListenerPromptCard(
     }
 }
 
+/** Card displaying metadata, playback state, transport controls, and volume actions for a [MediaControllerSnapshot]. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MediaControllerCard(

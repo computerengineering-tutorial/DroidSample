@@ -316,6 +316,7 @@ fun ImsTelephonyTab(
     }
 }
 
+/** Formats a nullable [Boolean] into a human-readable capability status string. */
 private fun Boolean?.toDisplayString(): String = when (this) {
     true -> "Enabled"
     false -> "Disabled"
