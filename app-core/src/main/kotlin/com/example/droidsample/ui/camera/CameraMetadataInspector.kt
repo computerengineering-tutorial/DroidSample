@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.ImageFormat
 import android.graphics.Rect
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraExtensionCharacteristics
 import android.hardware.camera2.CameraManager
+import android.os.Build
 import android.util.Range
 import android.util.Size
 import androidx.compose.foundation.layout.Arrangement
@@ -33,9 +35,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
 import com.example.droidsample.camera.Camera2CharacteristicsInspector
+import com.example.droidsample.camera.Camera2ExtensionConfigHelper
 import com.example.droidsample.camera.Camera2ManagerDiagnostics
 import com.example.droidsample.camera.Camera2MultiCameraHelper
+import com.example.droidsample.camera.Camera2SessionOpsHelper
+import com.example.droidsample.camera.CameraCaptureSessionOpsReport
+import com.example.droidsample.camera.ExtensionSessionConfigReport
 import com.example.droidsample.camera.OutputConfigurationProbeReport
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabAction
@@ -234,6 +241,8 @@ fun CameraMetadataInspector(modifier: Modifier = Modifier) {
                 val setupReport = remember(currentMeta.cameraId) { Camera2ManagerDiagnostics.inspectCameraDeviceSetup(cm, currentMeta.cameraId) }
                 val sensorLensReport = remember(currentMeta.cameraId) { Camera2CharacteristicsInspector.inspectSensorAndLens(context, currentMeta.cameraId) }
                 var outputProbe by remember { mutableStateOf<OutputConfigurationProbeReport?>(null) }
+                var extConfigReport by remember { mutableStateOf<ExtensionSessionConfigReport?>(null) }
+                var sessionOpsReport by remember { mutableStateOf<CameraCaptureSessionOpsReport?>(null) }
                 val pipelineReport = remember(currentMeta.cameraId) { Camera2CharacteristicsInspector.inspectCapturePipeline() }
 
                 val diagItems = buildList {
@@ -272,12 +281,49 @@ fun CameraMetadataInspector(modifier: Modifier = Modifier) {
                             LabAction("Probe OutputConfiguration", {
                                 outputProbe = Camera2CharacteristicsInspector.probeOutputConfiguration()
                             }, style = LabActionStyle.OUTLINED),
+                            LabAction("Probe ExtensionSessionConfig", {
+                                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    CameraExtensionCharacteristics.EXTENSION_AUTOMATIC
+                                } else 0
+                                extConfigReport = Camera2ExtensionConfigHelper.inspectExtensionSessionConfiguration(
+                                    extensionMode = mode,
+                                    executor = ContextCompat.getMainExecutor(context)
+                                )
+                            }, style = LabActionStyle.OUTLINED),
+                            LabAction("Probe CaptureSession Ops", {
+                                sessionOpsReport = Camera2SessionOpsHelper.probeSessionOperations(
+                                    session = null,
+                                    surface = null,
+                                    request = null,
+                                    outputConfig = null,
+                                    executor = ContextCompat.getMainExecutor(context)
+                                )
+                            }, style = LabActionStyle.OUTLINED),
                         ),
                     )
                     outputProbe?.let { op ->
                         LabKeyValueList(
                             "OutputConfig Surfaces / Base" to "${op.surfaceCount} / ${op.timestampBase}",
                             "ReadoutTS / SensorPixelMode" to "${op.readoutTimestampEnabled} / ${op.sensorPixelModeProbed}",
+                            monospace = true,
+                        )
+                    }
+                    extConfigReport?.let { ext ->
+                        LabBooleanRow("Extension Executor / Callback", ext.hasExecutor && ext.hasStateCallback, trueLabel = "Valid", falseLabel = "Missing")
+                        LabBooleanRow("Extension Postview / API 34+", ext.hasPostviewOutput && ext.api34FeaturesAvailable, trueLabel = "Configured", falseLabel = "Unavailable")
+                        LabKeyValueList(
+                            "Extension Mode / Outputs" to "${ext.extensionMode} / ${ext.outputCount}",
+                            "ColorSpace (Set -> Clear)" to "${ext.colorSpaceName} -> ${ext.colorSpaceClearedName}",
+                            monospace = true,
+                        )
+                    }
+                    sessionOpsReport?.let { ops ->
+                        LabBooleanRow("Session Supports Offline", ops.supportsOfflineProcessing, trueLabel = "Supported", falseLabel = "Inactive/No")
+                        LabKeyValueList(
+                            "Offline Switch" to ops.offlineSwitchStatus,
+                            "Burst / RepBurst" to "${ops.burstRequestsStatus} | ${ops.repeatingBurstStatus}",
+                            "Single / RepSingle" to "${ops.singleRequestStatus} | ${ops.singleRepeatingStatus}",
+                            "Finalize / Update Output" to "${ops.finalizeOutputStatus} | ${ops.updateOutputStatus}",
                             monospace = true,
                         )
                     }

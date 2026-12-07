@@ -222,8 +222,90 @@ object AlarmManagerHelper {
             cancelAlarm(context, 102)
             cancelAlarm(context, 103)
             cancelAlarm(context, 104)
+            cancelAlarm(context, 105)
+            cancelAlarm(context, 106)
+            cancelAlarm(context, 107)
         }
         return true
+    }
+
+    /**
+     * Schedules an alarm using [AlarmManager.setAndAllowWhileIdle] that fires even in Doze mode.
+     */
+    fun scheduleIdleAllowingAlarm(
+        context: Context,
+        triggerAfterSeconds: Long = 10L,
+        alarmId: Int = 105,
+        label: String = "Doze-Allowing Alarm",
+    ): Boolean {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        val triggerAtMillis = SystemClock.elapsedRealtime() + (triggerAfterSeconds * 1000)
+        val pendingIntent = createAlarmPendingIntent(context, alarmId, label)
+        alarmManager.setAndAllowWhileIdle(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            triggerAtMillis,
+            pendingIntent,
+        )
+        return true
+    }
+
+    /**
+     * Schedules an inexact repeating alarm via [AlarmManager.setInexactRepeating].
+     */
+    fun scheduleInexactRepeatingDemo(
+        context: Context,
+        intervalMillis: Long = AlarmManager.INTERVAL_FIFTEEN_MINUTES,
+        alarmId: Int = 106,
+        label: String = "Inexact Repeating Alarm",
+    ): Boolean {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        val triggerAtMillis = SystemClock.elapsedRealtime() + 15_000L
+        val pendingIntent = createAlarmPendingIntent(context, alarmId, label)
+        alarmManager.setInexactRepeating(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            triggerAtMillis,
+            intervalMillis,
+            pendingIntent,
+        )
+        return true
+    }
+
+    /**
+     * Schedules a repeating alarm via [AlarmManager.setRepeating].
+     */
+    fun scheduleRepeatingDemo(
+        context: Context,
+        intervalMillis: Long = 60_000L,
+        alarmId: Int = 107,
+        label: String = "Repeating Alarm",
+    ): Boolean {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        val triggerAtMillis = SystemClock.elapsedRealtime() + 15_000L
+        val pendingIntent = createAlarmPendingIntent(context, alarmId, label)
+        alarmManager.setRepeating(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            triggerAtMillis,
+            intervalMillis,
+            pendingIntent,
+        )
+        return true
+    }
+
+    /**
+     * Returns a concise summary of [AlarmManager.canScheduleExactAlarms] (API 31+) and
+     * whether a user-visible [AlarmManager.getNextAlarmClock] is registered.
+     */
+    fun getExactAlarmStateSummary(context: Context): String {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            ?: return "AlarmManager unavailable"
+        val exactStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (alarmManager.canScheduleExactAlarms()) "EXACT_ALLOWED" else "EXACT_DENIED"
+        } else {
+            "PRE_S_ALLOWED"
+        }
+        val next = alarmManager.nextAlarmClock
+        val nextLabel = if (next != null) "nextAlarm=${next.triggerTime}" else "nextAlarm=none"
+        return "$exactStatus | $nextLabel"
     }
 
     private fun createAlarmPendingIntent(context: Context, alarmId: Int, label: String): PendingIntent {

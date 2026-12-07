@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.storagepro.ContentResolverMediaReport
 import com.example.droidsample.storagepro.MediaCollection
 import com.example.droidsample.storagepro.MediaItemEntry
 import com.example.droidsample.storagepro.MediaMutationResult
@@ -101,6 +102,9 @@ fun MediaStoreCrudTab(
     var editingItem by remember { mutableStateOf<MediaItemEntry?>(null) }
     var pendingConsent by remember { mutableStateOf<PendingConsentAction?>(null) }
     var uriInteropSummary by remember { mutableStateOf<String?>(null) }
+    var resolverReport by remember { mutableStateOf<ContentResolverMediaReport?>(null) }
+    var cloudAuthority by remember { mutableStateOf("com.example.droidsample.cloudmedia") }
+    var cloudCollectionId by remember { mutableStateOf("collection_v1") }
 
     val applyResult: suspend (MediaMutationResult, String, (Uri) -> String, () -> Unit) -> MediaMutationResult.RecoverableSecurityRequired? =
         { res, actionName, successMsg, onSuccessExtra ->
@@ -238,6 +242,101 @@ fun MediaStoreCrudTab(
             item { MediaStoreCapabilitiesCard(caps = caps) }
         }
 
+        item {
+            LabSectionCard(
+                title = "Resolver, FD & Cloud Sync",
+                subtitle = "ContentResolver & MediaStore FD/Favorite APIs",
+                icon = Icons.Default.Info,
+            ) {
+                val probeTarget = selectedUris.firstOrNull()
+                    ?: mediaItems.firstOrNull()?.contentUri
+                    ?: engine.collectionUri(selectedCollection)
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Probe Resolver & FD",
+                            icon = Icons.Default.Info,
+                            enabled = probeTarget != null,
+                            onClick = {
+                                if (probeTarget != null) {
+                                    scope.launch {
+                                        resolverReport = engine.probeContentResolverAndMediaStoreFds(probeTarget)
+                                        onShowMessage("Probed $probeTarget")
+                                    }
+                                }
+                            },
+                        ),
+                        LabAction(
+                            label = "Mark Favorite (36+)",
+                            style = LabActionStyle.TONAL,
+                            enabled = selectedUris.isNotEmpty(),
+                            onClick = {
+                                scope.launch {
+                                    engine.markFavoriteStatus(selectedUris, favorite = true).fold(
+                                        onSuccess = { onShowMessage(it) },
+                                        onFailure = { onShowMessage("markIsFavoriteStatus: ${it.message}") },
+                                    )
+                                }
+                            },
+                        ),
+                        LabAction(
+                            label = "Unfavorite (36+)",
+                            style = LabActionStyle.OUTLINED,
+                            enabled = selectedUris.isNotEmpty(),
+                            onClick = {
+                                scope.launch {
+                                    engine.markFavoriteStatus(selectedUris, favorite = false).fold(
+                                        onSuccess = { onShowMessage(it) },
+                                        onFailure = { onShowMessage("markIsFavoriteStatus: ${it.message}") },
+                                    )
+                                }
+                            },
+                        ),
+                    ),
+                )
+                resolverReport?.let { report ->
+                    ContentResolverMediaReportSection(report = report)
+                }
+            }
+        }
+
+        item {
+            LabCollapsibleSection(
+                title = "Cloud Media Provider Sync (API 33+)",
+                subtitle = "MediaStore.notifyCloudMediaChangedEvent",
+                initialExpanded = false,
+            ) {
+                LabTextField(
+                    value = cloudAuthority,
+                    onValueChange = { cloudAuthority = it },
+                    label = "Cloud Provider Authority",
+                    monospace = true,
+                )
+                LabTextField(
+                    value = cloudCollectionId,
+                    onValueChange = { cloudCollectionId = it },
+                    label = "Media Collection ID",
+                    monospace = true,
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Notify Cloud Media Changed",
+                            enabled = cloudAuthority.isNotBlank() && cloudCollectionId.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    engine.notifyCloudMediaChanged(cloudAuthority, cloudCollectionId).fold(
+                                        onSuccess = { onShowMessage(it) },
+                                        onFailure = { onShowMessage("Cloud notify: ${it.message}") },
+                                    )
+                                }
+                            },
+                        ),
+                    ),
+                )
+            }
+        }
+
         uriInteropSummary?.let { summary ->
             item { LabBanner(message = summary, title = "URI Interop", tone = LabTone.INFO) }
         }
@@ -262,6 +361,7 @@ fun MediaStoreCrudTab(
                     onInspect = {
                         scope.launch {
                             uriInteropSummary = engine.inspectUriInterop(item.contentUri)
+                            resolverReport = engine.probeContentResolverAndMediaStoreFds(item.contentUri)
                         }
                     },
                     onEdit = { editingItem = item },
@@ -325,6 +425,36 @@ fun MediaStoreCrudTab(
             },
         )
     }
+}
+
+/**
+ * Renders all properties of [ContentResolverMediaReport] inside the Resolver & FD section.
+ */
+@Composable
+private fun ContentResolverMediaReportSection(report: ContentResolverMediaReport) {
+    LabBooleanRow(
+        label = "Refresh Supported (API 26+)",
+        enabled = report.refreshSupported == true,
+        trueLabel = "True",
+        falseLabel = if (report.refreshSupported == null) "N/A" else "False",
+    )
+    LabBooleanRow(
+        label = "Unstable Provider Client",
+        enabled = report.unstableClientAcquired,
+        trueLabel = "Acquired",
+        falseLabel = "Unavailable",
+    )
+    LabKeyValueList(
+        "Source URI" to report.sourceUri.toString(),
+        "Canonical URI" to (report.canonicalUri?.toString() ?: "null"),
+        "Uncanonicalized URI" to (report.uncanonicalizedUri?.toString() ?: "null"),
+        "openFileDescriptor Size" to (report.openFdSizeBytes?.let { "$it B" } ?: "N/A"),
+        "Original Format FD (31+)" to (report.originalFormatFdBytes?.let { "$it B" } ?: "N/A"),
+        "Typed Asset FD Length" to (report.typedAssetLength?.let { "$it B" } ?: "N/A"),
+        "Note" to report.diagnosticNote,
+        monospace = true,
+        copyable = true,
+    )
 }
 
 /**

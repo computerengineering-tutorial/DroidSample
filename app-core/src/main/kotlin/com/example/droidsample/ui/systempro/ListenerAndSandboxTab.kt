@@ -1,8 +1,10 @@
 package com.example.droidsample.ui.systempro
 
+import android.app.Activity
 import android.app.NotificationManager
 import android.content.Intent
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,12 +17,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.systempro.ActiveNotificationRecord
 import com.example.droidsample.systempro.NotificationListenerController
 import com.example.droidsample.systempro.SandboxAndPreferencesLab
+import com.example.droidsample.systempro.SdkSandboxControllerProbeResult
 import com.example.droidsample.systempro.SettingsPreferenceSnapshot
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabSectionCard
@@ -51,6 +55,14 @@ internal fun ListenerAndSandboxTab(
 
     var sandboxSnapshot by remember { mutableStateOf(sandboxLab.readSdkSandboxSnapshot()) }
     var syncedPrefKeyInput by remember { mutableStateOf("droidsample_sync_key") }
+    var sdkNameInput by remember { mutableStateOf("com.example.sample.sdk") }
+    var appOwnedInterfaceNameInput by remember { mutableStateOf("droidsample_app_interface") }
+    var controllerProbe by remember { mutableStateOf<SdkSandboxControllerProbeResult?>(null) }
+
+    var channelPackageInput by remember { mutableStateOf(appContext.packageName) }
+    var parentChannelInput by remember { mutableStateOf("default_channel") }
+    var conversationIdInput by remember { mutableStateOf("conv_sample_1") }
+    var channelQuerySummary by remember { mutableStateOf("Not queried") }
 
     var prefPackageInput by remember { mutableStateOf("com.android.settings") }
     var prefScreenInput by remember { mutableStateOf("") }
@@ -111,8 +123,92 @@ internal fun ListenerAndSandboxTab(
                             val ok = listenerController.requestInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
                             onShowMessage(if (ok) "Requested INTERRUPTION_FILTER_ALL" else "Listener not connected")
                         }, style = LabActionStyle.TONAL),
+                        LabAction("Clear Hints", {
+                            val ok = listenerController.clearRequestedListenerHints()
+                            onShowMessage(if (ok) "Cleared requested listener hints" else "Listener not connected")
+                        }, style = LabActionStyle.OUTLINED),
+                        LabAction("Cancel First", {
+                            val firstKey = activeNotifications.firstOrNull()?.key
+                            if (firstKey == null) {
+                                onShowMessage("No active notifications to cancel")
+                            } else {
+                                val ok = listenerController.cancelNotifications(arrayOf(firstKey))
+                                onShowMessage(if (ok) "Cancelled notification array (1)" else "Cancel failed")
+                            }
+                        }, style = LabActionStyle.OUTLINED),
+                        LabAction("Cancel All", {
+                            val ok = listenerController.cancelAllNotifications()
+                            onShowMessage(if (ok) "Requested cancelAllNotifications" else "Listener not connected")
+                        }, style = LabActionStyle.DESTRUCTIVE),
                     ),
                 )
+                LabCollapsibleSection(
+                    title = "Listener Channels & Filter Migration",
+                    initialExpanded = false,
+                ) {
+                    LabTextField(
+                        value = channelPackageInput,
+                        onValueChange = { channelPackageInput = it },
+                        label = "Target Package",
+                    )
+                    LabTextField(
+                        value = parentChannelInput,
+                        onValueChange = { parentChannelInput = it },
+                        label = "Parent Channel ID",
+                    )
+                    LabTextField(
+                        value = conversationIdInput,
+                        onValueChange = { conversationIdInput = it },
+                        label = "Conversation ID",
+                    )
+                    LabKeyValueList("Channel / Group Summary" to channelQuerySummary)
+                    LabActionRow(
+                        actions = listOf(
+                            LabAction("Get Channels", {
+                                val msg = listenerController.getNotificationChannels(channelPackageInput).fold(
+                                    onSuccess = { list ->
+                                        channelQuerySummary = "${list.size} channels: ${list.take(3).joinToString()}"
+                                        "Found ${list.size} notification channels"
+                                    },
+                                    onFailure = { "Channels failed: ${it.message}" },
+                                )
+                                onShowMessage(msg)
+                            }),
+                            LabAction("Get Groups", {
+                                val msg = listenerController.getNotificationChannelGroups(channelPackageInput).fold(
+                                    onSuccess = { list ->
+                                        channelQuerySummary = "${list.size} groups: ${list.take(3).joinToString()}"
+                                        "Found ${list.size} channel groups"
+                                    },
+                                    onFailure = { "Groups failed: ${it.message}" },
+                                )
+                                onShowMessage(msg)
+                            }, style = LabActionStyle.OUTLINED),
+                            LabAction("Create Conv Channel", {
+                                val msg = listenerController.createConversationChannel(
+                                    channelPackageInput,
+                                    parentChannelInput,
+                                    conversationIdInput,
+                                ).fold(
+                                    onSuccess = { id -> "Created conversation channel: $id" },
+                                    onFailure = { "Create failed: ${it.message}" },
+                                )
+                                onShowMessage(msg)
+                            }, style = LabActionStyle.TONAL),
+                            LabAction("Migrate Filter (33+)", {
+                                val msg = listenerController.migrateNotificationFilter(
+                                    NotificationListenerService.FLAG_FILTER_TYPE_CONVERSATIONS or
+                                        NotificationListenerService.FLAG_FILTER_TYPE_ALERTING,
+                                    emptyList(),
+                                ).fold(
+                                    onSuccess = { "Migrated notification filter" },
+                                    onFailure = { "Migrate failed: ${it.message}" },
+                                )
+                                onShowMessage(msg)
+                            }, style = LabActionStyle.OUTLINED),
+                        ),
+                    )
+                }
             }
         }
 
@@ -189,6 +285,97 @@ internal fun ListenerAndSandboxTab(
                         }, style = LabActionStyle.TONAL),
                     ),
                 )
+                LabCollapsibleSection(
+                    title = "SdkSandbox SDKs, Surface & Controller",
+                    initialExpanded = false,
+                ) {
+                    LabTextField(
+                        value = sdkNameInput,
+                        onValueChange = { sdkNameInput = it },
+                        label = "Sandboxed SDK Name",
+                    )
+                    LabTextField(
+                        value = appOwnedInterfaceNameInput,
+                        onValueChange = { appOwnedInterfaceNameInput = it },
+                        label = "App-Owned Interface Name",
+                    )
+                    LabActionRow(
+                        actions = listOf(
+                            LabAction("Load SDK", {
+                                sandboxLab.loadSdk(sdkNameInput) { msg ->
+                                    sandboxSnapshot = sandboxLab.readSdkSandboxSnapshot()
+                                    onShowMessage(msg)
+                                }
+                            }),
+                            LabAction("Unload SDK", {
+                                val msg = sandboxLab.unloadSdk(sdkNameInput).fold(
+                                    onSuccess = {
+                                        sandboxSnapshot = sandboxLab.readSdkSandboxSnapshot()
+                                        "Unloaded $sdkNameInput"
+                                    },
+                                    onFailure = { "Unload failed: ${it.message}" },
+                                )
+                                onShowMessage(msg)
+                            }, style = LabActionStyle.OUTLINED),
+                            LabAction("Request Surface", {
+                                sandboxLab.requestSurfacePackage(
+                                    sdkName = sdkNameInput,
+                                    hostToken = null,
+                                    displayId = 0,
+                                    widthPx = 320,
+                                    heightPx = 180,
+                                ) { msg -> onShowMessage(msg) }
+                            }, style = LabActionStyle.TONAL),
+                            LabAction("Start Activity", {
+                                val activity = context as? Activity
+                                if (activity == null) {
+                                    onShowMessage("Requires Activity context")
+                                } else {
+                                    val msg = sandboxLab.startSdkSandboxActivity(activity, null).fold(
+                                        onSuccess = { "Started sandbox activity" },
+                                        onFailure = { "Start failed: ${it.message}" },
+                                    )
+                                    onShowMessage(msg)
+                                }
+                            }, style = LabActionStyle.OUTLINED),
+                            LabAction("Register Interface", {
+                                val msg = sandboxLab.registerSampleAppOwnedInterface(appOwnedInterfaceNameInput).fold(
+                                    onSuccess = {
+                                        sandboxSnapshot = sandboxLab.readSdkSandboxSnapshot()
+                                        "Registered AppOwnedSdkSandboxInterface"
+                                    },
+                                    onFailure = { "Register failed: ${it.message}" },
+                                )
+                                onShowMessage(msg)
+                            }, style = LabActionStyle.TONAL),
+                            LabAction("Unregister Interface", {
+                                val msg = sandboxLab.unregisterAppOwnedInterface(appOwnedInterfaceNameInput).fold(
+                                    onSuccess = {
+                                        sandboxSnapshot = sandboxLab.readSdkSandboxSnapshot()
+                                        "Unregistered AppOwnedSdkSandboxInterface"
+                                    },
+                                    onFailure = { "Unregister failed: ${it.message}" },
+                                )
+                                onShowMessage(msg)
+                            }, style = LabActionStyle.OUTLINED),
+                            LabAction("Probe Controller", {
+                                controllerProbe = sandboxLab.probeSdkSandboxController()
+                            }),
+                        ),
+                    )
+                    controllerProbe?.let { probe ->
+                        LabBooleanRow("Controller Supported", probe.supported)
+                        LabBooleanRow("Controller Available", probe.controllerAvailable, trueLabel = "Active", falseLabel = "Host Only")
+                        LabBooleanRow("Activity Handler Reg", probe.activityHandlerRegistered, trueLabel = "Yes", falseLabel = "No")
+                        LabBooleanRow("Importance Listener Reg", probe.importanceListenerRegistered, trueLabel = "Yes", falseLabel = "No")
+                        LabKeyValueList(
+                            "Status" to probe.statusLabel,
+                            "Client Package" to probe.clientPackageName,
+                            "Sandboxed SDKs" to probe.sandboxedSdksCount.toString(),
+                            "App-Owned Interfaces" to probe.appOwnedInterfacesCount.toString(),
+                        )
+                    }
+                }
             }
         }
 

@@ -23,6 +23,21 @@ data class CarrierConfigAudit(
 )
 
 /**
+ * Snapshot of [android.service.carrier.CarrierService],
+ * [android.service.carrier.CarrierMessagingClientService],
+ * [android.service.carrier.CarrierIdentifier], and
+ * [android.telephony.ims.stub.ImsRegistrationImplBase] capabilities.
+ */
+data class CarrierAndImsSnapshot(
+    val carrierServiceInterface: String,
+    val carrierIdentifierSummary: String,
+    val carrierMessagingClientSupported: Boolean,
+    val imsRegistrationTechsSummary: String,
+    val hasCarrierPrivileges: Boolean,
+    val simCarrierId: Int,
+)
+
+/**
  * Event emitted when carrier configuration changes on API 34+.
  */
 data class CarrierConfigChangeEvent(
@@ -59,6 +74,21 @@ data class EuiccStatusSnapshot(
     val uiccCards: List<UiccCardMetadata> = emptyList(),
     val errorMessage: String? = null,
     val timestampMs: Long = System.currentTimeMillis()
+)
+
+/**
+ * Snapshot of [android.service.carrier.CarrierService],
+ * [android.service.carrier.CarrierMessagingClientService],
+ * [android.service.carrier.CarrierIdentifier], and
+ * [android.telephony.ims.stub.ImsRegistrationImplBase] capabilities.
+ */
+data class CarrierAndImsSnapshot(
+    val carrierServiceInterface: String,
+    val carrierIdentifierSummary: String,
+    val carrierMessagingClientSupported: Boolean,
+    val imsRegistrationTechsSummary: String,
+    val hasCarrierPrivileges: Boolean,
+    val simCarrierId: Int,
 )
 
 /**
@@ -134,6 +164,21 @@ data class NetworkScanSnapshot(
 )
 
 /**
+ * Snapshot of [android.service.carrier.CarrierService],
+ * [android.service.carrier.CarrierMessagingClientService],
+ * [android.service.carrier.CarrierIdentifier], and
+ * [android.telephony.ims.stub.ImsRegistrationImplBase] capabilities.
+ */
+data class CarrierAndImsSnapshot(
+    val carrierServiceInterface: String,
+    val carrierIdentifierSummary: String,
+    val carrierMessagingClientSupported: Boolean,
+    val imsRegistrationTechsSummary: String,
+    val hasCarrierPrivileges: Boolean,
+    val simCarrierId: Int,
+)
+
+/**
  * Handover type for carrier roaming NTN emergency calls to satellite.
  */
 enum class SatelliteEmergencyHandoverType(val rawValue: Int) {
@@ -176,4 +221,19 @@ data class SatelliteNtnSnapshot(
     val signalLevel: Int?,
     val errorMessage: String? = null,
     val timestampMs: Long = System.currentTimeMillis()
+)
+
+/**
+ * Snapshot of [android.service.carrier.CarrierService],
+ * [android.service.carrier.CarrierMessagingClientService],
+ * [android.service.carrier.CarrierIdentifier], and
+ * [android.telephony.ims.stub.ImsRegistrationImplBase] capabilities.
+ */
+data class CarrierAndImsSnapshot(
+    val carrierServiceInterface: String,
+    val carrierIdentifierSummary: String,
+    val carrierMessagingClientSupported: Boolean,
+    val imsRegistrationTechsSummary: String,
+    val hasCarrierPrivileges: Boolean,
+    val simCarrierId: Int,
 )

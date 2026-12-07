@@ -75,8 +75,12 @@ fun TelecomDiagnosticsCard(
                 "Incoming / Outgoing Permitted" to "${TelecomManagerHelper.isIncomingCallPermitted(context, ownHandle)} / ${TelecomManagerHelper.isOutgoingCallPermitted(context, ownHandle)}",
                 "Own Handle ID" to ownHandle.id,
                 "Accounts (Capable / Own / All Self)" to "${callCapableAccounts.size} / ${ownSelfManagedAccounts.size} / ${allSelfManagedAccounts.size}",
+                "Registered PhoneAccounts (API 35+)" to "${diagnostics.registeredPhoneAccountCount}",
                 "Default Outgoing (tel)" to (defaultOutgoing?.id ?: "None"),
                 "User Selected Outgoing" to (userSelectedOutgoing?.id ?: "Ask Every Time"),
+                "SIM Call Manager (Default Sub)" to (diagnostics.simCallManagerForDefaultSub ?: "None / N/A"),
+                "Line 1 Number" to (diagnostics.line1Number ?: "N/A"),
+                "ADN URI" to (diagnostics.adnUri ?: "N/A"),
             ),
             monospace = true,
         )
@@ -88,6 +92,13 @@ fun TelecomDiagnosticsCard(
 
         LabQuickActions(
             "Refresh" to { diagnostics = TelecomManagerHelper.getTelecomDiagnostics(context) },
+            "Inspect Accounts" to {
+                val registered = TelecomManagerHelper.getRegisteredPhoneAccounts(context)
+                val simMgr = TelecomManagerHelper.getSimCallManagerForSubscription(context)
+                val line1 = TelecomManagerHelper.getLine1Number(context, defaultOutgoing)
+                val adn = TelecomManagerHelper.getAdnUriForPhoneAccount(context, defaultOutgoing)
+                voicemailStatus = "Registered=${registered.size}, SimCallMgr=${simMgr?.id ?: "None"}, Line1=${line1 ?: "N/A"}, ADN=${adn ?: "N/A"}"
+            },
             "Check Voicemail" to {
                 val acct: PhoneAccountHandle? = defaultOutgoing
                 val vmNumber = TelecomManagerHelper.getVoiceMailNumber(context, acct)

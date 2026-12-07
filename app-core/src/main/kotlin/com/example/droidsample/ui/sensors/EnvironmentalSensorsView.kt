@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.DeviceThermostat
+import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.WbSunny
@@ -28,18 +29,27 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.sensors.ConsumerIrLab
+import com.example.droidsample.sensors.ConsumerIrSnapshot
 import com.example.droidsample.sensors.EnvironmentalData
 import com.example.droidsample.sensors.EnvironmentalSensorManager
 import com.example.droidsample.sensors.LightCondition
 import com.example.droidsample.sensors.SamplingDelay
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.theme.droidColors
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -63,6 +73,11 @@ fun EnvironmentalSensorsView(
     val hasTemperature = remember(envManager) { envManager.hasTemperatureSensor() }
     val hasHumidity = remember(envManager) { envManager.hasHumiditySensor() }
     var useIndividualStreams by remember { mutableStateOf(false) }
+
+    val irLab = remember(context) { ConsumerIrLab(context) }
+    var irSnapshot by remember(irLab) { mutableStateOf(irLab.inspect()) }
+    var carrierInput by remember { mutableStateOf("38000") }
+    var patternInput by remember { mutableStateOf("9000,4500,560,560,560,1690") }
 
     LaunchedEffect(samplingDelay, useIndividualStreams) {
         if (!useIndividualStreams) {
@@ -171,6 +186,117 @@ fun EnvironmentalSensorsView(
                 modifier = Modifier.weight(1f),
             )
         }
+
+        ConsumerIrSection(
+            snapshot = irSnapshot,
+            carrierInput = carrierInput,
+            patternInput = patternInput,
+            onCarrierChange = { carrierInput = it },
+            onPatternChange = { patternInput = it },
+            onRefresh = {
+                irSnapshot = irLab.inspect(
+                    lastCarrierHz = irSnapshot.lastCarrierHz,
+                    lastPatternSummary = irSnapshot.lastPatternSummary,
+                    lastTransmitStatus = irSnapshot.lastTransmitStatus,
+                )
+            },
+            onTransmit = {
+                val carrierHz = carrierInput.trim().toIntOrNull() ?: 38000
+                val pattern = patternInput
+                    .split(",")
+                    .mapNotNull { it.trim().toIntOrNull() }
+                    .filter { it > 0 }
+                    .toIntArray()
+                irSnapshot = irLab.transmit(carrierHz, pattern)
+            },
+        )
+    }
+}
+
+/**
+ * Displays [android.hardware.ConsumerIrManager] hardware capability, supported carrier frequency
+ * ranges, and controls to transmit a microsecond infrared pulse pattern.
+ */
+@Composable
+private fun ConsumerIrSection(
+    snapshot: ConsumerIrSnapshot,
+    carrierInput: String,
+    patternInput: String,
+    onCarrierChange: (String) -> Unit,
+    onPatternChange: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onTransmit: () -> Unit,
+) {
+    val rangesText = if (snapshot.carrierRanges.isEmpty()) {
+        "None reported"
+    } else {
+        snapshot.carrierRanges.joinToString(separator = ", ") { range ->
+            "${range.minFrequencyHz}–${range.maxFrequencyHz} Hz"
+        }
+    }
+
+    LabSectionCard(
+        title = "Consumer IR Blaster",
+        subtitle = "ConsumerIrManager emitter & carrier frequency lab",
+        icon = Icons.Default.Sensors,
+        tone = if (snapshot.hasIrEmitter) LabTone.SUCCESS else LabTone.NEUTRAL,
+        badge = {
+            LabStatusBadge(
+                text = if (snapshot.hasIrEmitter) "IR Ready" else "No Emitter",
+                tone = if (snapshot.hasIrEmitter) LabTone.SUCCESS else LabTone.WARNING,
+            )
+        },
+    ) {
+        LabBooleanRow(
+            label = "IR Service",
+            enabled = snapshot.serviceAvailable,
+            trueLabel = "Available",
+            falseLabel = "Unavailable",
+        )
+        LabBooleanRow(
+            label = "IR Emitter",
+            enabled = snapshot.hasIrEmitter,
+            trueLabel = "Present",
+            falseLabel = "Absent",
+        )
+        LabKeyValueList(
+            items = listOf(
+                "Carrier Ranges" to rangesText,
+                "Last Carrier" to if (snapshot.lastCarrierHz > 0) "${snapshot.lastCarrierHz} Hz" else "None",
+                "Last Pattern" to snapshot.lastPatternSummary,
+                "Transmit Status" to snapshot.lastTransmitStatus,
+            ),
+            monospace = true,
+        )
+        LabTextField(
+            value = carrierInput,
+            onValueChange = onCarrierChange,
+            label = "Carrier Frequency (Hz)",
+            placeholder = "38000",
+            monospace = true,
+            keyboardType = KeyboardType.Number,
+        )
+        LabTextField(
+            value = patternInput,
+            onValueChange = onPatternChange,
+            label = "Pulse Pattern (μs, comma-separated)",
+            placeholder = "9000,4500,560,560",
+            monospace = true,
+        )
+        LabActionRow(
+            actions = listOf(
+                LabAction(
+                    label = "Refresh",
+                    onClick = onRefresh,
+                    style = LabActionStyle.OUTLINED,
+                ),
+                LabAction(
+                    label = "Transmit Pattern",
+                    onClick = onTransmit,
+                    style = LabActionStyle.FILLED,
+                ),
+            ),
+        )
     }
 }
 

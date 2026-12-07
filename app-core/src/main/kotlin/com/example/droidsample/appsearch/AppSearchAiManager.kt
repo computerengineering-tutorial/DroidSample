@@ -798,6 +798,20 @@ class AppSearchAiManager(private val context: Context) {
         advancedLab.inspectExceptionsAndSuggestionSpec(prefix)
 
     /**
+     * Exercises [android.app.appsearch.SearchSpec.Builder] `clear*` reset methods and
+     * [android.app.appsearch.PropertyPath] inspection (API 33+).
+     */
+    fun inspectSearchSpecClearAndPropertyPath(rawPath: String): String =
+        advancedLab.inspectSearchSpecClearAndPropertyPath(rawPath)
+
+    /**
+     * Exercises [android.app.appsearch.SetSchemaResponse.Builder] and
+     * [android.app.appsearch.GetSchemaResponse.Builder] construction and `clear*` resets.
+     */
+    fun inspectSchemaResponseBuilders(): String =
+        advancedLab.inspectSchemaResponseBuilders()
+
+    /**
      * Closes active [AppSearchSession] and [GlobalSearchSession] instances.
      */
     fun closeSession() {

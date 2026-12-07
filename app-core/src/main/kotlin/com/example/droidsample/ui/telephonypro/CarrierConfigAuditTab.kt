@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import com.example.droidsample.telephonypro.CarrierAndImsSnapshot
 import com.example.droidsample.telephonypro.CarrierConfigChangeEvent
 import com.example.droidsample.telephonypro.CarrierConfigDeepInspector
 import com.example.droidsample.ui.common.LabAction
@@ -49,10 +50,12 @@ internal fun CarrierConfigAuditTab(
     var subIdInput by rememberSaveable { mutableStateOf(defaultSubId.toString()) }
     var listenForChanges by rememberSaveable { mutableStateOf(false) }
     var listenerError by remember { mutableStateOf<String?>(null) }
+    var carrierImsSnapshot by remember { mutableStateOf<CarrierAndImsSnapshot?>(null) }
     val changeEvents = remember { mutableStateListOf<CarrierConfigChangeEvent>() }
 
     LaunchedEffect(Unit) {
         if (latestAudit == null) inspector.refresh(defaultSubId)
+        if (carrierImsSnapshot == null) carrierImsSnapshot = inspector.inspectCarrierAndImsCapabilities(defaultSubId)
     }
 
     LaunchedEffect(listenForChanges) {
@@ -141,6 +144,36 @@ internal fun CarrierConfigAuditTab(
                         "WFC Default Mode" to (audit.wfcDefaultMode?.toString() ?: "N/A"),
                         "RCS Config URL" to (audit.rcsConfigUrl?.ifBlank { "(empty)" } ?: "N/A"),
                         "Raw Bundle Keys" to audit.rawKeysCount.toString(),
+                        monospace = true,
+                    )
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "CarrierService & IMS Registration Inspector",
+                subtitle = "CarrierService, CarrierMessagingClientService, CarrierIdentifier & ImsRegistrationImplBase",
+            ) {
+                LabQuickActions(
+                    "Inspect Carrier & IMS" to {
+                        val parsedSubId = subIdInput.trim().toIntOrNull() ?: defaultSubId
+                        carrierImsSnapshot = inspector.inspectCarrierAndImsCapabilities(parsedSubId)
+                    },
+                    style = LabActionStyle.OUTLINED,
+                )
+                carrierImsSnapshot?.let { snap ->
+                    LabBooleanList(
+                        "Carrier Privileges" to snap.hasCarrierPrivileges,
+                        "Messaging Client Service" to snap.carrierMessagingClientSupported,
+                        trueLabel = "YES",
+                        falseLabel = "NO",
+                    )
+                    LabKeyValueList(
+                        "CarrierService Interface" to snap.carrierServiceInterface,
+                        "CarrierIdentifier" to snap.carrierIdentifierSummary,
+                        "SIM Carrier ID" to "${snap.simCarrierId}",
+                        "IMS Reg Techs (API 33+)" to snap.imsRegistrationTechsSummary,
                         monospace = true,
                     )
                 }

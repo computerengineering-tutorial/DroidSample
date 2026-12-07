@@ -199,6 +199,14 @@ data class TonemapCurveSummary(
 
 /**
  * Diagnostics snapshot for [android.graphics.SurfaceTexture] and [android.media.ImageReader].
+ *
+ * @property surfaceTextureReleased Whether the temporary [android.graphics.SurfaceTexture] is released.
+ * @property surfaceTextureDataSpace DataSpace reported by the [android.graphics.SurfaceTexture] (API 33+).
+ * @property imageReaderFormat Pixel format of the [android.media.ImageReader].
+ * @property imageReaderMaxImages Maximum queued image count for the [android.media.ImageReader].
+ * @property imageReaderHardwareFormat Hardware buffer format (API 28+).
+ * @property imageReaderUsage Hardware buffer usage flags (API 28+).
+ * @property acquiredImageStatus Status string from `acquireNextImage()` probe.
  */
 data class SurfaceAndReaderDiagnostics(
     val surfaceTextureReleased: Boolean,
@@ -208,4 +216,63 @@ data class SurfaceAndReaderDiagnostics(
     val imageReaderHardwareFormat: Int?,
     val imageReaderUsage: Long?,
     val acquiredImageStatus: String
+)
+
+/**
+ * Inspection snapshot of Camera2 `android.hardware.camera2.params` types:
+ * [android.hardware.camera2.params.DeviceStateSensorOrientationMap],
+ * [android.hardware.camera2.params.LensIntrinsicsSample],
+ * [android.hardware.camera2.params.BlackLevelPattern],
+ * [android.hardware.camera2.params.ColorSpaceTransform], and
+ * [android.hardware.camera2.params.InputConfiguration].
+ *
+ * @property deviceStateOrientationNormal Sensor orientation for `DeviceStateSensorOrientationMap.NORMAL` (API 33+).
+ * @property deviceStateOrientationFolded Sensor orientation for `DeviceStateSensorOrientationMap.FOLDED` (API 33+).
+ * @property lensIntrinsicsTimestampNs Timestamp in nanoseconds from [android.hardware.camera2.params.LensIntrinsicsSample] (API 34+).
+ * @property lensIntrinsicsValues Formatted intrinsics float array from [android.hardware.camera2.params.LensIntrinsicsSample] (API 34+).
+ * @property blackLevelPatternOffsets Formatted 2x2 black-level offsets from [android.hardware.camera2.params.BlackLevelPattern].
+ * @property blackLevelCopyCount Number of elements copied via `BlackLevelPattern.copyTo()`.
+ * @property colorSpaceTransformSummary Formatted 3x3 matrix summary from [android.hardware.camera2.params.ColorSpaceTransform].
+ * @property colorSpaceTransformElement00 Element `(0, 0)` from `ColorSpaceTransform.getElement(0, 0)`.
+ * @property inputConfigSummary Formatted `width x height (format)` from [android.hardware.camera2.params.InputConfiguration].
+ * @property inputConfigIsMultiResolution Result of `InputConfiguration.isMultiResolution()` (API 31+).
+ * @property multiResInputSummary Summary of multi-resolution [android.hardware.camera2.params.InputConfiguration] (API 31+).
+ */
+data class IspCameraParamsDiagnostics(
+    val deviceStateOrientationNormal: Int?,
+    val deviceStateOrientationFolded: Int?,
+    val lensIntrinsicsTimestampNs: Long?,
+    val lensIntrinsicsValues: String,
+    val blackLevelPatternOffsets: String,
+    val blackLevelCopyCount: Int,
+    val colorSpaceTransformSummary: String,
+    val colorSpaceTransformElement00: String,
+    val inputConfigSummary: String,
+    val inputConfigIsMultiResolution: Boolean,
+    val multiResInputSummary: String
+)
+
+/**
+ * Diagnostics report from probing [android.opengl.EGL15] platform display, sync fences, and EGLImage.
+ *
+ * @property platformDisplayValid Whether `EGL15.eglGetPlatformDisplay()` returned a valid display.
+ * @property syncCreated Whether `EGL15.eglCreateSync()` succeeded.
+ * @property syncType Sync type attribute from `EGL15.eglGetSyncAttrib()`.
+ * @property syncStatus Sync status attribute from `EGL15.eglGetSyncAttrib()`.
+ * @property syncCondition Sync condition attribute from `EGL15.eglGetSyncAttrib()`.
+ * @property clientWaitResult Result of `EGL15.eglClientWaitSync()`.
+ * @property waitSyncOk Whether `EGL15.eglWaitSync()` succeeded.
+ * @property syncDestroyed Whether `EGL15.eglDestroySync()` succeeded.
+ * @property eglImageStatus Result of `EGL15.eglCreateImage()` / `EGL15.eglDestroyImage()` on a GL texture.
+ */
+data class Egl15ProbeReport(
+    val platformDisplayValid: Boolean,
+    val syncCreated: Boolean,
+    val syncType: Int,
+    val syncStatus: Int,
+    val syncCondition: Int,
+    val clientWaitResult: String,
+    val waitSyncOk: Boolean,
+    val syncDestroyed: Boolean,
+    val eglImageStatus: String
 )

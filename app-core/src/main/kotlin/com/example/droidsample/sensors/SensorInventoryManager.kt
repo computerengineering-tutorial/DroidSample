@@ -3,7 +3,10 @@ package com.example.droidsample.sensors
 import android.content.Context
 import android.hardware.HardwareBuffer
 import android.hardware.Sensor
+import android.hardware.SensorAdditionalInfo
 import android.hardware.SensorDirectChannel
+import android.hardware.SensorEvent
+import android.hardware.SensorEventCallback
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
@@ -71,6 +74,60 @@ sealed class DynamicSensorEvent {
     data class Connected(val sensor: SensorMetadata) : DynamicSensorEvent()
     data class Disconnected(val sensor: SensorMetadata) : DynamicSensorEvent()
 }
+
+/**
+ * Snapshot of a [SensorAdditionalInfo] frame delivered via [SensorEventCallback.onSensorAdditionalInfo].
+ *
+ * @property sensorName Name of the sensor that emitted the additional info frame.
+ * @property sensorType Integer [Sensor] type constant.
+ * @property type Additional info payload type (`SensorAdditionalInfo.TYPE_*`).
+ * @property typeLabel Human-readable label for [type].
+ * @property serial Sequence number of this additional info packet.
+ * @property floatValuesSummary Formatted summary of [SensorAdditionalInfo.floatValues].
+ * @property intValuesSummary Formatted summary of [SensorAdditionalInfo.intValues].
+ * @property timestampMs Wall-clock epoch timestamp in milliseconds when the frame was received.
+ */
+data class SensorAdditionalInfoSample(
+    val sensorName: String = "",
+    val sensorType: Int = 0,
+    val type: Int = 0,
+    val typeLabel: String = "Unknown",
+    val serial: Int = 0,
+    val floatValuesSummary: String = "[]",
+    val intValuesSummary: String = "[]",
+    val timestampMs: Long = 0L,
+)
+
+/**
+ * Reference physical constants and coordinate axis identifiers exposed by [SensorManager].
+ *
+ * @property axisX Positive X-axis identifier ([SensorManager.AXIS_X]).
+ * @property axisY Positive Y-axis identifier ([SensorManager.AXIS_Y]).
+ * @property axisZ Positive Z-axis identifier ([SensorManager.AXIS_Z]).
+ * @property axisMinusX Negative X-axis identifier ([SensorManager.AXIS_MINUS_X]).
+ * @property axisMinusY Negative Y-axis identifier ([SensorManager.AXIS_MINUS_Y]).
+ * @property axisMinusZ Negative Z-axis identifier ([SensorManager.AXIS_MINUS_Z]).
+ * @property gravityEarth Standard Earth gravity in m/s² ([SensorManager.GRAVITY_EARTH]).
+ * @property gravityMoon Lunar surface gravity in m/s² ([SensorManager.GRAVITY_MOON]).
+ * @property gravityMars Martian surface gravity in m/s² ([SensorManager.GRAVITY_MARS]).
+ * @property lightSunlightMax Maximum direct sunlight illuminance in lx ([SensorManager.LIGHT_SUNLIGHT_MAX]).
+ * @property lightOvercast Overcast sky illuminance in lx ([SensorManager.LIGHT_OVERCAST]).
+ * @property pressureStandardAtmosphere Standard sea-level atmospheric pressure in hPa ([SensorManager.PRESSURE_STANDARD_ATMOSPHERE]).
+ */
+data class SensorReferenceConstants(
+    val axisX: Int = SensorManager.AXIS_X,
+    val axisY: Int = SensorManager.AXIS_Y,
+    val axisZ: Int = SensorManager.AXIS_Z,
+    val axisMinusX: Int = SensorManager.AXIS_MINUS_X,
+    val axisMinusY: Int = SensorManager.AXIS_MINUS_Y,
+    val axisMinusZ: Int = SensorManager.AXIS_MINUS_Z,
+    val gravityEarth: Float = SensorManager.GRAVITY_EARTH,
+    val gravityMoon: Float = SensorManager.GRAVITY_MOON,
+    val gravityMars: Float = SensorManager.GRAVITY_MARS,
+    val lightSunlightMax: Float = SensorManager.LIGHT_SUNLIGHT_MAX,
+    val lightOvercast: Float = SensorManager.LIGHT_OVERCAST,
+    val pressureStandardAtmosphere: Float = SensorManager.PRESSURE_STANDARD_ATMOSPHERE,
+)
 
 /**
  * Discovers and inspects device hardware and synthetic sensors via [SensorManager].
@@ -201,6 +258,46 @@ class SensorInventoryManager(private val context: Context) {
      */
     fun flush(listener: SensorEventListener): Boolean {
         return sensorManager.flush(listener)
+    }
+
+    /**
+     * Observes [SensorAdditionalInfo] packets emitted by the default sensor of [sensorType]
+     * using [SensorEventCallback.onSensorAdditionalInfo].
+     */
+    fun observeAdditionalInfo(sensorType: Int = Sensor.TYPE_ACCELEROMETER): Flow<SensorAdditionalInfoSample> = callbackFlow {
+        val sensor = sensorManager.getDefaultSensor(sensorType)
+        if (sensor == null) {
+            close()
+            return@callbackFlow
+        }
+
+        val callback = object : SensorEventCallback() {
+            override fun onSensorAdditionalInfo(info: SensorAdditionalInfo) {
+                val floatSummary = info.floatValues?.joinToString(prefix = "[", postfix = "]") {
+                    String.format(java.util.Locale.US, "%.3f", it)
+                } ?: "[]"
+                val intSummary = info.intValues?.joinToString(prefix = "[", postfix = "]") ?: "[]"
+                trySend(
+                    SensorAdditionalInfoSample(
+                        sensorName = info.sensor?.name ?: sensor.name,
+                        sensorType = info.sensor?.type ?: sensor.type,
+                        type = info.type,
+                        typeLabel = describeAdditionalInfoType(info.type),
+                        serial = info.serial,
+                        floatValuesSummary = floatSummary,
+                        intValuesSummary = intSummary,
+                        timestampMs = System.currentTimeMillis(),
+                    )
+                )
+            }
+
+            override fun onSensorChanged(event: SensorEvent) {}
+            override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
+            override fun onFlushCompleted(sensor: Sensor) {}
+        }
+
+        sensorManager.registerListener(callback, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+        awaitClose { sensorManager.unregisterListener(callback) }
     }
 
     private fun sensorToMetadata(sensor: Sensor): SensorMetadata {
@@ -436,5 +533,25 @@ class SensorInventoryManager(private val context: Context) {
                 else -> "android.sensor.unknown.$sensorType"
             }
         }
+
+        /**
+         * Maps a [SensorAdditionalInfo] `TYPE_*` constant to a human-readable label.
+         */
+        fun describeAdditionalInfoType(type: Int): String = when (type) {
+            SensorAdditionalInfo.TYPE_FRAME_BEGIN -> "FRAME_BEGIN"
+            SensorAdditionalInfo.TYPE_FRAME_END -> "FRAME_END"
+            SensorAdditionalInfo.TYPE_INTERNAL_TEMPERATURE -> "INTERNAL_TEMPERATURE"
+            SensorAdditionalInfo.TYPE_SAMPLING -> "SAMPLING"
+            SensorAdditionalInfo.TYPE_SENSOR_PLACEMENT -> "SENSOR_PLACEMENT"
+            SensorAdditionalInfo.TYPE_UNTRACKED_DELAY -> "UNTRACKED_DELAY"
+            SensorAdditionalInfo.TYPE_VEC3_CALIBRATION -> "VEC3_CALIBRATION"
+            else -> "TYPE_$type"
+        }
+
+        /**
+         * Returns the [SensorReferenceConstants] snapshot of [SensorManager] axis and physical
+         * reference constants.
+         */
+        fun getReferenceConstants(): SensorReferenceConstants = SensorReferenceConstants()
     }
 }

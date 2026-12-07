@@ -2,12 +2,21 @@ package com.example.droidsample.identity
 
 import android.accounts.Account
 import android.accounts.AccountManager
+import android.accounts.AccountManagerCallback
 import android.accounts.AuthenticatorDescription
 import android.accounts.OnAccountsUpdateListener
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.BlockedNumberContract
+import android.window.SplashScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,6 +85,172 @@ class AccountDirectoryLab(
     }
 
     /**
+     * Probes [AccountManager.getAccountsAndVisibilityForPackage] (API 26+) for [packageName] and [accountType].
+     */
+    @SuppressLint("MissingPermission")
+    fun probeAccountsAndVisibilityForPackage(
+        packageName: String,
+        accountType: String,
+    ): AccountProbeReport {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return AccountProbeReport(
+                operation = "getAccountsAndVisibilityForPackage",
+                succeeded = false,
+                summary = "Requires API 26+ (current=${Build.VERSION.SDK_INT})",
+                details = "AccountManager.getAccountsAndVisibilityForPackage is unavailable below API 26.",
+            )
+        }
+        return runCatching {
+            val map = accountManager.getAccountsAndVisibilityForPackage(
+                packageName.ifBlank { appContext.packageName },
+                accountType.ifBlank { null },
+            )
+            val lines = map.entries.joinToString("\n") { (acct, vis) ->
+                "${acct.name} (${acct.type}) -> ${visibilityLabel(vis)}"
+            }.ifBlank { "No visible accounts returned for package '$packageName'." }
+            AccountProbeReport(
+                operation = "getAccountsAndVisibilityForPackage",
+                succeeded = true,
+                summary = "${map.size} account(s) mapped for $packageName",
+                details = lines,
+            )
+        }.getOrElse { err ->
+            AccountProbeReport(
+                operation = "getAccountsAndVisibilityForPackage",
+                succeeded = false,
+                summary = "Failed: ${err.javaClass.simpleName}",
+                details = err.message ?: err.toString(),
+            )
+        }
+    }
+
+    /**
+     * Queries accounts matching [accountType] and optional [features] asynchronously via
+     * [AccountManager.getAccountsByTypeAndFeatures], delivering an [AccountProbeReport] to [onResult].
+     */
+    @SuppressLint("MissingPermission")
+    fun probeAccountsByTypeAndFeatures(
+        accountType: String,
+        features: Array<String>?,
+        onResult: (AccountProbeReport) -> Unit,
+    ) {
+        val handler = Handler(Looper.getMainLooper())
+        val callback = AccountManagerCallback<Array<Account>> { future ->
+            val report = runCatching {
+                val accounts = future.result ?: emptyArray()
+                val lines = accounts.joinToString("\n") { "${it.name} (${it.type})" }
+                    .ifBlank { "No accounts matched type='$accountType', features=${features?.joinToString() ?: "none"}." }
+                AccountProbeReport(
+                    operation = "getAccountsByTypeAndFeatures",
+                    succeeded = true,
+                    summary = "${accounts.size} account(s) matched",
+                    details = lines,
+                )
+            }.getOrElse { err ->
+                AccountProbeReport(
+                    operation = "getAccountsByTypeAndFeatures",
+                    succeeded = false,
+                    summary = "Future failed: ${err.javaClass.simpleName}",
+                    details = err.message ?: err.toString(),
+                )
+            }
+            onResult(report)
+        }
+        runCatching {
+            accountManager.getAccountsByTypeAndFeatures(accountType, features, callback, handler)
+        }.onFailure { err ->
+            onResult(
+                AccountProbeReport(
+                    operation = "getAccountsByTypeAndFeatures",
+                    succeeded = false,
+                    summary = "Dispatch failed: ${err.javaClass.simpleName}",
+                    details = err.message ?: err.toString(),
+                ),
+            )
+        }
+    }
+
+    /**
+     * Attempts [AccountManager.addAccountExplicitly] for [accountName] and [accountType].
+     * Typically requires the caller to own the authenticator for [accountType].
+     */
+    @SuppressLint("MissingPermission")
+    fun probeAddAccountExplicitly(
+        accountName: String,
+        accountType: String,
+    ): AccountProbeReport {
+        val safeName = accountName.ifBlank { "demo@droidsample.dev" }
+        val safeType = accountType.ifBlank { "com.example.droidsample.account" }
+        val account = Account(safeName, safeType)
+        val userData = Bundle().apply { putString("origin", "droidsample_lab") }
+        return runCatching {
+            val added = accountManager.addAccountExplicitly(account, null, userData)
+            AccountProbeReport(
+                operation = "addAccountExplicitly",
+                succeeded = added,
+                summary = if (added) "Account added: $safeName" else "Returned false (authenticator ownership required)",
+                details = "Account($safeName, $safeType) -> added=$added",
+            )
+        }.getOrElse { err ->
+            AccountProbeReport(
+                operation = "addAccountExplicitly",
+                succeeded = false,
+                summary = "Blocked: ${err.javaClass.simpleName}",
+                details = err.message ?: err.toString(),
+            )
+        }
+    }
+
+    /**
+     * Dispatches [AccountManager.confirmCredentials] for [accountName] and [accountType],
+     * reporting the outcome to [onResult].
+     */
+    @SuppressLint("MissingPermission")
+    fun probeConfirmCredentials(
+        accountName: String,
+        accountType: String,
+        activity: Activity?,
+        onResult: (AccountProbeReport) -> Unit,
+    ) {
+        val safeName = accountName.ifBlank { "demo@droidsample.dev" }
+        val safeType = accountType.ifBlank { "com.google" }
+        val account = Account(safeName, safeType)
+        val handler = Handler(Looper.getMainLooper())
+        val callback = AccountManagerCallback<Bundle> { future ->
+            val report = runCatching {
+                val bundle = future.result
+                val keys = bundle?.keySet()?.joinToString(", ").orEmpty().ifBlank { "none" }
+                AccountProbeReport(
+                    operation = "confirmCredentials",
+                    succeeded = true,
+                    summary = "Completed (keys=$keys)",
+                    details = "Account=$safeName ($safeType), bundleKeys=[$keys]",
+                )
+            }.getOrElse { err ->
+                AccountProbeReport(
+                    operation = "confirmCredentials",
+                    succeeded = false,
+                    summary = "Failed: ${err.javaClass.simpleName}",
+                    details = err.message ?: err.toString(),
+                )
+            }
+            onResult(report)
+        }
+        runCatching {
+            accountManager.confirmCredentials(account, Bundle(), activity, callback, handler)
+        }.onFailure { err ->
+            onResult(
+                AccountProbeReport(
+                    operation = "confirmCredentials",
+                    succeeded = false,
+                    summary = "Dispatch failed: ${err.javaClass.simpleName}",
+                    details = err.message ?: err.toString(),
+                ),
+            )
+        }
+    }
+
+    /**
      * Registers [OnAccountsUpdateListener] to observe account directory changes.
      */
     fun startObserving() {
@@ -112,6 +287,57 @@ class AccountDirectoryLab(
             null,
             null,
         )
+
+    /**
+     * Inspects [ActivityOptions] (`makeBasic`, `setLaunchBounds`, `setLockTaskEnabled`,
+     * `setSplashScreenStyle`, `toBundle`) and [BlockedNumberContract] (`canCurrentUserBlockNumbers`,
+     * `isBlocked`) for [phoneNumber].
+     */
+    fun inspectActivityOptionsAndBlockedNumbers(phoneNumber: String): ActivityOptionsAndBlockedReport {
+        val options = ActivityOptions.makeBasic().apply {
+            setLaunchBounds(Rect(0, 0, 800, 1200))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                setLockTaskEnabled(false)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                setSplashScreenStyle(SplashScreen.SPLASH_SCREEN_STYLE_ICON)
+            }
+        }
+        val bundle = options.toBundle()
+        val keyCount = bundle?.keySet()?.size ?: 0
+        val optionsSummary = buildString {
+            append("bounds=(0,0,800,1200)")
+            append(", lockTask=")
+            append(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) "supported(28+)" else "API 28+")
+            append(", splashStyle=")
+            append(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) "ICON(33+)" else "API 33+")
+            append(", bundleKeys=$keyCount")
+        }
+
+        val canBlock = runCatching {
+            BlockedNumberContract.canCurrentUserBlockNumbers(appContext)
+        }.getOrDefault(false)
+
+        val blockedStatus = try {
+            if (BlockedNumberContract.isBlocked(appContext, phoneNumber)) {
+                "Blocked"
+            } else {
+                "Not blocked"
+            }
+        } catch (se: SecurityException) {
+            "SecurityException (requires default dialer/carrier): ${se.message}"
+        } catch (t: Throwable) {
+            "${t.javaClass.simpleName}: ${t.message}"
+        }
+
+        return ActivityOptionsAndBlockedReport(
+            activityOptionsSummary = optionsSummary,
+            activityOptionsBundleKeysCount = keyCount,
+            canCurrentUserBlockNumbers = canBlock,
+            checkedNumber = phoneNumber,
+            isNumberBlockedStatus = blockedStatus,
+        )
+    }
 
     /**
      * Formats an [AccountManager] visibility constant into a human-readable label.

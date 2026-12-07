@@ -195,7 +195,23 @@ data class DisplayHashState(
 
 /**
  * Immutable state for [android.app.WallpaperManager], [android.app.wallpaper.WallpaperDescription] (API 36),
- * and [android.service.dreams.DreamService] telemetry.
+ * [android.service.wallpaper.WallpaperService], and [android.service.dreams.DreamService] telemetry.
+ *
+ * @property isWallpaperSupported Whether wallpapers are supported on this device.
+ * @property isSetWallpaperAllowed Whether the current user/profile is allowed to set wallpapers.
+ * @property systemWallpaperId Active system wallpaper ID.
+ * @property lockWallpaperId Active lock screen wallpaper ID.
+ * @property desiredMinWidth Desired minimum wallpaper width in pixels.
+ * @property desiredMinHeight Desired minimum wallpaper height in pixels.
+ * @property systemWallpaperInfoLabel Active system live wallpaper component or static label.
+ * @property lockWallpaperInfoLabel Active lock screen live wallpaper component or static label.
+ * @property systemColorsSummary Summary of extracted [android.app.WallpaperColors] (API 27+).
+ * @property builtInDrawableSize Intrinsic dimensions of [android.app.WallpaperManager.getBuiltInDrawable].
+ * @property wallpaperFileStatus Status of [android.app.WallpaperManager.getWallpaperFile] descriptor probe.
+ * @property wallpaperDescriptionSummary Summary of API 36 [android.app.wallpaper.WallpaperDescription].
+ * @property wallpaperServiceSummary Metadata summary for [android.service.wallpaper.WallpaperService].
+ * @property dreamServiceSummary Metadata summary for [android.service.dreams.DreamService].
+ * @property colorChangeEventsCount Count of observed [android.app.WallpaperManager.OnColorsChangedListener] events.
  */
 data class WallpaperAndDreamState(
     val isWallpaperSupported: Boolean = false,
@@ -207,7 +223,41 @@ data class WallpaperAndDreamState(
     val systemWallpaperInfoLabel: String = "Static / None",
     val lockWallpaperInfoLabel: String = "Static / None",
     val systemColorsSummary: String = "Unavailable",
+    val builtInDrawableSize: String = "Unavailable",
+    val wallpaperFileStatus: String = "Unavailable",
     val wallpaperDescriptionSummary: String = "Requires API 36+",
+    val wallpaperServiceSummary: String = "WallpaperService (API 7+)",
     val dreamServiceSummary: String = "DreamService (API 17+)",
     val colorChangeEventsCount: Int = 0,
+)
+
+/**
+ * Immutable state for [android.view.AttachedSurfaceControl] (API 31+/35+),
+ * [android.view.WindowManager] metrics/blur/proposed-rotation (API 30+/31+/34+),
+ * and [android.hardware.DisplayLuts] / [android.hardware.LutProperties] (API 36) probes.
+ *
+ * @property isAttachedSurfaceSupported Whether `View.rootSurfaceControl` is available (API 31+).
+ * @property bufferTransformHint Current [android.view.AttachedSurfaceControl.getBufferTransformHint].
+ * @property inputTransferTokenSummary Summary of [android.view.AttachedSurfaceControl.getInputTransferToken] (API 35+).
+ * @property touchableRegionStatus Status of [android.view.AttachedSurfaceControl.setTouchableRegion].
+ * @property reparentTransactionStatus Status of [android.view.AttachedSurfaceControl.buildReparentTransaction].
+ * @property currentWindowBounds Current bounds from [android.view.WindowManager.getCurrentWindowMetrics].
+ * @property maxWindowBounds Maximum bounds from [android.view.WindowManager.getMaximumWindowMetrics].
+ * @property isCrossWindowBlurEnabled Whether [android.view.WindowManager.isCrossWindowBlurEnabled] is active (API 31+).
+ * @property proposedRotationSummary Latest proposed rotation from [android.view.WindowManager.addProposedRotationListener] (API 34+).
+ * @property displayLutsSummary Summary of API 36 [android.hardware.DisplayLuts] & [android.hardware.LutProperties].
+ * @property lutPropertiesCount Number of [android.hardware.LutProperties] reported by the default display.
+ */
+data class SurfaceAndDisplayLutsState(
+    val isAttachedSurfaceSupported: Boolean = false,
+    val bufferTransformHint: Int = -1,
+    val inputTransferTokenSummary: String = "Requires API 35+",
+    val touchableRegionStatus: String = "Not applied",
+    val reparentTransactionStatus: String = "Not built",
+    val currentWindowBounds: String = "N/A",
+    val maxWindowBounds: String = "N/A",
+    val isCrossWindowBlurEnabled: Boolean = false,
+    val proposedRotationSummary: String = "Not listening",
+    val displayLutsSummary: String = "Requires API 36+",
+    val lutPropertiesCount: Int = 0,
 )

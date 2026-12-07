@@ -185,3 +185,42 @@ sealed interface PrintJobState {
     /** The print job was cancelled by the user or system. */
     data class Cancelled(val jobName: String) : PrintJobState
 }
+
+/**
+ * Snapshot of [android.view.translation.TranslationManager] capabilities, on-device translation
+ * output, and [android.view.translation.ViewTranslationRequest]/[android.view.translation.ViewTranslationResponse]
+ * builder diagnostics (API 31+).
+ */
+@Immutable
+data class TranslationReport(
+    val isApiSupported: Boolean,
+    val sourceLanguage: String,
+    val targetLanguage: String,
+    val capabilityStateLabel: String,
+    val capabilitiesSummary: String,
+    val translatedText: String,
+    val viewTranslationRoundTripSummary: String,
+)
+
+/**
+ * Result of inspecting bidirectional text directionality via [android.text.BidiFormatter].
+ */
+@Immutable
+data class BidiAnalysisReport(
+    val inputText: String,
+    val isRtlContext: Boolean,
+    val isInputRtl: Boolean,
+    val unicodeWrappedText: String,
+)
+
+/**
+ * Capability and metadata constants for [android.printservice.PrintService],
+ * [android.service.textservice.SpellCheckerService], and [android.view.inspector.InspectionCompanion].
+ */
+@Immutable
+data class DocumentsServiceMetadataSummary(
+    val printServiceInterface: String,
+    val printServiceMetaData: String,
+    val spellCheckerServiceInterface: String,
+    val inspectionCompanionType: String,
+)

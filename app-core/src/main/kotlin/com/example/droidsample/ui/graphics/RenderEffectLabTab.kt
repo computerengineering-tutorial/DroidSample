@@ -8,11 +8,13 @@ import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.RestartAlt
@@ -23,17 +25,28 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.graphics.BitmapRegionTileResult
+import com.example.droidsample.graphics.CanvasFilterEffectProbe
 import com.example.droidsample.graphics.ColorFilterPreset
 import com.example.droidsample.graphics.ColorMatrixDiagnostics
+import com.example.droidsample.graphics.DrawableInspectorReport
+import com.example.droidsample.graphics.GainmapInspectionResult
+import com.example.droidsample.graphics.HardwareBufferRenderResult
+import com.example.droidsample.graphics.HardwareRendererInspectionResult
+import com.example.droidsample.graphics.ImageDecoderInspectionResult
 import com.example.droidsample.graphics.RenderEffectFactory
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabAction
@@ -48,7 +61,9 @@ import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTone
 import com.example.droidsample.ui.common.LabTabPage
 import com.example.droidsample.ui.common.LabTone
 import java.util.Locale
@@ -339,6 +354,296 @@ private fun RenderEffectLabApi31(
                 }
                 compositeSummary?.let {
                     LabKeyValueRow(label = "Composite Effect", value = it, monospace = true, maxLines = 4)
+                }
+            }
+        }
+
+        item {
+            val context = LocalContext.current
+            var tileCol by remember { mutableIntStateOf(0) }
+            var tileRow by remember { mutableIntStateOf(0) }
+            var tileResult by remember { mutableStateOf<BitmapRegionTileResult?>(null) }
+            var canvasProbe by remember { mutableStateOf<CanvasFilterEffectProbe?>(null) }
+            var drawableReport by remember { mutableStateOf<DrawableInspectorReport?>(null) }
+
+            LabCollapsibleSection(
+                title = "BitmapRegionDecoder, Canvas Filters & Drawables",
+                subtitle = "Tiled decoding (API 31+), ComposePathEffect, BlurMaskFilter, ComposeShader & AdaptiveIconDrawable",
+                initialExpanded = false,
+            ) {
+                LabChipSelector(
+                    options = listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1),
+                    selected = tileCol to tileRow,
+                    onSelect = { (c, r) ->
+                        tileCol = c
+                        tileRow = r
+                    },
+                    labelProvider = { (c, r) -> "Tile ($c,$r)" },
+                )
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            label = "Decode Region Tile",
+                            style = LabActionStyle.FILLED,
+                            onClick = {
+                                tileResult = RenderEffectFactory.decodeBitmapRegionTile(tileCol, tileRow, sampleSize = 1)
+                            },
+                        ),
+                        LabAction(
+                            label = "Run Canvas Filter Probe",
+                            style = LabActionStyle.TONAL,
+                            onClick = {
+                                canvasProbe = RenderEffectFactory.renderCanvasFilterProbe()
+                            },
+                        ),
+                        LabAction(
+                            label = "Inspect Drawables",
+                            style = LabActionStyle.OUTLINED,
+                            onClick = {
+                                drawableReport = RenderEffectFactory.inspectDrawables(context)
+                            },
+                        ),
+                    ),
+                )
+
+                tileResult?.let { tile ->
+                    Image(
+                        bitmap = tile.tileBitmap.asImageBitmap(),
+                        contentDescription = "Decoded region tile preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(RoundedCornerShape(DroidSpacing.tileCorner)),
+                    )
+                    LabKeyValueList(
+                        "Source Size" to "${tile.sourceWidth}x${tile.sourceHeight}",
+                        "Region Rect" to tile.tileRectSummary,
+                        "Decoded Size" to "${tile.decodedWidth}x${tile.decodedHeight}",
+                        "Sample Size" to "${tile.sampleSize}",
+                        monospace = true,
+                    )
+                    LabBooleanList(
+                        "Decoder Recycled" to tile.isRecycledAfterDecode,
+                        trueLabel = "Yes",
+                        falseLabel = "No",
+                    )
+                }
+
+                canvasProbe?.let { probe ->
+                    Image(
+                        bitmap = probe.previewBitmap.asImageBitmap(),
+                        contentDescription = "Canvas PathEffect and MaskFilter preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(110.dp)
+                            .clip(RoundedCornerShape(DroidSpacing.tileCorner)),
+                    )
+                    LabKeyValueList(
+                        "PathEffect" to probe.pathEffectSummary,
+                        "MaskFilter" to probe.maskFilterSummary,
+                        "ColorFilter" to probe.colorFilterSummary,
+                        "ComposeShader" to probe.composeShaderSummary,
+                        monospace = true,
+                    )
+                }
+
+                drawableReport?.let { report ->
+                    LabKeyValueList(
+                        "AdaptiveIcon" to report.adaptiveIconSummary,
+                        "AnimatedVectorDrawable" to report.animatedVectorSummary,
+                        monospace = true,
+                    )
+                    LabBooleanList(
+                        "Adaptive Background" to report.hasBackgroundLayer,
+                        "Adaptive Foreground" to report.hasForegroundLayer,
+                        "Monochrome API (33+)" to report.monochromeApiSupported,
+                        "Monochrome Layer" to report.hasMonochromeLayer,
+                        "AVD Running After Start" to report.avdRunningAfterStart,
+                        "AVD Running After Stop" to report.avdRunningAfterStop,
+                        trueLabel = "True",
+                        falseLabel = "False",
+                    )
+                }
+            }
+        }
+
+        item {
+            val api34Supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            var gainmapResult by remember { mutableStateOf<GainmapInspectionResult?>(null) }
+            var hwRenderResult by remember { mutableStateOf<HardwareBufferRenderResult?>(null) }
+
+            LabSectionCard(
+                title = "Ultra HDR Gainmap & HardwareBufferRenderer",
+                subtitle = "Android 14+ (API 34+) Gainmap metadata & HardwareBufferRenderer RenderNode pipeline",
+                badge = {
+                    LabStatusBadge(
+                        text = if (api34Supported) "API 34+ Ready" else "API 34+ Required",
+                        tone = if (api34Supported) LabTone.SUCCESS else LabTone.WARNING,
+                    )
+                },
+            ) {
+                if (!api34Supported) {
+                    LabBanner(
+                        title = "Android 14+ (API 34+) Required",
+                        message = "Gainmap and HardwareBufferRenderer require API 34+. Current API level: ${Build.VERSION.SDK_INT}.",
+                        tone = LabTone.WARNING,
+                    )
+                } else {
+                    LabActionRow(
+                        actions = listOf(
+                            LabAction(
+                                label = "Probe Gainmap",
+                                style = LabActionStyle.FILLED,
+                                onClick = {
+                                    gainmapResult = RenderEffectFactory.probeUltraHdrGainmap()
+                                },
+                            ),
+                            LabAction(
+                                label = "Probe HardwareBufferRenderer",
+                                style = LabActionStyle.TONAL,
+                                onClick = {
+                                    hwRenderResult = RenderEffectFactory.probeHardwareBufferRenderer()
+                                },
+                            ),
+                        ),
+                    )
+                }
+
+                gainmapResult?.let { gm ->
+                    Image(
+                        bitmap = gm.previewBitmap.asImageBitmap(),
+                        contentDescription = "Ultra HDR Gainmap base bitmap preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(RoundedCornerShape(DroidSpacing.tileCorner)),
+                    )
+                    LabBooleanList(
+                        "Bitmap.hasGainmap()" to gm.hasGainmapOnBitmap,
+                        trueLabel = "True",
+                        falseLabel = "False",
+                    )
+                    LabKeyValueList(
+                        "Direction" to "${gm.gainmapDirection}",
+                        "Display Ratio Full HDR" to "${gm.displayRatioForFullHdr}",
+                        "Min Ratio HDR Transition" to "${gm.minDisplayRatioForHdrTransition}",
+                        "Ratio Min" to gm.ratioMinSummary,
+                        "Ratio Max" to gm.ratioMaxSummary,
+                        "Gamma" to gm.gammaSummary,
+                        "Epsilon SDR" to gm.epsilonSdrSummary,
+                        "Epsilon HDR" to gm.epsilonHdrSummary,
+                        "Alternative Primaries" to gm.alternativePrimariesName,
+                        "Gainmap Contents" to gm.gainmapContentsSize,
+                        monospace = true,
+                    )
+                }
+
+                hwRenderResult?.let { hw ->
+                    LabBooleanList(
+                        "Render Succeeded" to hw.renderSucceeded,
+                        "SyncFence Valid" to hw.fenceValid,
+                        "Closed Before close()" to hw.isClosedBeforeClose,
+                        "Closed After close()" to hw.isClosedAfterClose,
+                        trueLabel = "True",
+                        falseLabel = "False",
+                    )
+                    LabKeyValueList(
+                        "Buffer Size" to "${hw.bufferWidth}x${hw.bufferHeight}",
+                        "Render Status" to "${hw.renderStatus}",
+                        "Light Geometry" to hw.lightGeometrySummary,
+                        "Light Alpha" to hw.lightAlphaSummary,
+                        monospace = true,
+                    )
+                }
+            }
+        }
+
+        item {
+            val api28Supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+            val api29Supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            var decoderResult by remember { mutableStateOf<ImageDecoderInspectionResult?>(null) }
+            var hwRendererResult by remember { mutableStateOf<HardwareRendererInspectionResult?>(null) }
+
+            LabSectionCard(
+                title = "ImageDecoder & HardwareRenderer",
+                subtitle = "ImageDecoder (API 28+) target sizing/allocator & HardwareRenderer (API 29+) RenderNode pipeline",
+                badge = {
+                    LabStatusBadge(
+                        text = if (api29Supported) "API 28+/29+ Ready" else if (api28Supported) "API 28+ Ready" else "API 28+ Required",
+                        tone = if (api28Supported) LabTone.SUCCESS else LabTone.WARNING,
+                    )
+                },
+            ) {
+                if (!api28Supported) {
+                    LabBanner(
+                        title = "Android 9+ (API 28+) Required",
+                        message = "ImageDecoder requires API 28+ and HardwareRenderer requires API 29+. Current API: ${Build.VERSION.SDK_INT}.",
+                        tone = LabTone.WARNING,
+                    )
+                } else {
+                    LabActionRow(
+                        actions = buildList {
+                            add(
+                                LabAction(
+                                    label = "Probe ImageDecoder",
+                                    style = LabActionStyle.FILLED,
+                                    onClick = {
+                                        decoderResult = RenderEffectFactory.probeImageDecoder()
+                                    },
+                                ),
+                            )
+                            if (api29Supported) {
+                                add(
+                                    LabAction(
+                                        label = "Probe HardwareRenderer",
+                                        style = LabActionStyle.TONAL,
+                                        onClick = {
+                                            hwRendererResult = RenderEffectFactory.probeHardwareRenderer()
+                                        },
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                }
+
+                decoderResult?.let { dec ->
+                    Image(
+                        bitmap = dec.decodedBitmap.asImageBitmap(),
+                        contentDescription = "ImageDecoder decoded bitmap preview",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(RoundedCornerShape(DroidSpacing.tileCorner)),
+                    )
+                    LabBooleanList(
+                        "Is Animated" to dec.isAnimated,
+                        trueLabel = "True",
+                        falseLabel = "False",
+                    )
+                    LabKeyValueList(
+                        "MIME Type" to dec.sourceMimeType,
+                        "Source Size" to dec.sourceSizeSummary,
+                        "Decoded Size" to dec.decodedSizeSummary,
+                        "ColorSpace" to dec.colorSpaceName,
+                        "Allocator ID" to "${dec.allocatorId}",
+                        monospace = true,
+                    )
+                }
+
+                hwRendererResult?.let { hr ->
+                    LabBooleanList(
+                        "Is Opaque" to hr.isOpaque,
+                        "Destroyed Cleanly" to hr.destroyedCleanly,
+                        trueLabel = "True",
+                        falseLabel = "False",
+                    )
+                    LabKeyValueList(
+                        "Sync Status" to "${hr.syncStatusLabel} (${hr.syncStatus})",
+                        "Light Geometry" to hr.lightGeometrySummary,
+                        monospace = true,
+                    )
                 }
             }
         }

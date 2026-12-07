@@ -8,6 +8,7 @@ import android.widget.TextView
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DisplaySettings
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Wallpaper
@@ -49,8 +50,10 @@ internal fun DisplayHashWallpaperTab(
 ) {
     val hashState by lab.hashState.collectAsStateWithLifecycle()
     val wallpaperState by lab.wallpaperState.collectAsStateWithLifecycle()
+    val surfaceLutsState by lab.surfaceAndLutsState.collectAsStateWithLifecycle()
     var targetViewRef by remember { mutableStateOf<View?>(null) }
     var observeColors by remember { mutableStateOf(false) }
+    var observeRotation by remember { mutableStateOf(false) }
 
     DisposableEffect(lab, observeColors) {
         if (observeColors) {
@@ -60,6 +63,17 @@ internal fun DisplayHashWallpaperTab(
         }
         onDispose {
             lab.stopObservingWallpaperColors()
+        }
+    }
+
+    DisposableEffect(lab, observeRotation) {
+        if (observeRotation) {
+            lab.startProposedRotationListener()
+        } else {
+            lab.stopProposedRotationListener()
+        }
+        onDispose {
+            lab.stopProposedRotationListener()
         }
     }
 
@@ -154,7 +168,10 @@ internal fun DisplayHashWallpaperTab(
                     "System Wallpaper Info" to wallpaperState.systemWallpaperInfoLabel,
                     "Lock Wallpaper Info" to wallpaperState.lockWallpaperInfoLabel,
                     "System Colors" to wallpaperState.systemColorsSummary,
+                    "Built-In Drawable" to wallpaperState.builtInDrawableSize,
+                    "Wallpaper File" to wallpaperState.wallpaperFileStatus,
                     "WallpaperDescription (API 36)" to wallpaperState.wallpaperDescriptionSummary,
+                    "WallpaperService Metadata" to wallpaperState.wallpaperServiceSummary,
                     "DreamService Metadata" to wallpaperState.dreamServiceSummary,
                     monospace = true,
                 )
@@ -169,6 +186,49 @@ internal fun DisplayHashWallpaperTab(
                         LabAction("Refresh Wallpaper & Dream", {
                             lab.refreshWallpaperAndDream()
                         }, Icons.Default.Refresh, LabActionStyle.TONAL),
+                    ),
+                )
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "AttachedSurfaceControl, WindowMetrics & DisplayLuts",
+                subtitle = "API 30–36 surface, window, blur, and LUT probes",
+                icon = Icons.Default.DisplaySettings,
+            ) {
+                LabBooleanList(
+                    "AttachedSurfaceControl Available" to surfaceLutsState.isAttachedSurfaceSupported,
+                    "Cross-Window Blur Enabled" to surfaceLutsState.isCrossWindowBlurEnabled,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
+                )
+                LabKeyValueList(
+                    "Current WindowMetrics" to surfaceLutsState.currentWindowBounds,
+                    "Maximum WindowMetrics" to surfaceLutsState.maxWindowBounds,
+                    "Proposed Rotation (API 34+)" to surfaceLutsState.proposedRotationSummary,
+                    "Buffer Transform Hint" to surfaceLutsState.bufferTransformHint.toString(),
+                    "InputTransferToken (API 35+)" to surfaceLutsState.inputTransferTokenSummary,
+                    "Touchable Region" to surfaceLutsState.touchableRegionStatus,
+                    "Reparent Transaction" to surfaceLutsState.reparentTransactionStatus,
+                    "LUT Properties Count" to surfaceLutsState.lutPropertiesCount.toString(),
+                    "DisplayLuts (API 36)" to surfaceLutsState.displayLutsSummary,
+                    monospace = true,
+                )
+                LabSwitchRow(
+                    title = "Proposed Rotation Listener (API 34+)",
+                    subtitle = "Registers WindowManager.addProposedRotationListener",
+                    checked = observeRotation,
+                    onCheckedChange = { observeRotation = it },
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction("Inspect Surface & Window", {
+                            lab.inspectAttachedSurfaceAndWindow(targetViewRef)
+                        }, Icons.Default.DisplaySettings, LabActionStyle.TONAL),
+                        LabAction("Probe DisplayLuts (36)", {
+                            lab.probeDisplayLuts()
+                        }, Icons.Default.Refresh, LabActionStyle.OUTLINED),
                     ),
                 )
             }

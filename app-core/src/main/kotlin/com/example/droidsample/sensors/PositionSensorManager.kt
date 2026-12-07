@@ -1,6 +1,7 @@
 package com.example.droidsample.sensors
 
 import android.content.Context
+import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -65,6 +66,36 @@ data class MagneticInclinationSample(
     val totalFieldUt: Float = 0f,
     val isWithinEarthNominalRange: Boolean = false,
     val timestamp: Long = 0L
+)
+
+/**
+ * World Magnetic Model (WMM) geomagnetic field estimate at a geographic coordinate and timestamp
+ * computed via [GeomagneticField].
+ *
+ * @property latitudeDeg Geodetic latitude in decimal degrees.
+ * @property longitudeDeg Geodetic longitude in decimal degrees.
+ * @property altitudeMeters Altitude above the WGS84 ellipsoid in meters.
+ * @property timeMillis Epoch timestamp in milliseconds used for secular variation.
+ * @property declinationDeg Magnetic declination (east of true north) in degrees.
+ * @property inclinationDeg Magnetic inclination / dip angle (downward from horizontal) in degrees.
+ * @property fieldStrengthNt Total geomagnetic field intensity in nano-Tesla (nT).
+ * @property horizontalStrengthNt Horizontal geomagnetic field component in nano-Tesla (nT).
+ * @property xNt Northward geomagnetic field component in nano-Tesla (nT).
+ * @property yNt Eastward geomagnetic field component in nano-Tesla (nT).
+ * @property zNt Downward geomagnetic field component in nano-Tesla (nT).
+ */
+data class GeomagneticFieldSnapshot(
+    val latitudeDeg: Float = 0f,
+    val longitudeDeg: Float = 0f,
+    val altitudeMeters: Float = 0f,
+    val timeMillis: Long = 0L,
+    val declinationDeg: Float = 0f,
+    val inclinationDeg: Float = 0f,
+    val fieldStrengthNt: Float = 0f,
+    val horizontalStrengthNt: Float = 0f,
+    val xNt: Float = 0f,
+    val yNt: Float = 0f,
+    val zNt: Float = 0f
 )
 
 /**
@@ -501,6 +532,32 @@ class PositionSensorManager(private val context: Context) {
             } else {
                 null
             }
+        }
+
+        /**
+         * Computes the Earth's geomagnetic field components at the given WGS84 coordinates and
+         * epoch timestamp using [GeomagneticField].
+         */
+        fun computeGeomagneticField(
+            lat: Float,
+            lon: Float,
+            altMeters: Float = 0f,
+            timeMs: Long = System.currentTimeMillis()
+        ): GeomagneticFieldSnapshot {
+            val field = GeomagneticField(lat, lon, altMeters, timeMs)
+            return GeomagneticFieldSnapshot(
+                latitudeDeg = lat,
+                longitudeDeg = lon,
+                altitudeMeters = altMeters,
+                timeMillis = timeMs,
+                declinationDeg = field.declination,
+                inclinationDeg = field.inclination,
+                fieldStrengthNt = field.fieldStrength,
+                horizontalStrengthNt = field.horizontalStrength,
+                xNt = field.x,
+                yNt = field.y,
+                zNt = field.z
+            )
         }
     }
 }

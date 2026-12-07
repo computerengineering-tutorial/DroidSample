@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.camerapro.CameraProResult
+import com.example.droidsample.camerapro.Egl15ProbeReport
 import com.example.droidsample.camerapro.EglContextInfo
 import com.example.droidsample.camerapro.EglDiagnosticsReport
 import com.example.droidsample.camerapro.EglFrameStats
@@ -87,6 +88,7 @@ internal fun EglOffscreenTab(renderer: EglOffscreenRenderer, modifier: Modifier 
     var shaderTestResult by remember { mutableStateOf<CameraProResult<Int>?>(null) }
     var diagnosticsResult by remember { mutableStateOf<CameraProResult<EglDiagnosticsReport>?>(null) }
     var probeResult by remember { mutableStateOf<CameraProResult<String>?>(null) }
+    var egl15Result by remember { mutableStateOf<CameraProResult<Egl15ProbeReport>?>(null) }
     var preferEs3 by remember { mutableStateOf(false) }
     var isBurstRunning by remember { mutableStateOf(false) }
     var showAllExtensions by remember { mutableStateOf(false) }
@@ -205,6 +207,9 @@ internal fun EglOffscreenTab(renderer: EglOffscreenRenderer, modifier: Modifier 
                     "Probe Surface Ops" to {
                         scope.launch { probeResult = withContext(glDispatcher) { renderer.probeAdvancedEglSurfaceOps() } }; Unit
                     },
+                    "Probe EGL15 Sync/Image" to {
+                        scope.launch { egl15Result = withContext(glDispatcher) { renderer.probeEgl15Ops() } }; Unit
+                    },
                     style = LabActionStyle.TONAL,
                     enabled = contextInfo?.isActive == true,
                 )
@@ -237,6 +242,23 @@ internal fun EglOffscreenTab(renderer: EglOffscreenRenderer, modifier: Modifier 
                     }
                 }
                 CameraProResultBanner(probeResult, { it })
+                CameraProResultBanner(egl15Result, { "EGL15 Sync (${it.clientWaitResult}) & Image (${it.eglImageStatus})" })
+                (egl15Result as? CameraProResult.Success)?.data?.let { e15 ->
+                    LabBooleanList(
+                        "Platform Display" to e15.platformDisplayValid,
+                        "Sync Created" to e15.syncCreated,
+                        "Wait Sync OK" to e15.waitSyncOk,
+                        "Sync Destroyed" to e15.syncDestroyed,
+                        trueLabel = "OK",
+                        falseLabel = "No",
+                    )
+                    LabKeyValueList(
+                        "Sync Type / Status / Cond" to "0x${Integer.toHexString(e15.syncType)} / 0x${Integer.toHexString(e15.syncStatus)} / 0x${Integer.toHexString(e15.syncCondition)}",
+                        "Client Wait Result" to e15.clientWaitResult,
+                        "EGLImage Probe" to e15.eglImageStatus,
+                        monospace = true,
+                    )
+                }
             }
         }
     }

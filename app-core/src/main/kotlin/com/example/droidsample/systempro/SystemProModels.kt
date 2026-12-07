@@ -499,3 +499,80 @@ data class SettingsPreferenceSnapshot(
     val valueSummary: String?,
     val error: String? = null,
 )
+
+/**
+ * Snapshot of `android.adservices.*` Privacy Sandbox availability and query results (API 34+/35+).
+ *
+ * @property supported Whether the device meets the minimum API level for AdServices platform APIs.
+ * @property adServicesEnabled Result of `AdServicesState.isAdServicesStateEnabled()`.
+ * @property adServicesExtensionVersion `SdkExtensions.getExtensionVersion(SdkExtensions.AD_SERVICES)` value.
+ * @property topicsStatus Human-readable result or error from `TopicsManager.getTopics`.
+ * @property topicsCount Number of unencrypted `Topic` items returned.
+ * @property encryptedTopicsCount Number of `EncryptedTopic` items returned.
+ * @property adIdValue Advertising ID string or status from `AdIdManager.getAdId`.
+ * @property limitAdTracking Whether `AdId.isLimitAdTrackingEnabled()` is true.
+ * @property appSetIdValue App Set ID string or status from `AppSetIdManager.getAppSetId`.
+ * @property appSetScope Scope label (`SCOPE_APP`, `SCOPE_DEVELOPER`, or status) from `AppSetId.getScope()`.
+ * @property measurementApiStatus Status label from `MeasurementManager.getMeasurementApiStatus`.
+ * @property adSelectionAvailable Whether `AdSelectionManager.get(context)` succeeded.
+ * @property customAudienceAvailable Whether `CustomAudienceManager.get(context)` succeeded.
+ * @property protectedSignalsAvailable Whether `ProtectedSignalsManager.get(context)` succeeded (API 35+).
+ * @property onDevicePersonalizationAvailable Whether `OnDevicePersonalizationManager` service is available (API 35+).
+ * @property lastError Optional error message from the most recent probe.
+ */
+data class PrivacySandboxSnapshot(
+    val supported: Boolean = false,
+    val adServicesEnabled: Boolean = false,
+    val adServicesExtensionVersion: Int = 0,
+    val topicsStatus: String = "Not queried",
+    val topicsCount: Int = 0,
+    val encryptedTopicsCount: Int = 0,
+    val adIdValue: String = "Not queried",
+    val limitAdTracking: Boolean = false,
+    val appSetIdValue: String = "Not queried",
+    val appSetScope: String = "N/A",
+    val measurementApiStatus: String = "Not queried",
+    val adSelectionAvailable: Boolean = false,
+    val customAudienceAvailable: Boolean = false,
+    val protectedSignalsAvailable: Boolean = false,
+    val onDevicePersonalizationAvailable: Boolean = false,
+    val lastError: String? = null,
+)
+
+/**
+ * Result of probing or invoking `android.os.BugreportManager` (API 29+/31+).
+ *
+ * @property supported Whether `BugreportManager` is supported on this API level (API 29+).
+ * @property serviceAvailable Whether `Context.BUGREPORT_SERVICE` / `BugreportManager` was obtained.
+ * @property statusLabel Human-readable status or callback summary.
+ * @property lastError Optional error or permission note (e.g., `DUMP` permission required).
+ */
+data class BugreportProbeResult(
+    val supported: Boolean,
+    val serviceAvailable: Boolean,
+    val statusLabel: String,
+    val lastError: String? = null,
+)
+
+/**
+ * Result of probing `android.app.sdksandbox.sdkprovider.SdkSandboxController` (API 34+).
+ *
+ * @property supported Whether `SdkSandboxController` is supported on this API level (API 34+).
+ * @property controllerAvailable Whether `SdkSandboxController` was obtained (only non-null inside a sandbox).
+ * @property clientPackageName Client package name reported by `SdkSandboxController.getClientPackageName()`.
+ * @property sandboxedSdksCount Number of sandboxed SDKs visible to the controller.
+ * @property appOwnedInterfacesCount Number of app-owned interfaces visible to the controller.
+ * @property activityHandlerRegistered Whether a `SdkSandboxActivityHandler` was registered during probe.
+ * @property importanceListenerRegistered Whether a `SdkSandboxClientImportanceListener` was registered during probe.
+ * @property statusLabel Summary of the controller probe result.
+ */
+data class SdkSandboxControllerProbeResult(
+    val supported: Boolean,
+    val controllerAvailable: Boolean,
+    val clientPackageName: String,
+    val sandboxedSdksCount: Int,
+    val appOwnedInterfacesCount: Int,
+    val activityHandlerRegistered: Boolean,
+    val importanceListenerRegistered: Boolean,
+    val statusLabel: String,
+)

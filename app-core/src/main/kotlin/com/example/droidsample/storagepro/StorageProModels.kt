@@ -381,3 +381,46 @@ data class MtpInspectionState(
     val isScanning: Boolean = false,
     val statusMessage: String = "Tap Scan MTP to enumerate attached USB MTP devices.",
 )
+
+/**
+ * Diagnostic report from [android.content.ContentResolver] URI resolution, unstable provider
+ * client acquisition, and [android.provider.MediaStore] file descriptor probes.
+ *
+ * @property sourceUri The input media [Uri] that was probed.
+ * @property canonicalUri Result of `ContentResolver.canonicalize`, or null if unsupported.
+ * @property uncanonicalizedUri Result of `ContentResolver.uncanonicalize`, or null.
+ * @property refreshSupported Result of `ContentResolver.refresh` (API 26+), or null on older APIs.
+ * @property unstableClientAcquired Whether `acquireUnstableContentProviderClient` succeeded.
+ * @property openFdSizeBytes `statSize` via `MediaStore.openFileDescriptor` (API 36+) or `ContentResolver`.
+ * @property originalFormatFdBytes `statSize` from `MediaStore.getOriginalMediaFormatFileDescriptor` (API 31+), or null.
+ * @property typedAssetLength Length reported by `MediaStore.openTypedAssetFileDescriptor` (API 36+) or `ContentResolver`.
+ * @property diagnosticNote Summary or error note from the probe.
+ */
+data class ContentResolverMediaReport(
+    val sourceUri: Uri,
+    val canonicalUri: Uri?,
+    val uncanonicalizedUri: Uri?,
+    val refreshSupported: Boolean?,
+    val unstableClientAcquired: Boolean,
+    val openFdSizeBytes: Long?,
+    val originalFormatFdBytes: Long?,
+    val typedAssetLength: Long?,
+    val diagnosticNote: String,
+)
+
+/**
+ * Snapshot of [android.os.storage.StorageManager] OBB expansion file mount state.
+ *
+ * @property obbPath Filesystem path of the target `.obb` file.
+ * @property isMounted Whether `StorageManager.isObbMounted` reports the OBB as mounted.
+ * @property mountedPath Resolved mount path from `StorageManager.getMountedObbPath`, if mounted.
+ * @property lastCallbackState Last state label received from `OnObbStateChangeListener`.
+ * @property lastMessage Human-readable status or error message from the last OBB operation.
+ */
+data class ObbStatusSnapshot(
+    val obbPath: String,
+    val isMounted: Boolean,
+    val mountedPath: String?,
+    val lastCallbackState: String,
+    val lastMessage: String,
+)

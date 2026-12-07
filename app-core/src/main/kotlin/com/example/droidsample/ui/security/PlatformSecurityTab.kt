@@ -1,12 +1,18 @@
 package com.example.droidsample.ui.security
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Process
 import android.util.Base64
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -20,12 +26,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.security.AndroidKeystoreEngine
 import com.example.droidsample.security.AppQuickAccessWalletService
+import com.example.droidsample.security.AppUriAuthPolicyPreview
 import com.example.droidsample.security.AttestedKeyPairSummary
 import com.example.droidsample.security.ConfirmationOutcome
 import com.example.droidsample.security.DeviceLockStatus
 import com.example.droidsample.security.FileIntegrityStatus
 import com.example.droidsample.security.HpkeProbeResult
+import com.example.droidsample.security.HpkeRoundTripResult
 import com.example.droidsample.security.IdentityStoreStatus
+import com.example.droidsample.security.KeyChainAliasLookupResult
+import com.example.droidsample.security.KeyStoreManagerGrantResult
+import com.example.droidsample.security.KeyStoreManagerProbeResult
+import com.example.droidsample.security.NetworkAndKeyChainStatus
 import com.example.droidsample.security.PlatformSecurityLab
 import com.example.droidsample.security.WalletCardPreview
 import com.example.droidsample.ui.common.LabAction
@@ -34,6 +46,8 @@ import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabSectionCard
@@ -94,6 +108,30 @@ internal fun PlatformSecurityTab(
     }
 
     var hpkeResult by remember { mutableStateOf(platformLab.probeHpkeAndXdh()) }
+    var hpkePlaintext by rememberSaveable { mutableStateOf("RFC 9180 HPKE secret payload") }
+    var hpkeInfo by rememberSaveable { mutableStateOf("DroidSample-HPKE-Info") }
+    var hpkeAad by rememberSaveable { mutableStateOf("DroidSample-AAD") }
+    var hpkeUseSeeded by rememberSaveable { mutableStateOf(false) }
+    var hpkeRoundTrip by remember { mutableStateOf<HpkeRoundTripResult?>(null) }
+
+    var policyHost by rememberSaveable { mutableStateOf("example.com") }
+    var keyChainAlg by rememberSaveable { mutableStateOf("RSA") }
+    var appUriInput by rememberSaveable { mutableStateOf("https://auth.example.com") }
+    var keyChainAliasHint by rememberSaveable { mutableStateOf("droidsample_client_cert") }
+    var networkKeyChainStatus by remember {
+        mutableStateOf(platformLab.inspectNetworkAndKeyChainPolicy("example.com", "RSA"))
+    }
+    var appUriAuthPreview by remember { mutableStateOf<AppUriAuthPolicyPreview?>(null) }
+    var keyChainAliasResult by remember { mutableStateOf<KeyChainAliasLookupResult?>(null) }
+
+    var ksmAlias by rememberSaveable { mutableStateOf(aliases.firstOrNull() ?: "droidsample_wrapping_key") }
+    var ksmTargetUid by rememberSaveable { mutableStateOf(Process.myUid().toString()) }
+    var ksmRequestStrongBox by rememberSaveable { mutableStateOf(false) }
+    var ksmProbeResult by remember {
+        mutableStateOf(platformLab.inspectKeyStoreManagerAndProtection("droidsample_wrapping_key", false))
+    }
+    var ksmGrantResult by remember { mutableStateOf<KeyStoreManagerGrantResult?>(null) }
+
     val eventLog = remember { mutableStateListOf<String>() }
 
     fun appendLog(msg: String) {
@@ -318,9 +356,18 @@ internal fun PlatformSecurityTab(
 
         item {
             LabSectionCard(
-                title = "HPKE & XdhKeySpec Probe (API 35+)",
-                subtitle = "android.crypto.hpke.HpkeSpi & XdhKeySpec",
+                title = "HPKE & XdhKeySpec Round-Trip (API 35+)",
+                subtitle = "android.crypto.hpke.HpkeSpi & XdhKeySpec (RFC 9180)",
                 icon = Icons.Default.Security,
+                badge = {
+                    val rt = hpkeRoundTrip
+                    if (rt != null) {
+                        LabStatusBadge(
+                            text = if (rt.roundTripVerified && rt.exportMatchVerified) "VERIFIED" else "CHECK",
+                            tone = if (rt.roundTripVerified && rt.exportMatchVerified) LabTone.SUCCESS else LabTone.WARNING,
+                        )
+                    }
+                },
             ) {
                 LabBooleanRow(
                     label = "HPKE API 35+ Supported",
@@ -335,14 +382,264 @@ internal fun PlatformSecurityTab(
                     "Probe Note" to hpkeResult.note,
                     monospace = true,
                 )
+                LabTextField(
+                    value = hpkePlaintext,
+                    onValueChange = { hpkePlaintext = it },
+                    label = "HPKE Plaintext",
+                )
+                LabTextField(
+                    value = hpkeInfo,
+                    onValueChange = { hpkeInfo = it },
+                    label = "HPKE Info Context",
+                )
+                LabTextField(
+                    value = hpkeAad,
+                    onValueChange = { hpkeAad = it },
+                    label = "HPKE Associated Data (AAD)",
+                )
+                LabSwitchRow(
+                    title = "Use Seeded Sender Init",
+                    subtitle = "engineInitSenderWithSeed vs ephemeral engineInitSender",
+                    checked = hpkeUseSeeded,
+                    onCheckedChange = { hpkeUseSeeded = it },
+                )
                 LabActionRow(
                     listOf(
                         LabAction("Re-probe HPKE", style = LabActionStyle.OUTLINED, onClick = {
                             hpkeResult = platformLab.probeHpkeAndXdh()
                             appendLog("HPKE probe: ${hpkeResult.note}")
                         }),
+                        LabAction("Run HPKE Round-Trip", style = LabActionStyle.FILLED, onClick = {
+                            val result = platformLab.runHpkeRoundTrip(
+                                plaintext = hpkePlaintext,
+                                infoText = hpkeInfo,
+                                aadText = hpkeAad,
+                                useSeededInit = hpkeUseSeeded,
+                            )
+                            hpkeRoundTrip = result
+                            appendLog("HPKE round-trip: ${result.statusNote}")
+                        }),
                     ),
                 )
+                hpkeRoundTrip?.let { rt ->
+                    LabBooleanList(
+                        "HPKE Round-Trip Supported" to rt.isSupported,
+                        "Seeded Sender Init Used" to rt.usedSeededInit,
+                        "Seal/Open Plaintext Match" to rt.roundTripVerified,
+                        "Sender/Recipient Export Match" to rt.exportMatchVerified,
+                        trueLabel = "Yes",
+                        falseLabel = "No",
+                    )
+                    LabKeyValueList(
+                        "Suite" to rt.suiteName,
+                        "Provider" to rt.providerName,
+                        "XdhKeySpec Public Bytes" to rt.xdhPublicKeyBytes.toString(),
+                        "Decrypted Plaintext" to rt.decryptedPlaintext.ifEmpty { "N/A" },
+                        "Status Note" to rt.statusNote,
+                        monospace = true,
+                    )
+                    if (rt.encapsulatedHex.isNotEmpty() || rt.ciphertextHex.isNotEmpty() || rt.exportedSecretHex.isNotEmpty()) {
+                        LabCodeBlock(
+                            title = "HPKE Encapsulated / Ciphertext / Exported Secret",
+                            text = buildString {
+                                appendLine("Encapsulated : ${rt.encapsulatedHex}")
+                                appendLine("Ciphertext   : ${rt.ciphertextHex}")
+                                append("Exported (32B): ${rt.exportedSecretHex}")
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "KeyChain, AppUriAuth & NetworkSecurityPolicy",
+                subtitle = "android.security.KeyChain, AppUriAuthenticationPolicy & NetworkSecurityPolicy",
+                icon = Icons.Default.Policy,
+            ) {
+                LabTextField(
+                    value = policyHost,
+                    onValueChange = { policyHost = it },
+                    label = "Hostname for Policy Check",
+                )
+                LabTextField(
+                    value = keyChainAlg,
+                    onValueChange = { keyChainAlg = it },
+                    label = "KeyChain Algorithm (RSA / EC)",
+                )
+                LabTextField(
+                    value = appUriInput,
+                    onValueChange = { appUriInput = it },
+                    label = "AppUriAuthenticationPolicy URI",
+                )
+                LabTextField(
+                    value = keyChainAliasHint,
+                    onValueChange = { keyChainAliasHint = it },
+                    label = "KeyChain Alias / Hint",
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction("Inspect Policy & KeyChain", style = LabActionStyle.FILLED, onClick = {
+                            networkKeyChainStatus = platformLab.inspectNetworkAndKeyChainPolicy(
+                                hostname = policyHost,
+                                algorithm = keyChainAlg,
+                            )
+                            appendLog("Policy/KeyChain: ${networkKeyChainStatus.note}")
+                        }),
+                        LabAction("Build AppUriAuthPolicy", style = LabActionStyle.TONAL, onClick = {
+                            appUriAuthPreview = platformLab.buildAppUriAuthPolicyPreview(
+                                packageName = context.packageName,
+                                uriString = appUriInput,
+                                alias = keyChainAliasHint,
+                            )
+                            appendLog("AppUriAuthPolicy: packages=${appUriAuthPreview?.packageCount}")
+                        }),
+                        LabAction("Choose KeyChain Alias", style = LabActionStyle.OUTLINED, onClick = {
+                            platformLab.chooseKeyChainAlias(
+                                activity = context.findActivity(),
+                                aliasHint = keyChainAliasHint,
+                            ) { lookup ->
+                                keyChainAliasResult = lookup
+                                if (!lookup.alias.isNullOrBlank()) {
+                                    keyChainAliasHint = lookup.alias
+                                }
+                                appendLog("KeyChain choose: ${lookup.statusNote}")
+                            }
+                        }),
+                        LabAction("Lookup Alias", style = LabActionStyle.OUTLINED, onClick = {
+                            scope.launch {
+                                val lookup = withContext(Dispatchers.IO) {
+                                    platformLab.inspectKeyChainAlias(keyChainAliasHint)
+                                }
+                                keyChainAliasResult = lookup
+                                appendLog("KeyChain lookup: ${lookup.statusNote}")
+                            }
+                        }),
+                    ),
+                )
+                LabBooleanList(
+                    "Global Cleartext Permitted" to networkKeyChainStatus.globalCleartextPermitted,
+                    "Host Cleartext Permitted" to networkKeyChainStatus.hostCleartextPermitted,
+                    "Cert Transparency Required (API 36+)" to networkKeyChainStatus.certTransparencyRequired,
+                    "Key Algorithm Supported" to networkKeyChainStatus.keyAlgorithmSupported,
+                    "Hardware-Bound Key Algorithm" to networkKeyChainStatus.boundKeyAlgorithm,
+                    "Is Credential Mgmt App (API 31+)" to networkKeyChainStatus.isCredentialManagementApp,
+                    "Has Credential Mgmt Policy" to networkKeyChainStatus.hasCredentialManagementPolicy,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
+                )
+                LabKeyValueList(
+                    "Hostname" to networkKeyChainStatus.hostname,
+                    "Algorithm Checked" to networkKeyChainStatus.algorithmChecked,
+                    "Install Intent Action" to networkKeyChainStatus.installIntentAction,
+                    "Note" to networkKeyChainStatus.note,
+                    monospace = true,
+                )
+                appUriAuthPreview?.let { preview ->
+                    LabBooleanRow(
+                        label = "AppUriAuthenticationPolicy (API 31+)",
+                        enabled = preview.isSupported,
+                        trueLabel = "Supported",
+                        falseLabel = "Unsupported",
+                    )
+                    LabKeyValueList(
+                        "Mapped Packages" to preview.packageCount.toString(),
+                        "Manage Intent Action" to preview.manageIntentAction,
+                        monospace = true,
+                    )
+                    LabCodeBlock(
+                        title = "AppUriAuthenticationPolicy Summary",
+                        text = preview.policySummary,
+                    )
+                }
+                keyChainAliasResult?.let { lookup ->
+                    LabKeyValueList(
+                        "Selected Alias" to (lookup.alias ?: "None"),
+                        "Cert Chain Length" to lookup.certChainLength.toString(),
+                        "Leaf Subject" to lookup.leafSubject,
+                        "Private Key Algorithm" to lookup.privateKeyAlgorithm,
+                        "Alias Lookup Note" to lookup.statusNote,
+                        monospace = true,
+                    )
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "KeyStoreManager, KeyProtection & WrappedKeyEntry",
+                subtitle = "android.security.keystore.KeyStoreManager (API 36+), KeyProtection & WrappedKeyEntry",
+                icon = Icons.Default.VpnKey,
+            ) {
+                LabTextField(
+                    value = ksmAlias,
+                    onValueChange = { ksmAlias = it },
+                    label = "Keystore Alias (Wrapping / Grant)",
+                )
+                LabTextField(
+                    value = ksmTargetUid,
+                    onValueChange = { ksmTargetUid = it },
+                    label = "Target UID for Grant/Revoke",
+                )
+                LabSwitchRow(
+                    title = "Request StrongBox in KeyProtection",
+                    subtitle = "KeyProtection.Builder.setIsStrongBoxBacked (API 31+)",
+                    checked = ksmRequestStrongBox,
+                    onCheckedChange = { ksmRequestStrongBox = it },
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction("Probe KeyStoreManager & Protection", style = LabActionStyle.FILLED, onClick = {
+                            ksmProbeResult = platformLab.inspectKeyStoreManagerAndProtection(
+                                alias = ksmAlias,
+                                requestStrongBox = ksmRequestStrongBox,
+                            )
+                            appendLog("KeyStoreManager probe: ${ksmProbeResult.moduleHashNote}")
+                        }),
+                        LabAction("Exercise Grant/Revoke (API 36+)", style = LabActionStyle.TONAL, onClick = {
+                            val uid = LabFormatters.parseFlexibleInt(ksmTargetUid) ?: Process.myUid()
+                            val grant = platformLab.exerciseKeyStoreManagerGrant(ksmAlias, uid)
+                            ksmGrantResult = grant
+                            appendLog("KeyStoreManager grant: ${grant.statusNote}")
+                        }),
+                    ),
+                )
+                LabBooleanList(
+                    "KeyStoreManager Supported (API 36+)" to ksmProbeResult.keyStoreManagerSupported,
+                    "KeyProtection Built" to ksmProbeResult.keyProtectionBuilt,
+                    "Unlocked Device Required" to ksmProbeResult.keyProtectionUnlockedDeviceRequired,
+                    "StrongBox Requested" to ksmProbeResult.keyProtectionStrongBoxRequested,
+                    "WrappedKeyEntry Supported (API 28+)" to ksmProbeResult.wrappedKeySupported,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
+                )
+                LabKeyValueList(
+                    "MODULE_HASH Bytes" to ksmProbeResult.moduleHashBytes.toString(),
+                    "MODULE_HASH Note" to ksmProbeResult.moduleHashNote,
+                    "KeyProtection Purposes" to ksmProbeResult.keyProtectionPurposes.toString(),
+                    "WrappedKey Alias" to ksmProbeResult.wrappedKeyAlias,
+                    "WrappedKey Transformation" to ksmProbeResult.wrappedKeyTransformation,
+                    "WrappedKey Byte Length" to ksmProbeResult.wrappedKeyByteLength.toString(),
+                    "Exception Diagnostics" to ksmProbeResult.exceptionDiagnostics,
+                    monospace = true,
+                )
+                ksmGrantResult?.let { grant ->
+                    LabBooleanRow(
+                        label = "Grant & Revoke Completed",
+                        enabled = grant.revoked,
+                        trueLabel = "Revoked",
+                        falseLabel = "Not Granted",
+                    )
+                    LabKeyValueList(
+                        "Grant Alias" to grant.alias.ifEmpty { "N/A" },
+                        "Target UID" to grant.targetUid.toString(),
+                        "Granted ID" to (grant.grantedId?.toString() ?: "N/A"),
+                        "Granted Cert Chain Size" to grant.grantedCertChainSize.toString(),
+                        "Grant Status" to grant.statusNote,
+                        monospace = true,
+                    )
+                }
             }
         }
 
@@ -355,4 +652,13 @@ internal fun PlatformSecurityTab(
             )
         }
     }
+}
+
+/**
+ * Unwraps nested [ContextWrapper] instances to locate the hosting [Activity], if any.
+ */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

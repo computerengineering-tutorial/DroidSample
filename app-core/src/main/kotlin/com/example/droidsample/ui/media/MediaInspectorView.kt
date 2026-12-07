@@ -61,8 +61,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.droidsample.media.MediaFormatAndCodecHelper
+import com.example.droidsample.media.MediaFormatAndCodecHelper.MediaCasProbeReport
 import com.example.droidsample.media.MediaPipelineProcessor
+import com.example.droidsample.media.MediaFormatAndCodecHelper
+import com.example.droidsample.media.MediaFormatAndCodecHelper.MediaCasProbeReport
 import com.example.droidsample.media.MediaPipelineProcessor.MediaFileInfo
+import com.example.droidsample.media.MediaFormatAndCodecHelper
+import com.example.droidsample.media.MediaFormatAndCodecHelper.MediaCasProbeReport
 import com.example.droidsample.media.MediaPipelineProcessor.SampleTimelineReport
 import com.example.droidsample.media.MediaPlayerController
 import com.example.droidsample.media.MediaPlayerController.PlayerState
@@ -115,6 +121,10 @@ fun MediaInspectorView(modifier: Modifier = Modifier) {
     var timelineSeekMode by remember { mutableIntStateOf(MediaExtractor.SEEK_TO_CLOSEST_SYNC) }
     var timelineReport by remember { mutableStateOf<SampleTimelineReport?>(null) }
     var timelineError by remember { mutableStateOf<String?>(null) }
+
+    var casSystemIdInput by remember { mutableStateOf("0x1000") }
+    var casProvisionInput by remember { mutableStateOf("droidsample-provision") }
+    var mediaCasReport by remember { mutableStateOf<MediaCasProbeReport?>(null) }
 
     val playerState by playerController.playerState.collectAsState()
     val currentPositionMs by playerController.currentPositionMs.collectAsState()
@@ -287,6 +297,51 @@ fun MediaInspectorView(modifier: Modifier = Modifier) {
                     }
                 }
                 demuxResultPath?.let { LabBanner(message = it, tone = if (it.startsWith("Error:")) LabTone.ERROR else LabTone.SUCCESS) }
+            }
+        }
+
+        LabSectionCard(
+            title = "Conditional Access (MediaCas, API 26+)",
+            subtitle = "Enumerate CAS plugins, check system ID, open session & provision",
+            icon = Icons.Default.Info,
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
+                LabTextField(
+                    value = casSystemIdInput,
+                    onValueChange = { casSystemIdInput = it },
+                    label = "System ID (dec/0x)",
+                    monospace = true,
+                    modifier = Modifier.weight(1f),
+                )
+                LabTextField(
+                    value = casProvisionInput,
+                    onValueChange = { casProvisionInput = it },
+                    label = "Provision String",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            LabQuickActions(
+                "Inspect MediaCas" to {
+                    val sysId = LabFormatters.parseFlexibleInt(casSystemIdInput) ?: 0x1000
+                    mediaCasReport = MediaFormatAndCodecHelper.inspectMediaCas(sysId, casProvisionInput)
+                },
+                style = LabActionStyle.TONAL,
+            )
+            mediaCasReport?.let { cas ->
+                LabBooleanList(
+                    "MediaCas API 26+" to cas.isApiSupported,
+                    "System ID Supported" to cas.systemIdSupported,
+                    "Session Opened" to cas.sessionOpened,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
+                )
+                LabKeyValueList(
+                    "Plugin Count" to cas.pluginCount.toString(),
+                    "Plugins" to cas.pluginsSummary,
+                    "Tested System ID" to "0x${cas.testedSystemId.toString(16)}",
+                    "Provision & Session Note" to cas.provisionNote,
+                    monospace = true,
+                )
             }
         }
     }

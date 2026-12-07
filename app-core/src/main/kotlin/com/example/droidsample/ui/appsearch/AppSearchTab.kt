@@ -103,6 +103,7 @@ fun AppSearchTab(
     var diagnosticLogText by remember { mutableStateOf<String?>(null) }
     var observerLogs by remember { mutableStateOf<List<String>>(emptyList()) }
     var blobPayload by remember { mutableStateOf("DroidSample API 36 AppSearchBlobHandle payload") }
+    var propertyPathInput by remember { mutableStateOf("notes[0].author.email") }
 
     suspend fun refreshStorageAndSearch() {
         manager.getStorageAndSchemaSnapshot().onSuccess { storageSnapshot = it }
@@ -274,6 +275,12 @@ fun AppSearchTab(
 
         item {
             LabSectionCard(title = "Advanced SearchSpec, Embeddings & Joins", icon = Icons.Default.Tune) {
+                LabTextField(
+                    value = propertyPathInput,
+                    onValueChange = { propertyPathInput = it },
+                    label = "PropertyPath (API 33+)",
+                    monospace = true,
+                )
                 LabActionRow(
                     listOf(
                         LabAction("Run Advanced Search", {
@@ -292,6 +299,10 @@ fun AppSearchTab(
                             diagnosticLogText = manager.inspectExceptionsAndSuggestionSpec(searchQuery)
                             onShowMessage("Inspected AppSearchException & SuggestionSpec")
                         }, style = LabActionStyle.OUTLINED, enabled = isSupported),
+                        LabAction("Clear Spec & PropertyPath", {
+                            diagnosticLogText = manager.inspectSearchSpecClearAndPropertyPath(propertyPathInput)
+                            onShowMessage("Inspected SearchSpec.Builder.clear* & PropertyPath")
+                        }, style = LabActionStyle.TONAL, enabled = isSupported),
                     ),
                 )
                 advancedSearchSnap?.let { snap ->
@@ -328,6 +339,10 @@ fun AppSearchTab(
                                     .onFailure { onShowMessage(it.message ?: "Enterprise probe failed") }
                             }
                         }, style = LabActionStyle.OUTLINED, enabled = isSupported),
+                        LabAction("Response Builders", {
+                            diagnosticLogText = manager.inspectSchemaResponseBuilders()
+                            onShowMessage("Inspected SetSchemaResponse & GetSchemaResponse builders")
+                        }, style = LabActionStyle.TONAL, enabled = isSupported),
                     ),
                 )
                 schemaLabSnap?.let { snap ->

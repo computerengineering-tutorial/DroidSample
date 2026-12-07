@@ -39,6 +39,8 @@ import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabFormatters
@@ -65,6 +67,8 @@ internal fun AccessibilityDiagnosticsTab(
     val hostView = LocalView.current
     var useFlowStream by remember { mutableStateOf(false) }
     var actionStatus by remember { mutableStateOf<String?>(null) }
+    var nodeInspection by remember { mutableStateOf(diagnostics.inspectRootViewAccessibilityNode(hostView)) }
+    var gestureSample by remember { mutableStateOf(diagnostics.buildSampleGestureDescription()) }
     val stateFlowSnapshot by diagnostics.snapshot.collectAsStateWithLifecycle()
     val observedSnapshot by remember(diagnostics) { diagnostics.observeEnvironment() }.collectAsStateWithLifecycle(initialValue = stateFlowSnapshot)
     val snapshot = if (useFlowStream) observedSnapshot else stateFlowSnapshot
@@ -191,6 +195,66 @@ internal fun AccessibilityDiagnosticsTab(
                 }
                 HorizontalDivider()
                 LabKeyValueRow("Recommended Timeout", "$recommendedTimeoutMs ms", monospace = true, tone = LabTone.PRIMARY)
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "AccessibilityNodeInfo Tree & ExtraData",
+                subtitle = "Root node actions, focus, viewId lookup & extra data",
+                icon = Icons.Filled.AccessibilityNew,
+                headerAction = {
+                    IconButton(onClick = { nodeInspection = diagnostics.inspectRootViewAccessibilityNode(hostView) }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Inspect host view node")
+                    }
+                },
+            ) {
+                LabKeyValueList(
+                    "Root Class" to nodeInspection.rootClassName,
+                    "Direct Children" to nodeInspection.childCount.toString(),
+                    "Action Count" to nodeInspection.actionCount.toString(),
+                    "Sample Actions" to nodeInspection.sampleActions.joinToString().ifBlank { "None" },
+                    "Available ExtraData" to nodeInspection.availableExtraData.joinToString().ifBlank { "None" },
+                    "ViewId Matches" to nodeInspection.viewIdMatchCount.toString(),
+                    monospace = true,
+                )
+                LabBooleanList(
+                    "Data Sensitive (API 34+)" to nodeInspection.isDataSensitive,
+                    "Has Input Focus Node" to nodeInspection.hasInputFocusNode,
+                    "Has A11y Focus Node" to nodeInspection.hasAccessibilityFocusNode,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
+                )
+                LabCodeBlock(
+                    text = nodeInspection.treeSummary.ifBlank { "Empty tree" },
+                    title = "Node Subtree Snapshot",
+                )
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "GestureDescription & StrokeDescription",
+                subtitle = "API 24+/26+ AccessibilityService Gesture Builder",
+                icon = Icons.Filled.TouchApp,
+            ) {
+                LabKeyValueList(
+                    "Stroke Count / Max" to "${gestureSample.strokeCount} / ${gestureSample.maxStrokeCount}",
+                    "Stroke Duration" to "${gestureSample.strokeDurationMs} ms",
+                    "Max Gesture Duration" to "${gestureSample.maxGestureDurationMs} ms",
+                    "Display ID (API 30+)" to gestureSample.displayId.toString(),
+                    "Summary" to gestureSample.summary,
+                    monospace = true,
+                )
+                LabBooleanRow("Stroke Will Continue", gestureSample.willContinue, trueLabel = "Yes", falseLabel = "No")
+                LabActionRow(
+                    listOf(
+                        LabAction("Rebuild GestureDescription", {
+                            gestureSample = diagnostics.buildSampleGestureDescription()
+                            actionStatus = "Built GestureDescription sample (${gestureSample.strokeCount} stroke)"
+                        }, Icons.Filled.TouchApp, LabActionStyle.TONAL),
+                    ),
+                )
             }
         }
 

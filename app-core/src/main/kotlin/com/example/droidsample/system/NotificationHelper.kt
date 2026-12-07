@@ -1,11 +1,13 @@
 package com.example.droidsample.system
 
+import android.app.AutomaticZenRule
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person as PlatformPerson
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.LocusId
@@ -13,9 +15,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
+import android.service.notification.ZenDeviceEffects
+import android.service.notification.ZenPolicy
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -52,6 +57,8 @@ data class ChannelGroupSummary(
  * @property zenRuleCount Number of registered [android.app.AutomaticZenRule] entries.
  * @property zenRulesUserManaged Whether zen rules are user-managed (API 35+).
  * @property notificationDelegate Active notification delegate package or `"None"`.
+ * @property consolidatedPolicySummary Consolidated DND policy summary (API 30+).
+ * @property canNotifyAsSelfPackage Whether [NotificationManager.canNotifyAsPackage] allows posting as self (API 29+).
  */
 data class NotificationPolicySummary(
     val policyAccessGranted: Boolean,
@@ -65,6 +72,8 @@ data class NotificationPolicySummary(
     val zenRuleCount: Int,
     val zenRulesUserManaged: Boolean,
     val notificationDelegate: String,
+    val consolidatedPolicySummary: String,
+    val canNotifyAsSelfPackage: Boolean,
 )
 
 /**
@@ -579,6 +588,8 @@ object NotificationHelper {
                 zenRuleCount = 0,
                 zenRulesUserManaged = false,
                 notificationDelegate = "None",
+                consolidatedPolicySummary = "Unavailable",
+                canNotifyAsSelfPackage = false,
             )
 
         val filterLabel = when (manager.currentInterruptionFilter) {
@@ -647,7 +658,121 @@ object NotificationHelper {
             } else {
                 "None"
             },
+            consolidatedPolicySummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    val policy = manager.consolidatedNotificationPolicy
+                    "categories=0x${policy.priorityCategories.toString(16)}, callSenders=${policy.priorityCallSenders}, suppressed=0x${policy.suppressedVisualEffects.toString(16)}"
+                } catch (e: Exception) {
+                    "Restricted (${e.javaClass.simpleName})"
+                }
+            } else {
+                "Pre-API 30"
+            },
+            canNotifyAsSelfPackage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                manager.canNotifyAsPackage(context.packageName)
+            } else {
+                false
+            },
         )
+    }
+
+    /**
+     * Exercises [AutomaticZenRule] CRUD (`addAutomaticZenRule`, `getAutomaticZenRule`,
+     * `getAutomaticZenRuleState` on API 35+, `updateAutomaticZenRule`, and `removeAutomaticZenRule`),
+     * using [AutomaticZenRule.Builder] on API 35+.
+     */
+    fun createAndRemoveSampleZenRule(
+        context: Context,
+        ruleName: String = "DroidSample Focus Rule",
+        keepRule: Boolean = false,
+    ): String {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return "NotificationManager unavailable"
+        val conditionId = Uri.parse("condition://com.example.droidsample/focus")
+        val ownerComponent = ComponentName(context, MainActivity::class.java)
+
+        val rule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            val zenPolicy = ZenPolicy.Builder()
+                .allowAlarms(true)
+                .allowMedia(true)
+                .build()
+            val deviceEffects = ZenDeviceEffects.Builder()
+                .setShouldDimWallpaper(false)
+                .build()
+            AutomaticZenRule.Builder(ruleName, conditionId)
+                .setConditionId(conditionId)
+                .setConfigurationActivity(ownerComponent)
+                .setDeviceEffects(deviceEffects)
+                .setEnabled(true)
+                .setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                .setManualInvocationAllowed(true)
+                .setName(ruleName)
+                .setOwner(ownerComponent)
+                .setTriggerDescription("DroidSample Lab Trigger")
+                .setType(AutomaticZenRule.TYPE_OTHER)
+                .setZenPolicy(zenPolicy)
+                .build()
+        } else {
+            AutomaticZenRule(
+                ruleName,
+                ownerComponent,
+                conditionId,
+                NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+                true,
+            )
+        }
+
+        return try {
+            val ruleId = manager.addAutomaticZenRule(rule)
+                ?: return "addAutomaticZenRule returned null (policyAccess=${manager.isNotificationPolicyAccessGranted})"
+            val fetched = manager.getAutomaticZenRule(ruleId)
+            val stateLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                "state=${manager.getAutomaticZenRuleState(ruleId)}"
+            } else {
+                "state=pre-35"
+            }
+            val updatedRule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && fetched != null) {
+                AutomaticZenRule.Builder(fetched)
+                    .setName("$ruleName (Updated)")
+                    .build()
+            } else {
+                rule.apply { name = "$ruleName (Updated)" }
+            }
+            val updated = manager.updateAutomaticZenRule(ruleId, updatedRule)
+            val removed = if (!keepRule) manager.removeAutomaticZenRule(ruleId) else false
+            "ZenRule CRUD OK: id=$ruleId, fetched=${fetched?.name}, $stateLabel, updated=$updated, removed=$removed"
+        } catch (e: SecurityException) {
+            "ZenRule CRUD requires DND Policy Access (${e.message})"
+        } catch (e: Exception) {
+            "ZenRule CRUD failed: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    /**
+     * Probes [NotificationManager.canNotifyAsPackage] (API 29+) and
+     * [NotificationManager.cancelAsPackage] (API 30+) for delegate notification cancellation.
+     */
+    fun cancelNotificationAsPackage(
+        context: Context,
+        targetPackage: String = context.packageName,
+        tag: String? = null,
+        notificationId: Int = NOTIFICATION_ID_STANDARD,
+    ): String {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return "NotificationManager unavailable"
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return "canNotifyAsPackage requires API 29+"
+        }
+        val canNotify = manager.canNotifyAsPackage(targetPackage)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return "canNotifyAsPackage($targetPackage)=$canNotify; cancelAsPackage requires API 30+"
+        }
+        return try {
+            manager.cancelAsPackage(targetPackage, tag, notificationId)
+            "canNotifyAsPackage($targetPackage)=$canNotify; cancelAsPackage(#$notificationId) succeeded"
+        } catch (e: SecurityException) {
+            "canNotifyAsPackage($targetPackage)=$canNotify; cancelAsPackage denied (delegate required): ${e.message}"
+        }
     }
 
     /**

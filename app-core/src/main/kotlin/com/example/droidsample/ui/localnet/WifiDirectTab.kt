@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import com.example.droidsample.localnet.WifiBandAndPasspointLab
 import com.example.droidsample.localnet.WifiDirectP2pManager
 import com.example.droidsample.localnet.WifiP2pConnectionState
 import com.example.droidsample.localnet.WifiP2pDeviceStatus
@@ -111,6 +112,10 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
     var wfdCoupledSrc by remember { mutableStateOf(false) }
     var wfdCoupledSink by remember { mutableStateOf(false) }
     var messageInput by remember { mutableStateOf("") }
+    val bandAndPasspointLab = remember(context) { WifiBandAndPasspointLab(context) }
+    var bandSupportSnapshot by remember { mutableStateOf(bandAndPasspointLab.probeWifiBandSupport()) }
+    var ppsMoXmlInput by remember { mutableStateOf(WifiBandAndPasspointLab.SAMPLE_PPS_MO_XML) }
+    var ppsMoResult by remember { mutableStateOf(bandAndPasspointLab.parsePasspointMoText(ppsMoXmlInput)) }
 
     LaunchedEffect(connectionState) {
         val ownerIp = (connectionState as? WifiP2pConnectionState.Connected)?.group?.groupOwnerAddress
@@ -412,6 +417,63 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
 
         if (serviceEvents.isNotEmpty()) {
             item { LabLogConsole("P2P Service & Listener Log", serviceEvents) }
+        }
+
+        item {
+            LabCollapsibleSection(
+                title = "Wi-Fi Band Support & Passpoint MO (PpsMoParser)",
+                icon = Icons.Default.WifiTethering,
+            ) {
+                LabActionRow(
+                    listOf(
+                        LabAction("Refresh Band Capabilities", {
+                            bandSupportSnapshot = bandAndPasspointLab.probeWifiBandSupport()
+                        }, style = LabActionStyle.TONAL),
+                    ),
+                )
+                if (bandSupportSnapshot.error != null) {
+                    LabBanner(message = bandSupportSnapshot.error.orEmpty(), tone = LabTone.ERROR)
+                }
+                LabBooleanList(
+                    "WifiManager Service" to bandSupportSnapshot.isWifiManagerAvailable,
+                    "2.4 GHz Band" to bandSupportSnapshot.is24GHzSupported,
+                    "5 GHz Band" to bandSupportSnapshot.is5GHzSupported,
+                    "6 GHz Band (API 30+)" to bandSupportSnapshot.is6GHzSupported,
+                    "60 GHz Band (API 31+)" to bandSupportSnapshot.is60GHzSupported,
+                )
+                LabTextField(
+                    value = ppsMoXmlInput,
+                    onValueChange = { ppsMoXmlInput = it },
+                    label = "Passpoint PPS MO XML (PpsMoParser)",
+                    singleLine = false,
+                    monospace = true,
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction("Parse PPS MO", {
+                            ppsMoResult = bandAndPasspointLab.parsePasspointMoText(ppsMoXmlInput)
+                        }),
+                        LabAction("Reset Sample", {
+                            ppsMoXmlInput = WifiBandAndPasspointLab.SAMPLE_PPS_MO_XML
+                            ppsMoResult = bandAndPasspointLab.parsePasspointMoText(ppsMoXmlInput)
+                        }, style = LabActionStyle.OUTLINED),
+                    ),
+                )
+                if (ppsMoResult.error != null) {
+                    LabBanner(message = ppsMoResult.error.orEmpty(), tone = LabTone.ERROR)
+                }
+                LabKeyValueList(
+                    "API Supported (26+)" to ppsMoResult.isSupportedApi.toString(),
+                    "Parsed Successfully" to ppsMoResult.parsedSuccessfully.toString(),
+                    "HomeSP FQDN" to ppsMoResult.fqdn.ifBlank { "-" },
+                    "Friendly Name" to ppsMoResult.friendlyName.ifBlank { "-" },
+                    "Credential Realm" to ppsMoResult.realm.ifBlank { "-" },
+                    "Unique ID" to ppsMoResult.uniqueId.ifBlank { "-" },
+                    "OSU Provisioned" to ppsMoResult.isOsuProvisioned.toString(),
+                    "Summary" to ppsMoResult.summary.ifBlank { "-" },
+                    monospace = true,
+                )
+            }
         }
     }
 }

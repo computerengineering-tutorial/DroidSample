@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.util.SizeF
+import android.widget.RemoteViews
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,6 +58,14 @@ class AppWidgetHostLab(context: Context) {
             emptyList()
         }
 
+        val profileProviders = if (manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                manager.getInstalledProvidersForProfile(Process.myUserHandle())
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+
         val isPinSupported = if (manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             runCatching { manager.isRequestPinAppWidgetSupported }.getOrDefault(false)
         } else {
@@ -96,11 +106,12 @@ class AppWidgetHostLab(context: Context) {
         }
 
         val status = "Found ${summaries.size} provider(s) (${ownPackageProviders.size} from this app)"
-        val updated = AppWidgetHostState(
+        val updated = _state.value.copy(
             isPinSupported = isPinSupported,
             hostListening = isListening,
             allocatedWidgetIds = allocatedIds,
             installedProviders = summaries,
+            profileProviderCount = profileProviders.size,
             previewStatus = status,
         )
         _state.value = updated
@@ -182,18 +193,120 @@ class AppWidgetHostLab(context: Context) {
 
     /**
      * Checks whether [AppWidgetManager.getWidgetPreview] (API 35+) has a generated preview
-     * for [componentName].
+     * for [componentName] and updates [state].
      */
     fun hasGeneratedPreview(componentName: ComponentName): Boolean {
         val manager = widgetManager ?: return false
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return false
-        return runCatching {
-            manager.getWidgetPreview(
-                componentName,
-                Process.myUserHandle(),
-                AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
-            ) != null
-        }.getOrDefault(false)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            _state.value = _state.value.copy(
+                widgetPreviewSummary = "getWidgetPreview requires Android 15+ (API 35+)",
+            )
+            return false
+        }
+        val preview = getWidgetPreviewApi35(manager, componentName)
+        _state.value = _state.value.copy(
+            widgetPreviewSummary = if (preview != null) {
+                "Preview present for ${componentName.shortClassName} (layoutId=${preview.layoutId})"
+            } else {
+                "No generated preview for ${componentName.shortClassName}"
+            },
+        )
+        return preview != null
+    }
+
+    /**
+     * Publishes a generated [RemoteViews] preview via [AppWidgetManager.setWidgetPreview] (API 35+).
+     */
+    fun setWidgetPreview(componentName: ComponentName, label: String = "DroidSample Preview"): Result<Boolean> = runCatching {
+        val manager = widgetManager ?: return@runCatching false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            _state.value = _state.value.copy(
+                widgetPreviewSummary = "setWidgetPreview requires Android 15+ (API 35+)",
+            )
+            return@runCatching false
+        }
+        val ok = setWidgetPreviewApi35(manager, componentName, label)
+        _state.value = _state.value.copy(
+            widgetPreviewSummary = if (ok) {
+                "setWidgetPreview succeeded for ${componentName.shortClassName}"
+            } else {
+                "setWidgetPreview returned false for ${componentName.shortClassName}"
+            },
+        )
+        ok
+    }
+
+    /**
+     * Removes any generated widget preview via [AppWidgetManager.removeWidgetPreview] (API 35+).
+     */
+    fun removeWidgetPreview(componentName: ComponentName): Result<Boolean> = runCatching {
+        val manager = widgetManager ?: return@runCatching false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            _state.value = _state.value.copy(
+                widgetPreviewSummary = "removeWidgetPreview requires Android 15+ (API 35+)",
+            )
+            return@runCatching false
+        }
+        removeWidgetPreviewApi35(manager, componentName)
+        _state.value = _state.value.copy(
+            widgetPreviewSummary = "Removed preview for ${componentName.shortClassName}",
+        )
+        true
+    }
+
+    /**
+     * Dispatches a partial [RemoteViews] update via [AppWidgetManager.partiallyUpdateAppWidget]
+     * for the given [appWidgetId].
+     */
+    fun partiallyUpdateWidget(appWidgetId: Int, statusText: String): Result<Boolean> = runCatching {
+        val manager = widgetManager ?: return@runCatching false
+        val remoteViews = RemoteViews(appContext.packageName, android.R.layout.simple_list_item_1).apply {
+            setTextViewText(android.R.id.text1, statusText)
+        }
+        manager.partiallyUpdateAppWidget(appWidgetId, remoteViews)
+        _state.value = _state.value.copy(
+            partialUpdateStatus = "partiallyUpdateAppWidget(#$appWidgetId): $statusText",
+        )
+        true
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun getWidgetPreviewApi35(
+        manager: AppWidgetManager,
+        componentName: ComponentName,
+    ): RemoteViews? = runCatching {
+        manager.getWidgetPreview(
+            componentName,
+            Process.myUserHandle(),
+            AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
+        )
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun setWidgetPreviewApi35(
+        manager: AppWidgetManager,
+        componentName: ComponentName,
+        label: String,
+    ): Boolean {
+        val remoteViews = RemoteViews(appContext.packageName, android.R.layout.simple_list_item_1).apply {
+            setTextViewText(android.R.id.text1, label)
+        }
+        return manager.setWidgetPreview(
+            componentName,
+            AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
+            remoteViews,
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun removeWidgetPreviewApi35(
+        manager: AppWidgetManager,
+        componentName: ComponentName,
+    ) {
+        manager.removeWidgetPreview(
+            componentName,
+            AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
+        )
     }
 
     /**

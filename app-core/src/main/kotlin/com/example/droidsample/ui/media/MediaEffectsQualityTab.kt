@@ -24,11 +24,13 @@ import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricGrid
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
 
 /**
@@ -45,6 +47,8 @@ fun MediaEffectsQualityTab(modifier: Modifier = Modifier) {
     var glTestResult by remember { mutableStateOf<MediaEffectAndQualityLab.EffectContextTestResult?>(null) }
     var qualitySnapshot by remember { mutableStateOf(lab.inspectMediaQuality()) }
     var qualityTestLog by remember { mutableStateOf<String?>(null) }
+    var profileNameInput by remember { mutableStateOf("DroidSampleLab") }
+    var crudResult by remember { mutableStateOf<MediaEffectAndQualityLab.QualityProfileCrudResult?>(null) }
 
     val supportedCount = effects.count { it.isSupported }
 
@@ -90,10 +94,30 @@ fun MediaEffectsQualityTab(modifier: Modifier = Modifier) {
                         LabAction("Probe Profiles & Backlight", {
                             qualityTestLog = lab.testQualityProfilesAndBacklight(enableBacklight = true)
                         }, Icons.Default.PlayArrow, LabActionStyle.FILLED),
+                        LabAction("Run Profile CRUD & Callbacks", {
+                            crudResult = lab.exerciseQualityProfileCrudAndCallbacks(profileNameInput)
+                        }, Icons.Default.Tune, LabActionStyle.TONAL),
                     ),
+                )
+                LabTextField(
+                    value = profileNameInput,
+                    onValueChange = { profileNameInput = it },
+                    label = "Quality Profile Name",
+                    placeholder = "DroidSampleLab",
                 )
                 qualityTestLog?.let { log ->
                     LabBanner(message = log, tone = LabTone.INFO)
+                }
+                crudResult?.let { res ->
+                    LabBooleanRow("CRUD API 36+ Supported", res.isApiSupported, trueLabel = "Yes", falseLabel = "No")
+                    LabBooleanRow("CRUD Service Available", res.serviceAvailable, trueLabel = "Available", falseLabel = "Unavailable")
+                    LabKeyValueList(
+                        "Picture Profile CRUD" to res.pictureProfileSummary,
+                        "Sound Profile CRUD" to res.soundProfileSummary,
+                        "Callback Events" to res.callbackEventsSummary,
+                        "Active Processing Pictures" to res.activeProcessingCount.toString(),
+                    )
+                    LabLogConsole(title = "MediaQualityManager CRUD Logs", logs = res.logs)
                 }
             }
         }

@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,10 +59,13 @@ import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabInfoSection
 import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabMetricGrid
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabSwitchRow
@@ -393,6 +397,15 @@ private fun FlagsAndKeyguardTab(
     var aconfigResult by remember(lab) {
         mutableStateOf(lab.probeAconfigFlag("com.android.internal.os", "enable_some_flag", false))
     }
+    var hwSnapshot by remember(lab) {
+        mutableStateOf(lab.inspectHardwareAndDebugMetrics())
+    }
+    var dropBoxTag by remember { mutableStateOf("data_app_crash") }
+    var dropBoxSnapshot by remember(lab) {
+        mutableStateOf(lab.inspectDropBox("data_app_crash"))
+    }
+    var watchFilesDir by remember { mutableStateOf(false) }
+    var fileObserverLogs by remember { mutableStateOf(listOf<String>()) }
 
     DisposableEffect(listenKeyguard, lab) {
         if (!listenKeyguard) {
@@ -400,6 +413,17 @@ private fun FlagsAndKeyguardTab(
         } else {
             val unregister = lab.observeKeyguardLockedState { locked ->
                 keyguardSnapshot = lab.inspectKeyguard("LockedStateChanged: locked=$locked")
+            }
+            onDispose { unregister() }
+        }
+    }
+
+    DisposableEffect(watchFilesDir, lab) {
+        if (!watchFilesDir) {
+            onDispose {}
+        } else {
+            val unregister = lab.observeFilesDirEvents { event ->
+                fileObserverLogs = (listOf(event) + fileObserverLogs).take(30)
             }
             onDispose { unregister() }
         }
@@ -505,6 +529,175 @@ private fun FlagsAndKeyguardTab(
                     "Error Code" to (aconfigResult.errorCodeLabel ?: "None"),
                     "Error Message" to (aconfigResult.errorMessage ?: "None"),
                     monospace = true,
+                )
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "HardwareProperties & Debug Memory",
+                subtitle = "HardwarePropertiesManager (CPU/Thermal/Fans) & android.os.Debug",
+                icon = Icons.Default.Memory,
+            ) {
+                LabBooleanRow(
+                    "HardwarePropertiesManager",
+                    hwSnapshot.hardwarePropertiesAvailable,
+                    trueLabel = "Available",
+                    falseLabel = "Unavailable",
+                )
+                LabBooleanRow(
+                    "Debugger Connected",
+                    hwSnapshot.debuggerConnected,
+                    trueLabel = "Connected",
+                    falseLabel = "Detached",
+                )
+                LabMetricGrid(
+                    metrics = listOf(
+                        LabMetric(
+                            "Native Heap",
+                            LabFormatters.formatBytes(hwSnapshot.nativeHeapSizeBytes),
+                            Icons.Default.Memory,
+                            LabTone.PRIMARY,
+                        ),
+                        LabMetric(
+                            "Native Alloc",
+                            LabFormatters.formatBytes(hwSnapshot.nativeHeapAllocatedBytes),
+                            Icons.Default.Memory,
+                            LabTone.INFO,
+                        ),
+                        LabMetric(
+                            "Native Free",
+                            LabFormatters.formatBytes(hwSnapshot.nativeHeapFreeBytes),
+                            Icons.Default.Memory,
+                            LabTone.SUCCESS,
+                        ),
+                        LabMetric(
+                            "Total PSS",
+                            "${hwSnapshot.totalPssKb} KB",
+                            Icons.Default.Memory,
+                            LabTone.WARNING,
+                        ),
+                    ),
+                    columns = 2,
+                )
+                LabKeyValueList(
+                    "HW Properties Status" to hwSnapshot.hardwarePropertiesStatus,
+                    "CPU Usages (active/total)" to hwSnapshot.cpuUsagesSummary,
+                    "CPU Temps (Current °C)" to hwSnapshot.cpuTempsCurrentC,
+                    "CPU Temps (Throttling °C)" to hwSnapshot.cpuTempsThrottlingC,
+                    "GPU Temps (Current °C)" to hwSnapshot.gpuTempsCurrentC,
+                    "GPU Temps (Throttling °C)" to hwSnapshot.gpuTempsThrottlingC,
+                    "Battery Temps (Current °C)" to hwSnapshot.batteryTempsCurrentC,
+                    "Battery Temps (Throttling °C)" to hwSnapshot.batteryTempsThrottlingC,
+                    "Skin Temps (Current °C)" to hwSnapshot.skinTempsCurrentC,
+                    "Skin Temps (Throttling °C)" to hwSnapshot.skinTempsThrottlingC,
+                    "Fan Speeds (RPM)" to hwSnapshot.fanSpeedsRpm,
+                    "Debug.getPss()" to "${hwSnapshot.pssKb} KB",
+                    "Dalvik PSS" to "${hwSnapshot.dalvikPssKb} KB",
+                    "Native PSS" to "${hwSnapshot.nativePssKb} KB",
+                    "Other PSS" to "${hwSnapshot.otherPssKb} KB",
+                    monospace = true,
+                )
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            "Sample Hardware & Debug",
+                            {
+                                hwSnapshot = lab.inspectHardwareAndDebugMetrics()
+                                onShowMessage("Sampled HardwarePropertiesManager & Debug metrics")
+                            },
+                            Icons.Default.Refresh,
+                        ),
+                    ),
+                )
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "DropBoxManager Diagnostics",
+                subtitle = "android.os.DropBoxManager tag status & entry preview",
+                icon = Icons.Default.Security,
+            ) {
+                LabTextField(
+                    value = dropBoxTag,
+                    onValueChange = { dropBoxTag = it },
+                    label = "DropBox Tag",
+                    monospace = true,
+                )
+                LabBooleanRow(
+                    "DropBoxManager Service",
+                    dropBoxSnapshot.serviceAvailable,
+                    trueLabel = "Available",
+                    falseLabel = "Unavailable",
+                )
+                LabBooleanRow(
+                    "Tag Enabled",
+                    dropBoxSnapshot.tagEnabled,
+                    trueLabel = "Enabled",
+                    falseLabel = "Disabled",
+                )
+                LabKeyValueList(
+                    "Queried Tag" to dropBoxSnapshot.queriedTag,
+                    "Status" to dropBoxSnapshot.status,
+                    "Entry Tag" to (dropBoxSnapshot.entryTag ?: "None"),
+                    "Entry Time" to (dropBoxSnapshot.entryTimeMillis?.let {
+                        LabFormatters.formatTimestamp(it, withDate = true)
+                    } ?: "N/A"),
+                    monospace = true,
+                )
+                LabCodeBlock(
+                    text = dropBoxSnapshot.entryTextPreview ?: "No DropBox entry text available",
+                    title = "Entry Text Preview (512 chars)",
+                )
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            "Inspect DropBox",
+                            {
+                                dropBoxSnapshot = lab.inspectDropBox(dropBoxTag.trim().ifEmpty { "data_app_crash" })
+                                onShowMessage("DropBox: ${dropBoxSnapshot.status}")
+                            },
+                            Icons.Default.Refresh,
+                        ),
+                    ),
+                )
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "FileObserver (filesDir Watcher)",
+                subtitle = "android.os.FileObserver (API 29 File(File, int)) CREATE | MODIFY | DELETE",
+                icon = Icons.Default.Memory,
+            ) {
+                LabSwitchRow(
+                    title = "Watch context.filesDir",
+                    subtitle = "startWatching() / stopWatching() on CREATE | MODIFY | DELETE",
+                    checked = watchFilesDir,
+                    onCheckedChange = { watchFilesDir = it },
+                )
+                LabKeyValueList(
+                    "Watched Directory" to context.filesDir.absolutePath,
+                    "API 29 File(File, int)" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q).toString(),
+                    monospace = true,
+                )
+                LabActionRow(
+                    actions = listOf(
+                        LabAction(
+                            "Write & Delete Test File",
+                            {
+                                val summary = lab.triggerFilesDirTestCycle()
+                                onShowMessage(summary)
+                            },
+                        ),
+                    ),
+                )
+                LabLogConsole(
+                    title = "FileObserver Events",
+                    logs = fileObserverLogs,
+                    onClear = { fileObserverLogs = emptyList() },
+                    emptyMessage = "Enable watcher and trigger a test file cycle",
                 )
             }
         }

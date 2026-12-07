@@ -1,31 +1,55 @@
 package com.example.droidsample.security
 
+import android.app.Activity
 import android.content.Context
 import android.crypto.hpke.HpkeSpi
 import android.crypto.hpke.XdhKeySpec
 import android.devicelock.DeviceId
 import android.devicelock.DeviceLockManager
+import android.net.Uri
 import android.os.Build
 import android.os.OutcomeReceiver
+import android.security.AppUriAuthenticationPolicy
 import android.security.AttestedKeyPair
 import android.security.ConfirmationCallback
 import android.security.ConfirmationPrompt
 import android.security.FileIntegrityManager
+import android.security.KeyChain
+import android.security.KeyChainAliasCallback
+import android.security.KeyChainException
+import android.security.KeyStoreException
+import android.security.NetworkSecurityPolicy
 import android.security.advancedprotection.AdvancedProtectionManager
 import android.security.identity.AccessControlProfile
 import android.security.identity.AccessControlProfileId
 import android.security.identity.CredentialDataRequest
 import android.security.identity.IdentityCredentialStore
+import android.security.keystore.BackendBusyException
+import android.security.keystore.KeyExpiredException
+import android.security.keystore.KeyNotYetValidException
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.KeyProperties
+import android.security.keystore.KeyProtection
+import android.security.keystore.KeyStoreManager
+import android.security.keystore.WrappedKeyEntry
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.security.GeneralSecurityException
+import java.security.KeyFactory
 import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.Provider
 import java.security.Security
+import java.security.UnrecoverableKeyException
 import java.security.cert.Certificate
 import java.security.cert.X509Certificate
+import java.security.spec.MGF1ParameterSpec
+import javax.crypto.spec.OAEPParameterSpec
+import javax.crypto.spec.PSource
 import kotlin.coroutines.resume
 
 /**
@@ -474,5 +498,555 @@ class PlatformSecurityLab(
             hpkeSpiProviders = providers,
             note = "${hpkeClass.simpleName} interface loaded; ${providers.size} matching JCA provider(s)",
         )
+    }
+
+    /**
+     * Executes an end-to-end RFC 9180 HPKE sender/recipient seal/open/export round-trip
+     * using `HpkeSpi` and `XdhKeySpec` (API 35+).
+     */
+    fun runHpkeRoundTrip(
+        plaintext: String,
+        infoText: String,
+        aadText: String,
+        useSeededInit: Boolean,
+    ): HpkeRoundTripResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            return HpkeRoundTripResult(
+                isSupported = false,
+                usedSeededInit = useSeededInit,
+                suiteName = "DHKEM_X25519_HKDF_SHA256/HKDF_SHA256/AES_128_GCM",
+                providerName = "N/A",
+                xdhPublicKeyBytes = 0,
+                encapsulatedHex = "",
+                ciphertextHex = "",
+                decryptedPlaintext = "",
+                exportedSecretHex = "",
+                roundTripVerified = false,
+                exportMatchVerified = false,
+                statusNote = "HPKE round-trip requires Android 15 (API 35+)",
+            )
+        }
+        return runHpkeRoundTripApi35(plaintext, infoText, aadText, useSeededInit)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun runHpkeRoundTripApi35(
+        plaintext: String,
+        infoText: String,
+        aadText: String,
+        useSeededInit: Boolean,
+    ): HpkeRoundTripResult {
+        val suite = "DHKEM_X25519_HKDF_SHA256/HKDF_SHA256/AES_128_GCM"
+        val matchingService: Provider.Service? = Security.getProviders()
+            .asSequence()
+            .flatMap { it.services.asSequence() }
+            .firstOrNull { svc ->
+                svc.algorithm.contains("DHKEM_X25519", ignoreCase = true) ||
+                    svc.type.contains("Hpke", ignoreCase = true)
+            }
+
+        if (matchingService == null) {
+            return HpkeRoundTripResult(
+                isSupported = true,
+                usedSeededInit = useSeededInit,
+                suiteName = suite,
+                providerName = "None found",
+                xdhPublicKeyBytes = 0,
+                encapsulatedHex = "",
+                ciphertextHex = "",
+                decryptedPlaintext = "",
+                exportedSecretHex = "",
+                roundTripVerified = false,
+                exportMatchVerified = false,
+                statusNote = "No JCA Provider.Service exposing HpkeSpi was registered on this device",
+            )
+        }
+
+        return try {
+            val senderSpi = matchingService.newInstance(null) as? HpkeSpi
+            val recipientSpi = matchingService.newInstance(null) as? HpkeSpi
+            if (senderSpi == null || recipientSpi == null) {
+                return HpkeRoundTripResult(
+                    isSupported = true,
+                    usedSeededInit = useSeededInit,
+                    suiteName = matchingService.algorithm,
+                    providerName = matchingService.provider.name,
+                    xdhPublicKeyBytes = 0,
+                    encapsulatedHex = "",
+                    ciphertextHex = "",
+                    decryptedPlaintext = "",
+                    exportedSecretHex = "",
+                    roundTripVerified = false,
+                    exportMatchVerified = false,
+                    statusNote = "Service ${matchingService.algorithm} did not instantiate an HpkeSpi",
+                )
+            }
+
+            val kpg = runCatching { KeyPairGenerator.getInstance("XDH") }
+                .getOrElse { KeyPairGenerator.getInstance("X25519") }
+            val recipientPair = kpg.generateKeyPair()
+            val xdhSpec = XdhKeySpec(recipientPair.public.encoded)
+            val keyFactory = runCatching { KeyFactory.getInstance("XDH") }
+                .getOrElse { KeyFactory.getInstance("X25519") }
+            val xdhPublicKey = runCatching { keyFactory.generatePublic(xdhSpec) }
+                .getOrDefault(recipientPair.public)
+
+            val infoBytes = infoText.toByteArray(Charsets.UTF_8)
+            val aadBytes = aadText.toByteArray(Charsets.UTF_8)
+            val plaintextBytes = plaintext.toByteArray(Charsets.UTF_8)
+            val exporterCtx = "droidsample-hpke-export".toByteArray(Charsets.UTF_8)
+
+            if (useSeededInit) {
+                val seed = ByteArray(32) { idx -> (idx + 7).toByte() }
+                senderSpi.engineInitSenderWithSeed(xdhPublicKey, infoBytes, null, null, null, seed)
+            } else {
+                senderSpi.engineInitSender(xdhPublicKey, infoBytes, null, null, null)
+            }
+
+            val encapsulated = senderSpi.getEncapsulated()
+            val ciphertext = senderSpi.engineSeal(plaintextBytes, aadBytes)
+            recipientSpi.engineInitRecipient(encapsulated, recipientPair.private, infoBytes, null, null, null)
+            val decrypted = recipientSpi.engineOpen(ciphertext, aadBytes)
+            val senderExport = senderSpi.engineExport(32, exporterCtx)
+            val recipientExport = recipientSpi.engineExport(32, exporterCtx)
+
+            val decryptedString = decrypted.toString(Charsets.UTF_8)
+            val roundTripOk = decrypted.contentEquals(plaintextBytes)
+            val exportOk = senderExport.contentEquals(recipientExport)
+
+            HpkeRoundTripResult(
+                isSupported = true,
+                usedSeededInit = useSeededInit,
+                suiteName = matchingService.algorithm,
+                providerName = "${matchingService.provider.name} (${matchingService.type})",
+                xdhPublicKeyBytes = xdhSpec.key.size,
+                encapsulatedHex = encapsulated.toHexPreview(),
+                ciphertextHex = ciphertext.toHexPreview(),
+                decryptedPlaintext = decryptedString,
+                exportedSecretHex = senderExport.toHexPreview(),
+                roundTripVerified = roundTripOk,
+                exportMatchVerified = exportOk,
+                statusNote = if (roundTripOk && exportOk) {
+                    "RFC 9180 HPKE seal/open/export verified (${ciphertext.size}B ciphertext)"
+                } else {
+                    "HPKE completed with verification mismatch"
+                },
+            )
+        } catch (e: GeneralSecurityException) {
+            HpkeRoundTripResult(
+                isSupported = true,
+                usedSeededInit = useSeededInit,
+                suiteName = matchingService.algorithm,
+                providerName = matchingService.provider.name,
+                xdhPublicKeyBytes = 0,
+                encapsulatedHex = "",
+                ciphertextHex = "",
+                decryptedPlaintext = "",
+                exportedSecretHex = "",
+                roundTripVerified = false,
+                exportMatchVerified = false,
+                statusNote = "HPKE error: ${e.javaClass.simpleName}: ${e.message}",
+            )
+        } catch (e: Exception) {
+            HpkeRoundTripResult(
+                isSupported = true,
+                usedSeededInit = useSeededInit,
+                suiteName = matchingService.algorithm,
+                providerName = matchingService.provider.name,
+                xdhPublicKeyBytes = 0,
+                encapsulatedHex = "",
+                ciphertextHex = "",
+                decryptedPlaintext = "",
+                exportedSecretHex = "",
+                roundTripVerified = false,
+                exportMatchVerified = false,
+                statusNote = "HPKE failed: ${e.javaClass.simpleName}: ${e.message}",
+            )
+        }
+    }
+
+    /**
+     * Inspects `NetworkSecurityPolicy` (cleartext & API 36+ Certificate Transparency) and
+     * `KeyChain` algorithm / credential management capabilities.
+     */
+    fun inspectNetworkAndKeyChainPolicy(
+        hostname: String,
+        algorithm: String = "RSA",
+    ): NetworkAndKeyChainStatus {
+        val cleanHost = hostname.trim().ifEmpty { "example.com" }
+        val cleanAlg = algorithm.trim().ifEmpty { "RSA" }
+        val nsp = NetworkSecurityPolicy.getInstance()
+        val globalCleartext = nsp.isCleartextTrafficPermitted
+        val hostCleartext = nsp.isCleartextTrafficPermitted(cleanHost)
+        val ctRequired = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            nsp.isCertificateTransparencyVerificationRequired(cleanHost)
+        } else {
+            false
+        }
+
+        val algSupported = KeyChain.isKeyAlgorithmSupported(cleanAlg)
+        val boundAlg = KeyChain.isBoundKeyAlgorithm(cleanAlg)
+        val installIntent = KeyChain.createInstallIntent()
+
+        var isCredApp = false
+        var hasCredPolicy = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            isCredApp = KeyChain.isCredentialManagementApp(context)
+            hasCredPolicy = runCatching {
+                KeyChain.getCredentialManagementAppPolicy(context) != null
+            }.getOrDefault(false)
+        }
+
+        return NetworkAndKeyChainStatus(
+            hostname = cleanHost,
+            globalCleartextPermitted = globalCleartext,
+            hostCleartextPermitted = hostCleartext,
+            certTransparencyRequired = ctRequired,
+            algorithmChecked = cleanAlg,
+            keyAlgorithmSupported = algSupported,
+            boundKeyAlgorithm = boundAlg,
+            isCredentialManagementApp = isCredApp,
+            hasCredentialManagementPolicy = hasCredPolicy,
+            installIntentAction = installIntent.action ?: "N/A",
+            note = "Inspected NetworkSecurityPolicy for '$cleanHost' & KeyChain '$cleanAlg'",
+        )
+    }
+
+    /**
+     * Builds an `AppUriAuthenticationPolicy` (API 31+) and inspects the resulting
+     * `KeyChain.createManageCredentialsIntent` action.
+     */
+    fun buildAppUriAuthPolicyPreview(
+        packageName: String,
+        uriString: String,
+        alias: String,
+    ): AppUriAuthPolicyPreview {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return AppUriAuthPolicyPreview(
+                isSupported = false,
+                packageCount = 0,
+                manageIntentAction = "N/A",
+                policySummary = "AppUriAuthenticationPolicy requires Android 12 (API 31+)",
+            )
+        }
+        return buildAppUriAuthPolicyPreviewApi31(packageName, uriString, alias)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun buildAppUriAuthPolicyPreviewApi31(
+        packageName: String,
+        uriString: String,
+        alias: String,
+    ): AppUriAuthPolicyPreview {
+        val pkg = packageName.trim().ifEmpty { context.packageName }
+        val uri = Uri.parse(uriString.trim().ifEmpty { "https://auth.example.com" })
+        val keyAlias = alias.trim().ifEmpty { "droidsample_client_cert" }
+        val policy = AppUriAuthenticationPolicy.Builder()
+            .addAppAndUriMapping(pkg, uri, keyAlias)
+            .build()
+        val manageIntent = KeyChain.createManageCredentialsIntent(policy)
+        return AppUriAuthPolicyPreview(
+            isSupported = true,
+            packageCount = policy.appAndUriMappings.size,
+            manageIntentAction = manageIntent.action ?: "N/A",
+            policySummary = policy.toString(),
+        )
+    }
+
+    /**
+     * Launches the system `KeyChain.choosePrivateKeyAlias` selector on [activity]
+     * and resolves the chosen alias metadata via [inspectKeyChainAlias].
+     */
+    fun chooseKeyChainAlias(
+        activity: Activity?,
+        aliasHint: String?,
+        onResult: (KeyChainAliasLookupResult) -> Unit,
+    ) {
+        if (activity == null) {
+            onResult(
+                KeyChainAliasLookupResult(
+                    alias = null,
+                    certChainLength = 0,
+                    leafSubject = "N/A",
+                    privateKeyAlgorithm = "N/A",
+                    statusNote = "Activity context required for KeyChain.choosePrivateKeyAlias",
+                ),
+            )
+            return
+        }
+        val callback = KeyChainAliasCallback { selectedAlias ->
+            if (selectedAlias.isNullOrBlank()) {
+                onResult(
+                    KeyChainAliasLookupResult(
+                        alias = null,
+                        certChainLength = 0,
+                        leafSubject = "N/A",
+                        privateKeyAlgorithm = "N/A",
+                        statusNote = "User canceled or denied KeyChain alias selection",
+                    ),
+                )
+            } else {
+                Thread {
+                    onResult(inspectKeyChainAlias(selectedAlias))
+                }.start()
+            }
+        }
+        KeyChain.choosePrivateKeyAlias(
+            activity,
+            callback,
+            arrayOf("RSA", "EC"),
+            null,
+            null,
+            aliasHint?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    /**
+     * Resolves `KeyChain.getCertificateChain` and `KeyChain.getPrivateKey` for [alias].
+     * Must be called off the main thread.
+     */
+    fun inspectKeyChainAlias(alias: String): KeyChainAliasLookupResult {
+        val cleanAlias = alias.trim()
+        if (cleanAlias.isEmpty()) {
+            return KeyChainAliasLookupResult(
+                alias = null,
+                certChainLength = 0,
+                leafSubject = "N/A",
+                privateKeyAlgorithm = "N/A",
+                statusNote = "Enter or select a KeyChain alias first",
+            )
+        }
+        return try {
+            val chain = KeyChain.getCertificateChain(context, cleanAlias)
+            val privateKey = KeyChain.getPrivateKey(context, cleanAlias)
+            val leaf = chain?.firstOrNull()?.subjectX500Principal?.name ?: "None"
+            KeyChainAliasLookupResult(
+                alias = cleanAlias,
+                certChainLength = chain?.size ?: 0,
+                leafSubject = leaf,
+                privateKeyAlgorithm = privateKey?.algorithm ?: "Unavailable",
+                statusNote = "Resolved KeyChain alias '$cleanAlias'",
+            )
+        } catch (e: KeyChainException) {
+            KeyChainAliasLookupResult(
+                alias = cleanAlias,
+                certChainLength = 0,
+                leafSubject = "N/A",
+                privateKeyAlgorithm = "N/A",
+                statusNote = "KeyChainException: ${e.message}",
+            )
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            KeyChainAliasLookupResult(
+                alias = cleanAlias,
+                certChainLength = 0,
+                leafSubject = "N/A",
+                privateKeyAlgorithm = "N/A",
+                statusNote = "Interrupted while querying KeyChain",
+            )
+        }
+    }
+
+    /**
+     * Inspects `KeyProtection.Builder`, `WrappedKeyEntry` (API 28+), and
+     * `KeyStoreManager.getSupplementaryAttestationInfo` (API 36+).
+     */
+    fun inspectKeyStoreManagerAndProtection(
+        alias: String,
+        requestStrongBox: Boolean,
+    ): KeyStoreManagerProbeResult {
+        val cleanAlias = alias.trim().ifEmpty { "droidsample_wrapping_key" }
+        val protectionBuilder = KeyProtection.Builder(
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setUserAuthenticationRequired(false)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            protectionBuilder.setUnlockedDeviceRequired(true)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            protectionBuilder.setIsStrongBoxBacked(requestStrongBox)
+        }
+        val protection = protectionBuilder.build()
+        val unlockedReq = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            protection.isUnlockedDeviceRequired
+        } else {
+            false
+        }
+
+        val wrappedSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        var wrappedAlias = "N/A"
+        var wrappedTransform = "N/A"
+        var wrappedLen = 0
+        if (wrappedSupported) {
+            val oaep = OAEPParameterSpec(
+                "SHA-256",
+                "MGF1",
+                MGF1ParameterSpec.SHA1,
+                PSource.PSpecified.DEFAULT,
+            )
+            val wrappedEntry = WrappedKeyEntry(
+                ByteArray(32) { 0x42 },
+                cleanAlias,
+                "RSA/ECB/OAEPPadding",
+                oaep,
+            )
+            wrappedAlias = wrappedEntry.wrappingKeyAlias
+            wrappedTransform = wrappedEntry.transformation
+            wrappedLen = wrappedEntry.wrappedKeyBytes.size
+        }
+
+        val (ksmSupported, modHashBytes, modHashNote) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            probeKeyStoreManagerApi36()
+        } else {
+            Triple(false, 0, "KeyStoreManager requires Android 16 (API 36+)")
+        }
+
+        val exceptionSummary = buildKeystoreExceptionDiagnostics()
+
+        return KeyStoreManagerProbeResult(
+            keyStoreManagerSupported = ksmSupported,
+            moduleHashBytes = modHashBytes,
+            moduleHashNote = modHashNote,
+            keyProtectionBuilt = true,
+            keyProtectionPurposes = protection.purposes,
+            keyProtectionUnlockedDeviceRequired = unlockedReq,
+            keyProtectionStrongBoxRequested = requestStrongBox,
+            wrappedKeySupported = wrappedSupported,
+            wrappedKeyAlias = wrappedAlias,
+            wrappedKeyTransformation = wrappedTransform,
+            wrappedKeyByteLength = wrappedLen,
+            exceptionDiagnostics = exceptionSummary,
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun probeKeyStoreManagerApi36(): Triple<Boolean, Int, String> {
+        val manager = context.getSystemService(Context.KEYSTORE_SERVICE) as? KeyStoreManager
+            ?: return Triple(false, 0, "Context.KEYSTORE_SERVICE unavailable")
+        return try {
+            val moduleHash = manager.getSupplementaryAttestationInfo(KeyStoreManager.MODULE_HASH)
+            Triple(true, moduleHash.size, "MODULE_HASH retrieved (${moduleHash.size} bytes)")
+        } catch (e: KeyStoreException) {
+            Triple(true, 0, "KeyStoreException(${e.numericErrorCode}): ${e.message}")
+        } catch (e: Exception) {
+            Triple(true, 0, "${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    private fun buildKeystoreExceptionDiagnostics(): String {
+        val expired = KeyExpiredException("Sample expired key")
+        val notYetValid = KeyNotYetValidException("Sample future key")
+        val busyNote = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val busy = BackendBusyException(250L, "Sample backend busy")
+            "BackendBusy(backoff=${busy.backOffHintMillis}ms)"
+        } else {
+            "BackendBusy(API 31+)"
+        }
+        return "${expired.javaClass.simpleName}, ${notYetValid.javaClass.simpleName}, $busyNote"
+    }
+
+    /**
+     * Exercises `KeyStoreManager.grantKeyAccess`, `getGrantedCertificateChainFromId`,
+     * and `revokeKeyAccess` (API 36+) for [alias] and [targetUid].
+     */
+    fun exerciseKeyStoreManagerGrant(
+        alias: String,
+        targetUid: Int,
+    ): KeyStoreManagerGrantResult {
+        val cleanAlias = alias.trim()
+        if (cleanAlias.isEmpty()) {
+            return KeyStoreManagerGrantResult(
+                alias = cleanAlias,
+                targetUid = targetUid,
+                grantedId = null,
+                grantedCertChainSize = 0,
+                revoked = false,
+                statusNote = "Provide a Keystore alias to grant/revoke access",
+            )
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            return KeyStoreManagerGrantResult(
+                alias = cleanAlias,
+                targetUid = targetUid,
+                grantedId = null,
+                grantedCertChainSize = 0,
+                revoked = false,
+                statusNote = "KeyStoreManager requires Android 16 (API 36+)",
+            )
+        }
+        return exerciseKeyStoreManagerGrantApi36(cleanAlias, targetUid)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun exerciseKeyStoreManagerGrantApi36(
+        alias: String,
+        targetUid: Int,
+    ): KeyStoreManagerGrantResult {
+        val manager = context.getSystemService(Context.KEYSTORE_SERVICE) as? KeyStoreManager
+            ?: return KeyStoreManagerGrantResult(
+                alias = alias,
+                targetUid = targetUid,
+                grantedId = null,
+                grantedCertChainSize = 0,
+                revoked = false,
+                statusNote = "KeyStoreManager service unavailable",
+            )
+        return try {
+            val grantId = manager.grantKeyAccess(alias, targetUid)
+            val chain = runCatching { manager.getGrantedCertificateChainFromId(grantId) }.getOrNull()
+            manager.revokeKeyAccess(alias, targetUid)
+            KeyStoreManagerGrantResult(
+                alias = alias,
+                targetUid = targetUid,
+                grantedId = grantId,
+                grantedCertChainSize = chain?.size ?: 0,
+                revoked = true,
+                statusNote = "Granted id=$grantId, chain=${chain?.size ?: 0}, then revoked for uid=$targetUid",
+            )
+        } catch (e: KeyStoreException) {
+            KeyStoreManagerGrantResult(
+                alias = alias,
+                targetUid = targetUid,
+                grantedId = null,
+                grantedCertChainSize = 0,
+                revoked = false,
+                statusNote = "KeyStoreException(${e.numericErrorCode}): ${e.message}",
+            )
+        } catch (e: UnrecoverableKeyException) {
+            KeyStoreManagerGrantResult(
+                alias = alias,
+                targetUid = targetUid,
+                grantedId = null,
+                grantedCertChainSize = 0,
+                revoked = false,
+                statusNote = "UnrecoverableKeyException: ${e.message}",
+            )
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            KeyStoreManagerGrantResult(
+                alias = alias,
+                targetUid = targetUid,
+                grantedId = null,
+                grantedCertChainSize = 0,
+                revoked = false,
+                statusNote = "KeyPermanentlyInvalidatedException: ${e.message}",
+            )
+        } catch (e: SecurityException) {
+            KeyStoreManagerGrantResult(
+                alias = alias,
+                targetUid = targetUid,
+                grantedId = null,
+                grantedCertChainSize = 0,
+                revoked = false,
+                statusNote = "SecurityException: ${e.message}",
+            )
+        }
+    }
+
+    private fun ByteArray.toHexPreview(maxBytes: Int = 24): String {
+        val prefix = take(maxBytes).joinToString("") { "%02x".format(it) }
+        return if (size > maxBytes) "$prefix... (${size}B)" else "$prefix (${size}B)"
     }
 }

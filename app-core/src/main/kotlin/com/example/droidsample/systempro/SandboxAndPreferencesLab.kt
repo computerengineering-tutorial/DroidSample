@@ -1,8 +1,19 @@
 package com.example.droidsample.systempro
 
+import android.app.Activity
+import android.app.sdksandbox.AppOwnedSdkSandboxInterface
+import android.app.sdksandbox.LoadSdkException
+import android.app.sdksandbox.RequestSurfacePackageException
+import android.app.sdksandbox.SandboxedSdk
 import android.app.sdksandbox.SdkSandboxManager
+import android.app.sdksandbox.sdkprovider.SdkSandboxActivityHandler
+import android.app.sdksandbox.sdkprovider.SdkSandboxClientImportanceListener
+import android.app.sdksandbox.sdkprovider.SdkSandboxController
 import android.content.Context
+import android.os.Binder
 import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
 import android.os.OutcomeReceiver
 import android.service.settings.preferences.GetValueRequest
 import android.service.settings.preferences.GetValueResult
@@ -153,6 +164,252 @@ class SandboxAndPreferencesLab(private val context: Context) {
             deathCallback = cb
             true
         }
+    }
+
+    /**
+     * Calls `SdkSandboxManager.loadSdk` (API 34+) for [sdkName] with optional empty params.
+     */
+    fun loadSdk(sdkName: String, onComplete: (String) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            onComplete("loadSdk requires API 34+")
+            return
+        }
+        val trimmed = sdkName.trim()
+        if (trimmed.isEmpty()) {
+            onComplete("SDK name cannot be blank")
+            return
+        }
+        loadSdkApi34(trimmed, onComplete)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun loadSdkApi34(sdkName: String, onComplete: (String) -> Unit) {
+        val manager = context.getSystemService(SdkSandboxManager::class.java)
+        if (manager == null) {
+            onComplete("SdkSandboxManager unavailable")
+            return
+        }
+        runCatching {
+            manager.loadSdk(
+                sdkName,
+                Bundle.EMPTY,
+                mainExecutor,
+                object : OutcomeReceiver<SandboxedSdk, LoadSdkException> {
+                    override fun onResult(result: SandboxedSdk) {
+                        val libName = result.sharedLibraryInfo?.name ?: sdkName
+                        onComplete("Loaded SDK: $libName")
+                    }
+
+                    override fun onError(error: LoadSdkException) {
+                        onComplete("LoadSdkException(${error.loadSdkErrorCode}): ${error.message}")
+                    }
+                },
+            )
+        }.onFailure { err ->
+            onComplete("${err::class.java.simpleName}: ${err.message}")
+        }
+    }
+
+    /**
+     * Calls `SdkSandboxManager.unloadSdk` (API 34+) for [sdkName].
+     */
+    fun unloadSdk(sdkName: String): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("Requires API 34+"))
+        }
+        val trimmed = sdkName.trim()
+        if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("SDK name cannot be blank"))
+        return unloadSdkApi34(trimmed)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun unloadSdkApi34(sdkName: String): Result<Unit> = runCatching {
+        val manager = context.getSystemService(SdkSandboxManager::class.java)
+            ?: error("SdkSandboxManager unavailable")
+        manager.unloadSdk(sdkName)
+    }
+
+    /**
+     * Calls `SdkSandboxManager.requestSurfacePackage` (API 34+) for [sdkName].
+     */
+    fun requestSurfacePackage(
+        sdkName: String,
+        hostToken: IBinder?,
+        displayId: Int,
+        widthPx: Int,
+        heightPx: Int,
+        onComplete: (String) -> Unit,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            onComplete("requestSurfacePackage requires API 34+")
+            return
+        }
+        val trimmed = sdkName.trim()
+        if (trimmed.isEmpty()) {
+            onComplete("SDK name cannot be blank")
+            return
+        }
+        requestSurfacePackageApi34(trimmed, hostToken, displayId, widthPx, heightPx, onComplete)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun requestSurfacePackageApi34(
+        sdkName: String,
+        hostToken: IBinder?,
+        displayId: Int,
+        widthPx: Int,
+        heightPx: Int,
+        onComplete: (String) -> Unit,
+    ) {
+        val manager = context.getSystemService(SdkSandboxManager::class.java)
+        if (manager == null) {
+            onComplete("SdkSandboxManager unavailable")
+            return
+        }
+        val params = Bundle().apply {
+            putInt(SdkSandboxManager.EXTRA_WIDTH_IN_PIXELS, widthPx)
+            putInt(SdkSandboxManager.EXTRA_HEIGHT_IN_PIXELS, heightPx)
+            putInt(SdkSandboxManager.EXTRA_DISPLAY_ID, displayId)
+            putBinder(SdkSandboxManager.EXTRA_HOST_TOKEN, hostToken ?: Binder())
+        }
+        runCatching {
+            manager.requestSurfacePackage(
+                sdkName,
+                params,
+                mainExecutor,
+                object : OutcomeReceiver<Bundle, RequestSurfacePackageException> {
+                    override fun onResult(result: Bundle) {
+                        val hasPkg = result.containsKey(SdkSandboxManager.EXTRA_SURFACE_PACKAGE)
+                        onComplete("SurfacePackage bundle received (hasPackage=$hasPkg)")
+                    }
+
+                    override fun onError(error: RequestSurfacePackageException) {
+                        onComplete("RequestSurfacePackageException(${error.requestSurfacePackageErrorCode}): ${error.message}")
+                    }
+                },
+            )
+        }.onFailure { err ->
+            onComplete("${err::class.java.simpleName}: ${err.message}")
+        }
+    }
+
+    /**
+     * Calls `SdkSandboxManager.startSdkSandboxActivity` (API 34+) using [activity] and [sdkActivityToken].
+     */
+    fun startSdkSandboxActivity(activity: Activity, sdkActivityToken: IBinder?): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("Requires API 34+"))
+        }
+        return startSdkSandboxActivityApi34(activity, sdkActivityToken ?: Binder())
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun startSdkSandboxActivityApi34(activity: Activity, token: IBinder): Result<Unit> = runCatching {
+        val manager = context.getSystemService(SdkSandboxManager::class.java)
+            ?: error("SdkSandboxManager unavailable")
+        manager.startSdkSandboxActivity(activity, token)
+    }
+
+    /**
+     * Registers a sample `AppOwnedSdkSandboxInterface` via `SdkSandboxManager.registerAppOwnedSdkSandboxInterface` (API 34+).
+     */
+    fun registerSampleAppOwnedInterface(name: String, version: Long = 1L): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("Requires API 34+"))
+        }
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Interface name cannot be blank"))
+        return registerSampleAppOwnedInterfaceApi34(trimmed, version)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun registerSampleAppOwnedInterfaceApi34(name: String, version: Long): Result<Unit> = runCatching {
+        val manager = context.getSystemService(SdkSandboxManager::class.java)
+            ?: error("SdkSandboxManager unavailable")
+        val appOwned = AppOwnedSdkSandboxInterface(name, version, Binder())
+        manager.registerAppOwnedSdkSandboxInterface(appOwned)
+    }
+
+    /**
+     * Unregisters an `AppOwnedSdkSandboxInterface` by [name] (API 34+).
+     */
+    fun unregisterAppOwnedInterface(name: String): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("Requires API 34+"))
+        }
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Interface name cannot be blank"))
+        return unregisterAppOwnedInterfaceApi34(trimmed)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun unregisterAppOwnedInterfaceApi34(name: String): Result<Unit> = runCatching {
+        val manager = context.getSystemService(SdkSandboxManager::class.java)
+            ?: error("SdkSandboxManager unavailable")
+        manager.unregisterAppOwnedSdkSandboxInterface(name)
+    }
+
+    /**
+     * Probes `android.app.sdksandbox.sdkprovider.SdkSandboxController` (API 34+), which is
+     * only active when running inside an SDK Sandbox process.
+     */
+    fun probeSdkSandboxController(): SdkSandboxControllerProbeResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return SdkSandboxControllerProbeResult(
+                supported = false,
+                controllerAvailable = false,
+                clientPackageName = "N/A",
+                sandboxedSdksCount = 0,
+                appOwnedInterfacesCount = 0,
+                activityHandlerRegistered = false,
+                importanceListenerRegistered = false,
+                statusLabel = "Requires API 34+",
+            )
+        }
+        return probeSdkSandboxControllerApi34()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun probeSdkSandboxControllerApi34(): SdkSandboxControllerProbeResult {
+        val controller = runCatching {
+            context.getSystemService(SdkSandboxController::class.java)
+        }.getOrNull()
+        if (controller == null) {
+            return SdkSandboxControllerProbeResult(
+                supported = true,
+                controllerAvailable = false,
+                clientPackageName = context.packageName,
+                sandboxedSdksCount = 0,
+                appOwnedInterfacesCount = 0,
+                activityHandlerRegistered = false,
+                importanceListenerRegistered = false,
+                statusLabel = "Host process (SdkSandboxController is sandbox-only)",
+            )
+        }
+        val handler = SdkSandboxActivityHandler { _ -> }
+        val importanceListener = SdkSandboxClientImportanceListener { _ -> }
+        var handlerReg = false
+        var listenerReg = false
+        runCatching {
+            controller.registerSdkSandboxActivityHandler(handler)
+            handlerReg = true
+            controller.unregisterSdkSandboxActivityHandler(handler)
+        }
+        runCatching {
+            controller.registerSdkSandboxClientImportanceListener(mainExecutor, importanceListener)
+            listenerReg = true
+            controller.unregisterSdkSandboxClientImportanceListener(importanceListener)
+        }
+        return SdkSandboxControllerProbeResult(
+            supported = true,
+            controllerAvailable = true,
+            clientPackageName = runCatching { controller.clientPackageName }.getOrDefault(context.packageName),
+            sandboxedSdksCount = runCatching { controller.sandboxedSdks.size }.getOrDefault(0),
+            appOwnedInterfacesCount = runCatching { controller.appOwnedSdkSandboxInterfaces.size }.getOrDefault(0),
+            activityHandlerRegistered = handlerReg,
+            importanceListenerRegistered = listenerReg,
+            statusLabel = "Controller Active",
+        )
     }
 
     /**

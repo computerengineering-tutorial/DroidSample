@@ -108,13 +108,25 @@ data class AppWidgetProviderSummary(
 
 /**
  * Observable state for [AppWidgetHostLab] including allocated IDs and installed providers.
+ *
+ * @property isPinSupported Whether launcher widget pinning is supported.
+ * @property hostListening Whether [android.appwidget.AppWidgetHost] is currently listening.
+ * @property allocatedWidgetIds Currently allocated host widget IDs.
+ * @property installedProviders Summary list of installed [android.appwidget.AppWidgetProviderInfo] entries.
+ * @property profileProviderCount Count of providers returned by `getInstalledProvidersForProfile` (API 26+).
+ * @property previewStatus Human-readable status of host binding and discovery.
+ * @property widgetPreviewSummary Status of API 35+ `setWidgetPreview` / `getWidgetPreview` / `removeWidgetPreview`.
+ * @property partialUpdateStatus Status of the last `partiallyUpdateAppWidget` call.
  */
 data class AppWidgetHostState(
     val isPinSupported: Boolean = false,
     val hostListening: Boolean = false,
     val allocatedWidgetIds: List<Int> = emptyList(),
     val installedProviders: List<AppWidgetProviderSummary> = emptyList(),
+    val profileProviderCount: Int = 0,
     val previewStatus: String = "No widget bound",
+    val widgetPreviewSummary: String = "No preview checked",
+    val partialUpdateStatus: String = "Not triggered",
 )
 
 /**

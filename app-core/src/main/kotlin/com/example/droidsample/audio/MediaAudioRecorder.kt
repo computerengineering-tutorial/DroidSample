@@ -3,6 +3,10 @@ package com.example.droidsample.audio
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioRouting
+import android.media.CamcorderProfile
+import android.media.DrmInitData
+import android.media.EncoderProfiles
+import android.media.MediaExtractor
 import android.media.MediaRecorder
 import android.media.MicrophoneDirection
 import android.os.Build
@@ -19,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.UUID
 
 /**
  * High-level audio recording manager built upon Android [MediaRecorder].
@@ -83,6 +88,29 @@ class MediaAudioRecorder(
         val isPrivacySensitive: Boolean = false,
         val infoEventCode: Int? = null,
         val errorMessage: String? = null
+    )
+
+    /**
+     * Snapshot of [EncoderProfiles] (API 31+) and [DrmInitData] / [DrmInitData.SchemeInitData] (API 24+/30+) diagnostics.
+     *
+     * @property encoderProfilesSupported Whether [EncoderProfiles] via [CamcorderProfile.getAll] is supported (API 31+).
+     * @property drmInitDataCountSupported Whether [DrmInitData.getSchemeInitDataCount] and [DrmInitData.getSchemeInitDataAt] are supported (API 30+).
+     * @property defaultDurationSeconds Default duration from [EncoderProfiles.getDefaultDurationSeconds], or `0`.
+     * @property recommendedFileFormat Recommended file format from [EncoderProfiles.getRecommendedFileFormat], or `-1`.
+     * @property videoProfilesSummary Formatted summary of [EncoderProfiles.VideoProfile] entries.
+     * @property audioProfilesSummary Formatted summary of [EncoderProfiles.AudioProfile] entries.
+     * @property drmSchemeCount Number of schemes reported by [DrmInitData.getSchemeInitDataCount].
+     * @property drmSummary Formatted [DrmInitData.SchemeInitData] summary (`uuid`, `mimeType`, `data` size).
+     */
+    data class EncoderAndDrmSnapshot(
+        val encoderProfilesSupported: Boolean,
+        val drmInitDataCountSupported: Boolean,
+        val defaultDurationSeconds: Int,
+        val recommendedFileFormat: Int,
+        val videoProfilesSummary: String,
+        val audioProfilesSummary: String,
+        val drmSchemeCount: Int,
+        val drmSummary: String,
     )
 
     private val _state = MutableStateFlow(State.IDLE)
@@ -403,6 +431,129 @@ class MediaAudioRecorder(
     @RequiresApi(Build.VERSION_CODES.Q)
     fun setPreferredMicrophoneFieldDimension(zoom: Float): Boolean {
         return mediaRecorder?.setPreferredMicrophoneFieldDimension(zoom) ?: false
+    }
+
+    /**
+     * Inspects [EncoderProfiles] via [CamcorderProfile.getAll] (API 31+) and [DrmInitData] /
+     * [DrmInitData.SchemeInitData] (API 24+/30+).
+     */
+    fun inspectEncoderProfilesAndDrmInitData(): EncoderAndDrmSnapshot {
+        val encoderSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val drmCountSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+        val encoderSummary = if (encoderSupported) {
+            inspectEncoderProfilesApi31()
+        } else {
+            EncoderProfileResult(
+                defaultDuration = 0,
+                recommendedFormat = -1,
+                videoSummary = "EncoderProfiles requires API 31+",
+                audioSummary = "EncoderProfiles requires API 31+",
+            )
+        }
+
+        val (drmCount, drmSummary) = inspectDrmInitDataSummary()
+
+        return EncoderAndDrmSnapshot(
+            encoderProfilesSupported = encoderSupported,
+            drmInitDataCountSupported = drmCountSupported,
+            defaultDurationSeconds = encoderSummary.defaultDuration,
+            recommendedFileFormat = encoderSummary.recommendedFormat,
+            videoProfilesSummary = encoderSummary.videoSummary,
+            audioProfilesSummary = encoderSummary.audioSummary,
+            drmSchemeCount = drmCount,
+            drmSummary = drmSummary,
+        )
+    }
+
+    private data class EncoderProfileResult(
+        val defaultDuration: Int,
+        val recommendedFormat: Int,
+        val videoSummary: String,
+        val audioSummary: String,
+    )
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun inspectEncoderProfilesApi31(): EncoderProfileResult {
+        val profiles: EncoderProfiles? = runCatching {
+            CamcorderProfile.getAll("0", CamcorderProfile.QUALITY_HIGH)
+                ?: CamcorderProfile.getAll("0", CamcorderProfile.QUALITY_LOW)
+        }.getOrNull()
+
+        if (profiles == null) {
+            return EncoderProfileResult(
+                defaultDuration = 0,
+                recommendedFormat = -1,
+                videoSummary = "No EncoderProfiles returned for camera 0",
+                audioSummary = "No EncoderProfiles returned for camera 0",
+            )
+        }
+
+        val videoLines = profiles.videoProfiles.mapIndexed { idx, vp: EncoderProfiles.VideoProfile ->
+            val hdrName = when (vp.hdrFormat) {
+                EncoderProfiles.VideoProfile.HDR_HLG -> "HLG"
+                EncoderProfiles.VideoProfile.HDR_HDR10 -> "HDR10"
+                EncoderProfiles.VideoProfile.HDR_HDR10PLUS -> "HDR10+"
+                EncoderProfiles.VideoProfile.HDR_DOLBY_VISION -> "DolbyVision"
+                else -> "SDR"
+            }
+            val chromaName = when (vp.chromaSubsampling) {
+                EncoderProfiles.VideoProfile.YUV_422 -> "YUV_422"
+                EncoderProfiles.VideoProfile.YUV_444 -> "YUV_444"
+                else -> "YUV_420"
+            }
+            "V$idx: codec=${vp.codec} (${vp.mediaType}), ${vp.width}x${vp.height}@${vp.frameRate}fps, " +
+                "${vp.bitrate / 1000}kbps, $chromaName, $hdrName, ${vp.bitDepth}bit, prof=${vp.profile}"
+        }
+        val audioLines = profiles.audioProfiles.mapIndexed { idx, ap: EncoderProfiles.AudioProfile ->
+            "A$idx: codec=${ap.codec} (${ap.mediaType}), ${ap.channels}ch, ${ap.sampleRate}Hz, " +
+                "${ap.bitrate / 1000}kbps, prof=${ap.profile}"
+        }
+
+        return EncoderProfileResult(
+            defaultDuration = profiles.defaultDurationSeconds,
+            recommendedFormat = profiles.recommendedFileFormat,
+            videoSummary = videoLines.ifEmpty { listOf("None") }.joinToString("\n"),
+            audioSummary = audioLines.ifEmpty { listOf("None") }.joinToString("\n"),
+        )
+    }
+
+    private fun inspectDrmInitDataSummary(): Pair<Int, String> {
+        val fileDrm = stats.value.outputFile?.takeIf { it.exists() }?.let { file ->
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(file.absolutePath)
+                extractor.drmInitData
+            } catch (_: Exception) {
+                null
+            } finally {
+                runCatching { extractor.release() }
+            }
+        }
+
+        val sampleScheme = DrmInitData.SchemeInitData(
+            DrmInitData.SchemeInitData.UUID_NIL,
+            "audio/mp4",
+            byteArrayOf(0x01, 0x02, 0x03, 0x04),
+        )
+        val probeDrm = fileDrm ?: object : DrmInitData() {
+            override fun get(schemeUuid: UUID): SchemeInitData? =
+                if (schemeUuid == sampleScheme.uuid) sampleScheme else null
+        }
+
+        val count = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            probeDrm.schemeInitDataCount
+        } else {
+            0
+        }
+        val firstAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && count > 0) {
+            probeDrm.getSchemeInitDataAt(0)
+        } else {
+            probeDrm.get(DrmInitData.SchemeInitData.UUID_NIL) ?: sampleScheme
+        }
+        val sourceLabel = if (fileDrm != null) "MediaExtractor" else "SchemeInitData Probe"
+        val summary = "$sourceLabel: uuid=${firstAt.uuid}, mime=${firstAt.mimeType}, dataSize=${firstAt.data.size}B"
+        return count to summary
     }
 
     private fun startAmplitudePolling() {

@@ -56,6 +56,10 @@ fun JobSchedulerAndPeopleTab(modifier: Modifier = Modifier) {
     var isUserInitiated by remember { mutableStateOf(false) }
     var isPersisted by remember { mutableStateOf(false) }
     var prefetch by remember { mutableStateOf(false) }
+    var importantWhileForeground by remember { mutableStateOf(false) }
+    var useNetworkRequest by remember { mutableStateOf(false) }
+    var attachClipData by remember { mutableStateOf(false) }
+    var removeSampleDebugTag by remember { mutableStateOf(false) }
     var useCustomNamespace by remember { mutableStateOf(false) }
 
     var pendingJobs by remember { mutableStateOf(JobSchedulerLab.listPendingJobs(context)) }
@@ -101,6 +105,10 @@ fun JobSchedulerAndPeopleTab(modifier: Modifier = Modifier) {
                     Triple("User-Initiated (API 34+)", isUserInitiated) { isUserInitiated = it },
                     Triple("Persisted Across Reboot", isPersisted) { isPersisted = it },
                     Triple("Prefetch Hint (API 28+)", prefetch) { prefetch = it },
+                    Triple("Important While Foreground (API 28+)", importantWhileForeground) { importantWhileForeground = it },
+                    Triple("Custom NetworkRequest (API 28+)", useNetworkRequest) { useNetworkRequest = it },
+                    Triple("Attach ClipData (API 26+)", attachClipData) { attachClipData = it },
+                    Triple("Test removeDebugTag (API 35+)", removeSampleDebugTag) { removeSampleDebugTag = it },
                     Triple("Scoped Namespace (${JobSchedulerLab.DEFAULT_NAMESPACE})", useCustomNamespace) { useCustomNamespace = it },
                 )
                 LabActionRow(
@@ -115,6 +123,10 @@ fun JobSchedulerAndPeopleTab(modifier: Modifier = Modifier) {
                                 isUserInitiated = isUserInitiated,
                                 isPersisted = isPersisted,
                                 prefetch = prefetch,
+                                importantWhileForeground = importantWhileForeground,
+                                useNetworkRequest = useNetworkRequest,
+                                attachClipData = attachClipData,
+                                removeSampleDebugTag = removeSampleDebugTag,
                                 namespace = if (useCustomNamespace) JobSchedulerLab.DEFAULT_NAMESPACE else null,
                             )
                             reasonDump = if (res == JobScheduler.RESULT_SUCCESS) "Scheduled #7001 successfully" else "Schedule #7001 failed"
@@ -124,8 +136,32 @@ fun JobSchedulerAndPeopleTab(modifier: Modifier = Modifier) {
                             JobSchedulerLab.enqueueWorkItemJob(context, jobId = 7002)
                             refreshJobs()
                         }, style = LabActionStyle.TONAL),
+                        LabAction("Content Trigger #7003", {
+                            val res = JobSchedulerLab.scheduleContentTriggerJob(
+                                context = context,
+                                jobId = 7003,
+                                namespace = if (useCustomNamespace) JobSchedulerLab.DEFAULT_NAMESPACE else null,
+                            )
+                            reasonDump = if (res == JobScheduler.RESULT_SUCCESS) {
+                                JobSchedulerLab.inspectJobInfo(
+                                    context,
+                                    jobId = 7003,
+                                    namespace = if (useCustomNamespace) JobSchedulerLab.DEFAULT_NAMESPACE else null,
+                                )
+                            } else {
+                                "Content Trigger #7003 failed"
+                            }
+                            refreshJobs()
+                        }, style = LabActionStyle.TONAL),
                         LabAction("Inspect Reasons #7001", {
                             reasonDump = JobSchedulerLab.inspectJobReasons(context, 7001)
+                        }, style = LabActionStyle.OUTLINED),
+                        LabAction("Inspect JobInfo #7001", {
+                            reasonDump = JobSchedulerLab.inspectJobInfo(
+                                context,
+                                jobId = 7001,
+                                namespace = if (useCustomNamespace) JobSchedulerLab.DEFAULT_NAMESPACE else null,
+                            )
                         }, style = LabActionStyle.OUTLINED),
                         LabAction("Cancel #7001", {
                             JobSchedulerLab.cancelJob(

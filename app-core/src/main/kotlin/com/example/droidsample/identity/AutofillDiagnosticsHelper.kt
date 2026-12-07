@@ -1,16 +1,27 @@
 package com.example.droidsample.identity
 
 import android.content.Context
+import android.icu.text.DateFormat
 import android.os.Build
+import android.service.assist.classification.FieldClassification
+import android.service.autofill.BatchUpdates
+import android.service.autofill.CharSequenceTransformation
+import android.service.autofill.DateTransformation
+import android.service.autofill.DateValueSanitizer
+import android.service.autofill.LuhnChecksumValidator
+import android.service.autofill.RegexValidator
+import android.service.autofill.SaveInfo
 import android.service.autofill.UserData
 import android.util.SparseArray
 import android.view.View
 import android.view.autofill.AutofillManager
 import android.view.autofill.VirtualViewFillInfo
+import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.regex.Pattern
 
 /**
  * Diagnostics and control wrapper around the Android [AutofillManager] (API 26+).
@@ -19,8 +30,9 @@ import kotlinx.coroutines.flow.asStateFlow
 class AutofillDiagnosticsHelper(
     context: Context
 ) {
+    private val appContext: Context = context.applicationContext
     private val autofillManager: AutofillManager? =
-        context.applicationContext.getSystemService(AutofillManager::class.java)
+        appContext.getSystemService(AutofillManager::class.java)
 
     private val _status = MutableStateFlow(inspectStatus())
     /** Current [AutofillStatusReport] snapshot. */
@@ -260,6 +272,144 @@ class AutofillDiagnosticsHelper(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             add(AutofillManager.EXTRA_AUTHENTICATION_RESULT_EPHEMERAL_DATASET)
         }
+    }
+
+    /**
+     * Builds sample [DateTransformation], [CharSequenceTransformation], [BatchUpdates], and
+     * [FieldClassification] instances for [view] to verify Autofill presentation & classification APIs.
+     */
+    fun buildTransformationAndClassificationDiagnostics(view: View?): AutofillTransformationDiagnostics {
+        val autofillId = view?.autofillId
+            ?: return AutofillTransformationDiagnostics(
+                dateTransformationSummary = "No AutofillId (target view not attached)",
+                charSequenceTransformationSummary = "No AutofillId (target view not attached)",
+                batchUpdatesSummary = "No AutofillId (target view not attached)",
+                fieldClassificationSummary = "No AutofillId (target view not attached)",
+            )
+
+        val dateSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            runCatching {
+                DateTransformation(autofillId, DateFormat.getDateInstance()).toString()
+            }.getOrElse { "Error: ${it.message}" }
+        } else {
+            "Requires API 27+"
+        }
+
+        var charSeqTransform: CharSequenceTransformation? = null
+        val charSeqSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            runCatching {
+                val built = CharSequenceTransformation.Builder(
+                    autofillId,
+                    Pattern.compile("^(.*)$"),
+                    "Masked: $1",
+                ).addField(autofillId, Pattern.compile(".*"), "...").build()
+                charSeqTransform = built
+                built.toString()
+            }.getOrElse { "Error: ${it.message}" }
+        } else {
+            "Requires API 27+"
+        }
+
+        val batchSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching {
+                val builder = BatchUpdates.Builder()
+                    .updateTemplate(RemoteViews(appContext.packageName, android.R.layout.simple_list_item_1))
+                charSeqTransform?.let { builder.transformChild(android.R.id.text1, it) }
+                builder.build().toString()
+            }.getOrElse { "Error: ${it.message}" }
+        } else {
+            "Requires API 28+"
+        }
+
+        val classificationSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                val fc = FieldClassification(
+                    autofillId,
+                    setOf(View.AUTOFILL_HINT_USERNAME, View.AUTOFILL_HINT_EMAIL_ADDRESS),
+                )
+                "id=${fc.autofillId}, hints=${fc.hints.joinToString()}"
+            }.getOrElse { "Error: ${it.message}" }
+        } else {
+            "Requires API 34+"
+        }
+
+        appendEvent("Built DateTransformation, CharSequenceTransformation, BatchUpdates & FieldClassification diagnostics")
+        return AutofillTransformationDiagnostics(
+            dateTransformationSummary = dateSummary,
+            charSequenceTransformationSummary = charSeqSummary,
+            batchUpdatesSummary = batchSummary,
+            fieldClassificationSummary = classificationSummary,
+        )
+    }
+
+    /**
+     * Constructs [LuhnChecksumValidator], [RegexValidator] (API 27+), [DateValueSanitizer] (API 28+),
+     * and wires them into [SaveInfo.Builder.setValidator] / [SaveInfo.Builder.addSanitizer] for [view].
+     */
+    fun inspectAutofillValidatorsAndSanitizers(view: View?): AutofillValidatorsSnapshot {
+        val validatorsSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1
+        val sanitizersSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        val autofillId = view?.autofillId
+            ?: return AutofillValidatorsSnapshot(
+                isValidatorsSupported = validatorsSupported,
+                isSanitizersSupported = sanitizersSupported,
+                luhnValidatorSummary = "No AutofillId (target view not attached)",
+                regexValidatorSummary = "No AutofillId (target view not attached)",
+                dateSanitizerSummary = "No AutofillId (target view not attached)",
+                saveInfoSummary = "No AutofillId (target view not attached)",
+            )
+
+        var luhnValidator: LuhnChecksumValidator? = null
+        val luhnSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            runCatching {
+                LuhnChecksumValidator(autofillId).also { luhnValidator = it }.toString()
+            }.getOrElse { "Error: ${it.message}" }
+        } else {
+            "Requires API 27+"
+        }
+
+        val regexSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            runCatching {
+                RegexValidator(autofillId, Pattern.compile("^\\d{4,6}$")).toString()
+            }.getOrElse { "Error: ${it.message}" }
+        } else {
+            "Requires API 27+"
+        }
+
+        var dateSanitizer: DateValueSanitizer? = null
+        val dateSanitizerSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching {
+                DateValueSanitizer(DateFormat.getDateInstance()).also { dateSanitizer = it }.toString()
+            }.getOrElse { "Error: ${it.message}" }
+        } else {
+            "Requires API 28+"
+        }
+
+        val saveInfoSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            runCatching {
+                val builder = SaveInfo.Builder(
+                    SaveInfo.SAVE_DATA_TYPE_CREDIT_CARD,
+                    arrayOf(autofillId),
+                )
+                luhnValidator?.let { builder.setValidator(it) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    dateSanitizer?.let { builder.addSanitizer(it, autofillId) }
+                }
+                builder.build().toString()
+            }.getOrElse { "Error: ${it.message}" }
+        } else {
+            "Requires API 27+"
+        }
+
+        appendEvent("Inspected LuhnChecksumValidator, RegexValidator, DateValueSanitizer & SaveInfo.Builder")
+        return AutofillValidatorsSnapshot(
+            isValidatorsSupported = validatorsSupported,
+            isSanitizersSupported = sanitizersSupported,
+            luhnValidatorSummary = luhnSummary,
+            regexValidatorSummary = regexSummary,
+            dateSanitizerSummary = dateSanitizerSummary,
+            saveInfoSummary = saveInfoSummary,
+        )
     }
 
     private fun appendEvent(msg: String) {

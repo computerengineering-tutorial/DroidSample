@@ -830,6 +830,145 @@ class AppSearchAdvancedLab(
         return lines.joinToString("\n")
     }
 
+    /**
+     * Exercises [SearchSpec.Builder] `clear*` reset methods (API 35+/36+) and [PropertyPath]
+     * / [PropertyPath.PathSegment] inspection (API 33+).
+     */
+    fun inspectSearchSpecClearAndPropertyPath(rawPath: String): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return "SearchSpec.Builder & PropertyPath require API 31+"
+        }
+        val lines = mutableListOf<String>()
+        val builder = SearchSpec.Builder()
+            .addFilterDocumentIds("doc-1")
+            .addFilterNamespaces(AppSearchAiManager.NAMESPACE_NOTES)
+            .addFilterPackageNames(context.packageName)
+            .addFilterSchemas(AppSearchAiManager.SCHEMA_TYPE_NOTE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            builder.addFilterProperties(AppSearchAiManager.SCHEMA_TYPE_NOTE, listOf("title"))
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            builder
+                .addInformationalRankingExpressions("this.documentScore()")
+                .clearFilterDocumentIds()
+                .clearFilterNamespaces()
+                .clearFilterPackageNames()
+                .clearFilterSchemas()
+                .clearFilterProperties()
+                .clearInformationalRankingExpressions()
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            builder
+                .addEmbeddingParameters(EmbeddingVector(floatArrayOf(0.5f, 0.5f), "demo-model"))
+                .clearEmbeddingParameters()
+        }
+        val clearedSpec = builder.build()
+        lines += "Cleared SearchSpec: docIds=${clearedSpec.filterDocumentIds.size}, " +
+            "ns=${clearedSpec.filterNamespaces.size}, pkgs=${clearedSpec.filterPackageNames.size}, " +
+            "schemas=${clearedSpec.filterSchemas.size}"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            lines += "Cleared (35+): filterProps=${clearedSpec.filterProperties.size}, " +
+                "infoRanking=${clearedSpec.informationalRankingExpressions.size}"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            lines += "Cleared (36+): embeddings=${clearedSpec.embeddingParameters.size}"
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val cleanPath = rawPath.trim().ifEmpty { "notes[0].author.email" }
+            val parsedResult = runCatching { PropertyPath(cleanPath) }
+            parsedResult.onSuccess { path ->
+                val segments = (0 until path.size()).map { idx ->
+                    val seg = path.get(idx)
+                    "${seg.propertyName}[${seg.propertyIndex}]"
+                }
+                val manual = PropertyPath(
+                    listOf(
+                        PropertyPath.PathSegment.create("notes", 0),
+                        PropertyPath.PathSegment.create("author"),
+                    )
+                )
+                lines += "PropertyPath('$path'): size=${path.size()}, segments=$segments"
+                lines += "Manual PathSegment('$manual'): equalsParsed=${manual == path}, hash=${manual.hashCode()}"
+            }.onFailure { err ->
+                lines += "PropertyPath parse error for '$cleanPath': ${err.message}"
+            }
+        } else {
+            lines += "PropertyPath requires API 33+"
+        }
+        return lines.joinToString("\n")
+    }
+
+    /**
+     * Exercises [SetSchemaResponse.Builder] and [GetSchemaResponse.Builder] construction,
+     * [SetSchemaResponse.MigrationFailure], and `clear*` builder reset methods.
+     */
+    fun inspectSchemaResponseBuilders(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return "SetSchemaResponse.Builder & GetSchemaResponse.Builder require API 31+"
+        }
+        val failure = SetSchemaResponse.MigrationFailure(
+            AppSearchAiManager.NAMESPACE_NOTES,
+            "note-legacy-1",
+            AppSearchAiManager.SCHEMA_TYPE_NOTE,
+            AppSearchResult.newFailedResult<Void>(AppSearchResult.RESULT_INVALID_SCHEMA, "sample mismatch"),
+        )
+        val setResp = SetSchemaResponse.Builder()
+            .addDeletedType("LegacyTag")
+            .addDeletedTypes(listOf("LegacyFolder"))
+            .addIncompatibleType("LegacyIndex")
+            .addIncompatibleTypes(listOf("LegacyBlob"))
+            .addMigratedType(AppSearchAiManager.SCHEMA_TYPE_NOTE)
+            .addMigratedTypes(listOf("BaseItem"))
+            .addMigrationFailure(failure)
+            .addMigrationFailures(emptyList())
+            .build()
+
+        val selfPkg = PackageIdentifier(context.packageName, sha256(context.packageName))
+        val getBuilder = GetSchemaResponse.Builder()
+            .setVersion(3)
+            .addSchema(AppSearchSchema.Builder(AppSearchAiManager.SCHEMA_TYPE_NOTE).build())
+            .addSchemaTypeNotDisplayedBySystem("HiddenSchema")
+            .setSchemaTypeVisibleToPackages(AppSearchAiManager.SCHEMA_TYPE_NOTE, setOf(selfPkg))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getBuilder.setRequiredPermissionsForSchemaTypeVisibility(
+                AppSearchAiManager.SCHEMA_TYPE_NOTE,
+                setOf(setOf(SetSchemaRequest.READ_CONTACTS)),
+            )
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            getBuilder.setPubliclyVisibleSchema(AppSearchAiManager.SCHEMA_TYPE_NOTE, selfPkg)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            val visConfig = SchemaVisibilityConfig.Builder()
+                .addAllowedPackage(selfPkg)
+                .build()
+            getBuilder.setSchemaTypeVisibleToConfigs(AppSearchAiManager.SCHEMA_TYPE_NOTE, setOf(visConfig))
+        }
+        val initialGetResp = getBuilder.build()
+
+        val clearedBuilder = GetSchemaResponse.Builder(initialGetResp)
+            .clearSchemaTypeNotDisplayedBySystem("HiddenSchema")
+            .clearSchemaTypeVisibleToPackages(AppSearchAiManager.SCHEMA_TYPE_NOTE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clearedBuilder.clearRequiredPermissionsForSchemaTypeVisibility(AppSearchAiManager.SCHEMA_TYPE_NOTE)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            clearedBuilder.clearPubliclyVisibleSchema(AppSearchAiManager.SCHEMA_TYPE_NOTE)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            clearedBuilder.clearSchemaTypeVisibleToConfigs(AppSearchAiManager.SCHEMA_TYPE_NOTE)
+        }
+        val clearedGetResp = clearedBuilder.clearSchemas().build()
+
+        return buildString {
+            appendLine("SetSchemaResponse: deleted=${setResp.deletedTypes}, incompatible=${setResp.incompatibleTypes}")
+            appendLine("SetSchemaResponse: migrated=${setResp.migratedTypes}, failures=${setResp.migrationFailures.size} (${failure.schemaType}/${failure.documentId})")
+            appendLine("GetSchemaResponse(initial): v=${initialGetResp.version}, schemas=${initialGetResp.schemas.map { it.schemaType }}, hidden=${initialGetResp.schemaTypesNotDisplayedBySystem}")
+            append("GetSchemaResponse(cleared): schemas=${clearedGetResp.schemas.size}, hidden=${clearedGetResp.schemaTypesNotDisplayedBySystem.size}")
+        }
+    }
+
     private fun sha256(input: String): ByteArray =
         MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
 }

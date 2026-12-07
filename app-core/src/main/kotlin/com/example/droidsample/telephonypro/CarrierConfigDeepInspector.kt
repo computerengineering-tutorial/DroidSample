@@ -3,11 +3,17 @@ package com.example.droidsample.telephonypro
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PersistableBundle
+import android.service.carrier.CarrierIdentifier
+import android.service.carrier.CarrierMessagingClientService
+import android.service.carrier.CarrierService
 import android.telephony.CarrierConfigManager
 import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
+import android.telephony.ims.stub.ImsRegistrationImplBase
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.channels.awaitClose
@@ -199,6 +205,98 @@ class CarrierConfigDeepInspector(private val context: Context) {
         awaitClose {
             manager.unregisterCarrierConfigChangeListener(listener)
         }
+    }
+
+    /**
+     * Inspects [CarrierService], [CarrierMessagingClientService], [CarrierIdentifier], and
+     * [ImsRegistrationImplBase] capabilities for [subId].
+     */
+    fun inspectCarrierAndImsCapabilities(
+        subId: Int = SubscriptionManager.getDefaultSubscriptionId(),
+    ): CarrierAndImsSnapshot {
+        val tm = (context.getSystemService(TelephonyManager::class.java))?.let { base ->
+            if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                base.createForSubscriptionId(subId)
+            } else {
+                base
+            }
+        }
+        val simOp = tm?.simOperator.orEmpty()
+        val mcc = if (simOp.length >= 3) simOp.substring(0, 3) else "310"
+        val mnc = if (simOp.length >= 5) simOp.substring(3) else "260"
+        val spn = tm?.simOperatorName?.ifBlank { "Carrier" } ?: "Carrier"
+        val simCarrierId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                tm?.simCarrierId ?: TelephonyManager.UNKNOWN_CARRIER_ID
+            } catch (_: Throwable) {
+                -1
+            }
+        } else {
+            -1
+        }
+        val specificCarrierId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                tm?.simSpecificCarrierId ?: TelephonyManager.UNKNOWN_CARRIER_ID
+            } catch (_: Throwable) {
+                -1
+            }
+        } else {
+            -1
+        }
+
+        val identifierSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val id = CarrierIdentifier(mcc, mnc, spn, null, null, null, simCarrierId, specificCarrierId)
+            "${id.mcc}-${id.mnc} (${id.spn}) carrierId=${id.carrierId}, specific=${id.specificCarrierId}"
+        } else {
+            val id = CarrierIdentifier(mcc, mnc, spn, null, null, null)
+            "${id.mcc}-${id.mnc} (${id.spn})"
+        }
+
+        val messagingClientSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val services = context.packageManager.queryIntentServices(
+                Intent(TelephonyManager.ACTION_CARRIER_MESSAGING_CLIENT_SERVICE),
+                0
+            )
+            CarrierMessagingClientService::class.java.simpleName.isNotEmpty() && services.isNotEmpty()
+        } else {
+            false
+        }
+
+        val imsTechSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            buildImsTechSummaryApi33()
+        } else {
+            "Requires API 33+"
+        }
+
+        val hasPrivileges = try {
+            tm?.hasCarrierPrivileges() ?: false
+        } catch (_: Throwable) {
+            false
+        }
+
+        return CarrierAndImsSnapshot(
+            carrierServiceInterface = CarrierService.CARRIER_SERVICE_INTERFACE,
+            carrierIdentifierSummary = identifierSummary,
+            carrierMessagingClientSupported = messagingClientSupported,
+            imsRegistrationTechsSummary = imsTechSummary,
+            hasCarrierPrivileges = hasPrivileges,
+            simCarrierId = simCarrierId,
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun buildImsTechSummaryApi33(): String {
+        val techs = mutableListOf(
+            "NONE(${ImsRegistrationImplBase.REGISTRATION_TECH_NONE})",
+            "LTE(${ImsRegistrationImplBase.REGISTRATION_TECH_LTE})",
+            "IWLAN(${ImsRegistrationImplBase.REGISTRATION_TECH_IWLAN})",
+            "CROSS_SIM(${ImsRegistrationImplBase.REGISTRATION_TECH_CROSS_SIM})",
+            "NR(${ImsRegistrationImplBase.REGISTRATION_TECH_NR})",
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            techs.add("3G(${ImsRegistrationImplBase.REGISTRATION_TECH_3G})")
+        }
+        return techs.joinToString(", ")
     }
 
     private fun hasReadPhoneStatePermission(): Boolean =

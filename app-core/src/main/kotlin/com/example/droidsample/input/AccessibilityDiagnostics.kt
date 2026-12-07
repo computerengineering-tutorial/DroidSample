@@ -1,7 +1,9 @@
 package com.example.droidsample.input
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.accessibilityservice.GestureDescription
 import android.content.Context
+import android.graphics.Path
 import android.os.Build
 import android.provider.Settings
 import android.view.View
@@ -148,6 +150,125 @@ class AccessibilityDiagnostics(context: Context) {
         manager.addAccessibilityRequestPreparer(preparer)
         activePreparer = preparer
         return true
+    }
+
+    /**
+     * Inspects [view]'s [AccessibilityNodeInfo] tree, action list, focus, view-ID lookup,
+     * and available extra data keys.
+     */
+    fun inspectRootViewAccessibilityNode(view: View): AccessibilityNodeInspection {
+        @Suppress("DEPRECATION")
+        val blankProbe = AccessibilityNodeInfo.obtain()
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            blankProbe.recycle()
+        }
+
+        val rootNode = view.createAccessibilityNodeInfo() ?: run {
+            @Suppress("DEPRECATION")
+            AccessibilityNodeInfo.obtain(view)
+        }
+        val actions = rootNode.actionList.orEmpty()
+        val sampleActions = actions.take(8).map { action ->
+            val label = action.label?.toString()?.takeIf { it.isNotBlank() }
+            if (label != null) "${label}(0x${action.id.toString(16)})" else "0x${action.id.toString(16)}"
+        }
+        val extraData = rootNode.availableExtraData.orEmpty().map { it }
+        val isSensitive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            rootNode.isAccessibilityDataSensitive
+        } else {
+            false
+        }
+        val viewIdMatches = runCatching {
+            rootNode.findAccessibilityNodeInfosByViewId("${appContext.packageName}:id/content").size
+        }.getOrDefault(0)
+        val hasInputFocus = runCatching {
+            rootNode.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) != null
+        }.getOrDefault(false)
+        val hasA11yFocus = runCatching {
+            rootNode.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) != null
+        }.getOrDefault(false)
+
+        val treeBuilder = StringBuilder()
+        appendNodeTree(rootNode, depth = 0, maxDepth = 2, out = treeBuilder)
+
+        return AccessibilityNodeInspection(
+            rootClassName = rootNode.className?.toString() ?: view::class.java.simpleName,
+            childCount = rootNode.childCount,
+            actionCount = actions.size,
+            sampleActions = sampleActions,
+            availableExtraData = extraData,
+            isDataSensitive = isSensitive,
+            viewIdMatchCount = viewIdMatches,
+            hasInputFocusNode = hasInputFocus,
+            hasAccessibilityFocusNode = hasA11yFocus,
+            treeSummary = treeBuilder.toString().trimEnd(),
+        )
+    }
+
+    /**
+     * Builds a sample [GestureDescription] using [GestureDescription.Builder] and
+     * [GestureDescription.StrokeDescription] (API 24+/26+).
+     */
+    fun buildSampleGestureDescription(displayId: Int = 0): GestureDescriptionSample {
+        val path = Path().apply {
+            moveTo(120f, 320f)
+            lineTo(420f, 320f)
+        }
+        val stroke = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            GestureDescription.StrokeDescription(path, 0L, 250L, false)
+        } else {
+            GestureDescription.StrokeDescription(path, 0L, 250L)
+        }
+        val builder = GestureDescription.Builder().addStroke(stroke)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            builder.setDisplayId(displayId)
+        }
+        val description = builder.build()
+        val resolvedDisplayId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            description.displayId
+        } else {
+            displayId
+        }
+        val primaryStroke = description.getStroke(0)
+        val willContinue = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            primaryStroke.willContinue()
+        } else {
+            false
+        }
+        val summary = "strokes=${description.strokeCount}/${GestureDescription.getMaxStrokeCount()}, " +
+            "duration=${primaryStroke.duration}ms (max=${GestureDescription.getMaxGestureDuration()}ms), " +
+            "start=${primaryStroke.startTime}ms, displayId=$resolvedDisplayId, willContinue=$willContinue"
+
+        return GestureDescriptionSample(
+            strokeCount = description.strokeCount,
+            maxStrokeCount = GestureDescription.getMaxStrokeCount(),
+            maxGestureDurationMs = GestureDescription.getMaxGestureDuration(),
+            strokeDurationMs = primaryStroke.duration,
+            willContinue = willContinue,
+            displayId = resolvedDisplayId,
+            summary = summary,
+        )
+    }
+
+    private fun appendNodeTree(
+        node: AccessibilityNodeInfo,
+        depth: Int,
+        maxDepth: Int,
+        out: StringBuilder,
+    ) {
+        val indent = "  ".repeat(depth)
+        val cls = node.className?.toString()?.substringAfterLast('.') ?: "Node"
+        out.append("$indent- $cls (children=${node.childCount}, actions=${node.actionList.size})\n")
+        if (depth >= maxDepth) return
+        val limit = minOf(node.childCount, 4)
+        for (i in 0 until limit) {
+            val child = node.getChild(i) ?: continue
+            appendNodeTree(child, depth + 1, maxDepth, out)
+        }
+        if (node.childCount > limit) {
+            out.append("$indent  ... (+${node.childCount - limit} more)\n")
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.O_MR1)

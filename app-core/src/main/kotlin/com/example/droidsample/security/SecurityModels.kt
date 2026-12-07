@@ -250,3 +250,89 @@ data class WalletCardPreview(
     val locationCount: Int,
     val hasSecondaryImage: Boolean,
 )
+
+/**
+ * Result of an end-to-end RFC 9180 HPKE sender/recipient round-trip via `HpkeSpi` and `XdhKeySpec` (API 35+).
+ */
+data class HpkeRoundTripResult(
+    val isSupported: Boolean,
+    val usedSeededInit: Boolean,
+    val suiteName: String,
+    val providerName: String,
+    val xdhPublicKeyBytes: Int,
+    val encapsulatedHex: String,
+    val ciphertextHex: String,
+    val decryptedPlaintext: String,
+    val exportedSecretHex: String,
+    val roundTripVerified: Boolean,
+    val exportMatchVerified: Boolean,
+    val statusNote: String,
+)
+
+/**
+ * Snapshot of `NetworkSecurityPolicy` and `KeyChain` algorithm/credential-management capabilities.
+ */
+data class NetworkAndKeyChainStatus(
+    val hostname: String,
+    val globalCleartextPermitted: Boolean,
+    val hostCleartextPermitted: Boolean,
+    val certTransparencyRequired: Boolean,
+    val algorithmChecked: String,
+    val keyAlgorithmSupported: Boolean,
+    val boundKeyAlgorithm: Boolean,
+    val isCredentialManagementApp: Boolean,
+    val hasCredentialManagementPolicy: Boolean,
+    val installIntentAction: String,
+    val note: String,
+)
+
+/**
+ * Preview of an `AppUriAuthenticationPolicy` (API 31+) and `KeyChain.createManageCredentialsIntent` output.
+ */
+data class AppUriAuthPolicyPreview(
+    val isSupported: Boolean,
+    val packageCount: Int,
+    val manageIntentAction: String,
+    val policySummary: String,
+)
+
+/**
+ * Outcome of `KeyChain.choosePrivateKeyAlias` and subsequent `getCertificateChain` / `getPrivateKey` lookup.
+ */
+data class KeyChainAliasLookupResult(
+    val alias: String?,
+    val certChainLength: Int,
+    val leafSubject: String,
+    val privateKeyAlgorithm: String,
+    val statusNote: String,
+)
+
+/**
+ * Diagnostics for `KeyStoreManager` (API 36+), `KeyProtection.Builder`, and `WrappedKeyEntry` (API 28+).
+ */
+data class KeyStoreManagerProbeResult(
+    val keyStoreManagerSupported: Boolean,
+    val moduleHashBytes: Int,
+    val moduleHashNote: String,
+    val keyProtectionBuilt: Boolean,
+    val keyProtectionPurposes: Int,
+    val keyProtectionUnlockedDeviceRequired: Boolean,
+    val keyProtectionStrongBoxRequested: Boolean,
+    val wrappedKeySupported: Boolean,
+    val wrappedKeyAlias: String,
+    val wrappedKeyTransformation: String,
+    val wrappedKeyByteLength: Int,
+    val exceptionDiagnostics: String,
+)
+
+/**
+ * Result of exercising `KeyStoreManager.grantKeyAccess`, `getGrantedCertificateChainFromId`, and `revokeKeyAccess` (API 36+).
+ */
+data class KeyStoreManagerGrantResult(
+    val alias: String,
+    val targetUid: Int,
+    val grantedId: Long?,
+    val grantedCertChainSize: Int,
+    val revoked: Boolean,
+    val statusNote: String,
+)

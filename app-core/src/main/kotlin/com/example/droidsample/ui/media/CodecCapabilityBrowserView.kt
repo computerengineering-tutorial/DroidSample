@@ -46,6 +46,8 @@ import com.example.droidsample.media.MediaCodecInspector
 import com.example.droidsample.media.MediaCodecInspector.CodecOverviewStats
 import com.example.droidsample.media.MediaCodecInspector.CodecSummary
 import com.example.droidsample.media.MediaFormatAndCodecHelper
+import com.example.droidsample.media.MediaFormatAndCodecHelper.AppMediaCapabilitiesReport
+import com.example.droidsample.media.MediaFormatAndCodecHelper.BlockModelProbeReport
 import com.example.droidsample.media.MediaFormatAndCodecHelper.CodecProbeReport
 import com.example.droidsample.media.MediaFormatAndCodecHelper.FormatInspectionSummary
 import com.example.droidsample.media.MediaFormatAndCodecHelper.VideoFormatConfig
@@ -288,6 +290,10 @@ private fun FormatAndProbeLabSection(inspector: MediaCodecInspector) {
     var advancedCapsStatus by remember { mutableStateOf<String?>(null) }
     var advancedCodecApiStatus by remember { mutableStateOf<String?>(null) }
     var indexedCodecNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var blockModelReport by remember { mutableStateOf<BlockModelProbeReport?>(null) }
+    var includeHdr10Plus by remember { mutableStateOf(true) }
+    var includeDolbyVision by remember { mutableStateOf(false) }
+    var appMediaCapsReport by remember { mutableStateOf<AppMediaCapabilitiesReport?>(null) }
 
     fun buildCurrentFormat(): MediaFormat = when (selectedPreset) {
         FormatPreset.VIDEO_SDR -> MediaFormatAndCodecHelper.buildVideoFormat(VideoFormatConfig())
@@ -380,6 +386,63 @@ private fun FormatAndProbeLabSection(inspector: MediaCodecInspector) {
             OutlinedButton(onClick = { indexedCodecNames = inspector.getIndexedCodecNames() }) { Text("Load (${indexedCodecNames.size})") }
             if (indexedCodecNames.isNotEmpty()) {
                 LabCodeBlock(indexedCodecNames.take(12).joinToString(", ") + if (indexedCodecNames.size > 12) " (+${indexedCodecNames.size - 12} more)" else "")
+            }
+        }
+
+        LabSectionCard(
+            title = "Block-Model Queueing & AppMediaCapabilities",
+            subtitle = "MediaCodec LinearBlock/QueueRequest (API 30+) & ApplicationMediaCapabilities (API 31+)",
+            icon = Icons.Default.Memory,
+        ) {
+            LabSwitchList(
+                Triple("Include HDR10+ in AppMediaCapabilities", includeHdr10Plus) { v: Boolean -> includeHdr10Plus = v },
+                Triple("Include Dolby Vision in AppMediaCapabilities", includeDolbyVision) { v: Boolean -> includeDolbyVision = v },
+            )
+            LabQuickActions(
+                "Probe Block-Model" to {
+                    scope.launch(Dispatchers.Default) {
+                        blockModelReport = MediaFormatAndCodecHelper.probeBlockModelQueueing()
+                    }; Unit
+                },
+                "Inspect AppMediaCaps" to {
+                    appMediaCapsReport = MediaFormatAndCodecHelper.buildAndInspectAppMediaCapabilities(
+                        includeHdr10Plus = includeHdr10Plus,
+                        includeDolbyVision = includeDolbyVision,
+                    )
+                },
+                style = LabActionStyle.TONAL,
+            )
+            blockModelReport?.let { r ->
+                LabBooleanList(
+                    "Block-Model API 30+" to r.isApiSupported,
+                    "Copy-Free Compatible" to r.copyFreeCompatible,
+                    "LinearBlock Obtained" to r.linearBlockObtained,
+                    "LinearBlock Mappable" to r.linearBlockMappable,
+                    "Block-Model Configured" to r.blockModelConfigured,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
+                )
+                LabKeyValueList(
+                    "Probed Codec" to r.codecName,
+                    "Block-Model Summary" to r.summary,
+                    monospace = true,
+                )
+            }
+            appMediaCapsReport?.let { c ->
+                LabBooleanList(
+                    "AppMediaCaps API 31+" to c.isApiSupported,
+                    "HEVC Supported" to c.hevcSupported,
+                    "HDR10 Supported" to c.hdr10Supported,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
+                )
+                LabKeyValueList(
+                    "Supported Video MIMEs" to c.supportedVideoMimes.joinToString().ifEmpty { "None" },
+                    "Supported HDR Types" to c.supportedHdrTypes.joinToString().ifEmpty { "None" },
+                    "Unsupported Video MIMEs" to c.unsupportedVideoMimes.joinToString().ifEmpty { "None" },
+                    monospace = true,
+                )
+                LabCodeBlock(title = "ApplicationMediaCapabilities.toString()", text = c.rawSummary)
             }
         }
     }

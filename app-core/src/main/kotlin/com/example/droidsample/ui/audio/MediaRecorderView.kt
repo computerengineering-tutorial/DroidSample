@@ -36,7 +36,9 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabDropdownSelector
 import com.example.droidsample.ui.common.LabFormatters
@@ -79,6 +81,7 @@ fun MediaRecorderView(
     var activeMics by remember { mutableStateOf<List<MicrophoneCharacteristicsManager.MicrophoneDetail>>(emptyList()) }
     var activeConfigSummary by remember { mutableStateOf<MediaAudioRecorder.ActiveRecordingSummary?>(null) }
     var metricsEntries by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var encoderDrmSnapshot by remember { mutableStateOf<MediaAudioRecorder.EncoderAndDrmSnapshot?>(null) }
     var privacyStatusText by remember { mutableStateOf("") }
     val maxSourceId = remember { recorder.getMaxAudioSourceId() }
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
@@ -259,6 +262,46 @@ fun MediaRecorderView(
                     addAll(metricsEntries)
                 }
                 if (diagRows.isNotEmpty()) LabKeyValueList(items = diagRows, monospace = true)
+            }
+        }
+
+        item(key = "encoder_profiles_drm") {
+            LabSectionCard(
+                title = "EncoderProfiles & DrmInitData",
+                subtitle = "CamcorderProfile.getAll (API 31+) & DrmInitData.SchemeInitData (API 24+/30+)",
+                icon = Icons.Default.Settings,
+                tone = LabTone.INFO,
+            ) {
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Inspect Profiles & DRM",
+                            onClick = { encoderDrmSnapshot = recorder.inspectEncoderProfilesAndDrmInitData() },
+                            style = LabActionStyle.TONAL,
+                        ),
+                    ),
+                )
+                encoderDrmSnapshot?.let { snap ->
+                    LabBooleanRow("EncoderProfiles (API 31+)", snap.encoderProfilesSupported)
+                    LabBooleanRow("DrmInitData Count (API 30+)", snap.drmInitDataCountSupported)
+                    LabKeyValueList(
+                        items = listOf(
+                            "Default Duration" to "${snap.defaultDurationSeconds}s",
+                            "Recommended Format" to snap.recommendedFileFormat.toString(),
+                            "DRM Scheme Count" to snap.drmSchemeCount.toString(),
+                            "DRM SchemeInitData" to snap.drmSummary,
+                        ),
+                        monospace = true,
+                    )
+                    LabCodeBlock(
+                        title = "EncoderProfiles VideoProfiles",
+                        text = snap.videoProfilesSummary,
+                    )
+                    LabCodeBlock(
+                        title = "EncoderProfiles AudioProfiles",
+                        text = snap.audioProfilesSummary,
+                    )
+                }
             }
         }
 

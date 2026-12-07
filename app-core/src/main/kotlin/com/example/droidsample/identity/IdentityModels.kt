@@ -158,3 +158,69 @@ data class AccountDirectorySnapshot(
     /** Timestamp of the most recent directory refresh in epoch milliseconds. */
     val lastUpdatedMs: Long?,
 )
+
+/**
+ * Result of probing [android.accounts.AccountManager] visibility, feature filtering,
+ * explicit account creation, or credential confirmation.
+ */
+data class AccountProbeReport(
+    /** Name of the probed `AccountManager` operation. */
+    val operation: String,
+    /** Whether the probe completed without error. */
+    val succeeded: Boolean,
+    /** Concise one-line summary of the probe outcome. */
+    val summary: String,
+    /** Detailed multi-line output from the probe. */
+    val details: String,
+)
+
+/**
+ * Diagnostic summary of `android.service.autofill` transformations, batch updates,
+ * and `android.service.assist.classification.FieldClassification` (API 27–34+).
+ */
+data class AutofillTransformationDiagnostics(
+    /** Summary of `DateTransformation` (API 27+) builder/instance. */
+    val dateTransformationSummary: String,
+    /** Summary of `CharSequenceTransformation` (API 27+) builder/instance. */
+    val charSequenceTransformationSummary: String,
+    /** Summary of `BatchUpdates` (API 28+) builder/instance. */
+    val batchUpdatesSummary: String,
+    /** Summary of `android.service.assist.classification.FieldClassification` (API 34+) instance. */
+    val fieldClassificationSummary: String,
+)
+
+/**
+ * Diagnostic summary of `android.service.autofill` validators, sanitizers, and `SaveInfo`
+ * configuration (API 27–28+).
+ */
+data class AutofillValidatorsSnapshot(
+    /** Whether `LuhnChecksumValidator`, `RegexValidator`, and `SaveInfo.Builder.setValidator` (API 27+) are supported. */
+    val isValidatorsSupported: Boolean,
+    /** Whether `DateValueSanitizer` and `SaveInfo.Builder.addSanitizer` (API 28+) are supported. */
+    val isSanitizersSupported: Boolean,
+    /** Summary of `LuhnChecksumValidator` (API 27+) instance. */
+    val luhnValidatorSummary: String,
+    /** Summary of `RegexValidator` (API 27+) instance. */
+    val regexValidatorSummary: String,
+    /** Summary of `DateValueSanitizer` (API 28+) instance. */
+    val dateSanitizerSummary: String,
+    /** Summary of `SaveInfo.Builder` configured with validator and sanitizer. */
+    val saveInfoSummary: String,
+)
+
+/**
+ * Diagnostic snapshot of `android.app.ActivityOptions` (launch bounds, lock task, splash screen style)
+ * and `android.provider.BlockedNumberContract` (`canCurrentUserBlockNumbers`, `isBlocked`).
+ */
+data class ActivityOptionsAndBlockedReport(
+    /** Summary of `ActivityOptions.makeBasic()`, `setLaunchBounds`, `setLockTaskEnabled`, `setSplashScreenStyle`, and `toBundle()`. */
+    val activityOptionsSummary: String,
+    /** Number of extras in the `Bundle` returned by `ActivityOptions.toBundle()`. */
+    val activityOptionsBundleKeysCount: Int,
+    /** Whether `BlockedNumberContract.canCurrentUserBlockNumbers(context)` returned `true`. */
+    val canCurrentUserBlockNumbers: Boolean,
+    /** Phone number checked via `BlockedNumberContract.isBlocked(context, number)`. */
+    val checkedNumber: String,
+    /** Result or security-gated status from `BlockedNumberContract.isBlocked(context, number)`. */
+    val isNumberBlockedStatus: String,
+)

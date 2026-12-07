@@ -8,9 +8,16 @@ import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.BlackLevelPattern
+import android.hardware.camera2.params.ColorSpaceTransform
+import android.hardware.camera2.params.DeviceStateSensorOrientationMap
+import android.hardware.camera2.params.InputConfiguration
+import android.hardware.camera2.params.LensIntrinsicsSample
+import android.hardware.camera2.params.MultiResolutionStreamInfo
 import android.hardware.camera2.params.TonemapCurve
 import android.media.ImageReader
 import android.os.Build
+import android.util.Rational
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -282,6 +289,112 @@ class CameraIspPipelineLab(
             imageReaderUsage = usage,
             acquiredImageStatus = acquiredStatus
         )
+    }
+
+    /**
+     * Inspects `android.hardware.camera2.params` types for [cameraId]:
+     * [DeviceStateSensorOrientationMap] (API 33+), [LensIntrinsicsSample] (API 34+),
+     * [BlackLevelPattern], [ColorSpaceTransform], and [InputConfiguration].
+     */
+    fun inspectCameraParams(cameraId: String): IspCameraParamsDiagnostics {
+        val characteristics = runCatching { cameraManager.getCameraCharacteristics(cameraId) }.getOrNull()
+
+        val (normalOrient, foldedOrient) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && characteristics != null) {
+            inspectDeviceStateOrientationApi33(characteristics)
+        } else {
+            null to null
+        }
+
+        val (intrinsicsTs, intrinsicsVals) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            inspectLensIntrinsicsApi34()
+        } else {
+            null to "Requires API 34+"
+        }
+
+        val blackPattern = characteristics?.get(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN)
+            ?: BlackLevelPattern(intArrayOf(64, 64, 64, 64))
+        val blackCopied = IntArray(BlackLevelPattern.COUNT)
+        blackPattern.copyTo(blackCopied, 0)
+        val blackOffsets = "[(0,0)=${blackPattern.getOffsetForIndex(0, 0)}, " +
+            "(0,1)=${blackPattern.getOffsetForIndex(0, 1)}, " +
+            "(1,0)=${blackPattern.getOffsetForIndex(1, 0)}, " +
+            "(1,1)=${blackPattern.getOffsetForIndex(1, 1)}]"
+
+        val cstFromChars = characteristics?.get(CameraCharacteristics.SENSOR_COLOR_TRANSFORM1)
+        val cstFromInts = ColorSpaceTransform(
+            intArrayOf(
+                1, 1, 0, 1, 0, 1,
+                0, 1, 1, 1, 0, 1,
+                0, 1, 0, 1, 1, 1
+            )
+        )
+        val activeCst = cstFromChars ?: cstFromInts
+        val rationalBuf = Array(9) { Rational(0, 1) }
+        activeCst.copyElements(rationalBuf, 0)
+        val intBuf = IntArray(18)
+        activeCst.copyElements(intBuf, 0)
+        val cstFromRationals = ColorSpaceTransform(rationalBuf)
+        val elem00 = cstFromRationals.getElement(0, 0)
+        val cstSummary = "copyRationals=${rationalBuf.size}, copyInts=${intBuf.size}, eq=${activeCst == cstFromRationals}"
+
+        val inputConfig = InputConfiguration(640, 480, ImageFormat.YUV_420_888)
+        val inputSummary = "${inputConfig.width}x${inputConfig.height} (fmt=${inputConfig.format})"
+        val isMultiRes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            isInputConfigMultiResolutionApi31(inputConfig)
+        } else {
+            false
+        }
+        val multiResSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            inspectMultiResInputConfigApi31(cameraId)
+        } else {
+            "Requires API 31+"
+        }
+
+        return IspCameraParamsDiagnostics(
+            deviceStateOrientationNormal = normalOrient,
+            deviceStateOrientationFolded = foldedOrient,
+            lensIntrinsicsTimestampNs = intrinsicsTs,
+            lensIntrinsicsValues = intrinsicsVals,
+            blackLevelPatternOffsets = blackOffsets,
+            blackLevelCopyCount = blackCopied.size,
+            colorSpaceTransformSummary = cstSummary,
+            colorSpaceTransformElement00 = "${elem00.numerator}/${elem00.denominator}",
+            inputConfigSummary = inputSummary,
+            inputConfigIsMultiResolution = isMultiRes,
+            multiResInputSummary = multiResSummary
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun inspectDeviceStateOrientationApi33(characteristics: CameraCharacteristics): Pair<Int?, Int?> {
+        val map: DeviceStateSensorOrientationMap = characteristics.get(
+            CameraCharacteristics.INFO_DEVICE_STATE_SENSOR_ORIENTATION_MAP
+        ) ?: return null to null
+        val normal = runCatching { map.getSensorOrientation(DeviceStateSensorOrientationMap.NORMAL) }.getOrNull()
+        val folded = runCatching { map.getSensorOrientation(DeviceStateSensorOrientationMap.FOLDED) }.getOrNull()
+        return normal to folded
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun inspectLensIntrinsicsApi34(): Pair<Long, String> {
+        val sample = LensIntrinsicsSample(
+            System.nanoTime(),
+            floatArrayOf(1000f, 1000f, 320f, 240f, 0f)
+        )
+        val values = sample.lensIntrinsics.joinToString(", ") { String.format(java.util.Locale.US, "%.1f", it) }
+        return sample.timestampNanos to "[$values]"
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun isInputConfigMultiResolutionApi31(config: InputConfiguration): Boolean {
+        return config.isMultiResolution
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun inspectMultiResInputConfigApi31(cameraId: String): String {
+        val streamInfo = MultiResolutionStreamInfo(640, 480, cameraId)
+        val multiConfig = InputConfiguration(listOf(streamInfo), ImageFormat.YUV_420_888)
+        return "multiRes=${multiConfig.isMultiResolution}, fmt=${multiConfig.format}"
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)

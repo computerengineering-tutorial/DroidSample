@@ -3,6 +3,7 @@ package com.example.droidsample.camera
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.graphics.ImageFormat
 import android.graphics.Point
 import android.graphics.Rect
@@ -1391,5 +1392,335 @@ object Camera2IspModesHelper {
      */
     fun setAntibandingMode(builder: CaptureRequest.Builder, mode: Int) {
         builder.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, mode)
+    }
+}
+
+// =========================================================================================
+// 10. ExtensionSessionConfiguration & CameraCaptureSession Advanced Operations
+// =========================================================================================
+
+/**
+ * Diagnostics snapshot of [ExtensionSessionConfiguration] properties on Android 12+ (API 31+)
+ * and ColorSpace / Postview output configuration on Android 14+ (API 34+).
+ *
+ * @property extensionMode The extension mode passed to [ExtensionSessionConfiguration].
+ * @property outputCount Number of [OutputConfiguration] instances returned by `getOutputConfigurations()`.
+ * @property hasExecutor Whether `getExecutor()` returned a non-null [Executor].
+ * @property hasStateCallback Whether `getStateCallback()` returned a non-null [CameraExtensionSession.StateCallback].
+ * @property colorSpaceName Name of the [ColorSpace] returned after `setColorSpace()`.
+ * @property colorSpaceClearedName Status string after calling `clearColorSpace()`.
+ * @property hasPostviewOutput Whether `getPostviewOutputConfiguration()` returned non-null after `setPostviewOutputConfiguration()`.
+ * @property api34FeaturesAvailable Whether API 34+ (`setColorSpace` / `setPostviewOutputConfiguration`) ran.
+ */
+data class ExtensionSessionConfigReport(
+    val extensionMode: Int,
+    val outputCount: Int,
+    val hasExecutor: Boolean,
+    val hasStateCallback: Boolean,
+    val colorSpaceName: String,
+    val colorSpaceClearedName: String,
+    val hasPostviewOutput: Boolean,
+    val api34FeaturesAvailable: Boolean
+)
+
+/**
+ * Helper for building and inspecting [ExtensionSessionConfiguration] instances across API 31–36.
+ */
+object Camera2ExtensionConfigHelper {
+
+    /**
+     * Constructs and inspects an [ExtensionSessionConfiguration] with optional API 34+
+     * [ColorSpace.Named] and postview [OutputConfiguration] settings.
+     */
+    fun inspectExtensionSessionConfiguration(
+        extensionMode: Int,
+        executor: Executor,
+        colorSpaceNamed: ColorSpace.Named? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ColorSpace.Named.SRGB else null
+    ): ExtensionSessionConfigReport {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return ExtensionSessionConfigReport(
+                extensionMode = extensionMode,
+                outputCount = 0,
+                hasExecutor = false,
+                hasStateCallback = false,
+                colorSpaceName = "Requires API 31+",
+                colorSpaceClearedName = "Requires API 34+",
+                hasPostviewOutput = false,
+                api34FeaturesAvailable = false
+            )
+        }
+        return inspectExtensionSessionConfigurationApi31(extensionMode, executor, colorSpaceNamed)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun inspectExtensionSessionConfigurationApi31(
+        extensionMode: Int,
+        executor: Executor,
+        colorSpaceNamed: ColorSpace.Named?
+    ): ExtensionSessionConfigReport {
+        val mainReader = ImageReader.newInstance(640, 480, ImageFormat.YUV_420_888, 1)
+        val postviewReader = ImageReader.newInstance(320, 240, ImageFormat.JPEG, 1)
+        return try {
+            val mainOutput = OutputConfiguration(mainReader.surface)
+            val callback = object : CameraExtensionSession.StateCallback() {
+                override fun onConfigured(session: CameraExtensionSession) {}
+                override fun onConfigureFailed(session: CameraExtensionSession) {}
+            }
+            val config = ExtensionSessionConfiguration(
+                extensionMode,
+                listOf(mainOutput),
+                executor,
+                callback
+            )
+            var csName = "API 34+ required"
+            var csCleared = "API 34+ required"
+            var hasPostview = false
+            val isApi34 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            if (isApi34) {
+                val api34Result = configureApi34ExtensionOptions(config, postviewReader.surface, colorSpaceNamed)
+                csName = api34Result.first
+                csCleared = api34Result.second
+                hasPostview = api34Result.third
+            }
+            ExtensionSessionConfigReport(
+                extensionMode = config.extension,
+                outputCount = config.outputConfigurations.size,
+                hasExecutor = config.executor === executor,
+                hasStateCallback = config.stateCallback === callback,
+                colorSpaceName = csName,
+                colorSpaceClearedName = csCleared,
+                hasPostviewOutput = hasPostview,
+                api34FeaturesAvailable = isApi34
+            )
+        } finally {
+            runCatching { mainReader.close() }
+            runCatching { postviewReader.close() }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun configureApi34ExtensionOptions(
+        config: ExtensionSessionConfiguration,
+        postviewSurface: Surface,
+        colorSpaceNamed: ColorSpace.Named?
+    ): Triple<String, String, Boolean> {
+        val targetColorSpace = colorSpaceNamed ?: ColorSpace.Named.SRGB
+        config.setColorSpace(targetColorSpace)
+        val setCsName = config.colorSpace?.name ?: "null"
+        config.clearColorSpace()
+        val clearedCsName = config.colorSpace?.name ?: "Cleared (null)"
+        config.setColorSpace(targetColorSpace)
+        val postviewConfig = OutputConfiguration(postviewSurface)
+        config.setPostviewOutputConfiguration(postviewConfig)
+        val hasPostview = config.postviewOutputConfiguration != null
+        return Triple(setCsName, clearedCsName, hasPostview)
+    }
+}
+
+/**
+ * Diagnostics snapshot of [CameraCaptureSession] offline, burst, single-request, and output
+ * configuration operations.
+ *
+ * @property supportsOfflineProcessing Whether [CameraCaptureSession.supportsOfflineProcessing] is true.
+ * @property offlineSwitchStatus Result or availability of [CameraCaptureSession.switchToOffline].
+ * @property burstRequestsStatus Result or availability of [CameraCaptureSession.captureBurstRequests].
+ * @property repeatingBurstStatus Result or availability of [CameraCaptureSession.setRepeatingBurstRequests].
+ * @property singleRequestStatus Result or availability of [CameraCaptureSession.captureSingleRequest].
+ * @property singleRepeatingStatus Result or availability of [CameraCaptureSession.setSingleRepeatingRequest].
+ * @property finalizeOutputStatus Result or availability of [CameraCaptureSession.finalizeOutputConfigurations].
+ * @property updateOutputStatus Result or availability of [CameraCaptureSession.updateOutputConfiguration].
+ */
+data class CameraCaptureSessionOpsReport(
+    val supportsOfflineProcessing: Boolean,
+    val offlineSwitchStatus: String,
+    val burstRequestsStatus: String,
+    val repeatingBurstStatus: String,
+    val singleRequestStatus: String,
+    val singleRepeatingStatus: String,
+    val finalizeOutputStatus: String,
+    val updateOutputStatus: String
+)
+
+/**
+ * Helper for invoking and probing [CameraCaptureSession] offline switching, executor-based
+ * burst/single requests, and dynamic output configuration updates.
+ */
+object Camera2SessionOpsHelper {
+
+    /**
+     * Checks whether [session] supports offline processing for [surface] on API 30+.
+     */
+    fun supportsOfflineProcessing(session: CameraCaptureSession, surface: Surface): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        return runCatching { session.supportsOfflineProcessing(surface) }.getOrDefault(false)
+    }
+
+    /**
+     * Switches [session] to a [CameraOfflineSession] for [surfaces] on API 30+.
+     */
+    @RequiresApi(Build.VERSION_CODES.R)
+    @Throws(CameraAccessException::class)
+    fun switchToOfflineSession(
+        session: CameraCaptureSession,
+        surfaces: Collection<Surface>,
+        executor: Executor,
+        callback: CameraOfflineSession.CameraOfflineSessionCallback
+    ): CameraOfflineSession? {
+        return session.switchToOffline(surfaces, executor, callback)
+    }
+
+    /**
+     * Submits a single [CaptureRequest] via executor on API 28+.
+     */
+    @RequiresApi(Build.VERSION_CODES.P)
+    @Throws(CameraAccessException::class)
+    fun captureSingle(
+        session: CameraCaptureSession,
+        request: CaptureRequest,
+        executor: Executor,
+        callback: CameraCaptureSession.CaptureCallback
+    ): Int = session.captureSingleRequest(request, executor, callback)
+
+    /**
+     * Submits a repeating single [CaptureRequest] via executor on API 28+.
+     */
+    @RequiresApi(Build.VERSION_CODES.P)
+    @Throws(CameraAccessException::class)
+    fun setSingleRepeating(
+        session: CameraCaptureSession,
+        request: CaptureRequest,
+        executor: Executor,
+        callback: CameraCaptureSession.CaptureCallback
+    ): Int = session.setSingleRepeatingRequest(request, executor, callback)
+
+    /**
+     * Submits a burst of [CaptureRequest]s via executor on API 28+.
+     */
+    @RequiresApi(Build.VERSION_CODES.P)
+    @Throws(CameraAccessException::class)
+    fun captureBurst(
+        session: CameraCaptureSession,
+        requests: List<CaptureRequest>,
+        executor: Executor,
+        callback: CameraCaptureSession.CaptureCallback
+    ): Int = session.captureBurstRequests(requests, executor, callback)
+
+    /**
+     * Submits a repeating burst of [CaptureRequest]s via executor on API 28+.
+     */
+    @RequiresApi(Build.VERSION_CODES.P)
+    @Throws(CameraAccessException::class)
+    fun setRepeatingBurst(
+        session: CameraCaptureSession,
+        requests: List<CaptureRequest>,
+        executor: Executor,
+        callback: CameraCaptureSession.CaptureCallback
+    ): Int = session.setRepeatingBurstRequests(requests, executor, callback)
+
+    /**
+     * Finalizes deferred [OutputConfiguration]s on [session].
+     */
+    @Throws(CameraAccessException::class)
+    fun finalizeOutputs(session: CameraCaptureSession, outputs: List<OutputConfiguration>) {
+        session.finalizeOutputConfigurations(outputs)
+    }
+
+    /**
+     * Updates an [OutputConfiguration] on [session] on API 26+.
+     */
+    @RequiresApi(Build.VERSION_CODES.O)
+    @Throws(CameraAccessException::class)
+    fun updateOutput(session: CameraCaptureSession, output: OutputConfiguration) {
+        session.updateOutputConfiguration(output)
+    }
+
+    /**
+     * Probes all [CameraCaptureSession] operations against an optional live [session] (or reports
+     * API-level readiness when [session] is null).
+     */
+    fun probeSessionOperations(
+        session: CameraCaptureSession?,
+        surface: Surface?,
+        request: CaptureRequest?,
+        outputConfig: OutputConfiguration?,
+        executor: Executor
+    ): CameraCaptureSessionOpsReport {
+        val supportsOffline = if (session != null && surface != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            supportsOfflineProcessing(session, surface)
+        } else false
+
+        val offlineStatus = when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> "Requires API 30+"
+            session == null || surface == null -> "API 30+ ready (no active session)"
+            else -> runCatching {
+                val offlineCb = object : CameraOfflineSession.CameraOfflineSessionCallback() {
+                    override fun onReady(s: CameraOfflineSession) { s.close() }
+                    override fun onSwitchFailed(s: CameraOfflineSession) {}
+                    override fun onIdle(s: CameraOfflineSession) {}
+                    override fun onError(s: CameraOfflineSession, status: Int) {}
+                    override fun onClosed(s: CameraOfflineSession) {}
+                }
+                val offline = switchToOfflineSession(session, listOf(surface), executor, offlineCb)
+                if (offline != null) "Switched to offline session" else "Returned null"
+            }.getOrElse { "Error: ${it.javaClass.simpleName}" }
+        }
+
+        val dummyCb = object : CameraCaptureSession.CaptureCallback() {}
+
+        val burstStatus = when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.P -> "Requires API 28+"
+            session == null || request == null -> "API 28+ ready (no active session)"
+            else -> runCatching { "Seq #${captureBurst(session, listOf(request), executor, dummyCb)}" }
+                .getOrElse { "Error: ${it.javaClass.simpleName}" }
+        }
+
+        val repBurstStatus = when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.P -> "Requires API 28+"
+            session == null || request == null -> "API 28+ ready (no active session)"
+            else -> runCatching { "Seq #${setRepeatingBurst(session, listOf(request), executor, dummyCb)}" }
+                .getOrElse { "Error: ${it.javaClass.simpleName}" }
+        }
+
+        val singleStatus = when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.P -> "Requires API 28+"
+            session == null || request == null -> "API 28+ ready (no active session)"
+            else -> runCatching { "Seq #${captureSingle(session, request, executor, dummyCb)}" }
+                .getOrElse { "Error: ${it.javaClass.simpleName}" }
+        }
+
+        val singleRepStatus = when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.P -> "Requires API 28+"
+            session == null || request == null -> "API 28+ ready (no active session)"
+            else -> runCatching { "Seq #${setSingleRepeating(session, request, executor, dummyCb)}" }
+                .getOrElse { "Error: ${it.javaClass.simpleName}" }
+        }
+
+        val finalizeStatus = when {
+            session == null || outputConfig == null -> "API 24+ ready (no active session)"
+            else -> runCatching {
+                finalizeOutputs(session, listOf(outputConfig))
+                "Finalized"
+            }.getOrElse { "Error: ${it.javaClass.simpleName}" }
+        }
+
+        val updateStatus = when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> "Requires API 26+"
+            session == null || outputConfig == null -> "API 26+ ready (no active session)"
+            else -> runCatching {
+                updateOutput(session, outputConfig)
+                "Updated"
+            }.getOrElse { "Error: ${it.javaClass.simpleName}" }
+        }
+
+        return CameraCaptureSessionOpsReport(
+            supportsOfflineProcessing = supportsOffline,
+            offlineSwitchStatus = offlineStatus,
+            burstRequestsStatus = burstStatus,
+            repeatingBurstStatus = repBurstStatus,
+            singleRequestStatus = singleStatus,
+            singleRepeatingStatus = singleRepStatus,
+            finalizeOutputStatus = finalizeStatus,
+            updateOutputStatus = updateStatus
+        )
     }
 }

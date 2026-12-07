@@ -46,6 +46,8 @@ import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
@@ -79,6 +81,8 @@ internal fun GestureImeTab(
     var lastCapturedGesture by remember { mutableStateOf<Gesture?>(null) }
     var overlayRef by remember { mutableStateOf<GestureOverlayView?>(null) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
+    var subtypeInspection by remember { mutableStateOf(lab.inspectActiveImeSubtypes()) }
+    var boundsSample by remember { mutableStateOf(lab.buildEditorBoundsAndDeleteRangeSample()) }
 
     LabTabPage(modifier = modifier) {
         item {
@@ -243,6 +247,56 @@ internal fun GestureImeTab(
                         LabAction("Accept Delegation", {
                             statusBanner = lab.triggerHandwritingDelegation(hostView, accept = true)
                         }, style = LabActionStyle.OUTLINED),
+                    ),
+                )
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "IME Subtypes & InputMethodService Metadata",
+                subtitle = "getCurrentInputMethodInfo / Subtype / EnabledSubtypes",
+                icon = Icons.Filled.Keyboard,
+                headerAction = {
+                    IconButton(onClick = { subtypeInspection = lab.inspectActiveImeSubtypes() }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh IME Subtypes")
+                    }
+                },
+            ) {
+                LabKeyValueList(
+                    "Current IME ID (API 34+)" to subtypeInspection.currentImeId,
+                    "Current Subtype Locale" to subtypeInspection.currentSubtypeLocale,
+                    "Current Subtype Mode" to subtypeInspection.currentSubtypeMode,
+                    "Last Subtype Locale" to subtypeInspection.lastSubtypeLocale,
+                    "Enabled Subtypes (${subtypeInspection.enabledSubtypes.size})" to subtypeInspection.enabledSubtypes.joinToString("; ").ifBlank { "None" },
+                    monospace = true,
+                )
+                LabCodeBlock(
+                    text = subtypeInspection.inputMethodServiceSummary,
+                    title = "InputMethodService & ExtractEditText Summary",
+                )
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "EditorBoundsInfo & DeleteRangeGesture",
+                subtitle = "API 33+ EditorBoundsInfo.Builder & API 34+ DeleteRangeGesture",
+                icon = Icons.Filled.Draw,
+            ) {
+                LabBooleanRow("EditorBoundsInfo Supported (API 33+)", boundsSample.supported, trueLabel = "Yes", falseLabel = "No")
+                LabKeyValueList(
+                    "Editor Bounds" to boundsSample.editorBounds,
+                    "Handwriting Bounds" to boundsSample.handwritingBounds,
+                    "DeleteRangeGesture" to boundsSample.deleteRangeSummary,
+                    monospace = true,
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction("Build Sample", {
+                            boundsSample = lab.buildEditorBoundsAndDeleteRangeSample()
+                            statusBanner = "Built EditorBoundsInfo & DeleteRangeGesture sample"
+                        }, Icons.Filled.Draw, LabActionStyle.TONAL),
                     ),
                 )
             }

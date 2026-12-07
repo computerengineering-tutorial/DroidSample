@@ -351,6 +351,132 @@ class EglOffscreenRenderer : Closeable {
         }
     }
 
+    /**
+     * Probes [EGL15] platform display, fence sync (`eglCreateSync`, `eglGetSyncAttrib`,
+     * `eglWaitSync`, `eglClientWaitSync`, `eglDestroySync`), and `EGLImage` creation/destruction.
+     */
+    fun probeEgl15Ops(): CameraProResult<Egl15ProbeReport> {
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY ||
+            eglSurface == EGL14.EGL_NO_SURFACE ||
+            eglContext == EGL14.EGL_NO_CONTEXT
+        ) {
+            return CameraProResult.Error("EglOffscreenRenderer is not initialized")
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return CameraProResult.Unsupported("EGL15 probe requires API 26+")
+        }
+        return try {
+            CameraProResult.Success(probeEgl15OpsApi26())
+        } catch (t: Throwable) {
+            CameraProResult.Error("EGL15 probe failed: ${t.message}", t)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun probeEgl15OpsApi26(): Egl15ProbeReport {
+        EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
+        val platformDisplay = runCatching {
+            EGL15.eglGetPlatformDisplay(
+                EGL15.EGL_PLATFORM_ANDROID_KHR,
+                EGL14.EGL_DEFAULT_DISPLAY.toLong(),
+                longArrayOf(EGL14.EGL_NONE.toLong()),
+                0
+            )
+        }.getOrNull()
+        val platformDisplayValid = platformDisplay != null && platformDisplay != EGL15.EGL_NO_DISPLAY
+
+        val sync = EGL15.eglCreateSync(
+            eglDisplay,
+            EGL15.EGL_SYNC_FENCE,
+            longArrayOf(EGL14.EGL_NONE.toLong()),
+            0
+        )
+        val syncCreated = sync != null && sync != EGL15.EGL_NO_SYNC
+        var syncType = -1
+        var syncStatus = -1
+        var syncCondition = -1
+        var waitSyncOk = false
+        var clientWaitStr = "N/A"
+        var syncDestroyed = false
+
+        if (syncCreated) {
+            val out = LongArray(1)
+            if (EGL15.eglGetSyncAttrib(eglDisplay, sync, EGL15.EGL_SYNC_TYPE, out, 0)) {
+                syncType = out[0].toInt()
+            }
+            if (EGL15.eglGetSyncAttrib(eglDisplay, sync, EGL15.EGL_SYNC_STATUS, out, 0)) {
+                syncStatus = out[0].toInt()
+            }
+            if (EGL15.eglGetSyncAttrib(eglDisplay, sync, EGL15.EGL_SYNC_CONDITION, out, 0)) {
+                syncCondition = out[0].toInt()
+            }
+            waitSyncOk = EGL15.eglWaitSync(eglDisplay, sync, 0)
+            val waitRes = EGL15.eglClientWaitSync(
+                eglDisplay,
+                sync,
+                EGL15.EGL_SYNC_FLUSH_COMMANDS_BIT,
+                1_000_000L
+            )
+            clientWaitStr = when (waitRes) {
+                EGL15.EGL_CONDITION_SATISFIED -> "EGL_CONDITION_SATISFIED"
+                EGL15.EGL_TIMEOUT_EXPIRED -> "EGL_TIMEOUT_EXPIRED"
+                else -> "0x${Integer.toHexString(waitRes)}"
+            }
+            syncDestroyed = EGL15.eglDestroySync(eglDisplay, sync)
+        }
+
+        val texIds = IntArray(1)
+        GLES20.glGenTextures(1, texIds, 0)
+        val texId = texIds[0]
+        var eglImageStatus = "Texture gen failed"
+        if (texId != 0) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId)
+            GLES20.glTexImage2D(
+                GLES20.GL_TEXTURE_2D,
+                0,
+                GLES20.GL_RGBA,
+                4,
+                4,
+                0,
+                GLES20.GL_RGBA,
+                GLES20.GL_UNSIGNED_BYTE,
+                null
+            )
+            val image = EGL15.eglCreateImage(
+                eglDisplay,
+                eglContext,
+                EGL15.EGL_GL_TEXTURE_2D,
+                texId.toLong(),
+                longArrayOf(
+                    EGL15.EGL_GL_TEXTURE_LEVEL.toLong(), 0L,
+                    EGL15.EGL_IMAGE_PRESERVED.toLong(), EGL14.EGL_TRUE.toLong(),
+                    EGL14.EGL_NONE.toLong()
+                ),
+                0
+            )
+            eglImageStatus = if (image != null && image != EGL15.EGL_NO_IMAGE) {
+                val destroyed = EGL15.eglDestroyImage(eglDisplay, image)
+                "Created & destroyed=$destroyed"
+            } else {
+                "EGL_NO_IMAGE (err=0x${Integer.toHexString(EGL14.eglGetError())})"
+            }
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+            GLES20.glDeleteTextures(1, texIds, 0)
+        }
+
+        return Egl15ProbeReport(
+            platformDisplayValid = platformDisplayValid,
+            syncCreated = syncCreated,
+            syncType = syncType,
+            syncStatus = syncStatus,
+            syncCondition = syncCondition,
+            clientWaitResult = clientWaitStr,
+            waitSyncOk = waitSyncOk,
+            syncDestroyed = syncDestroyed,
+            eglImageStatus = eglImageStatus
+        )
+    }
+
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun probeNativeFenceApi33(display: EGLDisplay): String {
         return try {

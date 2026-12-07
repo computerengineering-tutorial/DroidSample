@@ -13,6 +13,8 @@ import android.os.Bundle
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telephony.SubscriptionManager
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.example.droidsample.R
 
@@ -33,7 +35,11 @@ data class TelecomDiagnostics(
     val isIncomingCallPermitted: Boolean,
     val isOutgoingCallPermitted: Boolean,
     val callCapableAccountCount: Int,
-    val ownSelfManagedAccountCount: Int
+    val ownSelfManagedAccountCount: Int,
+    val registeredPhoneAccountCount: Int,
+    val simCallManagerForDefaultSub: String?,
+    val line1Number: String?,
+    val adnUri: String?
 )
 
 /**
@@ -556,10 +562,93 @@ object TelecomManagerHelper {
     }
 
     /**
+     * Returns all [PhoneAccount]s registered by the calling package on Android 15 (API 35+).
+     */
+    fun getRegisteredPhoneAccounts(context: Context): List<PhoneAccount> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return emptyList()
+        val telecomManager = getTelecomManager(context) ?: return emptyList()
+        return getRegisteredPhoneAccountsApi35(telecomManager)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun getRegisteredPhoneAccountsApi35(telecomManager: TelecomManager): List<PhoneAccount> {
+        return try {
+            telecomManager.registeredPhoneAccounts
+        } catch (_: SecurityException) {
+            emptyList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Returns the SIM call manager [PhoneAccountHandle] for [subscriptionId] on Android 11 (API 30+).
+     */
+    fun getSimCallManagerForSubscription(
+        context: Context,
+        subscriptionId: Int = SubscriptionManager.getDefaultSubscriptionId(),
+    ): PhoneAccountHandle? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val telecomManager = getTelecomManager(context) ?: return null
+        return getSimCallManagerForSubscriptionApi30(telecomManager, subscriptionId)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun getSimCallManagerForSubscriptionApi30(
+        telecomManager: TelecomManager,
+        subscriptionId: Int,
+    ): PhoneAccountHandle? {
+        return try {
+            telecomManager.getSimCallManagerForSubscription(subscriptionId)
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Returns the line 1 phone number for [accountHandle] via [TelecomManager.getLine1Number].
+     */
+    fun getLine1Number(
+        context: Context,
+        accountHandle: PhoneAccountHandle?,
+    ): String? {
+        val telecomManager = getTelecomManager(context) ?: return null
+        return try {
+            telecomManager.getLine1Number(accountHandle)
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Returns the ADN (Abbreviated Dialing Number) content [Uri] for [accountHandle] via
+     * [TelecomManager.getAdnUriForPhoneAccount].
+     */
+    fun getAdnUriForPhoneAccount(
+        context: Context,
+        accountHandle: PhoneAccountHandle?,
+    ): Uri? {
+        val telecomManager = getTelecomManager(context) ?: return null
+        return try {
+            telecomManager.getAdnUriForPhoneAccount(accountHandle)
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
      * Collects a safe diagnostic snapshot of Telecom state, permissions, and account counts.
      */
     fun getTelecomDiagnostics(context: Context): TelecomDiagnostics {
         val telecomManager = getTelecomManager(context)
+        val defaultSubId = SubscriptionManager.getDefaultSubscriptionId()
+        val defaultOutgoing = getDefaultOutgoingPhoneAccount(context, PhoneAccount.SCHEME_TEL)
         return TelecomDiagnostics(
             hasTelecomFeature = hasTelecomFeature(context),
             telecomServiceAvailable = telecomManager != null,
@@ -574,7 +663,11 @@ object TelecomManagerHelper {
             isIncomingCallPermitted = isIncomingCallPermitted(context),
             isOutgoingCallPermitted = isOutgoingCallPermitted(context),
             callCapableAccountCount = getCallCapablePhoneAccounts(context).size,
-            ownSelfManagedAccountCount = getOwnSelfManagedPhoneAccounts(context).size
+            ownSelfManagedAccountCount = getOwnSelfManagedPhoneAccounts(context).size,
+            registeredPhoneAccountCount = getRegisteredPhoneAccounts(context).size,
+            simCallManagerForDefaultSub = getSimCallManagerForSubscription(context, defaultSubId)?.id,
+            line1Number = getLine1Number(context, defaultOutgoing),
+            adnUri = getAdnUriForPhoneAccount(context, defaultOutgoing)?.toString()
         )
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.example.droidsample.speech.AssistContentSnapshot
 import com.example.droidsample.speech.AssistStructureSummary
+import com.example.droidsample.speech.TextClassificationSessionSnapshot
 import com.example.droidsample.speech.TextClassificationSummary
 import com.example.droidsample.speech.TextClassifierAndAssistLab
 import com.example.droidsample.speech.VoiceInteractionProbe
@@ -58,9 +59,22 @@ fun TextClassifierAndAssistTab(
                 sampleText = sampleText,
                 onSampleTextChange = { sampleText = it },
                 summary = state.classificationSummary,
+                sessionSnapshot = state.sessionSnapshot,
                 onAnalyze = {
                     lab.analyzeText(sampleText)
                     onShowMessage("Running TextClassifier...")
+                },
+                onStartSession = {
+                    lab.startClassificationSession()
+                    onShowMessage("Started TextClassificationSession")
+                },
+                onRecordSelectionEvent = {
+                    lab.recordSelectionEvent()
+                    onShowMessage("Recorded SelectionEvent")
+                },
+                onDestroySession = {
+                    lab.destroyClassificationSession()
+                    onShowMessage("Destroyed TextClassificationSession")
                 },
             )
         }
@@ -99,7 +113,11 @@ private fun TextClassifierCard(
     sampleText: String,
     onSampleTextChange: (String) -> Unit,
     summary: TextClassificationSummary?,
+    sessionSnapshot: TextClassificationSessionSnapshot?,
     onAnalyze: () -> Unit,
+    onStartSession: () -> Unit,
+    onRecordSelectionEvent: () -> Unit,
+    onDestroySession: () -> Unit,
 ) {
     LabSectionCard(
         title = "TextClassificationManager",
@@ -127,8 +145,53 @@ private fun TextClassifierCard(
                     icon = Icons.Default.Psychology,
                     style = LabActionStyle.FILLED,
                 ),
+                LabAction(
+                    label = "Start Session",
+                    onClick = onStartSession,
+                    style = LabActionStyle.TONAL,
+                ),
+                LabAction(
+                    label = "Log SelectionEvent",
+                    onClick = onRecordSelectionEvent,
+                    style = LabActionStyle.OUTLINED,
+                ),
+                LabAction(
+                    label = "Destroy Session",
+                    onClick = onDestroySession,
+                    style = LabActionStyle.DESTRUCTIVE,
+                ),
             ),
         )
+
+        if (sessionSnapshot != null) {
+            LabBooleanRow(
+                label = "Session Active",
+                enabled = sessionSnapshot.isActive,
+                trueLabel = "Active",
+                falseLabel = "Inactive",
+            )
+            LabBooleanRow(
+                label = "Session Destroyed",
+                enabled = sessionSnapshot.isDestroyed,
+                trueLabel = "Destroyed",
+                falseLabel = "Open",
+            )
+            LabKeyValueRow(
+                label = "Widget Type",
+                value = sessionSnapshot.widgetType,
+                monospace = true,
+            )
+            LabKeyValueRow(
+                label = "SelectionEvents Logged",
+                value = sessionSnapshot.eventsLogged.toString(),
+                monospace = true,
+            )
+            LabKeyValueRow(
+                label = "Last Session Event",
+                value = sessionSnapshot.lastEventSummary,
+                maxLines = 2,
+            )
+        }
 
         if (summary != null) {
             LabKeyValueRow(
@@ -319,6 +382,22 @@ private fun VoiceInteractionCard(
                 enabled = probe.supportsVisibleActivityInfo,
                 trueLabel = "Supported",
                 falseLabel = "API <33",
+            )
+            LabKeyValueRow(
+                label = "Supported Voice Actions",
+                value = probe.supportedVoiceActions.ifEmpty { listOf("None") }.joinToString(),
+                maxLines = 3,
+            )
+            LabKeyValueRow(
+                label = "onPrepareToShowSession",
+                value = probe.prepareSessionSummary,
+                monospace = true,
+                maxLines = 2,
+            )
+            LabKeyValueRow(
+                label = "setUiHints (30+)",
+                value = probe.uiHintsSummary,
+                maxLines = 2,
             )
         }
     }

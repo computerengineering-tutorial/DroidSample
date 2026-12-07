@@ -51,9 +51,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.sensors.DynamicSensorEvent
+import com.example.droidsample.sensors.SensorAdditionalInfoSample
 import com.example.droidsample.sensors.SensorCategory
 import com.example.droidsample.sensors.SensorInventoryManager
 import com.example.droidsample.sensors.SensorMetadata
+import com.example.droidsample.sensors.SensorReferenceConstants
 import com.example.droidsample.sensors.SensorReportingMode
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.theme.droidColors
@@ -63,7 +65,10 @@ import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabTextField
@@ -95,6 +100,18 @@ fun SensorCatalogView(
         mutableStateOf(resolvedInventory.getDynamicSensors(Sensor.TYPE_ALL))
     }
     var lastDynamicEventText by remember { mutableStateOf<String?>(null) }
+
+    var additionalInfoActive by remember { mutableStateOf(false) }
+    var additionalInfoSample by remember { mutableStateOf<SensorAdditionalInfoSample?>(null) }
+    val referenceConstants = remember { SensorInventoryManager.getReferenceConstants() }
+
+    LaunchedEffect(resolvedInventory, additionalInfoActive) {
+        if (additionalInfoActive) {
+            resolvedInventory.observeAdditionalInfo(Sensor.TYPE_ACCELEROMETER).collectLatest { sample ->
+                additionalInfoSample = sample
+            }
+        }
+    }
 
     LaunchedEffect(resolvedInventory, dynamicSupported) {
         if (dynamicSupported) {
@@ -167,6 +184,13 @@ fun SensorCatalogView(
             LabBanner(message = eventMsg, tone = LabTone.INFO)
         }
 
+        AdditionalInfoAndConstantsSection(
+            isObserving = additionalInfoActive,
+            sample = additionalInfoSample,
+            constants = referenceConstants,
+            onToggleObserve = { additionalInfoActive = !additionalInfoActive },
+        )
+
         if (filteredSensors.isEmpty()) {
             LabEmptyState(
                 icon = Icons.Default.Search,
@@ -194,6 +218,69 @@ fun SensorCatalogView(
             sensor = sensor,
             inventoryManager = resolvedInventory,
             onDismiss = { selectedSensorForDetails = null },
+        )
+    }
+}
+
+/**
+ * Collapsible diagnostics section displaying live [android.hardware.SensorAdditionalInfo] packets
+ * from [android.hardware.SensorEventCallback.onSensorAdditionalInfo] and [SensorManager]
+ * physical/axis reference constants.
+ */
+@Composable
+private fun AdditionalInfoAndConstantsSection(
+    isObserving: Boolean,
+    sample: SensorAdditionalInfoSample?,
+    constants: SensorReferenceConstants,
+    onToggleObserve: () -> Unit,
+) {
+    LabCollapsibleSection(
+        title = "Additional Info & Reference Constants",
+        subtitle = "SensorEventCallback & SensorManager constants",
+        initialExpanded = false,
+        badge = {
+            LabStatusBadge(
+                text = if (isObserving) "Observing" else "Idle",
+                tone = if (isObserving) LabTone.SUCCESS else LabTone.NEUTRAL,
+            )
+        },
+    ) {
+        LabActionRow(
+            actions = listOf(
+                LabAction(
+                    label = if (isObserving) "Stop Additional Info" else "Observe Additional Info",
+                    onClick = onToggleObserve,
+                    style = if (isObserving) LabActionStyle.OUTLINED else LabActionStyle.FILLED,
+                ),
+            ),
+        )
+
+        val currentSample = sample ?: SensorAdditionalInfoSample()
+        LabKeyValueList(
+            items = listOf(
+                "Sensor" to currentSample.sensorName.ifEmpty { "Awaiting frame..." },
+                "Sensor Type" to "${currentSample.sensorType}",
+                "Info Type" to "${currentSample.typeLabel} (${currentSample.type})",
+                "Serial" to "${currentSample.serial}",
+                "Float Values" to currentSample.floatValuesSummary,
+                "Int Values" to currentSample.intValuesSummary,
+                "Timestamp" to LabFormatters.formatTimestamp(currentSample.timestampMs),
+            ),
+            monospace = true,
+        )
+
+        LabKeyValueList(
+            items = listOf(
+                "AXIS_X / Y / Z" to "${constants.axisX} / ${constants.axisY} / ${constants.axisZ}",
+                "AXIS_MINUS_X / Y / Z" to "${constants.axisMinusX} / ${constants.axisMinusY} / ${constants.axisMinusZ}",
+                "GRAVITY_EARTH" to "${constants.gravityEarth} m/s²",
+                "GRAVITY_MOON" to "${constants.gravityMoon} m/s²",
+                "GRAVITY_MARS" to "${constants.gravityMars} m/s²",
+                "LIGHT_SUNLIGHT_MAX" to "${constants.lightSunlightMax} lx",
+                "LIGHT_OVERCAST" to "${constants.lightOvercast} lx",
+                "PRESSURE_STD_ATM" to "${constants.pressureStandardAtmosphere} hPa",
+            ),
+            monospace = true,
         )
     }
 }

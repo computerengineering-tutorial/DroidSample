@@ -568,6 +568,16 @@ class MbmsAndEmergencyLab(private val context: Context) {
             session.download(req)
             session.addProgressListener(req, context.mainExecutor, progressListener)
             session.addStatusListener(req, context.mainExecutor, statusListener)
+            val fileInfoParcel = android.os.Parcel.obtain()
+            try {
+                Uri.writeToParcel(fileInfoParcel, Uri.parse(sourceUriText.trim()))
+                fileInfoParcel.writeString("application/octet-stream")
+                fileInfoParcel.setDataPosition(0)
+                val fileInfo = FileInfo.CREATOR.createFromParcel(fileInfoParcel)
+                session.requestDownloadState(req, fileInfo)
+            } finally {
+                fileInfoParcel.recycle()
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 session.addServiceAnnouncement(ByteArray(0))
             }

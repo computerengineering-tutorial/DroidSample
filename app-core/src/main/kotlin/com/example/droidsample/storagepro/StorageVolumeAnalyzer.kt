@@ -10,6 +10,7 @@ import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
 import android.os.ProxyFileDescriptorCallback
 import android.os.StatFs
+import android.os.storage.OnObbStateChangeListener
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
 import androidx.annotation.RequiresApi
@@ -41,6 +42,36 @@ class StorageVolumeAnalyzer(
 
     /** Observable [StorageAnalysisState] for UI binding. */
     val analysisState: StateFlow<StorageAnalysisState> = _analysisState.asStateFlow()
+
+    private val _obbStatus = MutableStateFlow<ObbStatusSnapshot?>(null)
+
+    /** Observable [ObbStatusSnapshot] for OBB expansion file mount operations. */
+    val obbStatus: StateFlow<ObbStatusSnapshot?> = _obbStatus.asStateFlow()
+
+    private val obbListener = object : OnObbStateChangeListener() {
+        override fun onObbStateChange(path: String?, state: Int) {
+            val targetPath = path ?: _obbStatus.value?.obbPath.orEmpty()
+            val manager = storageManager
+            val mounted = if (manager != null && targetPath.isNotBlank()) {
+                runCatching { manager.isObbMounted(targetPath) }.getOrDefault(false)
+            } else {
+                false
+            }
+            val mountedPath = if (mounted && manager != null) {
+                runCatching { manager.getMountedObbPath(targetPath) }.getOrNull()
+            } else {
+                null
+            }
+            val stateLabel = obbStateLabel(state)
+            _obbStatus.value = ObbStatusSnapshot(
+                obbPath = targetPath,
+                isMounted = mounted,
+                mountedPath = mountedPath,
+                lastCallbackState = stateLabel,
+                lastMessage = "OnObbStateChangeListener: $stateLabel ($state)",
+            )
+        }
+    }
 
     /**
      * Inspects all mounted [StorageVolume]s, [Environment] flags, [StorageManager]
@@ -188,6 +219,92 @@ class StorageVolumeAnalyzer(
         } finally {
             tempFile.delete()
         }
+    }
+
+    /**
+     * Queries [StorageManager.isObbMounted] and [StorageManager.getMountedObbPath] for [obbPath],
+     * updating [obbStatus].
+     */
+    fun refreshObbStatus(obbPath: String): ObbStatusSnapshot {
+        val manager = storageManager
+        val mounted = manager != null && obbPath.isNotBlank() &&
+            runCatching { manager.isObbMounted(obbPath) }.getOrDefault(false)
+        val mountedPath = if (mounted && manager != null) {
+            runCatching { manager.getMountedObbPath(obbPath) }.getOrNull()
+        } else {
+            null
+        }
+        val snapshot = ObbStatusSnapshot(
+            obbPath = obbPath,
+            isMounted = mounted,
+            mountedPath = mountedPath,
+            lastCallbackState = _obbStatus.value?.lastCallbackState ?: "Queried",
+            lastMessage = if (manager == null) {
+                "StorageManager unavailable"
+            } else if (mounted) {
+                "OBB mounted at ${mountedPath ?: "unknown"}"
+            } else {
+                "OBB is not mounted"
+            },
+        )
+        _obbStatus.value = snapshot
+        return snapshot
+    }
+
+    /**
+     * Enqueues mounting of the `.obb` expansion file at [obbPath] via [StorageManager.mountObb].
+     */
+    fun mountObb(obbPath: String, key: String? = null): Result<String> = runCatching {
+        val manager = storageManager ?: error("StorageManager unavailable")
+        require(obbPath.isNotBlank()) { "OBB path cannot be blank" }
+        val enqueued = manager.mountObb(obbPath, key?.takeIf { it.isNotBlank() }, obbListener)
+        val snapshot = refreshObbStatus(obbPath).copy(
+            lastMessage = if (enqueued) "mountObb enqueued for $obbPath" else "mountObb returned false for $obbPath",
+        )
+        _obbStatus.value = snapshot
+        snapshot.lastMessage
+    }.onFailure { err ->
+        _obbStatus.value = ObbStatusSnapshot(
+            obbPath = obbPath,
+            isMounted = false,
+            mountedPath = null,
+            lastCallbackState = "Error",
+            lastMessage = "mountObb failed: ${err.message ?: err.javaClass.simpleName}",
+        )
+    }
+
+    /**
+     * Enqueues unmounting of the `.obb` expansion file at [obbPath] via [StorageManager.unmountObb].
+     */
+    fun unmountObb(obbPath: String, force: Boolean = false): Result<String> = runCatching {
+        val manager = storageManager ?: error("StorageManager unavailable")
+        require(obbPath.isNotBlank()) { "OBB path cannot be blank" }
+        val enqueued = manager.unmountObb(obbPath, force, obbListener)
+        val snapshot = refreshObbStatus(obbPath).copy(
+            lastMessage = if (enqueued) "unmountObb enqueued for $obbPath" else "unmountObb returned false for $obbPath",
+        )
+        _obbStatus.value = snapshot
+        snapshot.lastMessage
+    }.onFailure { err ->
+        _obbStatus.value = ObbStatusSnapshot(
+            obbPath = obbPath,
+            isMounted = false,
+            mountedPath = null,
+            lastCallbackState = "Error",
+            lastMessage = "unmountObb failed: ${err.message ?: err.javaClass.simpleName}",
+        )
+    }
+
+    private fun obbStateLabel(state: Int): String = when (state) {
+        OnObbStateChangeListener.MOUNTED -> "MOUNTED"
+        OnObbStateChangeListener.UNMOUNTED -> "UNMOUNTED"
+        OnObbStateChangeListener.ERROR_ALREADY_MOUNTED -> "ERROR_ALREADY_MOUNTED"
+        OnObbStateChangeListener.ERROR_COULD_NOT_MOUNT -> "ERROR_COULD_NOT_MOUNT"
+        OnObbStateChangeListener.ERROR_COULD_NOT_UNMOUNT -> "ERROR_COULD_NOT_UNMOUNT"
+        OnObbStateChangeListener.ERROR_INTERNAL -> "ERROR_INTERNAL"
+        OnObbStateChangeListener.ERROR_NOT_MOUNTED -> "ERROR_NOT_MOUNTED"
+        OnObbStateChangeListener.ERROR_PERMISSION_DENIED -> "ERROR_PERMISSION_DENIED"
+        else -> "STATE_$state"
     }
 
     private fun collectEnvironmentFlags(): EnvironmentFlagsSnapshot = EnvironmentFlagsSnapshot(

@@ -577,3 +577,84 @@ data class AccessibilityEnvironmentSnapshot(
     /** Accessibility focus outline stroke width in pixels (API 33+). */
     val focusStrokeWidth: Int = 0,
 )
+
+/**
+ * Snapshot of active [android.view.inputmethod.InputMethodManager] subtypes and
+ * [android.inputmethodservice.InputMethodService] / [android.inputmethodservice.ExtractEditText] metadata.
+ */
+data class ImeSubtypeInspection(
+    /** Current IME identifier from `getCurrentInputMethodInfo()` (API 34+) or fallback. */
+    val currentImeId: String,
+    /** Locale/language tag of `getCurrentInputMethodSubtype()`. */
+    val currentSubtypeLocale: String,
+    /** Mode string of `getCurrentInputMethodSubtype()` (e.g. `keyboard`, `voice`). */
+    val currentSubtypeMode: String,
+    /** Locale/language tag of `getLastInputMethodSubtype()`. */
+    val lastSubtypeLocale: String,
+    /** Formatted list of enabled subtypes from `getEnabledInputMethodSubtypeList()`. */
+    val enabledSubtypes: List<String>,
+    /** Capability and lifecycle metadata summary for `InputMethodService` and `ExtractEditText`. */
+    val inputMethodServiceSummary: String,
+)
+
+/**
+ * Diagnostic sample built with [android.view.inputmethod.EditorBoundsInfo.Builder] (API 33+)
+ * and [android.view.inputmethod.DeleteRangeGesture.Builder] (API 34+).
+ */
+data class EditorBoundsDeleteRangeSample(
+    /** Formatted `EditorBoundsInfo.getEditorBounds()` rectangle. */
+    val editorBounds: String,
+    /** Formatted `EditorBoundsInfo.getHandwritingBounds()` rectangle. */
+    val handwritingBounds: String,
+    /** Formatted `DeleteRangeGesture` diagnostic string. */
+    val deleteRangeSummary: String,
+    /** Whether `EditorBoundsInfo` (API 33+) is supported on this device. */
+    val supported: Boolean,
+)
+
+/**
+ * Snapshot of an [android.view.accessibility.AccessibilityNodeInfo] tree, actions, and extra data.
+ */
+data class AccessibilityNodeInspection(
+    /** Class name of the inspected root node. */
+    val rootClassName: String,
+    /** Direct child count of the root node. */
+    val childCount: Int,
+    /** Number of [android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction] items. */
+    val actionCount: Int,
+    /** Sample action labels/IDs exposed on the root node. */
+    val sampleActions: List<String>,
+    /** Available extra data keys reported by `getAvailableExtraData()`. */
+    val availableExtraData: List<String>,
+    /** Whether `isAccessibilityDataSensitive()` (API 34+) is true on the root node. */
+    val isDataSensitive: Boolean,
+    /** Number of nodes matched by `findAccessibilityNodeInfosByViewId()`. */
+    val viewIdMatchCount: Int,
+    /** Whether `findFocus(FOCUS_INPUT)` returned a non-null node. */
+    val hasInputFocusNode: Boolean,
+    /** Whether `findFocus(FOCUS_ACCESSIBILITY)` returned a non-null node. */
+    val hasAccessibilityFocusNode: Boolean,
+    /** Indented summary of the inspected node subtree. */
+    val treeSummary: String,
+)
+
+/**
+ * Diagnostic summary of a sample [android.accessibilityservice.GestureDescription] and
+ * [android.accessibilityservice.GestureDescription.StrokeDescription].
+ */
+data class GestureDescriptionSample(
+    /** Number of strokes in the built [android.accessibilityservice.GestureDescription]. */
+    val strokeCount: Int,
+    /** Platform maximum stroke count from `GestureDescription.getMaxStrokeCount()`. */
+    val maxStrokeCount: Int,
+    /** Platform maximum gesture duration in milliseconds from `GestureDescription.getMaxGestureDuration()`. */
+    val maxGestureDurationMs: Long,
+    /** Duration of the primary stroke in milliseconds. */
+    val strokeDurationMs: Long,
+    /** Whether the primary stroke is marked `willContinue()`. */
+    val willContinue: Boolean,
+    /** Target display ID from `GestureDescription.getDisplayId()` (API 30+). */
+    val displayId: Int,
+    /** Human-readable summary of the built gesture description and strokes. */
+    val summary: String,
+)

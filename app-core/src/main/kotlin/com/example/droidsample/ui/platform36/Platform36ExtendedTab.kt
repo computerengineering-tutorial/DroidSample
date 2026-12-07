@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -48,6 +50,7 @@ import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
+import kotlinx.coroutines.launch
 
 /**
  * Extended Platform36 tab covering Override LocaleConfig editor, System/App Grammatical
@@ -68,6 +71,10 @@ fun Platform36ExtendedTab(
     val jankState by lab.jankSnapshot.collectAsStateWithLifecycle()
     val configLocaleDeep by lab.configLocaleDeep.collectAsStateWithLifecycle()
     val amDeep by lab.amDeep.collectAsStateWithLifecycle()
+    val packageIntegrity by lab.packageIntegrity.collectAsStateWithLifecycle()
+    val attributionReport by lab.attributionReport.collectAsStateWithLifecycle()
+    val crossProfileFont by lab.crossProfileChangedFont.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
 
     var overrideLocalesInput by rememberSaveable { mutableStateOf("en-US,es-ES,fr-FR,ja-JP") }
     var jankCategoryIdx by rememberSaveable { mutableStateOf(0) }
@@ -326,6 +333,117 @@ fun Platform36ExtendedTab(
                 "Start Allowed Display 0" to amDeep.activityStartAllowedOnDefaultDisplay,
                 trueLabel = "Yes",
                 falseLabel = "No",
+            )
+        }
+
+        LabCollapsibleSection(
+            title = "Package Integrity & App Archiving (API 31–35)",
+            subtitle = "PackageManager.canRequestPackageInstalls, canPackageQuery, ApkChecksum & ArchivedPackageInfo",
+            icon = Icons.Default.VerifiedUser,
+        ) {
+            LabActionRow(
+                listOf(
+                    LabAction("Inspect PackageManager", {
+                        val snap = lab.inspectPackageIntegrity()
+                        onShowMessage(snap.lastProbeStatus)
+                    }, style = LabActionStyle.OUTLINED),
+                    LabAction("Request APK Checksums", {
+                        scope.launch {
+                            lab.requestSelfApkChecksums()
+                                .onSuccess { onShowMessage(it.lastProbeStatus) }
+                                .onFailure { onShowMessage("Checksums failed: ${it.message}") }
+                        }
+                    }, style = LabActionStyle.FILLED, enabled = packageIntegrity.isChecksumsSupported),
+                ),
+            )
+            LabBooleanList(
+                "Can Request Package Installs" to packageIntegrity.canRequestPackageInstalls,
+                "Can Package Query (Self, API 33+)" to packageIntegrity.canPackageQuerySelf,
+                "ApkChecksum Supported (API 31+)" to packageIntegrity.isChecksumsSupported,
+                "ArchivedPackageInfo Supported (API 35+)" to packageIntegrity.isArchivedPackageSupported,
+                trueLabel = "Yes",
+                falseLabel = "No",
+            )
+            LabKeyValueList(
+                "APK Checksum Count" to packageIntegrity.apkChecksumCount.toString(),
+                "Primary SHA-256" to packageIntegrity.primarySha256Hex,
+                "Checksum Types" to packageIntegrity.checksumTypesSummary,
+                "Archived Package" to packageIntegrity.archivedPackageSummary,
+                "Archived Activities" to packageIntegrity.archivedActivityCount.toString(),
+                "Probe Status" to packageIntegrity.lastProbeStatus,
+                monospace = true,
+                copyable = true,
+            )
+        }
+
+        LabCollapsibleSection(
+            title = "Attribution & Capability (API 31+)",
+            subtitle = "PackageInfo.attributions, Context.attributionTag, AttributionSource & CapabilityParams",
+            icon = Icons.Default.VerifiedUser,
+        ) {
+            LabActionRow(
+                listOf(
+                    LabAction("Inspect Attribution & Capability", {
+                        val rep = lab.inspectAttributionAndCapabilities()
+                        onShowMessage(rep.lastProbeStatus)
+                    }, style = LabActionStyle.OUTLINED),
+                ),
+            )
+            LabBooleanRow(
+                label = "Attribution & Capability API (API 31+)",
+                enabled = attributionReport.isAttributionApiSupported,
+                trueLabel = "Supported",
+                falseLabel = "Unsupported",
+            )
+            LabKeyValueList(
+                "Context.attributionTag" to attributionReport.contextAttributionTag,
+                "Package Attributions (${attributionReport.packageAttributionCount})" to attributionReport.packageAttributionsSummary,
+                "AttributionSource Package" to attributionReport.attributionSourcePackage,
+                "AttributionSource UID" to attributionReport.attributionSourceUid.toString(),
+                "AttributionSource Tag" to attributionReport.attributionSourceTag,
+                "Capability & Params" to attributionReport.capabilitySummary,
+                "Probe Status" to attributionReport.lastProbeStatus,
+                monospace = true,
+                copyable = true,
+            )
+        }
+
+        LabCollapsibleSection(
+            title = "CrossProfile, ChangedPackages & FontScale",
+            subtitle = "CrossProfileApps (28+/30+), ChangedPackages (26+), & FontScaleConverter (34+)",
+            icon = Icons.Default.Language,
+        ) {
+            LabActionRow(
+                listOf(
+                    LabAction("Probe 1.5x Scale", {
+                        val rep = lab.inspectCrossProfileChangedAndFont(seqNum = 0, fontScale = 1.5f)
+                        onShowMessage(rep.lastProbeStatus)
+                    }, style = LabActionStyle.OUTLINED),
+                    LabAction("Probe 2.0x Scale", {
+                        val rep = lab.inspectCrossProfileChangedAndFont(seqNum = 0, fontScale = 2.0f)
+                        onShowMessage(rep.lastProbeStatus)
+                    }, style = LabActionStyle.TONAL),
+                ),
+            )
+            LabBooleanList(
+                "CrossProfileApps Supported (28+)" to crossProfileFont.isCrossProfileSupported,
+                "canInteractAcrossProfiles (30+)" to crossProfileFont.canInteractAcrossProfiles,
+                "canRequestInteractAcrossProfiles (30+)" to crossProfileFont.canRequestInteractAcrossProfiles,
+                "Non-Linear Font Scaling (34+)" to crossProfileFont.isNonLinearFontScalingActive,
+                trueLabel = "Yes",
+                falseLabel = "No",
+            )
+            LabKeyValueList(
+                "Target User Profiles" to crossProfileFont.targetProfileCount.toString(),
+                "CrossProfile Request Intent" to crossProfileFont.crossProfileIntentSummary,
+                "ChangedPackages SeqNum (26+)" to crossProfileFont.changedPackagesSeqNum.toString(),
+                "ChangedPackages Count" to crossProfileFont.changedPackagesCount.toString(),
+                "ChangedPackages Preview" to crossProfileFont.changedPackagesPreview,
+                "Probed Font Scale" to "${crossProfileFont.probedFontScale}x",
+                "16sp -> dp (FontScaleConverter)" to crossProfileFont.converted16SpToDp,
+                "Probe Status" to crossProfileFont.lastProbeStatus,
+                monospace = true,
+                copyable = true,
             )
         }
     }

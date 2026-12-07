@@ -8,6 +8,7 @@ import android.net.IpSecManager
 import android.net.IpSecTransform
 import android.net.IpSecTransformState
 import android.net.NetworkCapabilities
+import android.net.PlatformVpnProfile
 import android.net.ProxyInfo
 import android.net.VpnManager
 import android.net.eap.EapSessionConfig
@@ -45,6 +46,7 @@ import android.net.vcn.VcnUnderlyingNetworkTemplate
 import android.net.vcn.VcnWifiUnderlyingNetworkTemplate
 import android.os.Build
 import android.os.OutcomeReceiver
+import android.os.ParcelUuid
 import android.system.OsConstants
 import androidx.annotation.RequiresApi
 import java.io.PrintWriter
@@ -53,7 +55,9 @@ import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
+import java.util.UUID
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -144,6 +148,14 @@ data class Ikev2VpnProfileInspectionResult(
     val hasRsaPrivateKey: Boolean = false,
     val hasUserCert: Boolean = false,
     val hasServerRootCaCert: Boolean = false,
+    /** [PlatformVpnProfile.getType] integer constant. */
+    val platformType: Int = 0,
+    /** [PlatformVpnProfile.getTypeString] human-readable profile type. */
+    val platformTypeString: String = "",
+    /** Whether local routes are excluded via [PlatformVpnProfile.areLocalRoutesExcluded] (API 33+). */
+    val areLocalRoutesExcluded: Boolean = false,
+    /** Whether internet validation is required via [PlatformVpnProfile.isInternetValidationRequired] (API 33+). */
+    val isInternetValidationRequired: Boolean = false,
     val error: String? = null
 )
 
@@ -162,6 +174,48 @@ data class VcnInspectionResult(
     val sampleUnderlyingPriorities: List<String> = emptyList(),
     val sampleRestrictedTransports: List<String> = emptyList(),
     val error: String? = null
+)
+
+/**
+ * Lifecycle actions supported for [VcnManager] (API 31+).
+ *
+ * @property label Short display label for UI buttons.
+ */
+enum class VcnLifecycleAction(val label: String) {
+    /** Register a [VcnManager.VcnStatusCallback] for a subscription group UUID. */
+    REGISTER_CALLBACK("Register Callback"),
+    /** Unregister the active [VcnManager.VcnStatusCallback]. */
+    UNREGISTER_CALLBACK("Unregister Callback"),
+    /** Invoke [VcnManager.setVcnConfig] with a built [VcnConfig]. */
+    SET_CONFIG("Set VcnConfig"),
+    /** Invoke [VcnManager.clearVcnConfig] for the subscription group UUID. */
+    CLEAR_CONFIG("Clear VcnConfig"),
+}
+
+/**
+ * Result of a [VcnManager] lifecycle operation (`setVcnConfig`, `clearVcnConfig`,
+ * `registerVcnStatusCallback`, `unregisterVcnStatusCallback`).
+ *
+ * @property isSupportedApi Whether the device runs Android 12 (API 31+).
+ * @property action Executed [VcnLifecycleAction].
+ * @property subscriptionGroupUuid Subscription group [ParcelUuid] string used for the operation.
+ * @property callbackRegistered Whether a [VcnManager.VcnStatusCallback] is currently registered.
+ * @property latestStatusCode Latest status code received by [VcnManager.VcnStatusCallback.onStatusChanged].
+ * @property latestStatusLabel Human-readable label for [latestStatusCode].
+ * @property lastGatewayError Latest error reported via [VcnManager.VcnStatusCallback.onGatewayConnectionError].
+ * @property detail Summary of the executed [VcnManager] call.
+ * @property error Optional error message if the operation failed or lacked carrier privileges.
+ */
+data class VcnLifecycleResult(
+    val isSupportedApi: Boolean,
+    val action: VcnLifecycleAction,
+    val subscriptionGroupUuid: String = "",
+    val callbackRegistered: Boolean = false,
+    val latestStatusCode: Int? = null,
+    val latestStatusLabel: String = "Not Registered",
+    val lastGatewayError: String? = null,
+    val detail: String = "",
+    val error: String? = null,
 )
 
 /**
@@ -257,6 +311,7 @@ class IkeVpnAndVcnLab(context: Context) {
     private val appContext = context.applicationContext
     private var activeIkeSession: IkeSession? = null
     private var activeExtraChildCallback: ChildSessionCallback? = null
+    private var activeVcnStatusCallback: Any? = null
 
     /**
      * Builds and inspects [IkeSaProposal], [ChildSaProposal], [EapSessionConfig],
@@ -652,6 +707,217 @@ class IkeVpnAndVcnLab(context: Context) {
     }
 
     /**
+     * Exercises [VcnManager.registerVcnStatusCallback], [VcnManager.unregisterVcnStatusCallback],
+     * [VcnManager.setVcnConfig], and [VcnManager.clearVcnConfig] on Android 12 (API 31+).
+     *
+     * Note: `setVcnConfig` and `clearVcnConfig` require carrier privileges (`SecurityException` is
+     * caught and surfaced cleanly when running as a standard app).
+     *
+     * @param action [VcnLifecycleAction] to invoke.
+     * @param groupUuidStr Subscription group [UUID] string (defaults to a deterministic sample UUID).
+     * @param gatewayName Gateway connection name used when building [VcnConfig].
+     * @param wifiSsidFilter Optional Wi-Fi SSID filter for [VcnWifiUnderlyingNetworkTemplate].
+     * @param onStatusEvent Callback invoked asynchronously when [VcnManager.VcnStatusCallback] fires.
+     */
+    fun manageVcnLifecycle(
+        action: VcnLifecycleAction,
+        groupUuidStr: String = "00000000-0000-4000-8000-000000000001",
+        gatewayName: String = "DroidSampleVcnGateway",
+        wifiSsidFilter: String = "CarrierWifi",
+        onStatusEvent: (Int?, String, String?) -> Unit = { _, _, _ -> },
+    ): VcnLifecycleResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return VcnLifecycleResult(
+                isSupportedApi = false,
+                action = action,
+                subscriptionGroupUuid = groupUuidStr,
+                error = "VcnManager lifecycle APIs require Android 12 (API 31+)",
+            )
+        }
+        return manageVcnLifecycleApi31(action, groupUuidStr, gatewayName, wifiSsidFilter, onStatusEvent)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun manageVcnLifecycleApi31(
+        action: VcnLifecycleAction,
+        groupUuidStr: String,
+        gatewayName: String,
+        wifiSsidFilter: String,
+        onStatusEvent: (Int?, String, String?) -> Unit,
+    ): VcnLifecycleResult {
+        val vcnManager = appContext.getSystemService(VcnManager::class.java)
+            ?: return VcnLifecycleResult(
+                isSupportedApi = true,
+                action = action,
+                subscriptionGroupUuid = groupUuidStr,
+                error = "VcnManager system service unavailable",
+            )
+        val parsedUuid = try {
+            ParcelUuid(UUID.fromString(groupUuidStr.trim()))
+        } catch (_: Throwable) {
+            ParcelUuid(UUID.fromString("00000000-0000-4000-8000-000000000001"))
+        }
+
+        return try {
+            when (action) {
+                VcnLifecycleAction.REGISTER_CALLBACK -> {
+                    (activeVcnStatusCallback as? VcnManager.VcnStatusCallback)?.let { existing ->
+                        try {
+                            vcnManager.unregisterVcnStatusCallback(existing)
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    val callback = object : VcnManager.VcnStatusCallback() {
+                        override fun onStatusChanged(statusCode: Int) {
+                            val label = vcnStatusLabel(statusCode)
+                            onStatusEvent(statusCode, label, null)
+                        }
+
+                        override fun onGatewayConnectionError(
+                            gatewayConnectionName: String,
+                            errorCode: Int,
+                            detail: Throwable?,
+                        ) {
+                            val err = "Gateway '$gatewayConnectionName' error=$errorCode (${detail?.message ?: "none"})"
+                            onStatusEvent(null, "Gateway Error", err)
+                        }
+                    }
+                    vcnManager.registerVcnStatusCallback(
+                        parsedUuid,
+                        Executors.newSingleThreadExecutor(),
+                        callback,
+                    )
+                    activeVcnStatusCallback = callback
+                    VcnLifecycleResult(
+                        isSupportedApi = true,
+                        action = action,
+                        subscriptionGroupUuid = parsedUuid.toString(),
+                        callbackRegistered = true,
+                        latestStatusLabel = "Registered (awaiting callback)",
+                        detail = "registerVcnStatusCallback($parsedUuid) succeeded",
+                    )
+                }
+
+                VcnLifecycleAction.UNREGISTER_CALLBACK -> {
+                    val existing = activeVcnStatusCallback as? VcnManager.VcnStatusCallback
+                    if (existing != null) {
+                        vcnManager.unregisterVcnStatusCallback(existing)
+                        activeVcnStatusCallback = null
+                        VcnLifecycleResult(
+                            isSupportedApi = true,
+                            action = action,
+                            subscriptionGroupUuid = parsedUuid.toString(),
+                            callbackRegistered = false,
+                            latestStatusLabel = "Unregistered",
+                            detail = "unregisterVcnStatusCallback() succeeded",
+                        )
+                    } else {
+                        VcnLifecycleResult(
+                            isSupportedApi = true,
+                            action = action,
+                            subscriptionGroupUuid = parsedUuid.toString(),
+                            callbackRegistered = false,
+                            latestStatusLabel = "Not Registered",
+                            detail = "No active VcnStatusCallback to unregister",
+                        )
+                    }
+                }
+
+                VcnLifecycleAction.SET_CONFIG -> {
+                    val vcnConfig = buildSampleVcnConfigApi31(gatewayName, wifiSsidFilter)
+                    vcnManager.setVcnConfig(parsedUuid, vcnConfig)
+                    VcnLifecycleResult(
+                        isSupportedApi = true,
+                        action = action,
+                        subscriptionGroupUuid = parsedUuid.toString(),
+                        callbackRegistered = activeVcnStatusCallback != null,
+                        latestStatusLabel = "Config Applied",
+                        detail = "setVcnConfig($parsedUuid) succeeded",
+                    )
+                }
+
+                VcnLifecycleAction.CLEAR_CONFIG -> {
+                    vcnManager.clearVcnConfig(parsedUuid)
+                    VcnLifecycleResult(
+                        isSupportedApi = true,
+                        action = action,
+                        subscriptionGroupUuid = parsedUuid.toString(),
+                        callbackRegistered = activeVcnStatusCallback != null,
+                        latestStatusLabel = "Config Cleared",
+                        detail = "clearVcnConfig($parsedUuid) succeeded",
+                    )
+                }
+            }
+        } catch (t: Throwable) {
+            VcnLifecycleResult(
+                isSupportedApi = true,
+                action = action,
+                subscriptionGroupUuid = parsedUuid.toString(),
+                callbackRegistered = activeVcnStatusCallback != null,
+                error = "${t::class.simpleName}: ${t.message}",
+            )
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun buildSampleVcnConfigApi31(
+        gatewayName: String,
+        wifiSsidFilter: String,
+    ): VcnConfig {
+        val cellTemplate = VcnCellUnderlyingNetworkTemplate.Builder()
+            .setMetered(VcnUnderlyingNetworkTemplate.MATCH_ANY)
+            .setRoaming(VcnUnderlyingNetworkTemplate.MATCH_FORBIDDEN)
+            .setInternet(VcnUnderlyingNetworkTemplate.MATCH_REQUIRED)
+            .build()
+        val wifiTemplate = VcnWifiUnderlyingNetworkTemplate.Builder()
+            .setMetered(VcnUnderlyingNetworkTemplate.MATCH_ANY)
+            .apply {
+                if (wifiSsidFilter.isNotBlank()) {
+                    setSsids(setOf(wifiSsidFilter))
+                }
+            }
+            .build()
+        val ikeProposal = IkeSaProposal.Builder()
+            .addEncryptionAlgorithm(SaProposal.ENCRYPTION_ALGORITHM_AES_GCM_16, SaProposal.KEY_LEN_AES_256)
+            .addPseudorandomFunction(SaProposal.PSEUDORANDOM_FUNCTION_SHA2_256)
+            .addDhGroup(SaProposal.DH_GROUP_2048_BIT_MODP)
+            .build()
+        val childProposal = ChildSaProposal.Builder()
+            .addEncryptionAlgorithm(SaProposal.ENCRYPTION_ALGORITHM_AES_GCM_16, SaProposal.KEY_LEN_AES_256)
+            .build()
+        val ikeParams = IkeSessionParams.Builder()
+            .setServerHostname("vcn-gw.example.com")
+            .setLocalIdentification(IkeFqdnIdentification("ue@vcn.example.com"))
+            .setRemoteIdentification(IkeFqdnIdentification("vcn-gw.example.com"))
+            .addIkeSaProposal(ikeProposal)
+            .setAuthPsk("droidsample-vcn-psk".toByteArray(Charsets.UTF_8))
+            .build()
+        val childParams = TunnelModeChildSessionParams.Builder()
+            .addChildSaProposal(childProposal)
+            .addInternalAddressRequest(OsConstants.AF_INET)
+            .build()
+        val gatewayConfig = VcnGatewayConnectionConfig.Builder(
+            gatewayName.ifBlank { "DroidSampleVcnGateway" },
+            IkeTunnelConnectionParams(ikeParams, childParams),
+        )
+            .addExposedCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .setVcnUnderlyingNetworkPriorities(listOf(wifiTemplate, cellTemplate))
+            .build()
+        return VcnConfig.Builder(appContext)
+            .addGatewayConnectionConfig(gatewayConfig)
+            .build()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun vcnStatusLabel(statusCode: Int): String = when (statusCode) {
+        VcnManager.VCN_STATUS_CODE_NOT_CONFIGURED -> "NOT_CONFIGURED"
+        VcnManager.VCN_STATUS_CODE_INACTIVE -> "INACTIVE"
+        VcnManager.VCN_STATUS_CODE_ACTIVE -> "ACTIVE"
+        VcnManager.VCN_STATUS_CODE_SAFE_MODE -> "SAFE_MODE"
+        else -> "STATUS($statusCode)"
+    }
+
+    /**
      * Classifies an [IkeException] instance or [IkeProtocolException] error code into
      * actionable diagnostics for IKEv2 VPN troubleshooting (API 31+).
      *
@@ -832,6 +1098,7 @@ class IkeVpnAndVcnLab(context: Context) {
             }
 
             val profile = builder.build()
+            val platformProfile: PlatformVpnProfile = profile
 
             val autoIp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 profile.isAutomaticIpVersionSelectionEnabled
@@ -840,6 +1107,16 @@ class IkeVpnAndVcnLab(context: Context) {
             }
             val autoNatt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 profile.isAutomaticNattKeepaliveTimerEnabled
+            } else {
+                false
+            }
+            val localRoutesExcluded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                platformProfile.areLocalRoutesExcluded()
+            } else {
+                false
+            }
+            val internetValidationReq = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                platformProfile.isInternetValidationRequired
             } else {
                 false
             }
@@ -867,7 +1144,11 @@ class IkeVpnAndVcnLab(context: Context) {
                 hasPassword = !profile.password.isNullOrEmpty(),
                 hasRsaPrivateKey = profile.rsaPrivateKey != null,
                 hasUserCert = profile.userCert != null,
-                hasServerRootCaCert = profile.serverRootCaCert != null
+                hasServerRootCaCert = profile.serverRootCaCert != null,
+                platformType = platformProfile.type,
+                platformTypeString = platformProfile.typeString,
+                areLocalRoutesExcluded = localRoutesExcluded,
+                isInternetValidationRequired = internetValidationReq,
             )
         } catch (t: Throwable) {
             Ikev2VpnProfileInspectionResult(

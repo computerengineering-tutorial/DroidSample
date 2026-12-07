@@ -29,6 +29,7 @@ import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
@@ -210,6 +211,7 @@ private fun ChannelGroupsAndPolicySection() {
     val context = LocalContext.current
     var groups by remember { mutableStateOf(NotificationHelper.listChannelGroups(context)) }
     var policy by remember { mutableStateOf(NotificationHelper.getNotificationPolicySummary(context)) }
+    var zenCrudOutput by remember { mutableStateOf("Tap 'ZenRule CRUD Demo' or 'Probe cancelAsPackage' to test.") }
 
     LabCollapsibleSection(
         title = "5. Channel Groups & Policy Diagnostics",
@@ -243,6 +245,7 @@ private fun ChannelGroupsAndPolicySection() {
             "Bubble Preference" to policy.bubblePreference,
             "Zen Rules" to policy.zenRuleCount.toString(),
             "Delegate" to policy.notificationDelegate,
+            "Consolidated Policy" to policy.consolidatedPolicySummary,
             monospace = true,
         )
         LabBooleanList(
@@ -253,7 +256,19 @@ private fun ChannelGroupsAndPolicySection() {
             "Notifications Paused" to policy.notificationsPaused,
             "Hide Silent Status Icons" to policy.hideSilentStatusIcons,
             "Zen Rules User Managed" to policy.zenRulesUserManaged,
+            "Can Notify As Self Pkg" to policy.canNotifyAsSelfPackage,
         )
+        LabQuickActions(
+            "ZenRule CRUD Demo" to {
+                zenCrudOutput = NotificationHelper.createAndRemoveSampleZenRule(context)
+                policy = NotificationHelper.getNotificationPolicySummary(context)
+            },
+            "Probe cancelAsPackage" to {
+                zenCrudOutput = NotificationHelper.cancelNotificationAsPackage(context)
+            },
+            style = LabActionStyle.TONAL,
+        )
+        LabCodeBlock(text = zenCrudOutput, title = "ZenRule & Delegate Probe")
     }
 }
 

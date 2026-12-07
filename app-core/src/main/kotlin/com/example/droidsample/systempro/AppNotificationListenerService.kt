@@ -6,9 +6,11 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.os.Process
 import android.os.UserHandle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -253,5 +255,141 @@ class NotificationListenerController(private val context: Context) {
             service.requestInterruptionFilter(filter)
             true
         }.getOrDefault(false)
+    }
+
+    /**
+     * Cancels all clearable notifications via `NotificationListenerService.cancelAllNotifications()`.
+     */
+    fun cancelAllNotifications(): Boolean {
+        val service = AppNotificationListenerService.activeInstance ?: return false
+        return runCatching {
+            service.cancelAllNotifications()
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Cancels notifications matching [keys] via `NotificationListenerService.cancelNotifications(String[])`.
+     */
+    fun cancelNotifications(keys: Array<String>): Boolean {
+        if (keys.isEmpty()) return false
+        val service = AppNotificationListenerService.activeInstance ?: return false
+        return runCatching {
+            service.cancelNotifications(keys)
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Clears requested listener hints via `NotificationListenerService.clearRequestedListenerHints()`.
+     */
+    fun clearRequestedListenerHints(): Boolean {
+        val service = AppNotificationListenerService.activeInstance ?: return false
+        return runCatching {
+            service.clearRequestedListenerHints()
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Queries `NotificationListenerService.getNotificationChannels` for [packageName] (API 26+).
+     */
+    fun getNotificationChannels(packageName: String): Result<List<String>> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return Result.failure(UnsupportedOperationException("Requires API 26+"))
+        }
+        val service = AppNotificationListenerService.activeInstance
+            ?: return Result.failure(IllegalStateException("Listener not connected"))
+        return getNotificationChannelsApi26(service, packageName)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun getNotificationChannelsApi26(
+        service: AppNotificationListenerService,
+        packageName: String,
+    ): Result<List<String>> = runCatching {
+        val pkg = packageName.trim().ifEmpty { context.packageName }
+        service.getNotificationChannels(pkg, Process.myUserHandle())
+            .map { "${it.id} (${it.name}, imp=${it.importance})" }
+    }
+
+    /**
+     * Queries `NotificationListenerService.getNotificationChannelGroups` for [packageName] (API 26+).
+     */
+    fun getNotificationChannelGroups(packageName: String): Result<List<String>> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return Result.failure(UnsupportedOperationException("Requires API 26+"))
+        }
+        val service = AppNotificationListenerService.activeInstance
+            ?: return Result.failure(IllegalStateException("Listener not connected"))
+        return getNotificationChannelGroupsApi26(service, packageName)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun getNotificationChannelGroupsApi26(
+        service: AppNotificationListenerService,
+        packageName: String,
+    ): Result<List<String>> = runCatching {
+        val pkg = packageName.trim().ifEmpty { context.packageName }
+        service.getNotificationChannelGroups(pkg, Process.myUserHandle())
+            .map { "${it.id} (${it.name}, channels=${it.channels.size})" }
+    }
+
+    /**
+     * Creates a conversation notification channel for [packageName] via
+     * `NotificationListenerService.createConversationNotificationChannelForPackage` (API 30+).
+     */
+    fun createConversationChannel(
+        packageName: String,
+        parentChannelId: String,
+        conversationId: String,
+    ): Result<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return Result.failure(UnsupportedOperationException("Requires API 30+"))
+        }
+        val service = AppNotificationListenerService.activeInstance
+            ?: return Result.failure(IllegalStateException("Listener not connected"))
+        return createConversationChannelApi30(service, packageName, parentChannelId, conversationId)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun createConversationChannelApi30(
+        service: AppNotificationListenerService,
+        packageName: String,
+        parentChannelId: String,
+        conversationId: String,
+    ): Result<String> = runCatching {
+        val pkg = packageName.trim().ifEmpty { context.packageName }
+        val channel = service.createConversationNotificationChannelForPackage(
+            pkg,
+            Process.myUserHandle(),
+            parentChannelId.trim(),
+            conversationId.trim(),
+        )
+        channel?.id ?: "null"
+    }
+
+    /**
+     * Calls `NotificationListenerService.migrateNotificationFilter` (API 33+).
+     */
+    fun migrateNotificationFilter(
+        defaultTypes: Int,
+        disallowedPackages: List<String>,
+    ): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return Result.failure(UnsupportedOperationException("Requires API 33+"))
+        }
+        val service = AppNotificationListenerService.activeInstance
+            ?: return Result.failure(IllegalStateException("Listener not connected"))
+        return migrateNotificationFilterApi33(service, defaultTypes, disallowedPackages)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun migrateNotificationFilterApi33(
+        service: AppNotificationListenerService,
+        defaultTypes: Int,
+        disallowedPackages: List<String>,
+    ): Result<Unit> = runCatching {
+        service.migrateNotificationFilter(defaultTypes, disallowedPackages)
     }
 }

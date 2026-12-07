@@ -23,14 +23,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.persistence.AtomicFileAndProtoLab
+import com.example.droidsample.persistence.AtomicFileSnapshot
 import com.example.droidsample.persistence.OverlayEntrySnapshot
+import com.example.droidsample.persistence.ProtoStreamSnapshot
 import com.example.droidsample.persistence.ResourcesOverlayInspector
 import com.example.droidsample.persistence.ResourcesOverlaySnapshot
 import com.example.droidsample.persistence.SqliteCursorInspection
 import com.example.droidsample.persistence.SqliteEngineLab
 import com.example.droidsample.persistence.SqliteExplainResult
+import com.example.droidsample.persistence.SqliteInMemoryProbeResult
+import com.example.droidsample.persistence.SqlitePerConnectionSqlResult
 import com.example.droidsample.persistence.SqlitePragmaSnapshot
+import com.example.droidsample.persistence.SqliteRawStatementResult
+import com.example.droidsample.persistence.SqliteTransactionListenerResult
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
@@ -63,15 +71,24 @@ internal fun SqliteEngineTab(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current.applicationContext
+    val atomicProtoLab = remember(context) { AtomicFileAndProtoLab(context) }
 
     var pragmaSnapshot by remember { mutableStateOf<SqlitePragmaSnapshot?>(null) }
     var cursorInspection by remember { mutableStateOf<SqliteCursorInspection?>(null) }
     var explainResult by remember { mutableStateOf<SqliteExplainResult?>(null) }
     var overlaySnapshot by remember { mutableStateOf(overlayInspector.inspect()) }
+    var rawStatementResult by remember { mutableStateOf<SqliteRawStatementResult?>(null) }
+    var inMemoryResult by remember { mutableStateOf<SqliteInMemoryProbeResult?>(null) }
+    var txListenerResult by remember { mutableStateOf<SqliteTransactionListenerResult?>(null) }
+    var perConnSqlResult by remember { mutableStateOf<SqlitePerConnectionSqlResult?>(null) }
+    var atomicSnapshot by remember { mutableStateOf<AtomicFileSnapshot?>(null) }
+    var protoSnapshot by remember { mutableStateOf<ProtoStreamSnapshot?>(null) }
 
     var tagFilter by rememberSaveable { mutableStateOf("") }
     var forwardOnlyWindow by rememberSaveable { mutableStateOf(true) }
     var ftsTerm by rememberSaveable { mutableStateOf("wal") }
+    var atomicPayload by rememberSaveable { mutableStateOf("droidsample_atomic_v1") }
 
     val refreshDiagnostics: () -> Unit = {
         scope.launch {
@@ -171,6 +188,109 @@ internal fun SqliteEngineTab(
                 onDetachLoader = {
                     overlaySnapshot = overlayInspector.detachLoader()
                     onShowMessage(overlaySnapshot.statusMessage)
+                },
+            )
+        }
+
+        item {
+            AdvancedSqliteEngineSection(
+                rawStatementResult = rawStatementResult,
+                inMemoryResult = inMemoryResult,
+                txListenerResult = txListenerResult,
+                perConnSqlResult = perConnSqlResult,
+                onRunRawStatement = {
+                    scope.launch {
+                        sqliteLab.runRawStatementDemo()
+                            .onSuccess {
+                                rawStatementResult = it
+                                onShowMessage(it.statusNote)
+                                refreshDiagnostics()
+                            }
+                            .onFailure { onShowMessage("RawStatement failed: ${it.message ?: "error"}") }
+                    }
+                },
+                onRunInMemoryProbe = {
+                    scope.launch {
+                        sqliteLab.runInMemoryDbProbe()
+                            .onSuccess {
+                                inMemoryResult = it
+                                onShowMessage(it.statusNote)
+                            }
+                            .onFailure { onShowMessage("In-Memory probe failed: ${it.message ?: "error"}") }
+                    }
+                },
+                onRunTxListeners = {
+                    scope.launch {
+                        sqliteLab.runTransactionListenerDemo()
+                            .onSuccess {
+                                txListenerResult = it
+                                onShowMessage(it.statusNote)
+                            }
+                            .onFailure { onShowMessage("TxListener demo failed: ${it.message ?: "error"}") }
+                    }
+                },
+                onRunPerConnSql = {
+                    scope.launch {
+                        sqliteLab.execPerConnectionSqlDemo()
+                            .onSuccess {
+                                perConnSqlResult = it
+                                onShowMessage(it.statusNote)
+                            }
+                            .onFailure { onShowMessage("Per-Conn SQL failed: ${it.message ?: "error"}") }
+                    }
+                },
+            )
+        }
+
+        item {
+            AtomicFileAndProtoSection(
+                payload = atomicPayload,
+                onPayloadChange = { atomicPayload = it },
+                atomicSnapshot = atomicSnapshot,
+                protoSnapshot = protoSnapshot,
+                onWriteAndRead = {
+                    scope.launch {
+                        atomicProtoLab.writeAndReadAtomic(atomicPayload)
+                            .onSuccess {
+                                atomicSnapshot = it
+                                onShowMessage(it.statusNote)
+                            }
+                            .onFailure { onShowMessage("AtomicFile write failed: ${it.message ?: "error"}") }
+                    }
+                },
+                onSimulateFailWrite = {
+                    scope.launch {
+                        atomicProtoLab.simulateFailedWrite("UNCOMMITTED_CORRUPT_DRAFT")
+                            .onSuccess {
+                                atomicSnapshot = it
+                                onShowMessage(it.statusNote)
+                            }
+                            .onFailure { onShowMessage("AtomicFile failWrite failed: ${it.message ?: "error"}") }
+                    }
+                },
+                onDeleteAtomic = {
+                    scope.launch {
+                        atomicProtoLab.deleteAtomicFile()
+                            .onSuccess {
+                                atomicSnapshot = it
+                                onShowMessage(it.statusNote)
+                            }
+                            .onFailure { onShowMessage("AtomicFile delete failed: ${it.message ?: "error"}") }
+                    }
+                },
+                onEncodeProto = {
+                    scope.launch {
+                        atomicProtoLab.encodeProtoSample(
+                            label = atomicPayload,
+                            count = 42,
+                            timestampMs = System.currentTimeMillis(),
+                        )
+                            .onSuccess {
+                                protoSnapshot = it
+                                onShowMessage(it.summary)
+                            }
+                            .onFailure { onShowMessage("ProtoOutputStream failed: ${it.message ?: "error"}") }
+                    }
                 },
             )
         }
@@ -419,5 +539,145 @@ private fun OverlayEntryRow(entry: OverlayEntrySnapshot) {
             "Identifier" to entry.identifierSummary,
             monospace = true,
         )
+    }
+}
+
+/**
+ * Renders controls and results for `SQLiteRawStatement` (API 35+), `createInMemory`,
+ * `deleteDatabase`, transaction listeners, and `execPerConnectionSQL` (API 30+).
+ */
+@Composable
+private fun AdvancedSqliteEngineSection(
+    rawStatementResult: SqliteRawStatementResult?,
+    inMemoryResult: SqliteInMemoryProbeResult?,
+    txListenerResult: SqliteTransactionListenerResult?,
+    perConnSqlResult: SqlitePerConnectionSqlResult?,
+    onRunRawStatement: () -> Unit,
+    onRunInMemoryProbe: () -> Unit,
+    onRunTxListeners: () -> Unit,
+    onRunPerConnSql: () -> Unit,
+) {
+    LabSectionCard(
+        title = "SQLite RawStatement & Pool APIs",
+        subtitle = "SQLiteRawStatement (API 35+), createInMemory, TxListeners, execPerConnectionSQL (API 30+)",
+        icon = Icons.Filled.Code,
+        badge = { LabStatusBadge(text = "API 30–35+", tone = LabTone.INFO) },
+    ) {
+        LabActionRow(
+            listOf(
+                LabAction("RawStatement (API 35+)", onRunRawStatement, Icons.Filled.Code),
+                LabAction("In-Memory & Delete", onRunInMemoryProbe, Icons.Filled.Storage, style = LabActionStyle.TONAL),
+                LabAction("Tx Listeners", onRunTxListeners, Icons.Filled.Refresh, style = LabActionStyle.OUTLINED),
+                LabAction("Per-Conn SQL", onRunPerConnSql, Icons.Filled.Layers, style = LabActionStyle.OUTLINED),
+            ),
+        )
+
+        rawStatementResult?.let { res ->
+            LabBooleanList("SQLiteRawStatement (API 35+)" to res.rawStatementSupported)
+            LabKeyValueList(
+                "Mode" to res.modeLabel,
+                "Result Column Count" to res.columnCount.toString(),
+                "Status" to res.statusNote,
+            )
+            if (res.rows.isNotEmpty()) {
+                LabCodeBlock(text = res.rows.joinToString("\n"), title = "SQLiteRawStatement Rows")
+            }
+        }
+
+        inMemoryResult?.let { mem ->
+            LabBooleanList(
+                "createInMemory(OpenParams) (API 27+)" to mem.inMemorySupported,
+                "deleteDatabase(File)" to mem.tempFileDeleted,
+            )
+            LabKeyValueList(
+                "In-Memory Rows" to mem.inMemoryRowCount.toString(),
+                "Sample Value" to mem.sampleValue,
+                "Status" to mem.statusNote,
+            )
+        }
+
+        txListenerResult?.let { tx ->
+            LabBooleanList("beginTransactionWithListenerReadOnly (API 35+)" to tx.readOnlyListenerSupported)
+            LabKeyValueList(
+                "NonExclusive Events" to tx.nonExclusiveEvents.joinToString(" → "),
+                "ReadOnly Events" to tx.readOnlyEvents.joinToString(" → "),
+                "Status" to tx.statusNote,
+            )
+        }
+
+        perConnSqlResult?.let { perConn ->
+            LabBooleanList("execPerConnectionSQL (API 30+)" to perConn.perConnectionSqlSupported)
+            LabKeyValueList(
+                "Executed SQL" to perConn.executedSql,
+                "PRAGMA temp_store" to perConn.tempStoreValue,
+                "Status" to perConn.statusNote,
+                monospace = true,
+            )
+        }
+    }
+}
+
+/**
+ * Renders interactive controls and diagnostics for `android.util.AtomicFile` and
+ * `android.util.proto.ProtoOutputStream` (API 30+).
+ */
+@Composable
+private fun AtomicFileAndProtoSection(
+    payload: String,
+    onPayloadChange: (String) -> Unit,
+    atomicSnapshot: AtomicFileSnapshot?,
+    protoSnapshot: ProtoStreamSnapshot?,
+    onWriteAndRead: () -> Unit,
+    onSimulateFailWrite: () -> Unit,
+    onDeleteAtomic: () -> Unit,
+    onEncodeProto: () -> Unit,
+) {
+    LabSectionCard(
+        title = "AtomicFile & ProtoOutputStream",
+        subtitle = "Crash-safe AtomicFile + binary ProtoOutputStream (API 30+)",
+        icon = Icons.Filled.Storage,
+        badge = { LabStatusBadge(text = "Atomic + Proto", tone = LabTone.PRIMARY) },
+    ) {
+        LabTextField(
+            value = payload,
+            onValueChange = onPayloadChange,
+            label = "Payload / Proto Label",
+            placeholder = "droidsample_atomic_v1",
+        )
+        LabActionRow(
+            listOf(
+                LabAction("Atomic Write & Read", onWriteAndRead, Icons.Filled.Add),
+                LabAction("Simulate failWrite()", onSimulateFailWrite, Icons.Filled.Refresh, style = LabActionStyle.TONAL),
+                LabAction("Delete AtomicFile", onDeleteAtomic, Icons.Filled.DeleteSweep, style = LabActionStyle.OUTLINED),
+                LabAction("Encode Protobuf", onEncodeProto, Icons.Filled.Code, style = LabActionStyle.TONAL),
+            ),
+        )
+
+        atomicSnapshot?.let { snap ->
+            LabBooleanList(
+                "File Exists" to snap.fileExists,
+                "openRead() Verified" to snap.openReadVerified,
+            )
+            LabKeyValueList(
+                "File Path" to snap.filePath,
+                "Byte Count" to LabFormatters.formatBytes(snap.byteCount.toLong()),
+                "Last Modified" to LabFormatters.formatTimestamp(snap.lastModifiedMs, withDate = true),
+                "Status" to snap.statusNote,
+                monospace = true,
+            )
+            LabCodeBlock(text = snap.contentPreview, title = "AtomicFile Content")
+        }
+
+        protoSnapshot?.let { proto ->
+            LabBooleanList("ProtoOutputStream (API 30+)" to proto.protoStreamSupported)
+            LabKeyValueList(
+                "Encoded Bytes" to proto.byteCount.toString(),
+                "Raw Buffer Size" to proto.rawSize.toString(),
+                "Summary" to proto.summary,
+            )
+            if (proto.hexDump.isNotEmpty()) {
+                LabCodeBlock(text = proto.hexDump, title = "Protobuf Wire Hex")
+            }
+        }
     }
 }

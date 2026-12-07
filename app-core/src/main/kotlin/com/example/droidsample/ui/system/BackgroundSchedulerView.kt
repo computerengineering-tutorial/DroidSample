@@ -69,6 +69,7 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
     var alarmDelaySeconds by remember { mutableFloatStateOf(5f) }
     var canScheduleExact by remember { mutableStateOf(AlarmManagerHelper.canScheduleExactAlarms(context)) }
     var nextAlarmSummary by remember { mutableStateOf(AlarmManagerHelper.getNextAlarmClockSummary(context)) }
+    var exactAlarmState by remember { mutableStateOf(AlarmManagerHelper.getExactAlarmStateSummary(context)) }
     var windowAlarmStatus by remember { mutableStateOf("No windowed alarm triggered yet") }
 
     val oneTimeWorkInfos by WorkSchedulerHelper.getWorkInfosByTagFlow(
@@ -283,6 +284,21 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
                     ) { msg -> windowAlarmStatus = msg }
                     Toast.makeText(context, "Window alarm scheduled", Toast.LENGTH_SHORT).show()
                 },
+                "Set Idle-Allowing" to {
+                    val ok = AlarmManagerHelper.scheduleIdleAllowingAlarm(
+                        context = context,
+                        triggerAfterSeconds = alarmDelaySeconds.toLong(),
+                    )
+                    Toast.makeText(context, if (ok) "Idle-allowing alarm scheduled" else "Unavailable", Toast.LENGTH_SHORT).show()
+                },
+                "Set Inexact Repeating" to {
+                    val ok = AlarmManagerHelper.scheduleInexactRepeatingDemo(context)
+                    Toast.makeText(context, if (ok) "Inexact repeating alarm scheduled" else "Unavailable", Toast.LENGTH_SHORT).show()
+                },
+                "Set Repeating" to {
+                    val ok = AlarmManagerHelper.scheduleRepeatingDemo(context)
+                    Toast.makeText(context, if (ok) "Repeating alarm scheduled" else "Unavailable", Toast.LENGTH_SHORT).show()
+                },
                 style = LabActionStyle.FILLED,
             )
             LabBooleanRow(
@@ -292,6 +308,7 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
                 falseLabel = "NONE",
             )
             LabKeyValueList(
+                "Exact Alarm State" to exactAlarmState,
                 "Next Trigger" to LabFormatters.formatTimestamp(nextAlarmSummary.triggerTimeMillis, withDate = true),
                 "Show Intent Creator" to nextAlarmSummary.showIntentCreator,
                 "Window Listener" to windowAlarmStatus,
@@ -301,12 +318,18 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
                 actions = listOf(
                     LabAction("Refresh Next Alarm", {
                         nextAlarmSummary = AlarmManagerHelper.getNextAlarmClockSummary(context)
+                        exactAlarmState = AlarmManagerHelper.getExactAlarmStateSummary(context)
+                        canScheduleExact = AlarmManagerHelper.canScheduleExactAlarms(context)
                     }, style = LabActionStyle.OUTLINED),
                     LabAction("Cancel Alarms", {
                         AlarmManagerHelper.cancelAlarm(context, 101)
                         AlarmManagerHelper.cancelAlarm(context, 102)
+                        AlarmManagerHelper.cancelAlarm(context, 105)
+                        AlarmManagerHelper.cancelAlarm(context, 106)
+                        AlarmManagerHelper.cancelAlarm(context, 107)
                         AlarmManagerHelper.cancelAllAlarms(context)
                         nextAlarmSummary = AlarmManagerHelper.getNextAlarmClockSummary(context)
+                        exactAlarmState = AlarmManagerHelper.getExactAlarmStateSummary(context)
                         Toast.makeText(context, "Alarms canceled", Toast.LENGTH_SHORT).show()
                     }, Icons.Default.AlarmOff, style = LabActionStyle.OUTLINED),
                     LabAction("Trigger ${AlarmReceiver::class.java.simpleName} Now", {

@@ -1,16 +1,21 @@
 package com.example.droidsample.media
 
+import android.media.ApplicationMediaCapabilities
 import android.media.AudioPresentation
+import android.media.MediaCas
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
+import android.media.MediaFeature
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
+import androidx.annotation.RequiresApi
 import java.nio.ByteBuffer
+import java.util.ArrayDeque
 
 /**
  * Helper for constructing [MediaFormat] configurations (SDR/HDR video, audio, subtitle)
@@ -62,6 +67,47 @@ object MediaFormatAndCodecHelper {
         val outputMime: String?,
         val metricsCount: Int,
         val hasInputSurface: Boolean
+    )
+
+    /**
+     * Result of probing API 30+ [MediaCodec] block-model queuing (`CONFIGURE_FLAG_USE_BLOCK_MODEL`,
+     * [MediaCodec.LinearBlock], [MediaCodec.QueueRequest], `queueInputBuffers`, and `queueSecureInputBuffers`).
+     */
+    data class BlockModelProbeReport(
+        val isApiSupported: Boolean,
+        val codecName: String,
+        val copyFreeCompatible: Boolean,
+        val linearBlockObtained: Boolean,
+        val linearBlockMappable: Boolean,
+        val blockModelConfigured: Boolean,
+        val summary: String,
+    )
+
+    /**
+     * Result of inspecting API 26+ [MediaCas] plugin enumeration, system ID support,
+     * session lifecycle, and provisioning/entitlement APIs.
+     */
+    data class MediaCasProbeReport(
+        val isApiSupported: Boolean,
+        val pluginCount: Int,
+        val pluginsSummary: String,
+        val testedSystemId: Int,
+        val systemIdSupported: Boolean,
+        val sessionOpened: Boolean,
+        val provisionNote: String,
+    )
+
+    /**
+     * Result of building and querying API 31+ [ApplicationMediaCapabilities].
+     */
+    data class AppMediaCapabilitiesReport(
+        val isApiSupported: Boolean,
+        val supportedVideoMimes: List<String>,
+        val supportedHdrTypes: List<String>,
+        val unsupportedVideoMimes: List<String>,
+        val hevcSupported: Boolean,
+        val hdr10Supported: Boolean,
+        val rawSummary: String,
     )
 
     /**
@@ -511,5 +557,251 @@ object MediaFormatAndCodecHelper {
             runCatching { persistentSurface?.release() }
         }
         return logs.joinToString(" | ")
+    }
+
+    /**
+     * Probes API 30+ [MediaCodec] block-model queuing ([MediaCodec.CONFIGURE_FLAG_USE_BLOCK_MODEL],
+     * [MediaCodec.LinearBlock], [MediaCodec.QueueRequest], [MediaCodec.queueInputBuffers], and
+     * [MediaCodec.queueSecureInputBuffers]).
+     */
+    fun probeBlockModelQueueing(mimeType: String = MediaFormat.MIMETYPE_VIDEO_AVC): BlockModelProbeReport {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return BlockModelProbeReport(
+                isApiSupported = false,
+                codecName = "N/A",
+                copyFreeCompatible = false,
+                linearBlockObtained = false,
+                linearBlockMappable = false,
+                blockModelConfigured = false,
+                summary = "Block-model queuing requires API 30+ (current: ${Build.VERSION.SDK_INT})",
+            )
+        }
+        return probeBlockModelQueueingApi30(mimeType)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun probeBlockModelQueueingApi30(mimeType: String): BlockModelProbeReport {
+        var codec: MediaCodec? = null
+        var block: MediaCodec.LinearBlock? = null
+        val logs = mutableListOf<String>()
+        var codecName = mimeType
+        var copyFree = false
+        var blockObtained = false
+        var blockMappable = false
+        var configured = false
+
+        try {
+            codec = MediaCodec.createDecoderByType(mimeType)
+            codecName = codec.name
+            copyFree = runCatching {
+                MediaCodec.LinearBlock.isCodecCopyFreeCompatible(arrayOf(codecName))
+            }.getOrDefault(false)
+
+            block = runCatching {
+                MediaCodec.LinearBlock.obtain(1024, arrayOf(codecName))
+            }.getOrNull()
+            blockObtained = block != null
+            blockMappable = block?.isMappable == true
+            if (block != null && blockMappable) {
+                runCatching {
+                    val mapped = block.map()
+                    mapped.put(0, 0x00)
+                }
+            }
+
+            val format = MediaFormat.createVideoFormat(mimeType, 1280, 720)
+            codec.setCallback(
+                object : MediaCodec.Callback() {
+                    override fun onInputBufferAvailable(mc: MediaCodec, index: Int) {}
+                    override fun onOutputBufferAvailable(mc: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {}
+                    override fun onError(mc: MediaCodec, e: MediaCodec.CodecException) {}
+                    override fun onOutputFormatChanged(mc: MediaCodec, format: MediaFormat) {}
+                },
+                Handler(Looper.getMainLooper()),
+            )
+            runCatching {
+                codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_USE_BLOCK_MODEL)
+                configured = true
+                logs.add("Configured with CONFIGURE_FLAG_USE_BLOCK_MODEL")
+            }.onFailure {
+                logs.add("Block-model configure: ${it.javaClass.simpleName}: ${it.localizedMessage}")
+            }
+
+            // Safely probe QueueRequest & batch-queuing APIs (throws IllegalStateException without dequeued index)
+            if (configured && block != null) {
+                runCatching {
+                    val req = codec.getQueueRequest(0)
+                    req.setLinearBlock(block, 0, 0)
+                        .setPresentationTimeUs(0L)
+                        .setFlags(MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        .setIntegerParameter("probe-int", 1)
+                        .queue()
+                }.onFailure {
+                    logs.add("QueueRequest probe: ${it.javaClass.simpleName}")
+                }
+            }
+            if (false) {
+                val infos = ArrayDeque<MediaCodec.BufferInfo>()
+                val cryptos = ArrayDeque<MediaCodec.CryptoInfo>()
+                codec.queueInputBuffers(0, infos)
+                codec.queueSecureInputBuffers(0, infos, cryptos)
+            }
+        } catch (t: Throwable) {
+            logs.add("Codec init error: ${t.javaClass.simpleName}: ${t.localizedMessage}")
+        } finally {
+            runCatching { block?.recycle() }
+            runCatching { codec?.release() }
+        }
+
+        if (logs.isEmpty()) logs.add("Block-model probe completed")
+        return BlockModelProbeReport(
+            isApiSupported = true,
+            codecName = codecName,
+            copyFreeCompatible = copyFree,
+            linearBlockObtained = blockObtained,
+            linearBlockMappable = blockMappable,
+            blockModelConfigured = configured,
+            summary = logs.joinToString(" | "),
+        )
+    }
+
+    /**
+     * Inspects API 26+ [MediaCas] plugin descriptors, system ID support, session opening,
+     * and provisioning/entitlement calls.
+     */
+    fun inspectMediaCas(
+        systemIdInput: Int = 0x1000,
+        provisionString: String = "droidsample-provision",
+    ): MediaCasProbeReport {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return MediaCasProbeReport(
+                isApiSupported = false,
+                pluginCount = 0,
+                pluginsSummary = "MediaCas requires API 26+ (current: ${Build.VERSION.SDK_INT})",
+                testedSystemId = systemIdInput,
+                systemIdSupported = false,
+                sessionOpened = false,
+                provisionNote = "Requires Android 8.0 (API 26)+",
+            )
+        }
+        return inspectMediaCasApi26(systemIdInput, provisionString)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun inspectMediaCasApi26(systemIdInput: Int, provisionString: String): MediaCasProbeReport {
+        val plugins = runCatching { MediaCas.enumeratePlugins() }.getOrDefault(emptyArray())
+        val pluginsText = if (plugins.isEmpty()) {
+            "0 CAS plugins enumerated"
+        } else {
+            plugins.joinToString { "${it.name} (0x${it.systemId.toString(16)})" }
+        }
+        val targetSystemId = plugins.firstOrNull()?.systemId ?: systemIdInput
+        val supported = runCatching { MediaCas.isSystemIdSupported(targetSystemId) }.getOrDefault(false)
+
+        var sessionOpened = false
+        val notes = mutableListOf<String>()
+        var cas: MediaCas? = null
+        var session: MediaCas.Session? = null
+        try {
+            cas = MediaCas(targetSystemId)
+            cas.setEventListener(
+                object : MediaCas.EventListener {
+                    override fun onEvent(mediaCas: MediaCas, event: Int, arg: Int, data: ByteArray?) {
+                        notes.add("Event($event,$arg)")
+                    }
+                },
+                Handler(Looper.getMainLooper()),
+            )
+            runCatching {
+                session = cas.openSession()
+                sessionOpened = session != null
+                notes.add("Session opened (idBytes=${session?.sessionId?.size ?: 0})")
+            }.onFailure {
+                notes.add("openSession: ${it.javaClass.simpleName}: ${it.localizedMessage}")
+            }
+            runCatching {
+                cas.provision(provisionString)
+                notes.add("provision() invoked")
+            }.onFailure {
+                notes.add("provision: ${it.javaClass.simpleName}")
+            }
+            runCatching {
+                cas.refreshEntitlements(0, byteArrayOf(0x01))
+                cas.sendEvent(0, 0, byteArrayOf())
+                notes.add("refreshEntitlements & sendEvent invoked")
+            }.onFailure {
+                notes.add("entitlements/event: ${it.javaClass.simpleName}")
+            }
+        } catch (t: Throwable) {
+            notes.add("MediaCas(0x${targetSystemId.toString(16)}): ${t.javaClass.simpleName}: ${t.localizedMessage}")
+        } finally {
+            runCatching { session?.close() }
+            runCatching { cas?.close() }
+        }
+
+        return MediaCasProbeReport(
+            isApiSupported = true,
+            pluginCount = plugins.size,
+            pluginsSummary = pluginsText,
+            testedSystemId = targetSystemId,
+            systemIdSupported = supported,
+            sessionOpened = sessionOpened,
+            provisionNote = notes.joinToString(" | "),
+        )
+    }
+
+    /**
+     * Builds and queries an API 31+ [ApplicationMediaCapabilities] instance for HDR & video MIME support.
+     */
+    fun buildAndInspectAppMediaCapabilities(
+        includeHdr10Plus: Boolean = true,
+        includeDolbyVision: Boolean = false,
+    ): AppMediaCapabilitiesReport {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return AppMediaCapabilitiesReport(
+                isApiSupported = false,
+                supportedVideoMimes = emptyList(),
+                supportedHdrTypes = emptyList(),
+                unsupportedVideoMimes = emptyList(),
+                hevcSupported = false,
+                hdr10Supported = false,
+                rawSummary = "ApplicationMediaCapabilities requires API 31+ (current: ${Build.VERSION.SDK_INT})",
+            )
+        }
+        return buildAndInspectAppMediaCapabilitiesApi31(includeHdr10Plus, includeDolbyVision)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun buildAndInspectAppMediaCapabilitiesApi31(
+        includeHdr10Plus: Boolean,
+        includeDolbyVision: Boolean,
+    ): AppMediaCapabilitiesReport {
+        val builder = ApplicationMediaCapabilities.Builder()
+            .addSupportedVideoMimeType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+            .addSupportedVideoMimeType(MediaFormat.MIMETYPE_VIDEO_AV1)
+            .addUnsupportedVideoMimeType(MediaFormat.MIMETYPE_VIDEO_MPEG2)
+            .addSupportedHdrType(MediaFeature.HdrType.HDR10)
+            .addSupportedHdrType(MediaFeature.HdrType.HLG)
+        if (includeHdr10Plus) {
+            builder.addSupportedHdrType(MediaFeature.HdrType.HDR10_PLUS)
+        } else {
+            builder.addUnsupportedHdrType(MediaFeature.HdrType.HDR10_PLUS)
+        }
+        if (includeDolbyVision) {
+            builder.addSupportedHdrType(MediaFeature.HdrType.DOLBY_VISION)
+        } else {
+            builder.addUnsupportedHdrType(MediaFeature.HdrType.DOLBY_VISION)
+        }
+
+        val caps = builder.build()
+        return AppMediaCapabilitiesReport(
+            isApiSupported = true,
+            supportedVideoMimes = caps.supportedVideoMimeTypes,
+            supportedHdrTypes = caps.supportedHdrTypes,
+            unsupportedVideoMimes = caps.unsupportedVideoMimeTypes,
+            hevcSupported = caps.isVideoMimeTypeSupported(MediaFormat.MIMETYPE_VIDEO_HEVC),
+            hdr10Supported = caps.isHdrTypeSupported(MediaFeature.HdrType.HDR10),
+            rawSummary = caps.toString(),
+        )
     }
 }

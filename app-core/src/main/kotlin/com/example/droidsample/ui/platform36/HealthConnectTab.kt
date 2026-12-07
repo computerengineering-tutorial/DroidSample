@@ -8,7 +8,9 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +32,7 @@ import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabCommandCard
 import com.example.droidsample.ui.common.LabKeyValueList
@@ -54,6 +57,7 @@ internal fun HealthConnectTab(
 ) {
     val status by lab.status.collectAsStateWithLifecycle()
     val platformSummary by lab.platformSummary.collectAsStateWithLifecycle()
+    val groupedExtendedSummary by lab.groupedExtendedSummary.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var stepInput by rememberSaveable { mutableStateOf("1250") }
@@ -273,6 +277,98 @@ internal fun HealthConnectTab(
                                 .onFailure { report("Permissions activity unavailable: ${it.message}") }
                         }
                     }, style = LabActionStyle.TEXT, enabled = platformSummary.isPlatformManagerSupported),
+                ),
+            )
+        }
+
+        LabSectionCard(
+            title = "Grouped Aggregations & Extended Datatypes (API 34+)",
+            subtitle = "aggregateGroupByDuration/Period, updateRecords & 6 extended record types",
+            icon = Icons.Default.Timeline,
+            badge = { SupportStatusBadge(groupedExtendedSummary.isGroupedAggregationSupported) },
+        ) {
+            LabBooleanList(
+                "Grouped Aggregations (API 34+)" to groupedExtendedSummary.isGroupedAggregationSupported,
+                trueLabel = "Supported",
+                falseLabel = "API 34+",
+            )
+            LabKeyValueList(
+                "Duration Buckets (6h)" to "${groupedExtendedSummary.durationBucketCount}: ${groupedExtendedSummary.durationBucketsSummary}",
+                "Period Buckets (1d)" to "${groupedExtendedSummary.periodBucketCount}: ${groupedExtendedSummary.periodBucketsSummary}",
+                "Update Record Status" to groupedExtendedSummary.lastUpdatedRecordStatus,
+                "Blood Pressure" to groupedExtendedSummary.bloodPressureSummary,
+                "Body Fat" to (groupedExtendedSummary.bodyFatPercent?.let { "%.1f %%".format(it) } ?: "—"),
+                "Basal Body Temp" to (groupedExtendedSummary.basalTempCelsius?.let { "%.2f °C".format(it) } ?: "—"),
+                "Basal Metabolic Rate" to (groupedExtendedSummary.basalMetabolicWatts?.let { "%.1f W".format(it) } ?: "—"),
+                "Sleep Session" to (groupedExtendedSummary.sleepSessionMinutes?.let { "$it min" } ?: "—"),
+                "Exercise Session" to groupedExtendedSummary.exerciseSessionSummary,
+                "Extended Status" to groupedExtendedSummary.lastOperationStatus,
+                monospace = true,
+            )
+            LabActionRow(
+                listOf(
+                    LabAction("Aggregate 6h Duration", {
+                        runLab {
+                            lab.aggregateStepsByDuration()
+                                .onSuccess { report(it.lastOperationStatus) }
+                                .onFailure { report("Duration agg failed: ${it.message}") }
+                        }
+                    }, style = LabActionStyle.FILLED, enabled = groupedExtendedSummary.isGroupedAggregationSupported),
+                    LabAction("Aggregate 1d Period", {
+                        runLab {
+                            lab.aggregateStepsByPeriod()
+                                .onSuccess { report(it.lastOperationStatus) }
+                                .onFailure { report("Period agg failed: ${it.message}") }
+                        }
+                    }, style = LabActionStyle.TONAL, enabled = groupedExtendedSummary.isGroupedAggregationSupported),
+                    LabAction("Update Latest Steps", {
+                        val count = stepInput.toLongOrNull() ?: 750L
+                        runLab {
+                            lab.updateSampleStepsRecord(count)
+                                .onSuccess { report(it) }
+                                .onFailure { report("Update failed: ${it.message}") }
+                        }
+                    }, style = LabActionStyle.OUTLINED, enabled = groupedExtendedSummary.isGroupedAggregationSupported),
+                    LabAction("Read Extended Types", {
+                        runLab {
+                            lab.readExtendedHealthDatatypes()
+                                .onSuccess { report(it.lastOperationStatus) }
+                                .onFailure { report("Extended read failed: ${it.message}") }
+                        }
+                    }, style = LabActionStyle.TONAL, enabled = groupedExtendedSummary.isGroupedAggregationSupported),
+                ),
+            )
+        }
+
+        LabSectionCard(
+            title = "Personal Health Records / FHIR (API 36)",
+            subtitle = "MedicalDataSource & MedicalResource lifecycle probe",
+            icon = Icons.Default.MedicalServices,
+            badge = { SupportStatusBadge(groupedExtendedSummary.isMedicalRecordsSupported) },
+        ) {
+            LabBooleanList(
+                "PHR / FHIR API (API 36+)" to groupedExtendedSummary.isMedicalRecordsSupported,
+                trueLabel = "Supported",
+                falseLabel = "API 36+",
+            )
+            LabKeyValueList(
+                "Medical Data Sources" to groupedExtendedSummary.medicalDataSourceCount.toString(),
+                "Medical Resources" to groupedExtendedSummary.medicalResourceCount.toString(),
+                monospace = true,
+            )
+            LabCodeBlock(
+                text = groupedExtendedSummary.medicalFhirSummary,
+                title = "FHIR / PHR Probe Output",
+            )
+            LabActionRow(
+                listOf(
+                    LabAction("Probe PHR / FHIR", {
+                        runLab {
+                            lab.probeMedicalRecordsFhir()
+                                .onSuccess { report(it.lastOperationStatus) }
+                                .onFailure { report("PHR probe failed: ${it.message}") }
+                        }
+                    }, style = LabActionStyle.FILLED, enabled = groupedExtendedSummary.isMedicalRecordsSupported),
                 ),
             )
         }

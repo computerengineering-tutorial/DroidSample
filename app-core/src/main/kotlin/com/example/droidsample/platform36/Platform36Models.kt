@@ -92,3 +92,63 @@ data class PlatformHealthSummary(
     val healthPermissionsCategory: String = "",
     val lastOperationStatus: String = "Idle"
 )
+
+/**
+ * Snapshot of grouped Health Connect aggregations, record updates, extended datatypes
+ * (BloodPressure, BodyFat, BasalBodyTemperature, BasalMetabolicRate, SleepSession, ExerciseSession),
+ * and Personal Health Records / FHIR (API 36) diagnostics.
+ */
+data class HealthGroupedAndExtendedSnapshot(
+    val isGroupedAggregationSupported: Boolean = false,
+    val isMedicalRecordsSupported: Boolean = false,
+    val durationBucketCount: Int = 0,
+    val durationBucketsSummary: String = "None",
+    val periodBucketCount: Int = 0,
+    val periodBucketsSummary: String = "None",
+    val lastUpdatedRecordStatus: String = "Not updated",
+    val bloodPressureSummary: String = "None",
+    val bodyFatPercent: Double? = null,
+    val basalTempCelsius: Double? = null,
+    val basalMetabolicWatts: Double? = null,
+    val sleepSessionMinutes: Long? = null,
+    val exerciseSessionSummary: String = "None",
+    val medicalDataSourceCount: Int = 0,
+    val medicalResourceCount: Int = 0,
+    val medicalFhirSummary: String = "Not probed",
+    val lastOperationStatus: String = "Idle"
+)
+
+/**
+ * Snapshot of ICU localization, formatting, transliteration, bidi, and math probes.
+ *
+ * @property localeTag Canonical BCP-47 tag resolved from [android.icu.util.ULocale.forLanguageTag].
+ * @property displayLanguage Localized language name from [android.icu.util.ULocale.getDisplayLanguage].
+ * @property script Script subtag from [android.icu.util.ULocale.getScript].
+ * @property likelySubtagsTag Expanded tag from [android.icu.util.ULocale.addLikelySubtags].
+ * @property minimizedSubtagsTag Minimized tag from [android.icu.util.ULocale.minimizeSubtags].
+ * @property formattedCurrencyCompact Compact currency string from [android.icu.number.NumberFormatter] (API 30+).
+ * @property numberFormatterSupported Whether [android.icu.number.NumberFormatter] is supported (API 30+).
+ * @property relativeTimeText Relative date/time output from [android.icu.text.RelativeDateTimeFormatter].
+ * @property transliteratedText Latin-ASCII transliteration from [android.icu.text.Transliterator] (API 29+).
+ * @property transliteratorSupported Whether [android.icu.text.Transliterator] is supported (API 29+).
+ * @property alphabeticBucketLabel Bucket label resolved by [android.icu.text.AlphabeticIndex].
+ * @property bidiDirectionLabel Base direction resolved by [android.icu.text.Bidi].
+ * @property uCharacterSummary Unicode category and directionality from [android.icu.lang.UCharacter].
+ * @property icuBigDecimalResult High-precision division result from [android.icu.math.BigDecimal].
+ */
+data class IcuLocalizationProbeResult(
+    val localeTag: String,
+    val displayLanguage: String,
+    val script: String,
+    val likelySubtagsTag: String,
+    val minimizedSubtagsTag: String,
+    val formattedCurrencyCompact: String,
+    val numberFormatterSupported: Boolean,
+    val relativeTimeText: String,
+    val transliteratedText: String,
+    val transliteratorSupported: Boolean,
+    val alphabeticBucketLabel: String,
+    val bidiDirectionLabel: String,
+    val uCharacterSummary: String,
+    val icuBigDecimalResult: String,
+)

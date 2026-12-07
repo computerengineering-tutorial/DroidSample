@@ -6,8 +6,12 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.IntentSender
+import android.content.res.AssetFileDescriptor
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.Dispatchers
@@ -429,6 +433,147 @@ class MediaStoreCrudEngine(
     @RequiresApi(Build.VERSION_CODES.R)
     private fun createDeleteRequestApi30(uris: Collection<Uri>): Result<IntentSender> = runCatching {
         MediaStore.createDeleteRequest(contentResolver, uris).intentSender
+    }
+
+    /**
+     * Probes [ContentResolver] (`canonicalize`, `uncanonicalize`, `refresh` on API 26+,
+     * `acquireUnstableContentProviderClient`) and [MediaStore] file descriptor APIs
+     * (`openFileDescriptor` / `openTypedAssetFileDescriptor` on API 36+ with [ContentResolver]
+     * fallback, plus `getOriginalMediaFormatFileDescriptor` on API 31+) for [mediaUri].
+     */
+    suspend fun probeContentResolverAndMediaStoreFds(mediaUri: Uri): ContentResolverMediaReport =
+        withContext(Dispatchers.IO) {
+            val notes = mutableListOf<String>()
+            val canonical = runCatching { contentResolver.canonicalize(mediaUri) }
+                .onFailure { notes += "canonicalize: ${it.message}" }
+                .getOrNull()
+            val uncanonicalized = canonical?.let { uri ->
+                runCatching { contentResolver.uncanonicalize(uri) }
+                    .onFailure { notes += "uncanonicalize: ${it.message}" }
+                    .getOrNull()
+            }
+            val refreshed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { refreshUriApi26(mediaUri) }
+                    .onFailure { notes += "refresh: ${it.message}" }
+                    .getOrNull()
+            } else {
+                null
+            }
+            val unstableClientAcquired = runCatching {
+                contentResolver.acquireUnstableContentProviderClient(mediaUri)?.use { true } ?: false
+            }.onFailure { notes += "unstableClient: ${it.message}" }.getOrDefault(false)
+
+            var openFdSize: Long? = null
+            var originalFormatFdSize: Long? = null
+            runCatching {
+                openMediaFd(mediaUri)?.use { pfd ->
+                    openFdSize = pfd.statSize
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        runCatching {
+                            getOriginalMediaFormatFdApi31(pfd).use { origPfd ->
+                                originalFormatFdSize = origPfd.statSize
+                            }
+                        }.onFailure { notes += "originalFormatFd: ${it.message}" }
+                    }
+                }
+            }.onFailure { notes += "openFd: ${it.message}" }
+
+            val typedAssetLength = runCatching {
+                openTypedMediaAssetFd(mediaUri)?.use { afd -> afd.length }
+            }.onFailure { notes += "typedAssetFd: ${it.message}" }.getOrNull()
+
+            ContentResolverMediaReport(
+                sourceUri = mediaUri,
+                canonicalUri = canonical,
+                uncanonicalizedUri = uncanonicalized,
+                refreshSupported = refreshed,
+                unstableClientAcquired = unstableClientAcquired,
+                openFdSizeBytes = openFdSize,
+                originalFormatFdBytes = originalFormatFdSize,
+                typedAssetLength = typedAssetLength,
+                diagnosticNote = if (notes.isEmpty()) "All ContentResolver & MediaStore FD probes succeeded" else notes.joinToString("; "),
+            )
+        }
+
+    /**
+     * Marks favorite status for [uris] via [MediaStore.markIsFavoriteStatus] (API 36+).
+     */
+    suspend fun markFavoriteStatus(uris: Collection<Uri>, favorite: Boolean): Result<String> =
+        withContext(Dispatchers.IO) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+                return@withContext Result.failure(
+                    UnsupportedOperationException("MediaStore.markIsFavoriteStatus requires API 36+"),
+                )
+            }
+            if (uris.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("Select at least one media item"))
+            }
+            runCatching {
+                markIsFavoriteStatusApi36(uris, favorite)
+                "Marked ${uris.size} item(s) favorite=$favorite"
+            }
+        }
+
+    /**
+     * Notifies the system of a Cloud Media Provider change via
+     * [MediaStore.notifyCloudMediaChangedEvent] (API 33+).
+     */
+    suspend fun notifyCloudMediaChanged(
+        authority: String,
+        currentMediaCollectionId: String,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return@withContext Result.failure(
+                UnsupportedOperationException("notifyCloudMediaChangedEvent requires API 33+"),
+            )
+        }
+        runCatching {
+            notifyCloudMediaChangedEventApi33(authority, currentMediaCollectionId)
+            "Notified cloud media change for $authority ($currentMediaCollectionId)"
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun refreshUriApi26(uri: Uri): Boolean =
+        contentResolver.refresh(uri, Bundle(), CancellationSignal())
+
+    private fun openMediaFd(uri: Uri): ParcelFileDescriptor? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            openMediaFdApi36(uri)
+        } else {
+            contentResolver.openFileDescriptor(uri, "r", CancellationSignal())
+        }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun openMediaFdApi36(uri: Uri): ParcelFileDescriptor =
+        MediaStore.openFileDescriptor(contentResolver, uri, "r", CancellationSignal())
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun getOriginalMediaFormatFdApi31(pfd: ParcelFileDescriptor): ParcelFileDescriptor =
+        MediaStore.getOriginalMediaFormatFileDescriptor(appContext, pfd)
+
+    private fun openTypedMediaAssetFd(uri: Uri): AssetFileDescriptor? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            openTypedMediaAssetFdApi36(uri)
+        } else {
+            contentResolver.openTypedAssetFileDescriptor(uri, "*/*", null, CancellationSignal())
+        }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun openTypedMediaAssetFdApi36(uri: Uri): AssetFileDescriptor =
+        MediaStore.openTypedAssetFileDescriptor(contentResolver, uri, "*/*", null, CancellationSignal())
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun markIsFavoriteStatusApi36(uris: Collection<Uri>, favorite: Boolean) {
+        MediaStore.markIsFavoriteStatus(contentResolver, uris, favorite)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun notifyCloudMediaChangedEventApi33(
+        authority: String,
+        currentMediaCollectionId: String,
+    ) {
+        MediaStore.notifyCloudMediaChangedEvent(contentResolver, authority, currentMediaCollectionId)
     }
 
     private fun handleSecurityException(uri: Uri, e: SecurityException): MediaMutationResult {

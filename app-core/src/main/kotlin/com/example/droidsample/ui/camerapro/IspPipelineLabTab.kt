@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.camerapro.CameraIspPipelineLab
 import com.example.droidsample.camerapro.CameraProResult
+import com.example.droidsample.camerapro.IspCameraParamsDiagnostics
 import com.example.droidsample.camerapro.IspCapabilityReport
 import com.example.droidsample.camerapro.IspPipelineConfig
 import com.example.droidsample.camerapro.SurfaceAndReaderDiagnostics
@@ -75,6 +76,7 @@ internal fun IspPipelineLabTab(
     var liveCaptureResult by remember { mutableStateOf<CameraProResult<Unit>?>(null) }
     var tonemapSummary by remember { mutableStateOf<TonemapCurveSummary?>(null) }
     var surfaceReaderDiag by remember { mutableStateOf<SurfaceAndReaderDiagnostics?>(null) }
+    var cameraParamsDiag by remember { mutableStateOf<IspCameraParamsDiagnostics?>(null) }
     var isCapturing by remember { mutableStateOf(false) }
 
     var selectedTonemapMode by remember { mutableStateOf<Int?>(CameraMetadata.TONEMAP_MODE_FAST) }
@@ -214,6 +216,9 @@ internal fun IspPipelineLabTab(
                     "Inspect Surface & ImageReader" to {
                         surfaceReaderDiag = ispLab.inspectSurfaceAndImageReader()
                     },
+                    "Inspect Camera2 Params" to {
+                        cameraParamsDiag = ispLab.inspectCameraParams(cameraId ?: "0")
+                    },
                     style = LabActionStyle.TONAL,
                 )
                 tonemapSummary?.let { tc ->
@@ -235,6 +240,19 @@ internal fun IspPipelineLabTab(
                         "ImageReader HW Format" to (sr.imageReaderHardwareFormat?.let { "0x${Integer.toHexString(it)}" } ?: "N/A"),
                         "ImageReader Usage" to (sr.imageReaderUsage?.let { "0x${java.lang.Long.toHexString(it)}" } ?: "N/A"),
                         "Acquired Image Status" to sr.acquiredImageStatus,
+                        monospace = true,
+                    )
+                }
+                cameraParamsDiag?.let { cp ->
+                    LabBooleanList("InputConfig Multi-Resolution" to cp.inputConfigIsMultiResolution, trueLabel = "Yes", falseLabel = "No")
+                    LabKeyValueList(
+                        "DeviceState Orient (Normal / Folded)" to "${cp.deviceStateOrientationNormal ?: "N/A"} / ${cp.deviceStateOrientationFolded ?: "N/A"}",
+                        "LensIntrinsics TS (ns)" to (cp.lensIntrinsicsTimestampNs?.toString() ?: "N/A"),
+                        "LensIntrinsics Values" to cp.lensIntrinsicsValues,
+                        "BlackLevel Offsets (count=${cp.blackLevelCopyCount})" to cp.blackLevelPatternOffsets,
+                        "ColorSpaceTransform (0,0=${cp.colorSpaceTransformElement00})" to cp.colorSpaceTransformSummary,
+                        "InputConfiguration" to cp.inputConfigSummary,
+                        "MultiRes InputConfig" to cp.multiResInputSummary,
                         monospace = true,
                     )
                 }

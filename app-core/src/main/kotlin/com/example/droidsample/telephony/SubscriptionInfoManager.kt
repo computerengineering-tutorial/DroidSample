@@ -39,7 +39,9 @@ data class SimSubscriptionData(
     val isOpportunistic: Boolean = false,
     val isNetworkRoaming: Boolean = false,
     val subscriptionTypeLabel: String = "Local SIM",
-    val usageSettingLabel: String = "Default"
+    val usageSettingLabel: String = "Default",
+    val groupUuid: String? = null,
+    val iconTint: Int = 0
 ) {
     val displaySlotNumber: String
         get() = if (simSlotIndex >= 0 && simSlotIndex != SubscriptionManager.INVALID_SIM_SLOT_INDEX) {
@@ -292,6 +294,13 @@ class SubscriptionInfoManager(private val context: Context) {
             "Default"
         }
 
+        val groupUuid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            info.groupUuid?.toString()
+        } else {
+            null
+        }
+        val iconTint = info.iconTint
+
         return SimSubscriptionData(
             subscriptionId = subId,
             simSlotIndex = info.simSlotIndex,
@@ -311,7 +320,9 @@ class SubscriptionInfoManager(private val context: Context) {
             isOpportunistic = isOpportunistic,
             isNetworkRoaming = isNetworkRoaming,
             subscriptionTypeLabel = subTypeLabel,
-            usageSettingLabel = usageSettingLabel
+            usageSettingLabel = usageSettingLabel,
+            groupUuid = groupUuid,
+            iconTint = iconTint
         )
     }
 
@@ -629,9 +640,41 @@ class SubscriptionInfoManager(private val context: Context) {
             } catch (t: Throwable) {
                 sb.append("setSubscriptionOverrideUnmetered: ${t.javaClass.simpleName}\n")
             }
+            try {
+                subManager.setSubscriptionOverrideCongested(subId, true, 60_000L)
+                sb.append("setSubscriptionOverrideCongested(28): OK\n")
+            } catch (t: Throwable) {
+                sb.append("setSubscriptionOverrideCongested(28): ${t.javaClass.simpleName}\n")
+            }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                subManager.setSubscriptionOverrideCongested(
+                    subId,
+                    true,
+                    intArrayOf(TelephonyManager.NETWORK_TYPE_LTE),
+                    60_000L
+                )
+                sb.append("setSubscriptionOverrideCongested(31): OK\n")
+            } catch (t: Throwable) {
+                sb.append("setSubscriptionOverrideCongested(31): ${t.javaClass.simpleName}\n")
+            }
+            try {
+                subManager.setDeviceToDeviceStatusSharingPreference(
+                    subId,
+                    SubscriptionManager.D2D_SHARING_DISABLED
+                )
+                sb.append("setDeviceToDeviceStatusSharingPreference: OK\n")
+            } catch (t: Throwable) {
+                sb.append("setDeviceToDeviceStatusSharingPreference: ${t.javaClass.simpleName}\n")
+            }
+            try {
+                subManager.setDeviceToDeviceStatusSharingContacts(subId, emptyList())
+                sb.append("setDeviceToDeviceStatusSharingContacts: OK\n")
+            } catch (t: Throwable) {
+                sb.append("setDeviceToDeviceStatusSharingContacts: ${t.javaClass.simpleName}\n")
+            }
             try {
                 @Suppress("DEPRECATION")
                 subManager.switchToSubscription(subId, callbackIntent)

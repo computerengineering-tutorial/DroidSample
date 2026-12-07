@@ -6,12 +6,16 @@ import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.app.job.JobWorkItem
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
+import android.provider.MediaStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -195,6 +199,10 @@ object JobSchedulerLab {
         isUserInitiated: Boolean = false,
         isPersisted: Boolean = false,
         prefetch: Boolean = false,
+        importantWhileForeground: Boolean = false,
+        useNetworkRequest: Boolean = false,
+        attachClipData: Boolean = false,
+        removeSampleDebugTag: Boolean = false,
         minLatencyMs: Long = 0L,
         overrideDeadlineMs: Long = 30_000L,
         namespace: String? = null,
@@ -208,13 +216,21 @@ object JobSchedulerLab {
         }
 
         val builder = JobInfo.Builder(jobId, component)
-            .setRequiredNetworkType(
-                if (requiresUnmetered) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY,
-            )
             .setRequiresCharging(requiresCharging)
             .setPersisted(isPersisted)
             .setBackoffCriteria(10_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
             .setExtras(extras)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && useNetworkRequest) {
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            builder.setRequiredNetwork(request)
+        } else {
+            builder.setRequiredNetworkType(
+                if (requiresUnmetered) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY,
+            )
+        }
 
         if (!isExpedited && !isUserInitiated) {
             if (minLatencyMs > 0L) builder.setMinimumLatency(minLatencyMs)
@@ -223,10 +239,17 @@ object JobSchedulerLab {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val transient = Bundle().apply { putString(EXTRA_TRANSIENT_HINT, "ns=${namespace ?: "default"}") }
             builder.setTransientExtras(transient)
+            if (attachClipData) {
+                builder.setClipData(
+                    ClipData.newPlainText("job_clip", label),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             builder.setEstimatedNetworkBytes(32_768L, 8_192L)
             builder.setPrefetch(prefetch)
+            builder.setImportantWhileForeground(importantWhileForeground)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isExpedited) {
             builder.setExpedited(true)
@@ -245,6 +268,10 @@ object JobSchedulerLab {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             builder.setTraceTag(traceTag)
+            if (removeSampleDebugTag) {
+                builder.addDebugTag("transient_tag")
+                builder.removeDebugTag("transient_tag")
+            }
         }
 
         return try {
@@ -347,6 +374,75 @@ object JobSchedulerLab {
         val summary = lines.joinToString("\n")
         appendEvent("Inspected reasons for #$jobId")
         return summary
+    }
+
+    /**
+     * Schedules a [JobInfo.TriggerContentUri] job watching [MediaStore.Images.Media.EXTERNAL_CONTENT_URI]
+     * with configurable update and max content-trigger delays.
+     */
+    fun scheduleContentTriggerJob(
+        context: Context,
+        jobId: Int = 7003,
+        updateDelayMs: Long = 1_500L,
+        maxDelayMs: Long = 10_000L,
+        notifyDescendants: Boolean = true,
+        namespace: String? = null,
+    ): Int {
+        val scheduler = resolveScheduler(context, namespace) ?: return JobScheduler.RESULT_FAILURE
+        val component = ComponentName(context, AppJobService::class.java)
+        val flags = if (notifyDescendants) JobInfo.TriggerContentUri.FLAG_NOTIFY_FOR_DESCENDANTS else 0
+        val triggerUri = JobInfo.TriggerContentUri(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, flags)
+
+        val builder = JobInfo.Builder(jobId, component)
+            .addTriggerContentUri(triggerUri)
+            .setTriggerContentUpdateDelay(updateDelayMs)
+            .setTriggerContentMaxDelay(maxDelayMs)
+            .setExtras(PersistableBundle().apply { putString(EXTRA_JOB_LABEL, "MediaStore Content Trigger") })
+
+        return try {
+            val result = scheduler.schedule(builder.build())
+            appendEvent(
+                "scheduleContentTrigger(#$jobId, uri=Images.EXTERNAL, result=${if (result == JobScheduler.RESULT_SUCCESS) "SUCCESS" else "FAILURE"})",
+            )
+            result
+        } catch (e: Exception) {
+            appendEvent("scheduleContentTrigger(#$jobId) failed: ${e.message}")
+            JobScheduler.RESULT_FAILURE
+        }
+    }
+
+    /**
+     * Inspects all [JobInfo] properties for a pending [jobId] (trigger URIs, network request,
+     * clip data, foreground importance, debug tags, and trace tag).
+     */
+    fun inspectJobInfo(context: Context, jobId: Int = 7001, namespace: String? = null): String {
+        val scheduler = resolveScheduler(context, namespace) ?: return "JobScheduler unavailable"
+        val job = scheduler.getPendingJob(jobId) ?: return "No pending JobInfo found for #$jobId (ns=${namespace ?: "default"})"
+        val lines = mutableListOf(
+            "JobInfo #$jobId (${job.service.shortClassName})",
+            "  networkType=${job.networkType}, persisted=${job.isPersisted}, charging=${job.isRequireCharging}",
+            "  backoffPolicy=${job.backoffPolicy}, initialBackoffMs=${job.initialBackoffMillis}",
+            "  triggerContentUris=${job.triggerContentUris?.joinToString { "${it.uri} (flags=${it.flags})" } ?: "none"}",
+            "  triggerContentUpdateDelayMs=${job.triggerContentUpdateDelay}, maxDelayMs=${job.triggerContentMaxDelay}",
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            lines += "  clipData=${job.clipData?.description?.label ?: "none"}, clipGrantFlags=${job.clipGrantFlags}"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            lines += "  importantWhileForeground=${job.isImportantWhileForeground}, prefetch=${job.isPrefetch}"
+            lines += "  requiredNetwork=${job.requiredNetwork ?: "default"}"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            lines += "  expedited=${job.isExpedited}"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            lines += "  userInitiated=${job.isUserInitiated}, debugTags=${job.debugTags}"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            lines += "  traceTag=${job.traceTag ?: "none"}"
+        }
+        appendEvent("Inspected JobInfo #$jobId")
+        return lines.joinToString("\n")
     }
 
     /**

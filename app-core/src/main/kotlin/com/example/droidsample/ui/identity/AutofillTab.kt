@@ -27,6 +27,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.identity.AppAutofillService
 import com.example.droidsample.identity.AutofillDiagnosticsHelper
 import com.example.droidsample.identity.AutofillStatusReport
+import com.example.droidsample.identity.AutofillTransformationDiagnostics
+import com.example.droidsample.identity.AutofillValidatorsSnapshot
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
@@ -72,6 +74,8 @@ private fun AutofillSupportedContent() {
     val callbackEvents by helper.callbackEvents.collectAsStateWithLifecycle()
 
     var oneShotSnapshot by remember { mutableStateOf<AutofillStatusReport?>(null) }
+    var transformDiagnostics by remember { mutableStateOf<AutofillTransformationDiagnostics?>(null) }
+    var validatorsSnapshot by remember { mutableStateOf<AutofillValidatorsSnapshot?>(null) }
     var lastActionFeedback by remember { mutableStateOf<String?>(null) }
     var targetEditText by remember { mutableStateOf<EditText?>(null) }
 
@@ -175,11 +179,44 @@ private fun AutofillSupportedContent() {
                         "setUserData() requires API 28+"
                     }
                 }),
+                LabAction("Build Transformations & Classification", style = LabActionStyle.OUTLINED, onClick = {
+                    transformDiagnostics = helper.buildTransformationAndClassificationDiagnostics(targetEditText)
+                    lastActionFeedback = "Built Autofill transformation & FieldClassification diagnostics"
+                }),
+                LabAction("Inspect Validators & Sanitizers", style = LabActionStyle.OUTLINED, onClick = {
+                    validatorsSnapshot = helper.inspectAutofillValidatorsAndSanitizers(targetEditText)
+                    lastActionFeedback = "Inspected Autofill validators & sanitizers"
+                }),
                 LabAction("Disable Autofill Services", style = LabActionStyle.DESTRUCTIVE, onClick = {
                     lastActionFeedback = "disableAutofillServices() -> ${helper.disableAutofillServices()}"
                 }),
             ),
         )
+        transformDiagnostics?.let { diag ->
+            LabKeyValueList(
+                "DateTransformation (27+)" to diag.dateTransformationSummary,
+                "CharSequenceTransformation (27+)" to diag.charSequenceTransformationSummary,
+                "BatchUpdates (28+)" to diag.batchUpdatesSummary,
+                "FieldClassification (34+)" to diag.fieldClassificationSummary,
+                monospace = true,
+            )
+        }
+        validatorsSnapshot?.let { snap ->
+            LabBooleanList(
+                "Validators Supported (27+)" to snap.isValidatorsSupported,
+                "Sanitizers Supported (28+)" to snap.isSanitizersSupported,
+                trueLabel = "Yes",
+                falseLabel = "No",
+            )
+            LabKeyValueList(
+                "LuhnChecksumValidator (27+)" to snap.luhnValidatorSummary,
+                "RegexValidator (27+)" to snap.regexValidatorSummary,
+                "DateValueSanitizer (28+)" to snap.dateSanitizerSummary,
+                "SaveInfo.Builder (27–28+)" to snap.saveInfoSummary,
+                monospace = true,
+                copyable = true,
+            )
+        }
     }
 
     LabLogConsole(

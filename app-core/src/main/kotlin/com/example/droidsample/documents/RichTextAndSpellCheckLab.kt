@@ -3,8 +3,14 @@ package com.example.droidsample.documents
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.icu.util.ULocale
+import android.os.Build
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.printservice.PrintService
+import android.service.textservice.SpellCheckerService
+import android.text.BidiFormatter
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
@@ -17,12 +23,26 @@ import android.text.style.StyleSpan
 import android.text.style.URLSpan
 import android.text.style.UnderlineSpan
 import android.text.util.Linkify
+import android.view.View
+import android.view.inspector.InspectionCompanion
 import android.view.textservice.SentenceSuggestionsInfo
 import android.view.textservice.SpellCheckerSession
 import android.view.textservice.SuggestionsInfo
 import android.view.textservice.TextInfo
 import android.view.textservice.TextServicesManager
+import android.view.translation.TranslationCapability
+import android.view.translation.TranslationContext
+import android.view.translation.TranslationManager
+import android.view.translation.TranslationRequest
+import android.view.translation.TranslationRequestValue
+import android.view.translation.TranslationResponse
+import android.view.translation.TranslationResponseValue
+import android.view.translation.TranslationSpec
+import android.view.translation.ViewTranslationRequest
+import android.view.translation.ViewTranslationResponse
+import androidx.annotation.RequiresApi
 import java.util.Locale
+import java.util.concurrent.Executors
 import java.util.regex.Pattern
 
 /**
@@ -254,5 +274,214 @@ class RichTextAndSpellCheckLab {
             typoCount = typos,
             suggestionsSummary = summary,
         )
+    }
+
+    /**
+     * Inspects directional properties of [text] using [BidiFormatter.getInstance].
+     */
+    fun inspectBidiText(text: String): BidiAnalysisReport {
+        val formatter = BidiFormatter.getInstance()
+        val safeText = text.ifBlank { "Hello \u0645\u0631\u062d\u0628\u0627" }
+        return BidiAnalysisReport(
+            inputText = safeText,
+            isRtlContext = formatter.isRtlContext,
+            isInputRtl = formatter.isRtl(safeText),
+            unicodeWrappedText = formatter.unicodeWrap(safeText),
+        )
+    }
+
+    /**
+     * Returns platform capability and metadata constants for [PrintService],
+     * [SpellCheckerService], and [InspectionCompanion].
+     */
+    fun inspectServiceAndInspectorMetadata(): DocumentsServiceMetadataSummary {
+        val inspectorName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            InspectionCompanion::class.java.name
+        } else {
+            "Requires API 29+"
+        }
+        return DocumentsServiceMetadataSummary(
+            printServiceInterface = PrintService.SERVICE_INTERFACE,
+            printServiceMetaData = PrintService.SERVICE_META_DATA,
+            spellCheckerServiceInterface = SpellCheckerService.SERVICE_INTERFACE,
+            inspectionCompanionType = inspectorName,
+        )
+    }
+
+    /**
+     * Queries [TranslationManager] on-device capabilities (API 31+), exercises
+     * [ViewTranslationRequest.Builder] / [ViewTranslationResponse.Builder], and runs
+     * `createOnDeviceTranslator` + `Translator.translate` for [text] from [sourceLang] to [targetLang].
+     */
+    fun runOnDeviceTranslation(
+        context: Context,
+        text: String,
+        sourceLang: String = "en",
+        targetLang: String = "es",
+        onResult: (TranslationReport) -> Unit,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            onResult(
+                TranslationReport(
+                    isApiSupported = false,
+                    sourceLanguage = sourceLang,
+                    targetLanguage = targetLang,
+                    capabilityStateLabel = "API < 31",
+                    capabilitiesSummary = "TranslationManager requires Android 12 (API 31+).",
+                    translatedText = "Unavailable on API ${Build.VERSION.SDK_INT}",
+                    viewTranslationRoundTripSummary = "Requires API 31+",
+                ),
+            )
+            return
+        }
+        executeOnDeviceTranslation(context, text, sourceLang, targetLang, onResult)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun executeOnDeviceTranslation(
+        context: Context,
+        text: String,
+        sourceLang: String,
+        targetLang: String,
+        onResult: (TranslationReport) -> Unit,
+    ) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        val manager = context.getSystemService(TranslationManager::class.java)
+        if (manager == null) {
+            onResult(
+                TranslationReport(
+                    isApiSupported = true,
+                    sourceLanguage = sourceLang,
+                    targetLanguage = targetLang,
+                    capabilityStateLabel = "NO_SERVICE",
+                    capabilitiesSummary = "TranslationManager system service unavailable.",
+                    translatedText = "Unavailable",
+                    viewTranslationRoundTripSummary = "Skipped (no TranslationManager)",
+                ),
+            )
+            return
+        }
+
+        val safeText = text.ifBlank { "Hello from DroidSample" }
+        val capabilities = runCatching {
+            manager.getOnDeviceTranslationCapabilities(
+                TranslationSpec.DATA_FORMAT_TEXT,
+                TranslationSpec.DATA_FORMAT_TEXT,
+            )
+        }.getOrDefault(emptySet())
+
+        val matchingCap = capabilities.firstOrNull {
+            it.sourceSpec.locale.language == sourceLang && it.targetSpec.locale.language == targetLang
+        }
+        val stateLabel = matchingCap?.let { capabilityStateLabel(it.state) } ?: "NOT_LISTED"
+        val capSummary = if (capabilities.isEmpty()) {
+            "0 on-device language pairs reported"
+        } else {
+            val preview = capabilities.take(6).joinToString(", ") {
+                "${it.sourceSpec.locale.language}->${it.targetSpec.locale.language}(${capabilityStateLabel(it.state)})"
+            }
+            "${capabilities.size} pair(s): $preview"
+        }
+
+        val viewRoundTrip = buildViewTranslationRoundTrip(context, safeText)
+        val translationContext = TranslationContext.Builder(
+            TranslationSpec(ULocale(sourceLang), TranslationSpec.DATA_FORMAT_TEXT),
+            TranslationSpec(ULocale(targetLang), TranslationSpec.DATA_FORMAT_TEXT),
+        )
+            .setTranslationFlags(TranslationContext.FLAG_LOW_LATENCY)
+            .build()
+
+        val executor = Executors.newSingleThreadExecutor()
+        runCatching {
+            manager.createOnDeviceTranslator(translationContext, executor) { translator ->
+                if (translator == null) {
+                    mainHandler.post {
+                        onResult(
+                            TranslationReport(
+                                isApiSupported = true,
+                                sourceLanguage = sourceLang,
+                                targetLanguage = targetLang,
+                                capabilityStateLabel = stateLabel,
+                                capabilitiesSummary = capSummary,
+                                translatedText = "Translator null (pair $sourceLang->$targetLang state=$stateLabel)",
+                                viewTranslationRoundTripSummary = viewRoundTrip,
+                            ),
+                        )
+                    }
+                    executor.shutdown()
+                    return@createOnDeviceTranslator
+                }
+
+                val request = TranslationRequest.Builder()
+                    .setFlags(TranslationRequest.FLAG_TRANSLATION_RESULT)
+                    .setTranslationRequestValues(listOf(TranslationRequestValue.forText(safeText)))
+                    .build()
+
+                translator.translate(request, CancellationSignal(), executor) { response ->
+                    val status = response.translationStatus
+                    val output = if (status == TranslationResponse.TRANSLATION_STATUS_SUCCESS) {
+                        response.translationResponseValues.get(0)?.text?.toString()
+                            ?: "(empty translation)"
+                    } else {
+                        "Translation status=$status"
+                    }
+                    runCatching { translator.destroy() }
+                    mainHandler.post {
+                        onResult(
+                            TranslationReport(
+                                isApiSupported = true,
+                                sourceLanguage = sourceLang,
+                                targetLanguage = targetLang,
+                                capabilityStateLabel = stateLabel,
+                                capabilitiesSummary = capSummary,
+                                translatedText = output,
+                                viewTranslationRoundTripSummary = viewRoundTrip,
+                            ),
+                        )
+                    }
+                    executor.shutdown()
+                }
+            }
+        }.onFailure { err ->
+            executor.shutdown()
+            mainHandler.post {
+                onResult(
+                    TranslationReport(
+                        isApiSupported = true,
+                        sourceLanguage = sourceLang,
+                        targetLanguage = targetLang,
+                        capabilityStateLabel = stateLabel,
+                        capabilitiesSummary = capSummary,
+                        translatedText = "Error: ${err.javaClass.simpleName}: ${err.message}",
+                        viewTranslationRoundTripSummary = viewRoundTrip,
+                    ),
+                )
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun buildViewTranslationRoundTrip(context: Context, text: String): String =
+        runCatching {
+            val autofillId = View(context).autofillId
+            val req = ViewTranslationRequest.Builder(autofillId)
+                .setValue(ViewTranslationRequest.ID_TEXT, TranslationRequestValue.forText(text))
+                .build()
+            val respVal = TranslationResponseValue.Builder(TranslationResponseValue.STATUS_SUCCESS)
+                .setText(req.getValue(ViewTranslationRequest.ID_TEXT)?.text ?: text)
+                .build()
+            val resp = ViewTranslationResponse.Builder(autofillId)
+                .setValue(ViewTranslationRequest.ID_TEXT, respVal)
+                .build()
+            "Req keys=${req.keys}, Resp keys=${resp.keys}, text='${resp.getValue(ViewTranslationRequest.ID_TEXT)?.text}'"
+        }.getOrElse { "ViewTranslation error: ${it.message}" }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun capabilityStateLabel(state: Int): String = when (state) {
+        TranslationCapability.STATE_ON_DEVICE -> "ON_DEVICE"
+        TranslationCapability.STATE_AVAILABLE_TO_DOWNLOAD -> "AVAILABLE_TO_DOWNLOAD"
+        TranslationCapability.STATE_DOWNLOADING -> "DOWNLOADING"
+        TranslationCapability.STATE_NOT_AVAILABLE -> "NOT_AVAILABLE"
+        else -> "STATE($state)"
     }
 }

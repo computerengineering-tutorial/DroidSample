@@ -4,20 +4,34 @@ import android.content.Context
 import android.content.Intent
 import android.health.connect.AggregateRecordsRequest
 import android.health.connect.AggregateRecordsResponse
+import android.health.connect.CreateMedicalDataSourceRequest
+import android.health.connect.DeleteMedicalResourcesRequest
+import android.health.connect.GetMedicalDataSourcesRequest
 import android.health.connect.HealthConnectException
 import android.health.connect.HealthConnectManager
+import android.health.connect.LocalTimeRangeFilter
+import android.health.connect.ReadMedicalResourcesInitialRequest
 import android.health.connect.ReadRecordsRequestUsingFilters
 import android.health.connect.TimeInstantRangeFilter
 import android.health.connect.changelog.ChangeLogTokenRequest
 import android.health.connect.changelog.ChangeLogsRequest
 import android.health.connect.datatypes.ActiveCaloriesBurnedRecord
 import android.health.connect.datatypes.ActivityIntensityRecord
+import android.health.connect.datatypes.BasalBodyTemperatureRecord
+import android.health.connect.datatypes.BasalMetabolicRateRecord
 import android.health.connect.datatypes.BloodGlucoseRecord
+import android.health.connect.datatypes.BloodPressureRecord
+import android.health.connect.datatypes.BodyFatRecord
 import android.health.connect.datatypes.DataOrigin
+import android.health.connect.datatypes.ExerciseSessionRecord
+import android.health.connect.datatypes.FhirVersion
 import android.health.connect.datatypes.HeartRateRecord as PlatformHeartRateRecord
+import android.health.connect.datatypes.MedicalResource
 import android.health.connect.datatypes.Metadata as PlatformMetadata
+import android.health.connect.datatypes.SleepSessionRecord as PlatformSleepSessionRecord
 import android.health.connect.datatypes.StepsRecord as PlatformStepsRecord
 import android.health.connect.datatypes.units.Energy
+import android.net.Uri
 import android.os.Build
 import android.os.OutcomeReceiver
 import androidx.annotation.RequiresApi
@@ -37,6 +51,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.Period
 import java.time.ZoneId
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
@@ -62,6 +78,11 @@ class HealthConnectLab(
 
     /** Observable snapshot of platform [HealthConnectManager] (API 34–36) metrics and changelogs. */
     val platformSummary: StateFlow<PlatformHealthSummary> = _platformSummary.asStateFlow()
+
+    private val _groupedExtendedSummary = MutableStateFlow(createInitialGroupedExtendedSnapshot())
+
+    /** Observable snapshot of grouped aggregations, extended datatypes, and PHR/FHIR diagnostics. */
+    val groupedExtendedSummary: StateFlow<HealthGroupedAndExtendedSnapshot> = _groupedExtendedSummary.asStateFlow()
 
     private val directExecutor: Executor = Executor { runnable -> runnable.run() }
 
@@ -462,6 +483,359 @@ class HealthConnectLab(
         updated
     }
 
+    /**
+     * Aggregates today's [PlatformStepsRecord] into 6-hour buckets via
+     * [HealthConnectManager.aggregateGroupByDuration] (API 34+).
+     */
+    suspend fun aggregateStepsByDuration(): Result<HealthGroupedAndExtendedSnapshot> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("aggregateGroupByDuration requires API 34+"))
+        }
+        return aggregateStepsByDurationApi34()
+    }
+
+    /**
+     * Aggregates the past 7 days of [PlatformStepsRecord] into daily buckets via
+     * [HealthConnectManager.aggregateGroupByPeriod] (API 34+).
+     */
+    suspend fun aggregateStepsByPeriod(): Result<HealthGroupedAndExtendedSnapshot> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("aggregateGroupByPeriod requires API 34+"))
+        }
+        return aggregateStepsByPeriodApi34()
+    }
+
+    /**
+     * Updates the most recent today's [PlatformStepsRecord] with [newCount] via
+     * [HealthConnectManager.updateRecords] (API 34+).
+     */
+    suspend fun updateSampleStepsRecord(newCount: Long): Result<String> {
+        if (newCount <= 0L) {
+            return Result.failure(IllegalArgumentException("Step count must be positive"))
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("updateRecords requires API 34+"))
+        }
+        return updateSampleStepsRecordApi34(newCount)
+    }
+
+    /**
+     * Reads extended Health Connect datatypes ([BloodPressureRecord], [BodyFatRecord],
+     * [BasalBodyTemperatureRecord], [BasalMetabolicRateRecord], [PlatformSleepSessionRecord],
+     * and [ExerciseSessionRecord]) via [HealthConnectManager] (API 34+).
+     */
+    suspend fun readExtendedHealthDatatypes(): Result<HealthGroupedAndExtendedSnapshot> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("Extended Health Connect datatypes require API 34+"))
+        }
+        return readExtendedHealthDatatypesApi34()
+    }
+
+    /**
+     * Probes Personal Health Records / FHIR APIs ([HealthConnectManager.createMedicalDataSource],
+     * [HealthConnectManager.getMedicalDataSources], [HealthConnectManager.readMedicalResources],
+     * [HealthConnectManager.deleteMedicalResources], and [HealthConnectManager.deleteMedicalDataSourceWithData])
+     * on API 36+, gracefully surfacing [SecurityException] or [HealthConnectException] when PHR permissions are absent.
+     */
+    suspend fun probeMedicalRecordsFhir(): Result<HealthGroupedAndExtendedSnapshot> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            return Result.failure(UnsupportedOperationException("Personal Health Records / FHIR require API 36+"))
+        }
+        return probeMedicalRecordsFhirApi36()
+    }
+
+    private fun createInitialGroupedExtendedSnapshot(): HealthGroupedAndExtendedSnapshot =
+        HealthGroupedAndExtendedSnapshot(
+            isGroupedAggregationSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+            isMedicalRecordsSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
+        )
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private suspend fun aggregateStepsByDurationApi34(): Result<HealthGroupedAndExtendedSnapshot> = runCatching {
+        val manager = appContext.getSystemService(HealthConnectManager::class.java)
+            ?: error("HealthConnectManager unavailable")
+        val zone = ZoneId.systemDefault()
+        val now = Instant.now()
+        val startOfDay = LocalDate.now(zone).atStartOfDay(zone).toInstant()
+        val dayFilter = TimeInstantRangeFilter.Builder().setStartTime(startOfDay).setEndTime(now).build()
+        val req = AggregateRecordsRequest.Builder<Long>(dayFilter)
+            .addAggregationType(PlatformStepsRecord.STEPS_COUNT_TOTAL)
+            .build()
+        val buckets = awaitOutcome { r ->
+            manager.aggregateGroupByDuration(req, Duration.ofHours(6), directExecutor, r)
+        }
+        val summary = if (buckets.isEmpty()) {
+            "0 buckets today"
+        } else {
+            buckets.joinToString(" | ") { bucket ->
+                val count = bucket.get(PlatformStepsRecord.STEPS_COUNT_TOTAL) ?: 0L
+                val startHour = bucket.startTime.atZone(zone).hour
+                val endHour = bucket.endTime.atZone(zone).hour
+                "${startHour}h-${endHour}h=$count"
+            }
+        }
+        val updated = _groupedExtendedSummary.value.copy(
+            durationBucketCount = buckets.size,
+            durationBucketsSummary = summary,
+            lastOperationStatus = "Grouped by 6h duration: ${buckets.size} bucket(s)"
+        )
+        _groupedExtendedSummary.value = updated
+        updated
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private suspend fun aggregateStepsByPeriodApi34(): Result<HealthGroupedAndExtendedSnapshot> = runCatching {
+        val manager = appContext.getSystemService(HealthConnectManager::class.java)
+            ?: error("HealthConnectManager unavailable")
+        val nowLocal = LocalDateTime.now()
+        val weekAgoLocal = nowLocal.minusDays(7)
+        val periodFilter = LocalTimeRangeFilter.Builder()
+            .setStartTime(weekAgoLocal)
+            .setEndTime(nowLocal)
+            .build()
+        val req = AggregateRecordsRequest.Builder<Long>(periodFilter)
+            .addAggregationType(PlatformStepsRecord.STEPS_COUNT_TOTAL)
+            .build()
+        val buckets = awaitOutcome { r ->
+            manager.aggregateGroupByPeriod(req, Period.ofDays(1), directExecutor, r)
+        }
+        val summary = if (buckets.isEmpty()) {
+            "0 daily buckets"
+        } else {
+            buckets.joinToString(" | ") { bucket ->
+                val count = bucket.get(PlatformStepsRecord.STEPS_COUNT_TOTAL) ?: 0L
+                "${bucket.startTime.toLocalDate()}=$count"
+            }
+        }
+        val updated = _groupedExtendedSummary.value.copy(
+            periodBucketCount = buckets.size,
+            periodBucketsSummary = summary,
+            lastOperationStatus = "Grouped by 1d period: ${buckets.size} bucket(s)"
+        )
+        _groupedExtendedSummary.value = updated
+        updated
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private suspend fun updateSampleStepsRecordApi34(newCount: Long): Result<String> = runCatching {
+        val manager = appContext.getSystemService(HealthConnectManager::class.java)
+            ?: error("HealthConnectManager unavailable")
+        val zone = ZoneId.systemDefault()
+        val startOfDay = LocalDate.now(zone).atStartOfDay(zone).toInstant()
+        val filter = TimeInstantRangeFilter.Builder().setStartTime(startOfDay).setEndTime(Instant.now()).build()
+        val readReq = ReadRecordsRequestUsingFilters.Builder(PlatformStepsRecord::class.java)
+            .setTimeRangeFilter(filter)
+            .setAscending(false)
+            .setPageSize(1)
+            .build()
+        val existing = awaitOutcome { r -> manager.readRecords(readReq, directExecutor, r) }
+            .records
+            .firstOrNull()
+            ?: error("No today StepsRecord found; insert platform steps first")
+
+        val replacement = PlatformStepsRecord.Builder(
+            existing.metadata,
+            existing.startTime,
+            existing.endTime,
+            newCount
+        ).build()
+        awaitOutcome<Void> { r -> manager.updateRecords(listOf(replacement), directExecutor, r) }
+        val status = "Updated StepsRecord(${existing.metadata.id.take(12)}) -> $newCount"
+        _groupedExtendedSummary.value = _groupedExtendedSummary.value.copy(
+            lastUpdatedRecordStatus = status,
+            lastOperationStatus = status
+        )
+        status
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private suspend fun readExtendedHealthDatatypesApi34(): Result<HealthGroupedAndExtendedSnapshot> = runCatching {
+        val manager = appContext.getSystemService(HealthConnectManager::class.java)
+            ?: error("HealthConnectManager unavailable")
+        val now = Instant.now()
+        val weekAgo = now.minus(Duration.ofDays(30))
+        val filter = TimeInstantRangeFilter.Builder().setStartTime(weekAgo).setEndTime(now).build()
+
+        val bpSummary = runCatching {
+            val req = ReadRecordsRequestUsingFilters.Builder(BloodPressureRecord::class.java)
+                .setTimeRangeFilter(filter)
+                .setAscending(false)
+                .setPageSize(5)
+                .build()
+            val rec = awaitOutcome { r -> manager.readRecords(req, directExecutor, r) }.records.firstOrNull()
+            if (rec != null) {
+                "${rec.systolic.inMillimetersOfMercury.toInt()}/${rec.diastolic.inMillimetersOfMercury.toInt()} mmHg (pos=${rec.bodyPosition})"
+            } else {
+                val aggReq = AggregateRecordsRequest.Builder<android.health.connect.datatypes.units.Pressure>(filter)
+                    .addAggregationType(BloodPressureRecord.SYSTOLIC_AVG)
+                    .addAggregationType(BloodPressureRecord.DIASTOLIC_AVG)
+                    .build()
+                val agg = awaitOutcome { r -> manager.aggregate(aggReq, directExecutor, r) }
+                val sys = agg.get(BloodPressureRecord.SYSTOLIC_AVG)?.inMillimetersOfMercury
+                val dia = agg.get(BloodPressureRecord.DIASTOLIC_AVG)?.inMillimetersOfMercury
+                if (sys != null && dia != null) "Avg ${sys.toInt()}/${dia.toInt()} mmHg" else "No records"
+            }
+        }.getOrElse { "Perm/read: ${it.javaClass.simpleName}" }
+
+        val bodyFat = runCatching {
+            val req = ReadRecordsRequestUsingFilters.Builder(BodyFatRecord::class.java)
+                .setTimeRangeFilter(filter)
+                .setAscending(false)
+                .setPageSize(1)
+                .build()
+            awaitOutcome { r -> manager.readRecords(req, directExecutor, r) }
+                .records.firstOrNull()?.percentage?.value
+        }.getOrNull()
+
+        val basalTemp = runCatching {
+            val req = ReadRecordsRequestUsingFilters.Builder(BasalBodyTemperatureRecord::class.java)
+                .setTimeRangeFilter(filter)
+                .setAscending(false)
+                .setPageSize(1)
+                .build()
+            awaitOutcome { r -> manager.readRecords(req, directExecutor, r) }
+                .records.firstOrNull()?.temperature?.inCelsius
+        }.getOrNull()
+
+        val bmrWatts = runCatching {
+            val req = ReadRecordsRequestUsingFilters.Builder(BasalMetabolicRateRecord::class.java)
+                .setTimeRangeFilter(filter)
+                .setAscending(false)
+                .setPageSize(1)
+                .build()
+            awaitOutcome { r -> manager.readRecords(req, directExecutor, r) }
+                .records.firstOrNull()?.basalMetabolicRate?.inWatts
+        }.getOrNull()
+
+        val sleepMinutes = runCatching {
+            val aggReq = AggregateRecordsRequest.Builder<Long>(filter)
+                .addAggregationType(PlatformSleepSessionRecord.SLEEP_DURATION_TOTAL)
+                .build()
+            val totalMs = awaitOutcome { r -> manager.aggregate(aggReq, directExecutor, r) }
+                .get(PlatformSleepSessionRecord.SLEEP_DURATION_TOTAL)
+            totalMs?.let { Duration.ofMillis(it).toMinutes() } ?: run {
+                val req = ReadRecordsRequestUsingFilters.Builder(PlatformSleepSessionRecord::class.java)
+                    .setTimeRangeFilter(filter)
+                    .setPageSize(5)
+                    .build()
+                awaitOutcome { r -> manager.readRecords(req, directExecutor, r) }.records
+                    .sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
+            }
+        }.getOrNull()
+
+        val exerciseSummary = runCatching {
+            val req = ReadRecordsRequestUsingFilters.Builder(ExerciseSessionRecord::class.java)
+                .setTimeRangeFilter(filter)
+                .setAscending(false)
+                .setPageSize(5)
+                .build()
+            val records = awaitOutcome { r -> manager.readRecords(req, directExecutor, r) }.records
+            if (records.isEmpty()) {
+                val aggReq = AggregateRecordsRequest.Builder<Long>(filter)
+                    .addAggregationType(ExerciseSessionRecord.EXERCISE_DURATION_TOTAL)
+                    .build()
+                val totalMs = awaitOutcome { r -> manager.aggregate(aggReq, directExecutor, r) }
+                    .get(ExerciseSessionRecord.EXERCISE_DURATION_TOTAL)
+                if (totalMs != null) "Total ${Duration.ofMillis(totalMs).toMinutes()} min" else "No records"
+            } else {
+                val latest = records.first()
+                "${records.size} session(s): type=${latest.exerciseType}, laps=${latest.laps.size}, segs=${latest.segments.size}"
+            }
+        }.getOrElse { "Perm/read: ${it.javaClass.simpleName}" }
+
+        val updated = _groupedExtendedSummary.value.copy(
+            bloodPressureSummary = bpSummary,
+            bodyFatPercent = bodyFat,
+            basalTempCelsius = basalTemp,
+            basalMetabolicWatts = bmrWatts,
+            sleepSessionMinutes = sleepMinutes,
+            exerciseSessionSummary = exerciseSummary,
+            lastOperationStatus = "Refreshed 6 extended Health Connect datatypes"
+        )
+        _groupedExtendedSummary.value = updated
+        updated
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private suspend fun probeMedicalRecordsFhirApi36(): Result<HealthGroupedAndExtendedSnapshot> = runCatching {
+        val manager = appContext.getSystemService(HealthConnectManager::class.java)
+            ?: error("HealthConnectManager unavailable")
+        val log = StringBuilder()
+
+        val sources = runCatching {
+            val getReq = GetMedicalDataSourcesRequest.Builder()
+                .addPackageName(appContext.packageName)
+                .build()
+            awaitOutcome { r -> manager.getMedicalDataSources(getReq, directExecutor, r) }
+        }.onFailure {
+            log.appendLine("getMedicalDataSources: ${it.javaClass.simpleName}: ${it.message}")
+        }.getOrDefault(emptyList())
+
+        var activeSourceId = sources.firstOrNull()?.id
+        if (activeSourceId == null) {
+            val created = runCatching {
+                val createReq = CreateMedicalDataSourceRequest.Builder(
+                    Uri.parse("https://fhir.example.com/r4"),
+                    "DroidSample PHR Lab",
+                    FhirVersion.parseFhirVersion("4.0.1")
+                ).build()
+                awaitOutcome { r -> manager.createMedicalDataSource(createReq, directExecutor, r) }
+            }.onSuccess { ds ->
+                activeSourceId = ds.id
+                log.appendLine("createMedicalDataSource: id=${ds.id}, fhir=${ds.fhirVersion}")
+            }.onFailure {
+                log.appendLine("createMedicalDataSource: ${it.javaClass.simpleName}: ${it.message}")
+            }.getOrNull()
+            if (created != null && sources.isEmpty()) {
+                log.appendLine("Created sample MedicalDataSource: ${created.displayName}")
+            }
+        } else {
+            log.appendLine("Found ${sources.size} MedicalDataSource(s): first=${sources.first().displayName}")
+        }
+
+        val resources = runCatching {
+            val readReq = ReadMedicalResourcesInitialRequest.Builder(
+                MedicalResource.MEDICAL_RESOURCE_TYPE_VITAL_SIGNS
+            ).apply {
+                activeSourceId?.let { addDataSourceId(it) }
+                setPageSize(10)
+            }.build()
+            awaitOutcome { r -> manager.readMedicalResources(readReq, directExecutor, r) }
+        }.onSuccess { resp ->
+            log.appendLine("readMedicalResources: count=${resp.medicalResources.size}, remaining=${resp.remainingCount}")
+        }.onFailure {
+            log.appendLine("readMedicalResources: ${it.javaClass.simpleName}: ${it.message}")
+        }.getOrNull()
+
+        activeSourceId?.let { dsId ->
+            runCatching {
+                val delReq = DeleteMedicalResourcesRequest.Builder()
+                    .addDataSourceId(dsId)
+                    .addMedicalResourceType(MedicalResource.MEDICAL_RESOURCE_TYPE_VITAL_SIGNS)
+                    .build()
+                awaitOutcome<Void> { r -> manager.deleteMedicalResources(delReq, directExecutor, r) }
+                log.appendLine("deleteMedicalResources: cleared vital signs for $dsId")
+            }.onFailure {
+                log.appendLine("deleteMedicalResources: ${it.javaClass.simpleName}: ${it.message}")
+            }
+            runCatching {
+                awaitOutcome<Void> { r -> manager.deleteMedicalDataSourceWithData(dsId, directExecutor, r) }
+                log.appendLine("deleteMedicalDataSourceWithData: removed $dsId")
+            }.onFailure {
+                log.appendLine("deleteMedicalDataSourceWithData: ${it.javaClass.simpleName}: ${it.message}")
+            }
+        }
+
+        val updated = _groupedExtendedSummary.value.copy(
+            medicalDataSourceCount = sources.size,
+            medicalResourceCount = resources?.medicalResources?.size ?: 0,
+            medicalFhirSummary = log.toString().trim().ifEmpty { "PHR probe completed" },
+            lastOperationStatus = "Probed HealthConnectManager PHR/FHIR (API 36)"
+        )
+        _groupedExtendedSummary.value = updated
+        updated
+    }
+
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
     private suspend fun readActivityIntensityApi36(
         manager: HealthConnectManager,
@@ -563,6 +937,359 @@ class HealthConnectLab(
             lastOperationStatus = "Polled changelogs: ${resp.upsertedRecords.size} upserted, ${resp.deletedLogs.size} deleted"
         )
         _platformSummary.value = updated
+        updated
+    }
+
+    /**
+     * Aggregates today's [PlatformStepsRecord] into 6-hour buckets via
+     * [HealthConnectManager.aggregateGroupByDuration] (API 34+).
+     */
+    suspend fun aggregateStepsByDuration(): Result<HealthGroupedAndExtendedSnapshot> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("aggregateGroupByDuration requires API 34+"))
+        }
+        return aggregateStepsByDurationApi34()
+    }
+
+    /**
+     * Aggregates the past 7 days of [PlatformStepsRecord] into daily buckets via
+     * [HealthConnectManager.aggregateGroupByPeriod] (API 34+).
+     */
+    suspend fun aggregateStepsByPeriod(): Result<HealthGroupedAndExtendedSnapshot> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("aggregateGroupByPeriod requires API 34+"))
+        }
+        return aggregateStepsByPeriodApi34()
+    }
+
+    /**
+     * Updates the most recent today's [PlatformStepsRecord] with [newCount] via
+     * [HealthConnectManager.updateRecords] (API 34+).
+     */
+    suspend fun updateSampleStepsRecord(newCount: Long): Result<String> {
+        if (newCount <= 0L) {
+            return Result.failure(IllegalArgumentException("Step count must be positive"))
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("updateRecords requires API 34+"))
+        }
+        return updateSampleStepsRecordApi34(newCount)
+    }
+
+    /**
+     * Reads extended Health Connect datatypes ([BloodPressureRecord], [BodyFatRecord],
+     * [BasalBodyTemperatureRecord], [BasalMetabolicRateRecord], [PlatformSleepSessionRecord],
+     * and [ExerciseSessionRecord]) via [HealthConnectManager] (API 34+).
+     */
+    suspend fun readExtendedHealthDatatypes(): Result<HealthGroupedAndExtendedSnapshot> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.failure(UnsupportedOperationException("Extended Health Connect datatypes require API 34+"))
+        }
+        return readExtendedHealthDatatypesApi34()
+    }
+
+    /**
+     * Probes Personal Health Records / FHIR APIs ([HealthConnectManager.createMedicalDataSource],
+     * [HealthConnectManager.getMedicalDataSources], [HealthConnectManager.readMedicalResources],
+     * [HealthConnectManager.deleteMedicalResources], and [HealthConnectManager.deleteMedicalDataSourceWithData])
+     * on API 36+, gracefully surfacing [SecurityException] or [HealthConnectException] when PHR permissions are absent.
+     */
+    suspend fun probeMedicalRecordsFhir(): Result<HealthGroupedAndExtendedSnapshot> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            return Result.failure(UnsupportedOperationException("Personal Health Records / FHIR require API 36+"))
+        }
+        return probeMedicalRecordsFhirApi36()
+    }
+
+    private fun createInitialGroupedExtendedSnapshot(): HealthGroupedAndExtendedSnapshot =
+        HealthGroupedAndExtendedSnapshot(
+            isGroupedAggregationSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+            isMedicalRecordsSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
+        )
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private suspend fun aggregateStepsByDurationApi34(): Result<HealthGroupedAndExtendedSnapshot> = runCatching {
+        val manager = appContext.getSystemService(HealthConnectManager::class.java)
+            ?: error("HealthConnectManager unavailable")
+        val zone = ZoneId.systemDefault()
+        val now = Instant.now()
+        val startOfDay = LocalDate.now(zone).atStartOfDay(zone).toInstant()
+        val dayFilter = TimeInstantRangeFilter.Builder().setStartTime(startOfDay).setEndTime(now).build()
+        val req = AggregateRecordsRequest.Builder<Long>(dayFilter)
+            .addAggregationType(PlatformStepsRecord.STEPS_COUNT_TOTAL)
+            .build()
+        val buckets = awaitOutcome { r ->
+            manager.aggregateGroupByDuration(req, Duration.ofHours(6), directExecutor, r)
+        }
+        val summary = if (buckets.isEmpty()) {
+            "0 buckets today"
+        } else {
+            buckets.joinToString(" | ") { bucket ->
+                val count = bucket.get(PlatformStepsRecord.STEPS_COUNT_TOTAL) ?: 0L
+                val startHour = bucket.startTime.atZone(zone).hour
+                val endHour = bucket.endTime.atZone(zone).hour
+                "${startHour}h-${endHour}h=$count"
+            }
+        }
+        val updated = _groupedExtendedSummary.value.copy(
+            durationBucketCount = buckets.size,
+            durationBucketsSummary = summary,
+            lastOperationStatus = "Grouped by 6h duration: ${buckets.size} bucket(s)"
+        )
+        _groupedExtendedSummary.value = updated
+        updated
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private suspend fun aggregateStepsByPeriodApi34(): Result<HealthGroupedAndExtendedSnapshot> = runCatching {
+        val manager = appContext.getSystemService(HealthConnectManager::class.java)
+            ?: error("HealthConnectManager unavailable")
+        val nowLocal = LocalDateTime.now()
+        val weekAgoLocal = nowLocal.minusDays(7)
+        val periodFilter = LocalTimeRangeFilter.Builder()
+            .setStartTime(weekAgoLocal)
+            .setEndTime(nowLocal)
+            .build()
+        val req = AggregateRecordsRequest.Builder<Long>(periodFilter)
+            .addAggregationType(PlatformStepsRecord.STEPS_COUNT_TOTAL)
+            .build()
+        val buckets = awaitOutcome { r ->
+            manager.aggregateGroupByPeriod(req, Period.ofDays(1), directExecutor, r)
+        }
+        val summary = if (buckets.isEmpty()) {
+            "0 daily buckets"
+        } else {
+            buckets.joinToString(" | ") { bucket ->
+                val count = bucket.get(PlatformStepsRecord.STEPS_COUNT_TOTAL) ?: 0L
+                "${bucket.startTime.toLocalDate()}=$count"
+            }
+        }
+        val updated = _groupedExtendedSummary.value.copy(
+            periodBucketCount = buckets.size,
+            periodBucketsSummary = summary,
+            lastOperationStatus = "Grouped by 1d period: ${buckets.size} bucket(s)"
+        )
+        _groupedExtendedSummary.value = updated
+        updated
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private suspend fun updateSampleStepsRecordApi34(newCount: Long): Result<String> = runCatching {
+        val manager = appContext.getSystemService(HealthConnectManager::class.java)
+            ?: error("HealthConnectManager unavailable")
+        val zone = ZoneId.systemDefault()
+        val startOfDay = LocalDate.now(zone).atStartOfDay(zone).toInstant()
+        val filter = TimeInstantRangeFilter.Builder().setStartTime(startOfDay).setEndTime(Instant.now()).build()
+        val readReq = ReadRecordsRequestUsingFilters.Builder(PlatformStepsRecord::class.java)
+            .setTimeRangeFilter(filter)
+            .setAscending(false)
+            .setPageSize(1)
+            .build()
+        val existing = awaitOutcome { r -> manager.readRecords(readReq, directExecutor, r) }
+            .records
+            .firstOrNull()
+            ?: error("No today StepsRecord found; insert platform steps first")
+
+        val replacement = PlatformStepsRecord.Builder(
+            existing.metadata,
+            existing.startTime,
+            existing.endTime,
+            newCount
+        ).build()
+        awaitOutcome<Void> { r -> manager.updateRecords(listOf(replacement), directExecutor, r) }
+        val status = "Updated StepsRecord(${existing.metadata.id.take(12)}) -> $newCount"
+        _groupedExtendedSummary.value = _groupedExtendedSummary.value.copy(
+            lastUpdatedRecordStatus = status,
+            lastOperationStatus = status
+        )
+        status
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private suspend fun readExtendedHealthDatatypesApi34(): Result<HealthGroupedAndExtendedSnapshot> = runCatching {
+        val manager = appContext.getSystemService(HealthConnectManager::class.java)
+            ?: error("HealthConnectManager unavailable")
+        val now = Instant.now()
+        val weekAgo = now.minus(Duration.ofDays(30))
+        val filter = TimeInstantRangeFilter.Builder().setStartTime(weekAgo).setEndTime(now).build()
+
+        val bpSummary = runCatching {
+            val req = ReadRecordsRequestUsingFilters.Builder(BloodPressureRecord::class.java)
+                .setTimeRangeFilter(filter)
+                .setAscending(false)
+                .setPageSize(5)
+                .build()
+            val rec = awaitOutcome { r -> manager.readRecords(req, directExecutor, r) }.records.firstOrNull()
+            if (rec != null) {
+                "${rec.systolic.inMillimetersOfMercury.toInt()}/${rec.diastolic.inMillimetersOfMercury.toInt()} mmHg (pos=${rec.bodyPosition})"
+            } else {
+                val aggReq = AggregateRecordsRequest.Builder<android.health.connect.datatypes.units.Pressure>(filter)
+                    .addAggregationType(BloodPressureRecord.SYSTOLIC_AVG)
+                    .addAggregationType(BloodPressureRecord.DIASTOLIC_AVG)
+                    .build()
+                val agg = awaitOutcome { r -> manager.aggregate(aggReq, directExecutor, r) }
+                val sys = agg.get(BloodPressureRecord.SYSTOLIC_AVG)?.inMillimetersOfMercury
+                val dia = agg.get(BloodPressureRecord.DIASTOLIC_AVG)?.inMillimetersOfMercury
+                if (sys != null && dia != null) "Avg ${sys.toInt()}/${dia.toInt()} mmHg" else "No records"
+            }
+        }.getOrElse { "Perm/read: ${it.javaClass.simpleName}" }
+
+        val bodyFat = runCatching {
+            val req = ReadRecordsRequestUsingFilters.Builder(BodyFatRecord::class.java)
+                .setTimeRangeFilter(filter)
+                .setAscending(false)
+                .setPageSize(1)
+                .build()
+            awaitOutcome { r -> manager.readRecords(req, directExecutor, r) }
+                .records.firstOrNull()?.percentage?.value
+        }.getOrNull()
+
+        val basalTemp = runCatching {
+            val req = ReadRecordsRequestUsingFilters.Builder(BasalBodyTemperatureRecord::class.java)
+                .setTimeRangeFilter(filter)
+                .setAscending(false)
+                .setPageSize(1)
+                .build()
+            awaitOutcome { r -> manager.readRecords(req, directExecutor, r) }
+                .records.firstOrNull()?.temperature?.inCelsius
+        }.getOrNull()
+
+        val bmrWatts = runCatching {
+            val req = ReadRecordsRequestUsingFilters.Builder(BasalMetabolicRateRecord::class.java)
+                .setTimeRangeFilter(filter)
+                .setAscending(false)
+                .setPageSize(1)
+                .build()
+            awaitOutcome { r -> manager.readRecords(req, directExecutor, r) }
+                .records.firstOrNull()?.basalMetabolicRate?.inWatts
+        }.getOrNull()
+
+        val sleepMinutes = runCatching {
+            val aggReq = AggregateRecordsRequest.Builder<Long>(filter)
+                .addAggregationType(PlatformSleepSessionRecord.SLEEP_DURATION_TOTAL)
+                .build()
+            val totalMs = awaitOutcome { r -> manager.aggregate(aggReq, directExecutor, r) }
+                .get(PlatformSleepSessionRecord.SLEEP_DURATION_TOTAL)
+            totalMs?.let { Duration.ofMillis(it).toMinutes() } ?: run {
+                val req = ReadRecordsRequestUsingFilters.Builder(PlatformSleepSessionRecord::class.java)
+                    .setTimeRangeFilter(filter)
+                    .setPageSize(5)
+                    .build()
+                awaitOutcome { r -> manager.readRecords(req, directExecutor, r) }.records
+                    .sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
+            }
+        }.getOrNull()
+
+        val exerciseSummary = runCatching {
+            val req = ReadRecordsRequestUsingFilters.Builder(ExerciseSessionRecord::class.java)
+                .setTimeRangeFilter(filter)
+                .setAscending(false)
+                .setPageSize(5)
+                .build()
+            val records = awaitOutcome { r -> manager.readRecords(req, directExecutor, r) }.records
+            if (records.isEmpty()) {
+                val aggReq = AggregateRecordsRequest.Builder<Long>(filter)
+                    .addAggregationType(ExerciseSessionRecord.EXERCISE_DURATION_TOTAL)
+                    .build()
+                val totalMs = awaitOutcome { r -> manager.aggregate(aggReq, directExecutor, r) }
+                    .get(ExerciseSessionRecord.EXERCISE_DURATION_TOTAL)
+                if (totalMs != null) "Total ${Duration.ofMillis(totalMs).toMinutes()} min" else "No records"
+            } else {
+                val latest = records.first()
+                "${records.size} session(s): type=${latest.exerciseType}, laps=${latest.laps.size}, segs=${latest.segments.size}"
+            }
+        }.getOrElse { "Perm/read: ${it.javaClass.simpleName}" }
+
+        val updated = _groupedExtendedSummary.value.copy(
+            bloodPressureSummary = bpSummary,
+            bodyFatPercent = bodyFat,
+            basalTempCelsius = basalTemp,
+            basalMetabolicWatts = bmrWatts,
+            sleepSessionMinutes = sleepMinutes,
+            exerciseSessionSummary = exerciseSummary,
+            lastOperationStatus = "Refreshed 6 extended Health Connect datatypes"
+        )
+        _groupedExtendedSummary.value = updated
+        updated
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private suspend fun probeMedicalRecordsFhirApi36(): Result<HealthGroupedAndExtendedSnapshot> = runCatching {
+        val manager = appContext.getSystemService(HealthConnectManager::class.java)
+            ?: error("HealthConnectManager unavailable")
+        val log = StringBuilder()
+
+        val sources = runCatching {
+            val getReq = GetMedicalDataSourcesRequest.Builder()
+                .addPackageName(appContext.packageName)
+                .build()
+            awaitOutcome { r -> manager.getMedicalDataSources(getReq, directExecutor, r) }
+        }.onFailure {
+            log.appendLine("getMedicalDataSources: ${it.javaClass.simpleName}: ${it.message}")
+        }.getOrDefault(emptyList())
+
+        var activeSourceId = sources.firstOrNull()?.id
+        if (activeSourceId == null) {
+            val created = runCatching {
+                val createReq = CreateMedicalDataSourceRequest.Builder(
+                    Uri.parse("https://fhir.example.com/r4"),
+                    "DroidSample PHR Lab",
+                    FhirVersion.parseFhirVersion("4.0.1")
+                ).build()
+                awaitOutcome { r -> manager.createMedicalDataSource(createReq, directExecutor, r) }
+            }.onSuccess { ds ->
+                activeSourceId = ds.id
+                log.appendLine("createMedicalDataSource: id=${ds.id}, fhir=${ds.fhirVersion}")
+            }.onFailure {
+                log.appendLine("createMedicalDataSource: ${it.javaClass.simpleName}: ${it.message}")
+            }.getOrNull()
+            if (created != null && sources.isEmpty()) {
+                log.appendLine("Created sample MedicalDataSource: ${created.displayName}")
+            }
+        } else {
+            log.appendLine("Found ${sources.size} MedicalDataSource(s): first=${sources.first().displayName}")
+        }
+
+        val resources = runCatching {
+            val readReq = ReadMedicalResourcesInitialRequest.Builder(
+                MedicalResource.MEDICAL_RESOURCE_TYPE_VITAL_SIGNS
+            ).apply {
+                activeSourceId?.let { addDataSourceId(it) }
+                setPageSize(10)
+            }.build()
+            awaitOutcome { r -> manager.readMedicalResources(readReq, directExecutor, r) }
+        }.onSuccess { resp ->
+            log.appendLine("readMedicalResources: count=${resp.medicalResources.size}, remaining=${resp.remainingCount}")
+        }.onFailure {
+            log.appendLine("readMedicalResources: ${it.javaClass.simpleName}: ${it.message}")
+        }.getOrNull()
+
+        activeSourceId?.let { dsId ->
+            runCatching {
+                val delReq = DeleteMedicalResourcesRequest.Builder()
+                    .addDataSourceId(dsId)
+                    .addMedicalResourceType(MedicalResource.MEDICAL_RESOURCE_TYPE_VITAL_SIGNS)
+                    .build()
+                awaitOutcome<Void> { r -> manager.deleteMedicalResources(delReq, directExecutor, r) }
+                log.appendLine("deleteMedicalResources: cleared vital signs for $dsId")
+            }.onFailure {
+                log.appendLine("deleteMedicalResources: ${it.javaClass.simpleName}: ${it.message}")
+            }
+            runCatching {
+                awaitOutcome<Void> { r -> manager.deleteMedicalDataSourceWithData(dsId, directExecutor, r) }
+                log.appendLine("deleteMedicalDataSourceWithData: removed $dsId")
+            }.onFailure {
+                log.appendLine("deleteMedicalDataSourceWithData: ${it.javaClass.simpleName}: ${it.message}")
+            }
+        }
+
+        val updated = _groupedExtendedSummary.value.copy(
+            medicalDataSourceCount = sources.size,
+            medicalResourceCount = resources?.medicalResources?.size ?: 0,
+            medicalFhirSummary = log.toString().trim().ifEmpty { "PHR probe completed" },
+            lastOperationStatus = "Probed HealthConnectManager PHR/FHIR (API 36)"
+        )
+        _groupedExtendedSummary.value = updated
         updated
     }
 

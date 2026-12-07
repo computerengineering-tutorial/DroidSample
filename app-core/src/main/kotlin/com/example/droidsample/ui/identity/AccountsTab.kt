@@ -21,12 +21,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.identity.AccountDirectoryLab
 import com.example.droidsample.identity.AccountEntry
+import com.example.droidsample.identity.AccountProbeReport
+import com.example.droidsample.identity.ActivityOptionsAndBlockedReport
 import com.example.droidsample.identity.AuthenticatorEntry
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabFormatters
@@ -50,7 +53,12 @@ internal fun AccountsTab(modifier: Modifier = Modifier) {
     var observeChanges by rememberSaveable { mutableStateOf(true) }
     var filterType by rememberSaveable { mutableStateOf("com.google") }
     var filterPackage by rememberSaveable { mutableStateOf(context.packageName) }
+    var featuresInput by rememberSaveable { mutableStateOf("") }
+    var probeAccountName by rememberSaveable { mutableStateOf("demo@droidsample.dev") }
+    var blockedNumberInput by rememberSaveable { mutableStateOf("+15550199") }
     var filteredAccounts by remember { mutableStateOf<List<AccountEntry>?>(null) }
+    var probeReport by remember { mutableStateOf<AccountProbeReport?>(null) }
+    var optionsAndBlockedReport by remember { mutableStateOf<ActivityOptionsAndBlockedReport?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
 
     val chooseAccountLauncher = rememberLauncherForActivityResult(
@@ -143,6 +151,63 @@ internal fun AccountsTab(modifier: Modifier = Modifier) {
 
         item {
             LabSectionCard(
+                title = "AccountManager API Probes",
+                subtitle = "getAccountsAndVisibilityForPackage, getAccountsByTypeAndFeatures, addAccountExplicitly, confirmCredentials",
+            ) {
+                LabTextField(probeAccountName, { probeAccountName = it }, "Account Name", monospace = true)
+                LabTextField(featuresInput, { featuresInput = it }, "Required Features (comma-separated, optional)", monospace = true)
+                LabActionRow(
+                    listOf(
+                        LabAction("Visibility Map (26+)", style = LabActionStyle.TONAL, onClick = {
+                            val report = lab.probeAccountsAndVisibilityForPackage(
+                                packageName = filterPackage.trim().ifBlank { context.packageName },
+                                accountType = filterType.trim(),
+                            )
+                            probeReport = report
+                            feedback = "${report.operation}: ${report.summary}"
+                        }),
+                        LabAction("By Type & Features", style = LabActionStyle.OUTLINED, onClick = {
+                            val features = featuresInput.split(",")
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                                .toTypedArray()
+                                .takeIf { it.isNotEmpty() }
+                            lab.probeAccountsByTypeAndFeatures(filterType.trim(), features) { report ->
+                                probeReport = report
+                                feedback = "${report.operation}: ${report.summary}"
+                            }
+                        }),
+                        LabAction("Add Explicitly", style = LabActionStyle.OUTLINED, onClick = {
+                            val report = lab.probeAddAccountExplicitly(probeAccountName.trim(), filterType.trim())
+                            probeReport = report
+                            feedback = "${report.operation}: ${report.summary}"
+                        }),
+                        LabAction("Confirm Credentials", style = LabActionStyle.OUTLINED, onClick = {
+                            lab.probeConfirmCredentials(
+                                accountName = probeAccountName.trim(),
+                                accountType = filterType.trim(),
+                                activity = context as? Activity,
+                            ) { report ->
+                                probeReport = report
+                                feedback = "${report.operation}: ${report.summary}"
+                            }
+                        }),
+                    ),
+                )
+                probeReport?.let { report ->
+                    LabBooleanRow("Probe Succeeded", report.succeeded, trueLabel = "Success", falseLabel = "Failed / Gated")
+                    LabKeyValueList(
+                        "Operation" to report.operation,
+                        "Summary" to report.summary,
+                        monospace = true,
+                    )
+                    LabCodeBlock(text = report.details, title = "Probe Details")
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(
                 title = "Visible Accounts (${snapshot.accounts.size})",
                 subtitle = "AccountManager.accounts",
             ) {
@@ -171,6 +236,44 @@ internal fun AccountsTab(modifier: Modifier = Modifier) {
                     snapshot.authenticators.forEach { auth ->
                         AuthenticatorEntryBlock(auth)
                     }
+                }
+            }
+        }
+
+        item {
+            LabCollapsibleSection(
+                title = "ActivityOptions & BlockedNumberContract",
+                subtitle = "ActivityOptions (bounds, lockTask, splashStyle) & BlockedNumberContract",
+                initialExpanded = false,
+            ) {
+                LabTextField(
+                    value = blockedNumberInput,
+                    onValueChange = { blockedNumberInput = it },
+                    label = "Phone Number to Check",
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction("Inspect Options & Blocked", style = LabActionStyle.OUTLINED, onClick = {
+                            optionsAndBlockedReport = lab.inspectActivityOptionsAndBlockedNumbers(blockedNumberInput.trim())
+                            feedback = "Inspected ActivityOptions & BlockedNumberContract"
+                        }),
+                    ),
+                )
+                optionsAndBlockedReport?.let { rep ->
+                    LabBooleanRow(
+                        label = "canCurrentUserBlockNumbers",
+                        enabled = rep.canCurrentUserBlockNumbers,
+                        trueLabel = "Yes",
+                        falseLabel = "No",
+                    )
+                    LabKeyValueList(
+                        "ActivityOptions" to rep.activityOptionsSummary,
+                        "Bundle Keys Count" to rep.activityOptionsBundleKeysCount.toString(),
+                        "Checked Number" to rep.checkedNumber,
+                        "Blocked Status" to rep.isNumberBlockedStatus,
+                        monospace = true,
+                        copyable = true,
+                    )
                 }
             }
         }

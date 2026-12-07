@@ -7,9 +7,17 @@ import android.app.LocaleConfig
 import android.app.LocaleManager
 import android.app.jank.AppJankStats
 import android.app.jank.RelativeFrameTimeHistogram
+import android.content.AttributionSource
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApkChecksum
+import android.content.pm.Capability
+import android.content.pm.CapabilityParams
+import android.content.pm.Checksum
+import android.content.pm.CrossProfileApps
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.content.res.FontScaleConverter
 import android.icu.util.ULocale
 import android.os.Build
 import android.os.Handler
@@ -19,9 +27,11 @@ import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.Locale
 import java.util.concurrent.Executor
 import java.util.function.Consumer
+import kotlin.coroutines.resume
 
 /**
  * Enumerates grammatical gender values from [Configuration].
@@ -156,6 +166,79 @@ data class ActivityManagerDeepSnapshot(
 )
 
 /**
+ * Snapshot of [PackageManager] install/query capability, [ApkChecksum] SHA-256 verification (API 31+),
+ * and [android.content.pm.ArchivedPackageInfo] / [android.content.pm.ArchivedActivityInfo] introspection (API 35+).
+ */
+data class PackageIntegritySnapshot(
+    val canRequestPackageInstalls: Boolean = false,
+    val canPackageQuerySelf: Boolean = false,
+    val isChecksumsSupported: Boolean = false,
+    val isArchivedPackageSupported: Boolean = false,
+    val apkChecksumCount: Int = 0,
+    val primarySha256Hex: String = "Pending",
+    val checksumTypesSummary: String = "None",
+    val archivedPackageSummary: String = "Not probed",
+    val archivedActivityCount: Int = 0,
+    val lastProbeStatus: String = "Idle"
+)
+
+/**
+ * Snapshot of `PackageInfo.attributions` (`Attribution.getTag()`, `Attribution.getLabel()`),
+ * `Context.attributionTag`, `AttributionSource`, and `Capability` / `CapabilityParams` (API 31+).
+ */
+data class AttributionAndCapabilityReport(
+    /** Whether `AttributionSource`, `PackageInfo.attributions`, and `Capability` APIs (API 31+) are supported. */
+    val isAttributionApiSupported: Boolean = false,
+    /** Current `Context.attributionTag` value (API 30+), or `"None"` if unset. */
+    val contextAttributionTag: String = "None",
+    /** Number of `Attribution` entries declared in `PackageInfo.attributions` (API 31+). */
+    val packageAttributionCount: Int = 0,
+    /** Formatted summary of `Attribution.getTag()` and `Attribution.getLabel()` entries. */
+    val packageAttributionsSummary: String = "None",
+    /** Package name from `AttributionSource.myAttributionSource()` (API 31+). */
+    val attributionSourcePackage: String = "Unavailable",
+    /** UID from `AttributionSource.myAttributionSource()` (API 31+). */
+    val attributionSourceUid: Int = -1,
+    /** Attribution tag from `AttributionSource.myAttributionSource()` (API 31+). */
+    val attributionSourceTag: String = "None",
+    /** Summary of `Capability` and `CapabilityParams` (API 31+) constructed for diagnostics. */
+    val capabilitySummary: String = "Unavailable",
+    /** Status message from the most recent attribution & capability probe. */
+    val lastProbeStatus: String = "Idle",
+)
+
+/**
+ * Snapshot of [CrossProfileApps] (API 28+/30+), [android.content.pm.ChangedPackages] (API 26+),
+ * and [FontScaleConverter] (API 34+) diagnostics.
+ */
+data class CrossProfileChangedAndFontReport(
+    /** Whether [CrossProfileApps] (API 28+) is available on this OS level. */
+    val isCrossProfileSupported: Boolean = false,
+    /** Number of target user profiles returned by `CrossProfileApps.getTargetUserProfiles()`. */
+    val targetProfileCount: Int = 0,
+    /** Whether `CrossProfileApps.canInteractAcrossProfiles()` (API 30+) is true. */
+    val canInteractAcrossProfiles: Boolean = false,
+    /** Whether `CrossProfileApps.canRequestInteractAcrossProfiles()` (API 30+) is true. */
+    val canRequestInteractAcrossProfiles: Boolean = false,
+    /** Summary of `CrossProfileApps.createRequestInteractAcrossProfilesIntent()` (API 30+). */
+    val crossProfileIntentSummary: String = "Unavailable",
+    /** Sequence number from `ChangedPackages.getSequenceNumber()` (API 26+), or `-1` if none. */
+    val changedPackagesSeqNum: Int = -1,
+    /** Count of packages in `ChangedPackages.getPackageNames()` (API 26+). */
+    val changedPackagesCount: Int = 0,
+    /** Preview of changed package names returned by `PackageManager.getChangedPackages(seqNum)`. */
+    val changedPackagesPreview: String = "None",
+    /** Font scale probed with [FontScaleConverter] (API 34+). */
+    val probedFontScale: Float = 1.5f,
+    /** Whether `FontScaleConverter.isNonLinearFontScalingActive(scale)` (API 34+) is true. */
+    val isNonLinearFontScalingActive: Boolean = false,
+    /** Converted `16sp` in `dp` via `FontScaleConverter.forScale(scale)?.convertSpToDp(16f)`. */
+    val converted16SpToDp: String = "API 34+ required",
+    /** Status message from the most recent probe. */
+    val lastProbeStatus: String = "Idle",
+)
+
+/**
  * Extended platform lab covering [LocaleManager] (API 33+/34+),
  * [GrammaticalInflectionManager] (API 34+/35+), and [ActivityManager] startup & memory APIs.
  */
@@ -191,6 +274,22 @@ class Platform36ExtendedLab(context: Context) {
     /** Observable deep [ActivityManager] process, memory, and exit reason diagnostics. */
     val amDeep: StateFlow<ActivityManagerDeepSnapshot> = _amDeep.asStateFlow()
 
+    private val _packageIntegrity = MutableStateFlow(inspectPackageIntegrity())
+
+    /** Observable [PackageManager] integrity, [ApkChecksum], and [android.content.pm.ArchivedPackageInfo] snapshot. */
+    val packageIntegrity: StateFlow<PackageIntegritySnapshot> = _packageIntegrity.asStateFlow()
+
+    private val _attributionReport = MutableStateFlow(buildAttributionReport())
+
+    /** Observable [AttributionAndCapabilityReport] for `PackageInfo.attributions`, `AttributionSource`, and `Capability`. */
+    val attributionReport: StateFlow<AttributionAndCapabilityReport> = _attributionReport.asStateFlow()
+
+    private val _crossProfileChangedFont =
+        MutableStateFlow(buildCrossProfileChangedAndFontReport(seqNum = 0, fontScale = 1.5f))
+
+    /** Observable [CrossProfileChangedAndFontReport] for [CrossProfileApps], [android.content.pm.ChangedPackages], and [FontScaleConverter]. */
+    val crossProfileChangedFont: StateFlow<CrossProfileChangedAndFontReport> = _crossProfileChangedFont.asStateFlow()
+
     private var completionListener: Any? = null
     private var jankHistogram: Any? = null
     private var jankTotalFrames: Long = 0L
@@ -207,6 +306,7 @@ class Platform36ExtendedLab(context: Context) {
         )
         _configLocaleDeep.value = inspectConfigurationAndLocales()
         _amDeep.value = inspectActivityManagerDeep()
+        _packageIntegrity.value = inspectPackageIntegrity()
     }
 
     /**
@@ -805,6 +905,244 @@ class Platform36ExtendedLab(context: Context) {
             _amDeep.value = _amDeep.value.copy(lastCustomTimestampAdded = msg)
             msg
         }
+    }
+
+    /**
+     * Inspects [PackageManager.canRequestPackageInstalls], [PackageManager.canPackageQuery] (API 33+),
+     * and [PackageManager.getArchivedPackage] / [android.content.pm.ArchivedPackageInfo] (API 35+).
+     */
+    fun inspectPackageIntegrity(): PackageIntegritySnapshot {
+        val pm = appContext.packageManager
+        val canInstall = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { pm.canRequestPackageInstalls() }.getOrDefault(false)
+        } else {
+            false
+        }
+        val canQuerySelf = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { pm.canPackageQuery(appContext.packageName, appContext.packageName) }.getOrDefault(false)
+        } else {
+            false
+        }
+        var archivedSummary = "API 35+ required"
+        var archivedActivityCount = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            val archivedResult = runCatching { pm.getArchivedPackage(appContext.packageName) }
+            val archivedInfo = archivedResult.getOrNull()
+            if (archivedInfo != null) {
+                archivedActivityCount = archivedInfo.launcherActivities.size
+                val firstAct = archivedInfo.launcherActivities.firstOrNull()?.componentName?.className ?: "none"
+                archivedSummary = "pkg=${archivedInfo.packageName}, v=${archivedInfo.versionCode}, target=${archivedInfo.targetSdkVersion}, act=$firstAct"
+            } else {
+                val err = archivedResult.exceptionOrNull()
+                archivedSummary = err?.let { "Not archived (${it.javaClass.simpleName})" }
+                    ?: "Not archived (active install)"
+            }
+        }
+        val current = _packageIntegrity.value
+        val updated = current.copy(
+            canRequestPackageInstalls = canInstall,
+            canPackageQuerySelf = canQuerySelf,
+            isChecksumsSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+            isArchivedPackageSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM,
+            archivedPackageSummary = archivedSummary,
+            archivedActivityCount = archivedActivityCount,
+            lastProbeStatus = "Inspected PackageManager capabilities"
+        )
+        _packageIntegrity.value = updated
+        return updated
+    }
+
+    /**
+     * Requests APK checksums via [PackageManager.requestChecksums] (API 31+) and extracts
+     * SHA-256 / SHA-512 [ApkChecksum] digests for the running application.
+     */
+    suspend fun requestSelfApkChecksums(): Result<PackageIntegritySnapshot> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return Result.failure(UnsupportedOperationException("requestChecksums requires API 31+"))
+        }
+        return requestSelfApkChecksumsApi31()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private suspend fun requestSelfApkChecksumsApi31(): Result<PackageIntegritySnapshot> = runCatching {
+        val pm = appContext.packageManager
+        val checksums: List<ApkChecksum> = suspendCancellableCoroutine { cont ->
+            pm.requestChecksums(
+                appContext.packageName,
+                true,
+                Checksum.TYPE_WHOLE_SHA256 or Checksum.TYPE_WHOLE_SHA512,
+                emptyList()
+            ) { list ->
+                if (cont.isActive) cont.resume(list)
+            }
+        }
+        val sha256Hex = checksums.firstOrNull { it.type == Checksum.TYPE_WHOLE_SHA256 }
+            ?.value
+            ?.joinToString("") { "%02x".format(it) }
+            ?: checksums.firstOrNull()?.value?.joinToString("") { "%02x".format(it) }
+            ?: "None"
+        val typesSummary = checksums.joinToString(", ") { cs ->
+            val split = cs.splitName ?: "base"
+            "$split:type=${cs.type}"
+        }.ifEmpty { "None" }
+        val updated = inspectPackageIntegrity().copy(
+            apkChecksumCount = checksums.size,
+            primarySha256Hex = sha256Hex,
+            checksumTypesSummary = typesSummary,
+            lastProbeStatus = "Resolved ${checksums.size} ApkChecksum(s)"
+        )
+        _packageIntegrity.value = updated
+        updated
+    }
+
+    /**
+     * Inspects `PackageInfo.attributions` (`Attribution.getTag()`, `Attribution.getLabel()`) via
+     * [PackageManager.GET_ATTRIBUTIONS], `Context.attributionTag`, [AttributionSource], and
+     * [Capability] / [CapabilityParams] (API 31+), updating [attributionReport].
+     */
+    fun inspectAttributionAndCapabilities(): AttributionAndCapabilityReport =
+        buildAttributionReport().also { _attributionReport.value = it }
+
+    private fun buildAttributionReport(): AttributionAndCapabilityReport {
+        val contextTag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            appContext.attributionTag ?: "None"
+        } else {
+            "API 30+ required"
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return AttributionAndCapabilityReport(
+                isAttributionApiSupported = false,
+                contextAttributionTag = contextTag,
+                lastProbeStatus = "AttributionSource & Capability require API 31+",
+            )
+        }
+        return buildAttributionReportApi31(contextTag)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun buildAttributionReportApi31(contextTag: String): AttributionAndCapabilityReport {
+        val pm = appContext.packageManager
+        val pkgInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    appContext.packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_ATTRIBUTIONS_LONG),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(appContext.packageName, PackageManager.GET_ATTRIBUTIONS)
+            }
+        }.getOrNull()
+
+        val attributions = pkgInfo?.attributions.orEmpty()
+        val attrSummary = if (attributions.isEmpty()) {
+            "None declared"
+        } else {
+            attributions.joinToString("; ") { attr ->
+                "tag=${attr.tag}, labelRes=${attr.label}"
+            }
+        }
+
+        val source = AttributionSource.myAttributionSource()
+        val sourcePkg = source.packageName ?: "null"
+        val sourceUid = source.uid
+        val sourceTag = source.attributionTag ?: "None"
+
+        val capability = Capability.Builder("actions.intent.OPEN_APP_FEATURE").build()
+        val capParams = CapabilityParams.Builder("feature", "diagnostics")
+            .addAlias("platform36")
+            .build()
+        val capSummary = "cap=${capability.name}, param=${capParams.name}=${capParams.value}, aliases=${capParams.aliases.joinToString()}"
+
+        return AttributionAndCapabilityReport(
+            isAttributionApiSupported = true,
+            contextAttributionTag = contextTag,
+            packageAttributionCount = attributions.size,
+            packageAttributionsSummary = attrSummary,
+            attributionSourcePackage = sourcePkg,
+            attributionSourceUid = sourceUid,
+            attributionSourceTag = sourceTag,
+            capabilitySummary = capSummary,
+            lastProbeStatus = "Inspected AttributionSource, ${attributions.size} PackageInfo attribution(s), & Capability",
+        )
+    }
+
+    /**
+     * Inspects [CrossProfileApps] (API 28+/30+), [PackageManager.getChangedPackages] (API 26+),
+     * and [FontScaleConverter] (API 34+) for [seqNum] and [fontScale], updating [crossProfileChangedFont].
+     */
+    fun inspectCrossProfileChangedAndFont(
+        seqNum: Int = 0,
+        fontScale: Float = 1.5f,
+    ): CrossProfileChangedAndFontReport =
+        buildCrossProfileChangedAndFontReport(seqNum, fontScale).also {
+            _crossProfileChangedFont.value = it
+        }
+
+    private fun buildCrossProfileChangedAndFontReport(
+        seqNum: Int,
+        fontScale: Float,
+    ): CrossProfileChangedAndFontReport {
+        var crossProfileSupported = false
+        var targetProfiles = 0
+        var canInteract = false
+        var canRequest = false
+        var intentSummary = "API 30+ required"
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            crossProfileSupported = true
+            val cpa = appContext.getSystemService(CrossProfileApps::class.java)
+            if (cpa != null) {
+                targetProfiles = runCatching { cpa.targetUserProfiles.size }.getOrDefault(0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    canInteract = runCatching { cpa.canInteractAcrossProfiles() }.getOrDefault(false)
+                    canRequest = runCatching { cpa.canRequestInteractAcrossProfiles() }.getOrDefault(false)
+                    intentSummary = runCatching {
+                        val intent = cpa.createRequestInteractAcrossProfilesIntent()
+                        intent.action ?: intent.toString()
+                    }.getOrElse { "Gated (${it.javaClass.simpleName})" }
+                }
+            } else {
+                intentSummary = "CrossProfileApps service unavailable"
+            }
+        }
+
+        var changedSeq = -1
+        var changedCount = 0
+        var changedPreview = "API 26+ required"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val changed = runCatching { appContext.packageManager.getChangedPackages(seqNum) }.getOrNull()
+            if (changed != null) {
+                changedSeq = changed.sequenceNumber
+                changedCount = changed.packageNames.size
+                changedPreview = changed.packageNames.take(5).joinToString(", ").ifEmpty { "None" }
+            } else {
+                changedPreview = "No changes since seq=$seqNum"
+            }
+        }
+
+        var nonLinearActive = false
+        var convertedDp = "API 34+ required"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            nonLinearActive = FontScaleConverter.isNonLinearFontScalingActive(fontScale)
+            val dp = FontScaleConverter.forScale(fontScale)?.convertSpToDp(16f)
+            convertedDp = dp?.let { "${"%.2f".format(it)} dp" } ?: "Linear (no converter)"
+        }
+
+        return CrossProfileChangedAndFontReport(
+            isCrossProfileSupported = crossProfileSupported,
+            targetProfileCount = targetProfiles,
+            canInteractAcrossProfiles = canInteract,
+            canRequestInteractAcrossProfiles = canRequest,
+            crossProfileIntentSummary = intentSummary,
+            changedPackagesSeqNum = changedSeq,
+            changedPackagesCount = changedCount,
+            changedPackagesPreview = changedPreview,
+            probedFontScale = fontScale,
+            isNonLinearFontScalingActive = nonLinearActive,
+            converted16SpToDp = convertedDp,
+            lastProbeStatus = "Probed CrossProfileApps, ChangedPackages(seq=$seqNum), & FontScaleConverter(${fontScale}x)",
+        )
     }
 
     private fun LocaleList.toLanguageTagList(): List<String> =

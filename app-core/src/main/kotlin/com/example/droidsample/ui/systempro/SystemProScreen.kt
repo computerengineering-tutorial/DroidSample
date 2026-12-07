@@ -32,6 +32,7 @@ private enum class SystemProTab(val title: String) {
     SECURITY_PROFILING("Security & Profiling"),
     STRICT_MODE_HEALTH("StrictMode & Health"),
     LISTENER_SANDBOX("Listener & Sandbox"),
+    PRIVACY_SANDBOX("Privacy Sandbox"),
 }
 
 /**
@@ -79,6 +80,9 @@ fun SystemProScreen(
                 onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
             )
             SystemProTab.LISTENER_SANDBOX -> ListenerAndSandboxTab(
+                onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+            SystemProTab.PRIVACY_SANDBOX -> PrivacySandboxTab(
                 onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
             )
         }

@@ -6,13 +6,19 @@ import android.gesture.Gesture
 import android.gesture.GestureLibraries
 import android.gesture.GestureLibrary
 import android.graphics.Color
+import android.graphics.RectF
+import android.inputmethodservice.ExtractEditText
+import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.view.View
 import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.DeleteGesture
+import android.view.inputmethod.DeleteRangeGesture
+import android.view.inputmethod.EditorBoundsInfo
 import android.view.inputmethod.HandwritingGesture
 import android.view.inputmethod.InputMethodInfo
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InputMethodSubtype
 import android.view.inputmethod.InsertGesture
 import android.view.inputmethod.SelectGesture
 import androidx.annotation.RequiresApi
@@ -149,10 +155,97 @@ class GestureImeLab(context: Context) {
         val fallback = gesture.fallbackText.orEmpty()
         return when (gesture) {
             is DeleteGesture -> "DeleteGesture(area=${gesture.deletionArea}, granularity=${gesture.granularity}, fallback='$fallback')"
+            is DeleteRangeGesture -> "DeleteRangeGesture(start=${gesture.deletionStartArea}, end=${gesture.deletionEndArea}, granularity=${gesture.granularity}, fallback='$fallback')"
             is SelectGesture -> "SelectGesture(area=${gesture.selectionArea}, granularity=${gesture.granularity}, fallback='$fallback')"
             is InsertGesture -> "InsertGesture(point=${gesture.insertionPoint}, text='${gesture.textToInsert}', fallback='$fallback')"
             else -> "${gesture::class.java.simpleName}(fallback='$fallback')"
         }
+    }
+
+    /**
+     * Inspects active and enabled [InputMethodSubtype] entries via [InputMethodManager]
+     * and summarizes [InputMethodService] / [ExtractEditText] lifecycle capabilities.
+     */
+    fun inspectActiveImeSubtypes(): ImeSubtypeInspection {
+        val imm = inputMethodManager
+        val currentInfo: InputMethodInfo? = if (imm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching { imm.currentInputMethodInfo }.getOrNull()
+        } else {
+            imm?.enabledInputMethodList?.firstOrNull()
+        }
+        val currentSubtype = runCatching { imm?.currentInputMethodSubtype }.getOrNull()
+        val lastSubtype = runCatching { imm?.lastInputMethodSubtype }.getOrNull()
+        val enabledSubtypes = if (imm != null) {
+            runCatching { imm.getEnabledInputMethodSubtypeList(currentInfo, true) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val formattedSubtypes = enabledSubtypes.map { formatSubtype(it) }
+        val imsSummary = buildString {
+            append("${InputMethodService::class.java.simpleName} ")
+            append("(back=[DEFAULT=${InputMethodService.BACK_DISPOSITION_DEFAULT}, ")
+            append("DISMISS=${InputMethodService.BACK_DISPOSITION_WILL_DISMISS}, ")
+            append("KEEP=${InputMethodService.BACK_DISPOSITION_WILL_NOT_DISMISS}, ")
+            append("NONE=${InputMethodService.BACK_DISPOSITION_ADJUST_NOTHING}]) | ")
+            append("${ExtractEditText::class.java.simpleName}: fullscreen extract host ")
+            append("(isInputMethodTarget, startInternalChanges/finishInternalChanges, setExtractedText)")
+        }
+        return ImeSubtypeInspection(
+            currentImeId = currentInfo?.id ?: "Unavailable (API 34+ or no enabled IME)",
+            currentSubtypeLocale = currentSubtype?.let { resolveSubtypeLocale(it) } ?: "None",
+            currentSubtypeMode = currentSubtype?.mode?.ifBlank { "default" } ?: "None",
+            lastSubtypeLocale = lastSubtype?.let { resolveSubtypeLocale(it) } ?: "None",
+            enabledSubtypes = formattedSubtypes,
+            inputMethodServiceSummary = imsSummary,
+        )
+    }
+
+    /**
+     * Builds a diagnostic [EditorBoundsInfo] (API 33+) and [DeleteRangeGesture] (API 34+) sample.
+     */
+    fun buildEditorBoundsAndDeleteRangeSample(): EditorBoundsDeleteRangeSample {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return EditorBoundsDeleteRangeSample(
+                editorBounds = "Requires Android 13 (API 33)+",
+                handwritingBounds = "Requires Android 13 (API 33)+",
+                deleteRangeSummary = "Requires Android 14 (API 34)+",
+                supported = false,
+            )
+        }
+        val boundsInfo = EditorBoundsInfo.Builder()
+            .setEditorBounds(RectF(0f, 0f, 640f, 120f))
+            .setHandwritingBounds(RectF(-16f, -16f, 656f, 136f))
+            .build()
+        val deleteRangeText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val gesture = DeleteRangeGesture.Builder()
+                .setDeletionStartArea(RectF(10f, 10f, 80f, 50f))
+                .setDeletionEndArea(RectF(200f, 10f, 280f, 50f))
+                .setGranularity(HandwritingGesture.GRANULARITY_WORD)
+                .setFallbackText("delete range")
+                .build()
+            describeHandwritingGesture(gesture)
+        } else {
+            "DeleteRangeGesture requires Android 14 (API 34)+"
+        }
+        return EditorBoundsDeleteRangeSample(
+            editorBounds = boundsInfo.editorBounds?.toShortString() ?: "null",
+            handwritingBounds = boundsInfo.handwritingBounds?.toShortString() ?: "null",
+            deleteRangeSummary = deleteRangeText,
+            supported = true,
+        )
+    }
+
+    private fun resolveSubtypeLocale(subtype: InputMethodSubtype): String {
+        val tag = subtype.languageTag
+        if (!tag.isNullOrBlank()) return tag
+        @Suppress("DEPRECATION")
+        return subtype.locale.ifBlank { "und" }
+    }
+
+    private fun formatSubtype(subtype: InputMethodSubtype): String {
+        val locale = resolveSubtypeLocale(subtype)
+        val mode = subtype.mode.ifBlank { "default" }
+        return "$locale ($mode, aux=${subtype.isAuxiliary}, override=${subtype.overridesImplicitlyEnabledSubtype()})"
     }
 
     private fun buildGestureSummary(

@@ -5,8 +5,11 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioMetadata
+import android.media.AudioMetadataMap
 import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
+import android.media.AudioRecordingMonitor
 import android.media.AudioRouting
 import android.media.AudioTimestamp
 import android.media.MediaRecorder
@@ -98,6 +101,39 @@ class PcmAudioRecorder(
         val currentPeakDb: Float = AudioAnalyzer.MIN_DB,
         val outputFile: File? = null,
         val errorMessage: String? = null
+    )
+
+    /**
+     * Snapshot of [AudioRecordingMonitor], [AudioRecordingConfiguration], and [AudioMetadataMap] diagnostics.
+     *
+     * @property monitorSupported Whether [AudioRecordingMonitor] on [AudioRecord] is supported (API 29+).
+     * @property metadataSupported Whether [AudioMetadata.createMap] and [AudioMetadataMap] are supported (API 30+).
+     * @property callbackProbeResult Result of registering and unregistering a probe [AudioManager.AudioRecordingCallback] via [AudioRecordingMonitor].
+     * @property hasActiveConfiguration Whether an active [AudioRecordingConfiguration] was found.
+     * @property clientAudioSessionId Audio session ID of the recording client, or `-1` if unavailable.
+     * @property clientAudioSource Client audio source ID, or `-1` if unavailable.
+     * @property resolvedAudioSource Resolved audio source ID from [AudioRecordingConfiguration.getAudioSource] (API 29+), or `-1`.
+     * @property isClientSilenced Whether the recording client is silenced by policy (API 29+).
+     * @property formatSummary Formatted [AudioRecordingConfiguration.getFormat] summary.
+     * @property clientFormatSummary Formatted [AudioRecordingConfiguration.getClientFormat] summary.
+     * @property audioDeviceSummary Formatted [AudioRecordingConfiguration.getAudioDevice] summary.
+     * @property metadataEntryCount Number of entries in the [AudioMetadataMap] after `set`/`remove`/`dup` checks.
+     * @property metadataSummary Multi-line dump of [AudioMetadata.Format] keys and values read from [AudioMetadataMap].
+     */
+    data class AudioRecordingMonitorSnapshot(
+        val monitorSupported: Boolean,
+        val metadataSupported: Boolean,
+        val callbackProbeResult: String,
+        val hasActiveConfiguration: Boolean,
+        val clientAudioSessionId: Int,
+        val clientAudioSource: Int,
+        val resolvedAudioSource: Int,
+        val isClientSilenced: Boolean,
+        val formatSummary: String,
+        val clientFormatSummary: String,
+        val audioDeviceSummary: String,
+        val metadataEntryCount: Int,
+        val metadataSummary: String,
     )
 
     private val _state = MutableStateFlow(State.IDLE)
@@ -599,6 +635,144 @@ class PcmAudioRecorder(
             recordingCallback = null
             return "Unregistered AudioRecordingCallback"
         }
+    }
+
+    /**
+     * Inspects [AudioRecordingMonitor], [AudioRecordingConfiguration], and [AudioMetadata] / [AudioMetadataMap]
+     * for the active [AudioRecord] or system recording sessions.
+     */
+    fun inspectRecordingMonitorAndMetadata(): AudioRecordingMonitorSnapshot {
+        val monitorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val metadataSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+
+        var callbackProbeResult = if (!monitorSupported) {
+            "AudioRecordingMonitor requires API 29+"
+        } else {
+            "AudioRecord not active (start recording to probe monitor)"
+        }
+
+        var config: AudioRecordingConfiguration? = null
+        if (monitorSupported) {
+            val monitor: AudioRecordingMonitor? = audioRecord
+            if (monitor != null) {
+                config = monitor.activeRecordingConfiguration
+                callbackProbeResult = probeRecordingMonitorCallbacks(monitor)
+            }
+        }
+        if (config == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            config = audioManager?.activeRecordingConfigurations?.firstOrNull()
+        }
+
+        val hasActiveConfig = config != null
+        val clientSessionId = if (config != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            config.clientAudioSessionId
+        } else {
+            -1
+        }
+        val clientSource = if (config != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            config.clientAudioSource
+        } else {
+            -1
+        }
+        val resolvedSource = if (config != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            config.audioSource
+        } else {
+            -1
+        }
+        val silenced = if (config != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            config.isClientSilenced
+        } else {
+            false
+        }
+        val formatSummary = if (config != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val fmt = config.format
+            "${fmt.sampleRate} Hz, ${fmt.channelCount}ch, enc=${fmt.encoding}"
+        } else {
+            "Unavailable"
+        }
+        val clientFormatSummary = if (config != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val fmt = config.clientFormat
+            "${fmt.sampleRate} Hz, ${fmt.channelCount}ch, enc=${fmt.encoding}"
+        } else {
+            "Unavailable"
+        }
+        val audioDeviceSummary = if (config != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val dev = config.audioDevice
+            if (dev != null) "${dev.productName} (type=${dev.type}, id=${dev.id})" else "None"
+        } else {
+            "Unavailable"
+        }
+
+        val (metadataCount, metadataSummary) = if (metadataSupported) {
+            buildAudioMetadataSummary()
+        } else {
+            0 to "AudioMetadata.createMap() requires API 30+"
+        }
+
+        return AudioRecordingMonitorSnapshot(
+            monitorSupported = monitorSupported,
+            metadataSupported = metadataSupported,
+            callbackProbeResult = callbackProbeResult,
+            hasActiveConfiguration = hasActiveConfig,
+            clientAudioSessionId = clientSessionId,
+            clientAudioSource = clientSource,
+            resolvedAudioSource = resolvedSource,
+            isClientSilenced = silenced,
+            formatSummary = formatSummary,
+            clientFormatSummary = clientFormatSummary,
+            audioDeviceSummary = audioDeviceSummary,
+            metadataEntryCount = metadataCount,
+            metadataSummary = metadataSummary,
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun probeRecordingMonitorCallbacks(monitor: AudioRecordingMonitor): String {
+        val probeCallback = object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>?) = Unit
+        }
+        return runCatching {
+            monitor.registerAudioRecordingCallback(ContextCompat.getMainExecutor(context), probeCallback)
+            monitor.unregisterAudioRecordingCallback(probeCallback)
+            "Registered & unregistered via AudioRecordingMonitor"
+        }.getOrElse { "Monitor probe failed: ${it.message}" }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun buildAudioMetadataSummary(): Pair<Int, String> {
+        val map: AudioMetadataMap = AudioMetadata.createMap()
+        map.set(AudioMetadata.Format.KEY_MIME, "audio/raw")
+        map.set(AudioMetadata.Format.KEY_SAMPLE_RATE, activeConfig.sampleRate)
+        map.set(AudioMetadata.Format.KEY_CHANNEL_MASK, activeConfig.channelConfig)
+        map.set(AudioMetadata.Format.KEY_AUDIO_ENCODING, activeConfig.audioEncoding)
+        map.set(AudioMetadata.Format.KEY_BIT_WIDTH, activeConfig.bytesPerSample * 8)
+        map.set(
+            AudioMetadata.Format.KEY_BIT_RATE,
+            activeConfig.sampleRate * activeConfig.channelCount * activeConfig.bytesPerSample * 8,
+        )
+        map.set(AudioMetadata.Format.KEY_ATMOS_PRESENT, false)
+        map.remove(AudioMetadata.Format.KEY_ATMOS_PRESENT)
+
+        val dupMap = map.dup()
+        val keys: List<AudioMetadata.Key<*>> = listOf(
+            AudioMetadata.Format.KEY_MIME,
+            AudioMetadata.Format.KEY_SAMPLE_RATE,
+            AudioMetadata.Format.KEY_CHANNEL_MASK,
+            AudioMetadata.Format.KEY_AUDIO_ENCODING,
+            AudioMetadata.Format.KEY_BIT_WIDTH,
+            AudioMetadata.Format.KEY_BIT_RATE,
+            AudioMetadata.Format.KEY_ATMOS_PRESENT,
+        )
+        val lines = buildList {
+            add("size=${map.size()}, dupSize=${dupMap.size()}")
+            for (key in keys) {
+                val present = map.containsKey(key)
+                val value = if (present) map.get(key) else null
+                add("${key.name} (${key.valueClass.simpleName}) = ${value ?: "<removed>"}")
+            }
+        }
+        return map.size() to lines.joinToString("\n")
     }
 
     /**

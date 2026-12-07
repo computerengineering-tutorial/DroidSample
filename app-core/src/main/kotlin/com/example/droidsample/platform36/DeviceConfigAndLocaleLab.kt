@@ -6,6 +6,16 @@ import android.app.GrammaticalInflectionManager
 import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
+import android.icu.lang.UCharacter
+import android.icu.math.BigDecimal as IcuBigDecimal
+import android.icu.number.Notation
+import android.icu.number.NumberFormatter
+import android.icu.text.AlphabeticIndex
+import android.icu.text.Bidi
+import android.icu.text.RelativeDateTimeFormatter
+import android.icu.text.Transliterator
+import android.icu.util.Currency
+import android.icu.util.ULocale
 import android.os.Build
 import android.os.LocaleList
 import androidx.annotation.RequiresApi
@@ -131,6 +141,111 @@ class DeviceConfigAndLocaleLab(
                 isSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
             )
     }
+
+    /**
+     * Exercises ICU localization, formatting, transliteration, indexing, bidi, character properties,
+     * and high-precision math (`ULocale`, `NumberFormatter`, `RelativeDateTimeFormatter`, `Transliterator`,
+     * `AlphabeticIndex`, `Bidi`, `UCharacter`, and `android.icu.math.BigDecimal`).
+     */
+    fun probeIcuLocalization(
+        languageTag: String = "en-IN",
+        sampleText: String = "Café 東京 2026",
+        amount: Double = 1_234_567.0,
+        currencyCode: String = "INR",
+    ): IcuLocalizationProbeResult {
+        val safeTag = languageTag.trim().ifBlank { "en-IN" }
+        val safeText = sampleText.ifBlank { "Android 16" }
+        val safeCurrency = currencyCode.trim().uppercase().ifBlank { "INR" }
+
+        val uLocale = ULocale.forLanguageTag(safeTag)
+        val likely = ULocale.addLikelySubtags(uLocale)
+        val minimized = ULocale.minimizeSubtags(likely)
+
+        val numberSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        val compactCurrency = if (numberSupported) {
+            formatCompactCurrencyApi30(uLocale, amount, safeCurrency)
+        } else {
+            "API 30+ required"
+        }
+
+        val relativeTime = runCatching {
+            RelativeDateTimeFormatter.getInstance(uLocale).format(
+                2.0,
+                RelativeDateTimeFormatter.Direction.NEXT,
+                RelativeDateTimeFormatter.RelativeUnit.DAYS,
+            )
+        }.getOrElse { "Unavailable (${it.message})" }
+
+        val transliteratorSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        val transliterated = if (transliteratorSupported) {
+            transliterateApi29(safeText)
+        } else {
+            "API 29+ required"
+        }
+
+        val bucketLabel = runCatching {
+            val index = AlphabeticIndex<String>(uLocale).addLabels(uLocale).buildImmutableIndex()
+            val bucketIdx = index.getBucketIndex(safeText)
+            index.getBucket(bucketIdx)?.label ?: "#"
+        }.getOrElse { "?" }
+
+        val bidiDirection = runCatching {
+            val bidi = Bidi(safeText, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT)
+            when (bidi.direction) {
+                Bidi.LTR -> "LTR"
+                Bidi.RTL -> "RTL"
+                Bidi.MIXED -> "MIXED"
+                else -> "OTHER(${bidi.direction})"
+            }
+        }.getOrElse { "ERR" }
+
+        val firstCp = safeText.codePointAt(0)
+        val charType = UCharacter.getType(firstCp)
+        val charDir = UCharacter.getDirection(firstCp)
+        val uCharSummary = "U+%04X (type=$charType, dir=$charDir)".format(firstCp)
+
+        val bigDecimalResult = runCatching {
+            val decAmount = IcuBigDecimal.valueOf(amount)
+            val divisor = IcuBigDecimal.valueOf(3L)
+            decAmount.divide(divisor, 4, IcuBigDecimal.ROUND_HALF_UP).toString()
+        }.getOrElse { "ERR" }
+
+        return IcuLocalizationProbeResult(
+            localeTag = uLocale.toLanguageTag(),
+            displayLanguage = uLocale.displayLanguage.ifBlank { "—" },
+            script = uLocale.script.ifBlank { "—" },
+            likelySubtagsTag = likely.toLanguageTag(),
+            minimizedSubtagsTag = minimized.toLanguageTag(),
+            formattedCurrencyCompact = compactCurrency,
+            numberFormatterSupported = numberSupported,
+            relativeTimeText = relativeTime,
+            transliteratedText = transliterated,
+            transliteratorSupported = transliteratorSupported,
+            alphabeticBucketLabel = bucketLabel,
+            bidiDirectionLabel = bidiDirection,
+            uCharacterSummary = uCharSummary,
+            icuBigDecimalResult = "$amount / 3 = $bigDecimalResult",
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun formatCompactCurrencyApi30(
+        uLocale: ULocale,
+        amount: Double,
+        currencyCode: String,
+    ): String = runCatching {
+        val currency = Currency.getInstance(currencyCode)
+        NumberFormatter.withLocale(uLocale)
+            .notation(Notation.compactShort())
+            .unit(currency)
+            .format(amount)
+            .toString()
+    }.getOrElse { "Error: ${it.message}" }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun transliterateApi29(text: String): String = runCatching {
+        Transliterator.getInstance("Any-Latin; Latin-ASCII").transliterate(text)
+    }.getOrElse { "Error: ${it.message}" }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun getApplicationLocalesApi33(): List<String> {

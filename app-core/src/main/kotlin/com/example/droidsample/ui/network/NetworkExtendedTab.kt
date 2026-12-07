@@ -38,6 +38,8 @@ import com.example.droidsample.network.L2capRoleOption
 import com.example.droidsample.network.L2capSpecifierSnapshot
 import com.example.droidsample.network.NetworkExtendedLab
 import com.example.droidsample.network.NetworkRequestPreviewResult
+import com.example.droidsample.network.PosixOsDiagnosticsLab
+import com.example.droidsample.network.PosixOsSnapshot
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
@@ -97,6 +99,10 @@ fun NetworkExtendedTab(
     var threadTagInput by remember { mutableStateOf("0x1001") }
     var threadUidInput by remember { mutableStateOf(trafficSnapshot.uid.toString()) }
     var socketTagDiagnosticsResult by remember { mutableStateOf<String?>(null) }
+
+    val posixLab = remember(context) { PosixOsDiagnosticsLab(context) }
+    var posixPathInput by remember { mutableStateOf(context.filesDir.absolutePath) }
+    var posixSnapshot by remember { mutableStateOf(posixLab.runPosixDiagnostics(posixPathInput)) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -423,6 +429,34 @@ fun NetworkExtendedTab(
                         LabCodeBlock(text = l2.networkRequestSummary, title = "L2CAP Request Summary")
                     }
                 }
+            }
+        }
+
+        item {
+            LabCollapsibleSection(title = "POSIX Syscalls (android.system.Os)", icon = Icons.Default.Tune) {
+                LabTextField(value = posixPathInput, onValueChange = { posixPathInput = it }, label = "Target Path for Os.stat()", monospace = true)
+                LabActionRow(
+                    listOf(
+                        LabAction("Run Os.* Syscall Probe", {
+                            posixSnapshot = posixLab.runPosixDiagnostics(posixPathInput)
+                        }),
+                    ),
+                )
+                if (posixSnapshot.error != null) {
+                    LabBanner(message = posixSnapshot.error.orEmpty(), tone = LabTone.ERROR)
+                }
+                LabKeyValueList(
+                    "UID / PID" to "${posixSnapshot.uid} / ${posixSnapshot.pid}",
+                    "uname sysname / nodename" to "${posixSnapshot.sysname} / ${posixSnapshot.nodename}",
+                    "uname release / machine" to "${posixSnapshot.release} / ${posixSnapshot.machine}",
+                    "uname version" to posixSnapshot.version,
+                    "stat Target Path" to posixSnapshot.statTargetPath,
+                    "stat Size / Mode" to "${posixSnapshot.statSizeBytes}B / ${posixSnapshot.statModeOctal}",
+                    "stat Inode / UID:GID" to "${posixSnapshot.statInode} / ${posixSnapshot.statUidGid}",
+                    "pipe / poll" to posixSnapshot.pipeLoopbackResult,
+                    "poll revents" to "0x${posixSnapshot.pollRevents.toString(16)}",
+                    monospace = true,
+                )
             }
         }
     }

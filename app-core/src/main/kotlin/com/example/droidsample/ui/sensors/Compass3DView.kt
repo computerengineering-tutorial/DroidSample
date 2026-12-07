@@ -38,8 +38,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.droidsample.sensors.GeomagneticFieldSnapshot
 import com.example.droidsample.sensors.MagneticFieldSample
 import com.example.droidsample.sensors.MagneticInclinationSample
 import com.example.droidsample.sensors.MotionSensorManager
@@ -51,11 +53,17 @@ import com.example.droidsample.sensors.SamplingDelay
 import com.example.droidsample.sensors.ScreenRotationRemap
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.theme.droidColors
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.flow.collectLatest
 import java.util.Locale
@@ -105,6 +113,20 @@ fun Compass3DView(
     var cameraRemappedOrientation by remember { mutableStateOf<OrientationSample?>(null) }
     var prevRotationMatrix by remember { mutableStateOf<FloatArray?>(null) }
     var angleDeltaRad by remember { mutableStateOf(FloatArray(3)) }
+
+    var latInput by remember { mutableStateOf("37.4220") }
+    var lonInput by remember { mutableStateOf("-122.0841") }
+    var altInput by remember { mutableStateOf("30.0") }
+    var geoSnapshot by remember {
+        mutableStateOf(
+            PositionSensorManager.computeGeomagneticField(
+                lat = 37.4220f,
+                lon = -122.0841f,
+                altMeters = 30.0f,
+                timeMs = System.currentTimeMillis(),
+            )
+        )
+    }
 
     val hasMagnetometer = remember(positionManager) { positionManager.hasMagnetometer() }
     val hasProximity = remember(positionManager) { positionManager.hasProximitySensor() }
@@ -514,6 +536,135 @@ fun Compass3DView(
                 monospace = true,
             )
         }
+
+        // World Magnetic Model (GeomagneticField)
+        GeomagneticFieldCard(
+            snapshot = geoSnapshot,
+            azimuthDegrees = orientation.azimuthDegrees,
+            latInput = latInput,
+            lonInput = lonInput,
+            altInput = altInput,
+            onLatChange = { latInput = it },
+            onLonChange = { lonInput = it },
+            onAltChange = { altInput = it },
+            onCompute = {
+                val lat = latInput.toFloatOrNull()?.coerceIn(-90f, 90f) ?: geoSnapshot.latitudeDeg
+                val lon = lonInput.toFloatOrNull()?.coerceIn(-180f, 180f) ?: geoSnapshot.longitudeDeg
+                val alt = altInput.toFloatOrNull() ?: geoSnapshot.altitudeMeters
+                geoSnapshot = PositionSensorManager.computeGeomagneticField(
+                    lat = lat,
+                    lon = lon,
+                    altMeters = alt,
+                    timeMs = System.currentTimeMillis(),
+                )
+            },
+            onReset = {
+                latInput = "37.4220"
+                lonInput = "-122.0841"
+                altInput = "30.0"
+                geoSnapshot = PositionSensorManager.computeGeomagneticField(
+                    lat = 37.4220f,
+                    lon = -122.0841f,
+                    altMeters = 30.0f,
+                    timeMs = System.currentTimeMillis(),
+                )
+            },
+        )
+    }
+}
+
+/**
+ * Interactive World Magnetic Model (WMM) card powered by [android.hardware.GeomagneticField]
+ * that computes declination, inclination, and 3D field vectors for a given coordinate.
+ */
+@Composable
+private fun GeomagneticFieldCard(
+    snapshot: GeomagneticFieldSnapshot,
+    azimuthDegrees: Float,
+    latInput: String,
+    lonInput: String,
+    altInput: String,
+    onLatChange: (String) -> Unit,
+    onLonChange: (String) -> Unit,
+    onAltChange: (String) -> Unit,
+    onCompute: () -> Unit,
+    onReset: () -> Unit,
+) {
+    val trueHeading = (azimuthDegrees + snapshot.declinationDeg + 360f) % 360f
+    LabSectionCard(
+        title = "Geomagnetic Field (WMM)",
+        subtitle = "android.hardware.GeomagneticField declination & vector",
+        icon = Icons.Default.CompassCalibration,
+        tone = LabTone.PRIMARY,
+        badge = {
+            LabStatusBadge(
+                text = "Decl ${String.format(Locale.US, "%+.2f", snapshot.declinationDeg)}°",
+                tone = LabTone.INFO,
+            )
+        },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
+        ) {
+            LabTextField(
+                value = latInput,
+                onValueChange = onLatChange,
+                label = "Lat (°)",
+                monospace = true,
+                keyboardType = KeyboardType.Decimal,
+                modifier = Modifier.weight(1f),
+            )
+            LabTextField(
+                value = lonInput,
+                onValueChange = onLonChange,
+                label = "Lon (°)",
+                monospace = true,
+                keyboardType = KeyboardType.Decimal,
+                modifier = Modifier.weight(1f),
+            )
+            LabTextField(
+                value = altInput,
+                onValueChange = onAltChange,
+                label = "Alt (m)",
+                monospace = true,
+                keyboardType = KeyboardType.Decimal,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        LabActionRow(
+            actions = listOf(
+                LabAction(
+                    label = "Compute Field",
+                    onClick = onCompute,
+                    style = LabActionStyle.FILLED,
+                ),
+                LabAction(
+                    label = "Reset",
+                    onClick = onReset,
+                    style = LabActionStyle.OUTLINED,
+                ),
+            ),
+        )
+
+        LabKeyValueList(
+            items = listOf(
+                "Latitude" to String.format(Locale.US, "%.4f°", snapshot.latitudeDeg),
+                "Longitude" to String.format(Locale.US, "%.4f°", snapshot.longitudeDeg),
+                "Altitude" to String.format(Locale.US, "%.1f m", snapshot.altitudeMeters),
+                "Epoch" to LabFormatters.formatTimestamp(snapshot.timeMillis, withDate = true),
+                "Declination" to String.format(Locale.US, "%+.2f°", snapshot.declinationDeg),
+                "True Heading" to String.format(Locale.US, "%.1f°", trueHeading),
+                "Inclination (Dip)" to String.format(Locale.US, "%+.2f°", snapshot.inclinationDeg),
+                "Total Field" to String.format(Locale.US, "%.1f nT", snapshot.fieldStrengthNt),
+                "Horizontal Field" to String.format(Locale.US, "%.1f nT", snapshot.horizontalStrengthNt),
+                "North (X)" to String.format(Locale.US, "%+.1f nT", snapshot.xNt),
+                "East (Y)" to String.format(Locale.US, "%+.1f nT", snapshot.yNt),
+                "Down (Z)" to String.format(Locale.US, "%+.1f nT", snapshot.zNt),
+            ),
+            monospace = true,
+        )
     }
 }
 

@@ -47,6 +47,7 @@ import com.example.droidsample.surfaces.AppShortcutsManager
 import com.example.droidsample.surfaces.AppWidgetHostLab
 import com.example.droidsample.surfaces.AppWidgetProviderSummary
 import com.example.droidsample.surfaces.DeviceStatusGlanceWidget
+import com.example.droidsample.surfaces.DeviceStatusGlanceWidgetReceiver
 import com.example.droidsample.surfaces.DeviceStatusTelemetryReader
 import com.example.droidsample.surfaces.WidgetTelemetrySnapshot
 import com.example.droidsample.surfaces.requestPinGlanceWidget
@@ -231,6 +232,9 @@ internal fun GlanceWidgetTab(
                 )
                 LabKeyValueList(
                     "Allocated Host IDs" to if (hostState.allocatedWidgetIds.isEmpty()) "None" else hostState.allocatedWidgetIds.joinToString(", "),
+                    "Profile Providers (API 26+)" to "${hostState.profileProviderCount}",
+                    "Widget Preview (API 35+)" to hostState.widgetPreviewSummary,
+                    "Partial Update" to hostState.partialUpdateStatus,
                     monospace = true,
                 )
                 LabSwitchRow(
@@ -241,6 +245,10 @@ internal fun GlanceWidgetTab(
                         widgetHostLab.setHostListening(listening)
                     },
                 )
+                val targetPreviewComponent = remember(selectedProviderComponent, context) {
+                    selectedProviderComponent?.let { ComponentName.unflattenFromString(it) }
+                        ?: ComponentName(context, DeviceStatusGlanceWidgetReceiver::class.java)
+                }
                 LabActionRow(
                     listOf(
                         LabAction("Allocate ID", {
@@ -261,6 +269,30 @@ internal fun GlanceWidgetTab(
                             val refreshed = widgetHostLab.refreshProviders()
                             onShowMessage("Discovered ${refreshed.installedProviders.size} AppWidget provider(s).")
                         }, Icons.Default.Refresh, LabActionStyle.TONAL),
+                        LabAction("Set Preview (35+)", {
+                            widgetHostLab.setWidgetPreview(targetPreviewComponent, "DroidSample ${snapshot.batteryPercent}%")
+                                .onSuccess { ok -> onShowMessage("setWidgetPreview: $ok") }
+                                .onFailure { onShowMessage("setWidgetPreview failed: ${it.message}") }
+                        }, Icons.Default.Widgets, LabActionStyle.TONAL),
+                        LabAction("Get Preview (35+)", {
+                            val present = widgetHostLab.hasGeneratedPreview(targetPreviewComponent)
+                            onShowMessage("getWidgetPreview present=$present")
+                        }, Icons.Default.Refresh, LabActionStyle.OUTLINED),
+                        LabAction("Remove Preview (35+)", {
+                            widgetHostLab.removeWidgetPreview(targetPreviewComponent)
+                                .onSuccess { onShowMessage("Removed widget preview.") }
+                                .onFailure { onShowMessage("removeWidgetPreview failed: ${it.message}") }
+                        }, Icons.Default.Delete, LabActionStyle.OUTLINED),
+                        LabAction("Partial Update", {
+                            val lastId = hostState.allocatedWidgetIds.lastOrNull()
+                            if (lastId != null) {
+                                widgetHostLab.partiallyUpdateWidget(lastId, "Battery ${snapshot.batteryPercent}%")
+                                    .onSuccess { onShowMessage("partiallyUpdateAppWidget dispatched for #$lastId") }
+                                    .onFailure { onShowMessage("Partial update failed: ${it.message}") }
+                            } else {
+                                onShowMessage("Allocate a widget ID first.")
+                            }
+                        }, Icons.Default.Refresh, LabActionStyle.OUTLINED, enabled = hostState.allocatedWidgetIds.isNotEmpty()),
                     ),
                 )
 

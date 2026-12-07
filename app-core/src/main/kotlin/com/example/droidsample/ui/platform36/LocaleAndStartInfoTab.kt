@@ -31,10 +31,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.platform36.AppStartupDiagnostics
 import com.example.droidsample.platform36.DeviceConfigAndLocaleLab
 import com.example.droidsample.platform36.GrammaticalGender
+import com.example.droidsample.platform36.IcuLocalizationProbeResult
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabMetric
@@ -167,6 +169,77 @@ internal fun LocaleAndStartInfoTab(
                     onShowMessage("Latest start: ${latest.startReason} (${latest.launchMode})")
                 },
             )
+        }
+
+        var icuSampleText by rememberSaveable { mutableStateOf("Café 東京 2026") }
+        var icuCurrencyCode by rememberSaveable { mutableStateOf("INR") }
+        var icuResult by remember {
+            mutableStateOf<IcuLocalizationProbeResult?>(
+                lab.probeIcuLocalization(
+                    languageTag = localeInput,
+                    sampleText = icuSampleText,
+                    amount = 1_234_567.0,
+                    currencyCode = icuCurrencyCode,
+                ),
+            )
+        }
+
+        LabSectionCard(
+            title = "ICU NumberFormatter, Transliterator & ULocale Lab",
+            subtitle = "ULocale subtags, NumberFormatter (API 30+), Transliterator (API 29+), RelativeDateTimeFormatter, AlphabeticIndex, Bidi, UCharacter & ICU BigDecimal",
+            icon = Icons.Default.Language,
+        ) {
+            LabTextField(
+                value = icuSampleText,
+                onValueChange = { icuSampleText = it },
+                label = "Sample Text (Transliterator / Bidi / UCharacter)",
+            )
+            LabTextField(
+                value = icuCurrencyCode,
+                onValueChange = { icuCurrencyCode = it },
+                label = "ISO 4217 Currency Code (e.g. INR, USD, EUR)",
+                monospace = true,
+            )
+            LabActionRow(
+                listOf(
+                    LabAction(
+                        label = "Run ICU & ULocale Probe",
+                        onClick = {
+                            val result = lab.probeIcuLocalization(
+                                languageTag = localeInput,
+                                sampleText = icuSampleText,
+                                amount = 1_234_567.0,
+                                currencyCode = icuCurrencyCode,
+                            )
+                            icuResult = result
+                            onShowMessage("ICU probe: ${result.formattedCurrencyCompact} • ${result.transliteratedText}")
+                        },
+                        style = LabActionStyle.FILLED,
+                    ),
+                ),
+            )
+
+            icuResult?.let { res ->
+                LabBooleanList(
+                    "NumberFormatter (API 30+)" to res.numberFormatterSupported,
+                    "Transliterator (API 29+)" to res.transliteratorSupported,
+                )
+                LabKeyValueList(
+                    "ULocale Tag" to res.localeTag,
+                    "Display Language" to res.displayLanguage,
+                    "Script" to res.script,
+                    "Likely Subtags" to res.likelySubtagsTag,
+                    "Minimized Subtags" to res.minimizedSubtagsTag,
+                    "Compact Currency" to res.formattedCurrencyCompact,
+                    "Relative DateTime" to res.relativeTimeText,
+                    "Transliterated" to res.transliteratedText,
+                    "Alphabetic Bucket" to res.alphabeticBucketLabel,
+                    "Bidi Direction" to res.bidiDirectionLabel,
+                    "UCharacter Probe" to res.uCharacterSummary,
+                    "ICU BigDecimal" to res.icuBigDecimalResult,
+                    monospace = true,
+                )
+            }
         }
     }
 }

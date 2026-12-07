@@ -223,6 +223,8 @@ fun SimSubscriptionCard(
                 add("PLMN (MCC-MNC)" to sim.plmn)
                 add("Subscription Type" to sim.subscriptionTypeLabel)
                 add("Usage Setting" to sim.usageSettingLabel)
+                add("Group UUID" to (sim.groupUuid ?: "None"))
+                add("Icon Tint" to String.format("#%08X", sim.iconTint))
                 if (sim.cardId >= 0) add("Card ID" to "${sim.cardId}")
                 add("Line Number" to (sim.phoneNumber ?: "Restricted / Carrier Unset"))
             }.toTypedArray(),

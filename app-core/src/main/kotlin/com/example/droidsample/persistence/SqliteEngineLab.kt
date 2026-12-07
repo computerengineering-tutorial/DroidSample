@@ -5,10 +5,13 @@ import android.database.sqlite.SQLiteCursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.database.sqlite.SQLiteQueryBuilder
+import android.database.sqlite.SQLiteRawStatement
 import android.database.sqlite.SQLiteStatement
+import android.database.sqlite.SQLiteTransactionListener
 import android.os.Build
 import android.os.CancellationSignal
 import androidx.annotation.RequiresApi
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -88,12 +91,77 @@ data class SqliteExplainResult(
 )
 
 /**
+ * Result of exercising `SQLiteDatabase.createRawStatement` and [SQLiteRawStatement] (API 35+).
+ *
+ * @property rawStatementSupported Whether `SQLiteRawStatement` is supported on this Android API level.
+ * @property modeLabel Execution mode label (`SQLiteRawStatement (API 35+)` or fallback).
+ * @property columnCount Number of result columns reported by `getResultColumnCount()`.
+ * @property rows Formatted sample rows read via `SQLiteRawStatement` or fallback cursor.
+ * @property statusNote Human-readable execution summary.
+ */
+data class SqliteRawStatementResult(
+    val rawStatementSupported: Boolean,
+    val modeLabel: String,
+    val columnCount: Int,
+    val rows: List<String>,
+    val statusNote: String,
+)
+
+/**
+ * Result of probing `SQLiteDatabase.createInMemory(OpenParams)` and `SQLiteDatabase.deleteDatabase(File)`.
+ *
+ * @property inMemorySupported Whether `SQLiteDatabase.createInMemory(OpenParams)` (API 27+) was used.
+ * @property inMemoryRowCount Number of rows inserted and queried in the ephemeral in-memory database.
+ * @property sampleValue Sample string read back from the in-memory table.
+ * @property tempFileDeleted Whether `SQLiteDatabase.deleteDatabase(File)` succeeded on a scratch DB file.
+ * @property statusNote Human-readable summary of the in-memory and delete probe.
+ */
+data class SqliteInMemoryProbeResult(
+    val inMemorySupported: Boolean,
+    val inMemoryRowCount: Long,
+    val sampleValue: String,
+    val tempFileDeleted: Boolean,
+    val statusNote: String,
+)
+
+/**
+ * Result of running `beginTransactionWithListenerNonExclusive` and `beginTransactionWithListenerReadOnly` (API 35+).
+ *
+ * @property readOnlyListenerSupported Whether `beginTransactionWithListenerReadOnly` (API 35+) is supported.
+ * @property nonExclusiveEvents Lifecycle callbacks observed during `beginTransactionWithListenerNonExclusive`.
+ * @property readOnlyEvents Lifecycle callbacks observed during `beginTransactionWithListenerReadOnly` (or fallback).
+ * @property statusNote Summary of transaction listener execution.
+ */
+data class SqliteTransactionListenerResult(
+    val readOnlyListenerSupported: Boolean,
+    val nonExclusiveEvents: List<String>,
+    val readOnlyEvents: List<String>,
+    val statusNote: String,
+)
+
+/**
+ * Result of executing `SQLiteDatabase.execPerConnectionSQL(String, Object[])` (API 30+).
+ *
+ * @property perConnectionSqlSupported Whether `execPerConnectionSQL` (API 30+) is supported on this device.
+ * @property executedSql SQL statement passed to `execPerConnectionSQL`.
+ * @property tempStoreValue Resulting `PRAGMA temp_store` value observed on the connection.
+ * @property statusNote Summary of per-connection SQL execution.
+ */
+data class SqlitePerConnectionSqlResult(
+    val perConnectionSqlSupported: Boolean,
+    val executedSql: String,
+    val tempStoreValue: String,
+    val statusNote: String,
+)
+
+/**
  * Interactive laboratory wrapping Android's raw `android.database.sqlite.*` APIs:
  * [SQLiteOpenHelper], [SQLiteDatabase], [SQLiteStatement], [SQLiteCursor], and [SQLiteQueryBuilder].
  */
 class SqliteEngineLab(context: Context) {
 
-    private val helper = DroidSampleRawSqliteHelper(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val helper = DroidSampleRawSqliteHelper(appContext)
 
     /**
      * Reads `PRAGMA` diagnostics and [SQLiteDatabase] metadata on [Dispatchers.IO].
@@ -290,6 +358,161 @@ class SqliteEngineLab(context: Context) {
     }
 
     /**
+     * Exercises `SQLiteDatabase.createRawStatement` / [SQLiteRawStatement] (API 35+) to bind
+     * parameters, step through a `SELECT` query, and read typed columns, with an API < 35 fallback.
+     */
+    suspend fun runRawStatementDemo(): Result<SqliteRawStatementResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val db = helper.writableDatabase
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                runRawStatementApi35(db)
+            } else {
+                val nowMs = System.currentTimeMillis()
+                db.execSQL(
+                    "INSERT INTO $TABLE_TELEMETRY (tag, metric_value, payload, created_at_ms) VALUES (?, ?, ?, ?)",
+                    arrayOf("raw_fallback", 3.14, "compat_stmt", nowMs),
+                )
+                val rows = mutableListOf<String>()
+                var colCount = 0
+                db.rawQuery(
+                    "SELECT id, tag, metric_value, payload FROM $TABLE_TELEMETRY ORDER BY id DESC LIMIT 3",
+                    null,
+                ).use { cursor ->
+                    colCount = cursor.columnCount
+                    while (cursor.moveToNext()) {
+                        rows.add("#${cursor.getLong(0)} ${cursor.getString(1)} = ${cursor.getDouble(2)} (${cursor.getString(3)})")
+                    }
+                }
+                SqliteRawStatementResult(
+                    rawStatementSupported = false,
+                    modeLabel = "Fallback (API ${Build.VERSION.SDK_INT} < 35)",
+                    columnCount = colCount,
+                    rows = rows,
+                    statusNote = "SQLiteRawStatement requires API 35+; executed fallback rawQuery",
+                )
+            }
+        }
+    }
+
+    /**
+     * Probes `SQLiteDatabase.createInMemory(OpenParams)` (API 27+) and verifies
+     * `SQLiteDatabase.deleteDatabase(File)` on a temporary scratch database file.
+     */
+    suspend fun runInMemoryDbProbe(): Result<SqliteInMemoryProbeResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val memDb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                createInMemoryApi27()
+            } else {
+                SQLiteDatabase.create(null)
+            }
+            val (rowCount, sample) = try {
+                memDb.execSQL("CREATE TABLE mem_kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
+                memDb.execSQL("INSERT INTO mem_kv (k, v) VALUES (?, ?)", arrayOf("probe_key", "in_memory_ok"))
+                val count = querySingleLong(memDb, "SELECT COUNT(*) FROM mem_kv")
+                val value = querySingleString(memDb, "SELECT v FROM mem_kv WHERE k = 'probe_key'") ?: "missing"
+                count to value
+            } finally {
+                memDb.close()
+            }
+
+            val scratchFile = File(appContext.cacheDir, "droidsample_scratch_probe.db")
+            val scratchDb = SQLiteDatabase.openOrCreateDatabase(scratchFile, null)
+            scratchDb.execSQL("CREATE TABLE IF NOT EXISTS t (id INTEGER PRIMARY KEY)")
+            scratchDb.close()
+            val deleted = SQLiteDatabase.deleteDatabase(scratchFile)
+
+            SqliteInMemoryProbeResult(
+                inMemorySupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1,
+                inMemoryRowCount = rowCount,
+                sampleValue = sample,
+                tempFileDeleted = deleted,
+                statusNote = "Created ephemeral in-memory DB ($rowCount row) and deleteDatabase=${deleted}",
+            )
+        }
+    }
+
+    /**
+     * Exercises `SQLiteDatabase.beginTransactionWithListenerNonExclusive` and
+     * `SQLiteDatabase.beginTransactionWithListenerReadOnly` (API 35+, with fallback).
+     */
+    suspend fun runTransactionListenerDemo(): Result<SqliteTransactionListenerResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val db = helper.writableDatabase
+            val nonExclusiveEvents = mutableListOf<String>()
+            val nonExclusiveListener = object : SQLiteTransactionListener {
+                override fun onBegin() { nonExclusiveEvents.add("nonExclusive:onBegin") }
+                override fun onCommit() { nonExclusiveEvents.add("nonExclusive:onCommit") }
+                override fun onRollback() { nonExclusiveEvents.add("nonExclusive:onRollback") }
+            }
+            db.beginTransactionWithListenerNonExclusive(nonExclusiveListener)
+            try {
+                querySingleLong(db, "SELECT COUNT(*) FROM $TABLE_TELEMETRY")
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+
+            val readOnlyEvents = mutableListOf<String>()
+            val readOnlyListener = object : SQLiteTransactionListener {
+                override fun onBegin() { readOnlyEvents.add("readOnly:onBegin") }
+                override fun onCommit() { readOnlyEvents.add("readOnly:onCommit") }
+                override fun onRollback() { readOnlyEvents.add("readOnly:onRollback") }
+            }
+            val readOnlySupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                beginTransactionWithListenerReadOnlyApi35(db, readOnlyListener)
+            } else {
+                db.beginTransactionWithListener(readOnlyListener)
+            }
+            try {
+                querySingleLong(db, "SELECT COUNT(*) FROM $TABLE_TELEMETRY")
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+
+            SqliteTransactionListenerResult(
+                readOnlyListenerSupported = readOnlySupported,
+                nonExclusiveEvents = nonExclusiveEvents,
+                readOnlyEvents = readOnlyEvents,
+                statusNote = if (readOnlySupported) {
+                    "Executed NonExclusive + ReadOnly (API 35+) transaction listeners"
+                } else {
+                    "Executed NonExclusive + fallback ReadOnly transaction listener (API ${Build.VERSION.SDK_INT})"
+                },
+            )
+        }
+    }
+
+    /**
+     * Exercises `SQLiteDatabase.execPerConnectionSQL(String, Object[])` (API 30+) to configure
+     * `PRAGMA temp_store = MEMORY` on all connections in the pool.
+     */
+    suspend fun execPerConnectionSqlDemo(): Result<SqlitePerConnectionSqlResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val db = helper.writableDatabase
+            val sql = "PRAGMA temp_store = MEMORY"
+            val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                execPerConnectionSqlApi30(db, sql)
+            } else {
+                db.execSQL(sql)
+            }
+            val tempStore = querySingleString(db, "PRAGMA temp_store") ?: "unknown"
+            SqlitePerConnectionSqlResult(
+                perConnectionSqlSupported = supported,
+                executedSql = sql,
+                tempStoreValue = tempStore,
+                statusNote = if (supported) {
+                    "execPerConnectionSQL applied '$sql' (temp_store=$tempStore)"
+                } else {
+                    "API ${Build.VERSION.SDK_INT} < 30: executed '$sql' via execSQL fallback (temp_store=$tempStore)"
+                },
+            )
+        }
+    }
+
+    /**
      * Deletes all rows from `kv_telemetry` and `kv_telemetry_fts`.
      *
      * @return Total number of deleted rows from `kv_telemetry`.
@@ -374,6 +597,66 @@ class SqliteEngineLab(context: Context) {
         } finally {
             stmt.close()
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun runRawStatementApi35(db: SQLiteDatabase): SqliteRawStatementResult {
+        val nowMs = System.currentTimeMillis()
+        val insertStmt = db.createRawStatement(
+            "INSERT INTO $TABLE_TELEMETRY (tag, metric_value, payload, created_at_ms) VALUES (?, ?, ?, ?)",
+        )
+        try {
+            insertStmt.bindText(1, "raw_stmt_35")
+            insertStmt.bindDouble(2, 99.5)
+            insertStmt.bindText(3, "api35_sqlite_raw_statement")
+            insertStmt.bindLong(4, nowMs)
+            insertStmt.step()
+        } finally {
+            insertStmt.close()
+        }
+
+        val rows = mutableListOf<String>()
+        var colCount = 0
+        val selectStmt = db.createRawStatement(
+            "SELECT id, tag, metric_value, payload FROM $TABLE_TELEMETRY ORDER BY id DESC LIMIT 3",
+        )
+        try {
+            colCount = selectStmt.resultColumnCount
+            while (selectStmt.step()) {
+                val id = selectStmt.getColumnLong(0)
+                val tag = selectStmt.getColumnText(1)
+                val metric = selectStmt.getColumnDouble(2)
+                val payload = selectStmt.getColumnText(3)
+                rows.add("#$id $tag = $metric ($payload)")
+            }
+        } finally {
+            selectStmt.close()
+        }
+
+        return SqliteRawStatementResult(
+            rawStatementSupported = true,
+            modeLabel = "SQLiteRawStatement (API 35+)",
+            columnCount = colCount,
+            rows = rows,
+            statusNote = "Inserted 1 row and stepped ${rows.size} rows via SQLiteRawStatement",
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O_MR1)
+    private fun createInMemoryApi27(): SQLiteDatabase =
+        SQLiteDatabase.createInMemory(SQLiteDatabase.OpenParams.Builder().build())
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun beginTransactionWithListenerReadOnlyApi35(
+        db: SQLiteDatabase,
+        listener: SQLiteTransactionListener,
+    ) {
+        db.beginTransactionWithListenerReadOnly(listener)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun execPerConnectionSqlApi30(db: SQLiteDatabase, sql: String) {
+        db.execPerConnectionSQL(sql, null)
     }
 
     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)

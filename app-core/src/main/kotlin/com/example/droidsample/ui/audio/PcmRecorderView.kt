@@ -59,6 +59,7 @@ import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabDropdownSelector
 import com.example.droidsample.ui.common.LabKeyValueList
@@ -108,6 +109,7 @@ fun PcmRecorderView(
     var activeMicsSummary by remember { mutableStateOf<String?>(null) }
     var pcmDecodeSummary by remember { mutableStateOf<String?>(null) }
     var recorderDiagSummary by remember { mutableStateOf<String?>(null) }
+    var monitorSnapshot by remember { mutableStateOf<PcmAudioRecorder.AudioRecordingMonitorSnapshot?>(null) }
     var recordingCallbackEnabled by remember { mutableStateOf(false) }
     var micDirection by remember { mutableIntStateOf(MicrophoneDirection.MIC_DIRECTION_UNSPECIFIED) }
     var micZoom by remember { mutableFloatStateOf(0f) }
@@ -308,6 +310,48 @@ fun PcmRecorderView(
                 formatDetails?.let { d -> LabKeyValueRow("Format", "${d.sampleRate} Hz, ${d.channelCount}ch, frame=${d.frameSizeInBytes}B, buf=${d.bufferSizeInFrames} frames, mask=${d.channelMask}", monospace = true, maxLines = 3) }
                 timestamp?.let { LabKeyValueRow("AudioTimestamp", "frame=${it.framePosition}, nanoTime=${it.nanoTime}", monospace = true) }
                 activeConfigText?.let { LabKeyValueRow("Active Config", it, monospace = true, maxLines = 3) }
+            }
+        }
+
+        item(key = "recording_monitor_metadata") {
+            LabSectionCard(
+                title = "Recording Monitor & AudioMetadata",
+                subtitle = "AudioRecordingMonitor, AudioRecordingConfiguration & AudioMetadataMap (API 29+/30+)",
+                icon = Icons.Default.GraphicEq,
+                tone = LabTone.INFO,
+            ) {
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Inspect Monitor & Metadata",
+                            onClick = { monitorSnapshot = pcmRecorder.inspectRecordingMonitorAndMetadata() },
+                            style = LabActionStyle.TONAL,
+                        ),
+                    ),
+                )
+                monitorSnapshot?.let { snap ->
+                    LabBooleanRow("AudioRecordingMonitor (API 29+)", snap.monitorSupported)
+                    LabBooleanRow("AudioMetadataMap (API 30+)", snap.metadataSupported)
+                    LabBooleanRow("Active Configuration", snap.hasActiveConfiguration, trueLabel = "Active", falseLabel = "None")
+                    LabBooleanRow("Client Silenced", snap.isClientSilenced, trueLabel = "Silenced", falseLabel = "Active")
+                    LabKeyValueList(
+                        items = listOf(
+                            "Callback Probe" to snap.callbackProbeResult,
+                            "Client Session ID" to snap.clientAudioSessionId.toString(),
+                            "Client Audio Source" to snap.clientAudioSource.toString(),
+                            "Resolved Audio Source" to snap.resolvedAudioSource.toString(),
+                            "Device Format" to snap.formatSummary,
+                            "Client Format" to snap.clientFormatSummary,
+                            "Audio Device" to snap.audioDeviceSummary,
+                            "Metadata Entries" to snap.metadataEntryCount.toString(),
+                        ),
+                        monospace = true,
+                    )
+                    LabCodeBlock(
+                        title = "AudioMetadataMap Dump",
+                        text = snap.metadataSummary,
+                    )
+                }
             }
         }
 

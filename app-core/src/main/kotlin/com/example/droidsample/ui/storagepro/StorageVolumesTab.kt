@@ -36,6 +36,7 @@ import com.example.droidsample.storagepro.MtpDeviceSnapshot
 import com.example.droidsample.storagepro.MtpObjectSnapshot
 import com.example.droidsample.storagepro.MtpStorageInspector
 import com.example.droidsample.storagepro.MtpStorageSnapshot
+import com.example.droidsample.storagepro.ObbStatusSnapshot
 import com.example.droidsample.storagepro.StatFsSnapshot
 import com.example.droidsample.storagepro.StorageManagerDiagnostics
 import com.example.droidsample.storagepro.StorageVolumeAnalyzer
@@ -45,6 +46,7 @@ import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabCommandCard
 import com.example.droidsample.ui.common.LabEmptyState
@@ -56,6 +58,7 @@ import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.launch
 import java.io.File
@@ -76,10 +79,13 @@ fun StorageVolumesTab(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by analyzer.analysisState.collectAsState()
+    val obbStatus by analyzer.obbStatus.collectAsState()
     val mtpState by mtpInspector.inspectionState.collectAsState()
 
     var customPath by remember(context) { mutableStateOf(context.cacheDir.absolutePath) }
     var customStatFs by remember { mutableStateOf<StatFsSnapshot?>(null) }
+    var obbPath by remember(context) { mutableStateOf(File(context.obbDir, "sample.obb").absolutePath) }
+    var obbKey by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) { analyzer.analyzeAll() }
 
@@ -223,6 +229,64 @@ fun StorageVolumesTab(
 
         item {
             LabSectionCard(
+                title = "OBB Expansion Files (StorageManager)",
+                subtitle = "mountObb • unmountObb • isObbMounted • getMountedObbPath",
+                icon = Icons.Default.Storage,
+            ) {
+                LabTextField(
+                    value = obbPath,
+                    onValueChange = { obbPath = it },
+                    label = "OBB File Path",
+                    monospace = true,
+                )
+                LabTextField(
+                    value = obbKey,
+                    onValueChange = { obbKey = it },
+                    label = "Encryption Key (optional)",
+                    monospace = true,
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Check Status",
+                            style = LabActionStyle.TONAL,
+                            enabled = obbPath.isNotBlank(),
+                            onClick = {
+                                val snap = analyzer.refreshObbStatus(obbPath)
+                                onShowMessage(snap.lastMessage)
+                            },
+                        ),
+                        LabAction(
+                            label = "Mount OBB",
+                            enabled = obbPath.isNotBlank(),
+                            onClick = {
+                                analyzer.mountObb(obbPath, obbKey).fold(
+                                    onSuccess = { onShowMessage(it) },
+                                    onFailure = { onShowMessage("mountObb failed: ${it.message}") },
+                                )
+                            },
+                        ),
+                        LabAction(
+                            label = "Unmount OBB",
+                            style = LabActionStyle.OUTLINED,
+                            enabled = obbPath.isNotBlank(),
+                            onClick = {
+                                analyzer.unmountObb(obbPath, force = false).fold(
+                                    onSuccess = { onShowMessage(it) },
+                                    onFailure = { onShowMessage("unmountObb failed: ${it.message}") },
+                                )
+                            },
+                        ),
+                    ),
+                )
+                obbStatus?.let { status ->
+                    ObbStatusSection(status = status)
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(
                 title = "MTP / USB Storage (MtpDevice)",
                 subtitle = mtpState.statusMessage,
                 icon = Icons.Default.Usb,
@@ -266,6 +330,27 @@ fun StorageVolumesTab(
             }
         }
     }
+}
+
+/**
+ * Renders all properties of [ObbStatusSnapshot] for OBB mount inspection.
+ */
+@Composable
+private fun ObbStatusSection(status: ObbStatusSnapshot) {
+    LabBooleanRow(
+        label = "isObbMounted",
+        enabled = status.isMounted,
+        trueLabel = "Mounted",
+        falseLabel = "Unmounted",
+    )
+    LabKeyValueList(
+        "OBB Path" to status.obbPath,
+        "Mounted Path" to (status.mountedPath ?: "N/A"),
+        "Callback State" to status.lastCallbackState,
+        "Last Message" to status.lastMessage,
+        monospace = true,
+        copyable = true,
+    )
 }
 
 /**

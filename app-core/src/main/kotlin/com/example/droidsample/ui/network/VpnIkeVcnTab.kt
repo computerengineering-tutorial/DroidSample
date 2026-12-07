@@ -43,6 +43,8 @@ import com.example.droidsample.network.IkeVpnAndVcnLab
 import com.example.droidsample.network.IpSecTransformLabResult
 import com.example.droidsample.network.ProvisionedVpnAction
 import com.example.droidsample.network.TlsKeyingMaterialResult
+import com.example.droidsample.network.VcnLifecycleAction
+import com.example.droidsample.network.VcnLifecycleResult
 import com.example.droidsample.network.VpnManagerProvisionResult
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabAction
@@ -93,6 +95,9 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
     var vcnGatewayName by remember { mutableStateOf("DroidSampleVcnGateway") }
     var vcnWifiSsid by remember { mutableStateOf("CarrierWifi") }
     var vcnResult by remember { mutableStateOf(lab.inspectVcnConfigAndManager(vcnGatewayName, vcnWifiSsid)) }
+    var vcnGroupUuidInput by remember { mutableStateOf("00000000-0000-4000-8000-000000000001") }
+    var vcnLifecycleResult by remember { mutableStateOf<VcnLifecycleResult?>(null) }
+    val vcnCallbackEvents = remember { mutableStateListOf<String>() }
 
     var selectedErrorCode by remember {
         mutableIntStateOf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) IkeProtocolException.ERROR_TYPE_AUTHENTICATION_FAILED else 24)
@@ -236,6 +241,8 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
                         "Profile MTU / Algos" to "${ikev2ProfileResult.maxMtu} / ${ikev2ProfileResult.allowedAlgorithmsCount}",
                         "Profile Proxy" to ikev2ProfileResult.proxySummary,
                         "Auto IP / NAT-T" to "${ikev2ProfileResult.isAutomaticIpVersionSelectionEnabled} / ${ikev2ProfileResult.isAutomaticNattKeepaliveTimerEnabled}",
+                        "Platform Type" to "${ikev2ProfileResult.platformTypeString.ifBlank { "-" }} (code=${ikev2ProfileResult.platformType})",
+                        "LocalRoutesExcl / NetVal" to "${ikev2ProfileResult.areLocalRoutesExcluded} / ${ikev2ProfileResult.isInternetValidationRequired}",
                         "PSK / User / Pass" to "psk=${ikev2ProfileResult.presharedKeyLength ?: "-"}B, user=${ikev2ProfileResult.username ?: "-"}, hasPass=${ikev2ProfileResult.hasPassword}",
                         "Keys/Certs (RSA/User/CA)" to "${ikev2ProfileResult.hasRsaPrivateKey} / ${ikev2ProfileResult.hasUserCert} / ${ikev2ProfileResult.hasServerRootCaCert}",
                         monospace = true,
@@ -416,6 +423,46 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
                         }
                     }
                     LabKeyValueList(items = rows, monospace = true)
+                }
+
+                HorizontalDivider()
+                Text("VcnManager Lifecycle & Status Callback (API 31+)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                LabTextField(value = vcnGroupUuidInput, onValueChange = { vcnGroupUuidInput = it }, label = "Subscription Group ParcelUuid", monospace = true)
+                LabActionRow(
+                    VcnLifecycleAction.entries.map { action ->
+                        LabAction(action.label, {
+                            vcnLifecycleResult = lab.manageVcnLifecycle(
+                                action = action,
+                                groupUuidStr = vcnGroupUuidInput,
+                                gatewayName = vcnGatewayName,
+                                wifiSsidFilter = vcnWifiSsid,
+                            ) { statusCode, statusLabel, gwErr ->
+                                vcnCallbackEvents.add(0, "VcnStatusCallback: code=$statusCode ($statusLabel)${gwErr?.let { " err=$it" } ?: ""}")
+                                vcnLifecycleResult = vcnLifecycleResult?.copy(
+                                    latestStatusCode = statusCode,
+                                    latestStatusLabel = statusLabel,
+                                    lastGatewayError = gwErr,
+                                )
+                            }
+                        }, style = LabActionStyle.OUTLINED)
+                    },
+                )
+                vcnLifecycleResult?.let { vcnLife ->
+                    if (vcnLife.error != null) {
+                        LabBanner(message = "${vcnLife.action.label}: ${vcnLife.error}", tone = LabTone.WARNING)
+                    }
+                    LabKeyValueList(
+                        "API Supported / Action" to "${vcnLife.isSupportedApi} / ${vcnLife.action.label}",
+                        "Subscription Group UUID" to vcnLife.subscriptionGroupUuid,
+                        "Callback Registered" to vcnLife.callbackRegistered.toString(),
+                        "Latest Status" to "${vcnLife.latestStatusLabel} (code=${vcnLife.latestStatusCode ?: "-"})",
+                        "Gateway Error" to (vcnLife.lastGatewayError ?: "None"),
+                        "Detail" to vcnLife.detail.ifBlank { "-" },
+                        monospace = true,
+                    )
+                }
+                if (vcnCallbackEvents.isNotEmpty()) {
+                    LabLogConsole("VcnStatusCallback Events", vcnCallbackEvents)
                 }
             }
         }
