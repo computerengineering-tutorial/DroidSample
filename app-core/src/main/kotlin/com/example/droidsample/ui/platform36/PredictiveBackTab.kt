@@ -12,7 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Gesture
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -86,7 +86,7 @@ internal fun PredictiveBackTab(
             icon = Icons.Default.Gesture,
             badge = { LabStatusBadge(text = state.phase.name, tone = phaseTone) },
             metrics = listOf(
-                LabMetric("Progress", "${(state.progress * 100).roundToInt()}%", Icons.Default.TrendingUp, LabTone.PRIMARY),
+                LabMetric("Progress", "${(state.progress * 100).roundToInt()}%", Icons.AutoMirrored.Filled.TrendingUp, LabTone.PRIMARY),
                 LabMetric("Peak", "${(state.peakProgress * 100).roundToInt()}%", Icons.Default.Gesture, LabTone.INFO),
                 LabMetric("Completed", "${state.completedGesturesCount}", Icons.Default.CheckCircle, LabTone.SUCCESS),
                 LabMetric("Cancelled", "${state.cancelledGesturesCount}", Icons.Default.Cancel, LabTone.WARNING),
