@@ -93,7 +93,14 @@ fun NdefWriterTab(
                 title = if (isSuccess) "NDEF Write Succeeded" else "NDEF Write Failed",
                 message = when (result) {
                     is NfcWriteResult.Success -> "Wrote ${result.bytesWritten} bytes to tag ${result.uidHex.ifBlank { "(unknown UID)" }}"
-                    is NfcWriteResult.Failure -> result.reason
+                    is NfcWriteResult.Failure -> buildString {
+                        append(result.reason)
+                        result.cause?.let { err ->
+                            append("\nCause: ")
+                            append(err.javaClass.simpleName)
+                            err.message?.let { msg -> append(" ($msg)") }
+                        }
+                    }
                 },
                 tone = if (isSuccess) LabTone.SUCCESS else LabTone.ERROR,
                 actionLabel = "Dismiss",

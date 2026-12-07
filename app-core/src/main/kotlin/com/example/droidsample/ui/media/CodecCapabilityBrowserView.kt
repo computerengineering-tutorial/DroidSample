@@ -142,6 +142,8 @@ fun CodecCapabilityBrowserView(modifier: Modifier = Modifier) {
                             LabMetric("HW Decoders", s.totalDecoders.toString(), tone = LabTone.INFO),
                             LabMetric("HW Accel", s.hardwareAcceleratedCount.toString(), tone = LabTone.SUCCESS),
                             LabMetric("SW Only", s.softwareOnlyCount.toString(), tone = LabTone.NEUTRAL),
+                            LabMetric("Video", s.videoCodecsCount.toString(), tone = LabTone.PRIMARY),
+                            LabMetric("Audio", s.audioCodecsCount.toString(), tone = LabTone.PRIMARY),
                         ),
                     )
                 }
@@ -208,7 +210,7 @@ private fun CodecListItemCard(codec: CodecSummary, isExpanded: Boolean, onToggle
                     codec.supportedTypes.forEach { type ->
                         Text("MIME: ${type.mimeType}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         LabKeyValueRow("Max Supported Instances", type.maxInstances.toString(), monospace = true)
-                        type.videoCapabilities?.let { vc ->
+                        type.videoCapabilities?.let { vc: MediaCodecInspector.VideoCapabilitiesInfo ->
                             Column(
                                 modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(DroidSpacing.badgeCorner)).padding(DroidSpacing.sm),
                                 verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
@@ -224,11 +226,29 @@ private fun CodecListItemCard(codec: CodecSummary, isExpanded: Boolean, onToggle
                                 LabBooleanList("1080p Support" to vc.isSizeSupported1080p, "4K Support" to vc.isSizeSupported4K, trueLabel = "YES", falseLabel = "NO")
                             }
                         }
+                        type.audioCapabilities?.let { ac: MediaCodecInspector.AudioCapabilitiesInfo ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(DroidSpacing.badgeCorner)).padding(DroidSpacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
+                            ) {
+                                Text("Audio Capabilities", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                LabKeyValueList(
+                                    "Bitrate Range" to "[${ac.bitrateRange.lower / 1000} - ${ac.bitrateRange.upper / 1000}] Kbps",
+                                    "Max Channels" to ac.maxInputChannelCount.toString(),
+                                    "Sample Rates" to ac.sampleRateRanges.joinToString(),
+                                    monospace = true,
+                                )
+                            }
+                        }
                         if (type.colorFormats.isNotEmpty()) {
-                            BadgeFlowSection("Supported Color Formats (${type.colorFormats.size})", type.colorFormats.map { it.formatName }, LabTone.NEUTRAL)
+                            BadgeFlowSection(
+                                "Supported Color Formats (${type.colorFormats.size})",
+                                type.colorFormats.map { cf: MediaCodecInspector.ColorFormatInfo -> "${cf.formatName} (#${cf.formatId})" },
+                                LabTone.NEUTRAL,
+                            )
                         }
                         if (type.profileLevels.isNotEmpty()) {
-                            val labels = type.profileLevels.take(10).map { "${it.profileName} [${it.levelName}]" } +
+                            val labels = type.profileLevels.take(10).map { pl: MediaCodecInspector.ProfileLevelInfo -> "${pl.profileName} [${pl.levelName}]" } +
                                 if (type.profileLevels.size > 10) listOf("+${type.profileLevels.size - 10} more") else emptyList()
                             BadgeFlowSection("Profiles & Levels (${type.profileLevels.size})", labels, LabTone.INFO)
                         }
@@ -265,6 +285,8 @@ private fun FormatAndProbeLabSection(inspector: MediaCodecInspector) {
     var probeReport by remember { mutableStateOf<CodecProbeReport?>(null) }
     var probeStatus by remember { mutableStateOf<String?>(null) }
     var bufferTestStatus by remember { mutableStateOf<String?>(null) }
+    var advancedCapsStatus by remember { mutableStateOf<String?>(null) }
+    var advancedCodecApiStatus by remember { mutableStateOf<String?>(null) }
     var indexedCodecNames by remember { mutableStateOf<List<String>>(emptyList()) }
 
     fun buildCurrentFormat(): MediaFormat = when (selectedPreset) {
@@ -324,13 +346,28 @@ private fun FormatAndProbeLabSection(inspector: MediaCodecInspector) {
                         }
                     }; Unit
                 },
+                "Probe CodecCaps" to {
+                    advancedCapsStatus = inspector.inspectAdvancedCodecCapabilities()
+                },
+                "Probe MediaCodec APIs" to {
+                    scope.launch(Dispatchers.Default) {
+                        advancedCodecApiStatus = MediaFormatAndCodecHelper.probeAdvancedMediaCodecAndFormatApis()
+                    }; Unit
+                },
                 style = LabActionStyle.TONAL,
             )
 
             matchedCodecName?.let { LabKeyValueRow("findCodecForFormat", it, monospace = true, tone = LabTone.PRIMARY) }
             probeStatus?.let { LabBanner(message = it, tone = if (it.startsWith("Probe succeeded")) LabTone.SUCCESS else LabTone.ERROR) }
             bufferTestStatus?.let { LabBanner(message = it, tone = if (it.contains("error", ignoreCase = true)) LabTone.ERROR else LabTone.INFO) }
-            formatSummary?.let { s -> LabCodeBlock(title = "Format Summary (${s.mimeType ?: "unknown"}) • Keys: ${s.keyCount} | Features: ${s.features}", text = s.formattedString) }
+            advancedCapsStatus?.let { LabBanner(message = it, tone = LabTone.INFO) }
+            advancedCodecApiStatus?.let { LabBanner(message = it, tone = LabTone.INFO) }
+            formatSummary?.let { s ->
+                LabCodeBlock(
+                    title = "Format Summary (${s.mimeType ?: "unknown"}) • Keys: ${s.keyCount} | Types: ${s.keyValueTypes.entries.take(4).joinToString { "${it.key}:${it.value}" }} | Features: ${s.features}",
+                    text = s.formattedString,
+                )
+            }
             probeReport?.let { r ->
                 LabSectionCard(title = "CodecProbeReport: ${r.codecName}", tone = LabTone.SUCCESS) {
                     LabKeyValueList("Canonical Name" to r.canonicalName, "Input MIME" to (r.inputMime ?: "N/A"), "Output MIME" to (r.outputMime ?: "N/A"), "Metrics Count" to r.metricsCount.toString(), monospace = true)

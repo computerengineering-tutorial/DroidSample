@@ -11,7 +11,11 @@ import android.telephony.ims.ImsException
 import android.telephony.ims.ImsManager
 import android.telephony.ims.ImsMmTelManager
 import android.telephony.ims.ImsRcsManager
+import android.telephony.ims.ImsReasonInfo
+import android.telephony.ims.ImsRegistrationAttributes
+import android.telephony.ims.ImsStateCallback
 import android.telephony.ims.RegistrationManager
+import android.telephony.ims.feature.MmTelFeature
 import androidx.annotation.RequiresApi
 import java.util.concurrent.Executor
 import java.util.function.Consumer
@@ -544,6 +548,226 @@ class ImsDiagnosticsLab(private val context: Context) {
     @RequiresApi(Build.VERSION_CODES.R)
     fun buildWfcErrorIntentFilter(): IntentFilter =
         IntentFilter(ImsManager.ACTION_WFC_IMS_REGISTRATION_ERROR)
+
+    /**
+     * Registers live [RegistrationManager.RegistrationCallback], [ImsMmTelManager.CapabilityCallback],
+     * and (on API 33+) [ImsStateCallback] on [ImsMmTelManager] for [subscriptionId].
+     * Returns an unregister lambda that cleans up all registered callbacks.
+     */
+    fun registerMmTelCallbacks(subscriptionId: Int, onEvent: (String) -> Unit): () -> Unit {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onEvent("MMTEL callbacks require API 30+ (current: ${Build.VERSION.SDK_INT})")
+            return {}
+        }
+        return registerMmTelCallbacksApi30(subscriptionId, onEvent)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun registerMmTelCallbacksApi30(subscriptionId: Int, onEvent: (String) -> Unit): () -> Unit {
+        val imsManager = context.getSystemService(ImsManager::class.java)
+        val mmTelManager = runCatching { imsManager?.getImsMmTelManager(subscriptionId) }.getOrNull()
+        if (mmTelManager == null) {
+            onEvent("ImsMmTelManager unavailable for subId=$subscriptionId")
+            return {}
+        }
+
+        val regCallback = object : RegistrationManager.RegistrationCallback() {
+            override fun onRegistered(attributes: ImsRegistrationAttributes) {
+                onEvent("MMTEL Reg: Registered (${transportTypeLabel(attributes.transportType)})")
+            }
+
+            override fun onRegistering(attributes: ImsRegistrationAttributes) {
+                onEvent("MMTEL Reg: Registering (${transportTypeLabel(attributes.transportType)})")
+            }
+
+            override fun onUnregistered(info: ImsReasonInfo) {
+                onEvent("MMTEL Reg: Unregistered (code=${info.code}, msg=${info.extraMessage})")
+            }
+
+            override fun onTechnologyChangeFailed(imsTransportType: Int, info: ImsReasonInfo) {
+                onEvent("MMTEL Reg: TechChangeFailed (${transportTypeLabel(imsTransportType)}, code=${info.code})")
+            }
+        }
+
+        val capCallback = object : ImsMmTelManager.CapabilityCallback() {
+            override fun onCapabilitiesStatusChanged(capabilities: MmTelFeature.MmTelCapabilities) {
+                val voice = capabilities.isCapable(MmTelFeature.MmTelCapabilities.CAPABILITY_TYPE_VOICE)
+                val video = capabilities.isCapable(MmTelFeature.MmTelCapabilities.CAPABILITY_TYPE_VIDEO)
+                val sms = capabilities.isCapable(MmTelFeature.MmTelCapabilities.CAPABILITY_TYPE_SMS)
+                val ut = capabilities.isCapable(MmTelFeature.MmTelCapabilities.CAPABILITY_TYPE_UT)
+                onEvent("MMTEL Cap: voice=$voice, video=$video, sms=$sms, ut=$ut")
+            }
+        }
+
+        var regRegistered = false
+        var capRegistered = false
+        try {
+            mmTelManager.registerImsRegistrationCallback(mainExecutor, regCallback)
+            regRegistered = true
+            onEvent("Registered MMTEL RegistrationCallback (subId=$subscriptionId)")
+        } catch (e: Exception) {
+            onEvent("registerImsRegistrationCallback: ${e.javaClass.simpleName}: ${e.message}")
+        }
+
+        try {
+            mmTelManager.registerMmTelCapabilityCallback(mainExecutor, capCallback)
+            capRegistered = true
+            onEvent("Registered MMTEL CapabilityCallback (subId=$subscriptionId)")
+        } catch (e: Exception) {
+            onEvent("registerMmTelCapabilityCallback: ${e.javaClass.simpleName}: ${e.message}")
+        }
+
+        val unregisterState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerMmTelStateCallbackApi33(mmTelManager, subscriptionId, onEvent)
+        } else {
+            {}
+        }
+
+        return {
+            if (regRegistered) {
+                runCatching { mmTelManager.unregisterImsRegistrationCallback(regCallback) }
+                onEvent("Unregistered MMTEL RegistrationCallback")
+            }
+            if (capRegistered) {
+                runCatching { mmTelManager.unregisterMmTelCapabilityCallback(capCallback) }
+                onEvent("Unregistered MMTEL CapabilityCallback")
+            }
+            unregisterState()
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun registerMmTelStateCallbackApi33(
+        mmTelManager: ImsMmTelManager,
+        subscriptionId: Int,
+        onEvent: (String) -> Unit
+    ): () -> Unit {
+        val stateCallback = object : ImsStateCallback() {
+            override fun onAvailable() {
+                onEvent("MMTEL State (subId=$subscriptionId): Available")
+            }
+
+            override fun onUnavailable(reason: Int) {
+                onEvent("MMTEL State (subId=$subscriptionId): Unavailable (reason=$reason)")
+            }
+
+            override fun onError() {
+                onEvent("MMTEL State (subId=$subscriptionId): Error")
+            }
+        }
+        var registered = false
+        try {
+            mmTelManager.registerImsStateCallback(mainExecutor, stateCallback)
+            registered = true
+            onEvent("Registered MMTEL ImsStateCallback (subId=$subscriptionId)")
+        } catch (e: Exception) {
+            onEvent("MMTEL registerImsStateCallback: ${e.javaClass.simpleName}: ${e.message}")
+        }
+        return {
+            if (registered) {
+                runCatching { mmTelManager.unregisterImsStateCallback(stateCallback) }
+                onEvent("Unregistered MMTEL ImsStateCallback")
+            }
+        }
+    }
+
+    /**
+     * Registers live [RegistrationManager.RegistrationCallback] and (on API 33+) [ImsStateCallback]
+     * on [ImsRcsManager] for [subscriptionId]. Returns an unregister lambda.
+     */
+    fun registerRcsCallbacks(subscriptionId: Int, onEvent: (String) -> Unit): () -> Unit {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onEvent("RCS callbacks require API 30+ (current: ${Build.VERSION.SDK_INT})")
+            return {}
+        }
+        return registerRcsCallbacksApi30(subscriptionId, onEvent)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun registerRcsCallbacksApi30(subscriptionId: Int, onEvent: (String) -> Unit): () -> Unit {
+        val imsManager = context.getSystemService(ImsManager::class.java)
+        val rcsManager = runCatching { imsManager?.getImsRcsManager(subscriptionId) }.getOrNull()
+        if (rcsManager == null) {
+            onEvent("ImsRcsManager unavailable for subId=$subscriptionId")
+            return {}
+        }
+
+        val regCallback = object : RegistrationManager.RegistrationCallback() {
+            override fun onRegistered(attributes: ImsRegistrationAttributes) {
+                onEvent("RCS Reg: Registered (${transportTypeLabel(attributes.transportType)})")
+            }
+
+            override fun onRegistering(attributes: ImsRegistrationAttributes) {
+                onEvent("RCS Reg: Registering (${transportTypeLabel(attributes.transportType)})")
+            }
+
+            override fun onUnregistered(info: ImsReasonInfo) {
+                onEvent("RCS Reg: Unregistered (code=${info.code}, msg=${info.extraMessage})")
+            }
+
+            override fun onTechnologyChangeFailed(imsTransportType: Int, info: ImsReasonInfo) {
+                onEvent("RCS Reg: TechChangeFailed (${transportTypeLabel(imsTransportType)}, code=${info.code})")
+            }
+        }
+
+        var regRegistered = false
+        try {
+            rcsManager.registerImsRegistrationCallback(mainExecutor, regCallback)
+            regRegistered = true
+            onEvent("Registered RCS RegistrationCallback (subId=$subscriptionId)")
+        } catch (e: Exception) {
+            onEvent("RCS registerImsRegistrationCallback: ${e.javaClass.simpleName}: ${e.message}")
+        }
+
+        val unregisterState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerRcsStateCallbackApi33(rcsManager, subscriptionId, onEvent)
+        } else {
+            {}
+        }
+
+        return {
+            if (regRegistered) {
+                runCatching { rcsManager.unregisterImsRegistrationCallback(regCallback) }
+                onEvent("Unregistered RCS RegistrationCallback")
+            }
+            unregisterState()
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun registerRcsStateCallbackApi33(
+        rcsManager: ImsRcsManager,
+        subscriptionId: Int,
+        onEvent: (String) -> Unit
+    ): () -> Unit {
+        val stateCallback = object : ImsStateCallback() {
+            override fun onAvailable() {
+                onEvent("RCS State (subId=$subscriptionId): Available")
+            }
+
+            override fun onUnavailable(reason: Int) {
+                onEvent("RCS State (subId=$subscriptionId): Unavailable (reason=$reason)")
+            }
+
+            override fun onError() {
+                onEvent("RCS State (subId=$subscriptionId): Error")
+            }
+        }
+        var registered = false
+        try {
+            rcsManager.registerImsStateCallback(mainExecutor, stateCallback)
+            registered = true
+            onEvent("Registered RCS ImsStateCallback (subId=$subscriptionId)")
+        } catch (e: Exception) {
+            onEvent("RCS registerImsStateCallback: ${e.javaClass.simpleName}: ${e.message}")
+        }
+        return {
+            if (registered) {
+                runCatching { rcsManager.unregisterImsStateCallback(stateCallback) }
+                onEvent("Unregistered RCS ImsStateCallback")
+            }
+        }
+    }
 
     @RequiresApi(Build.VERSION_CODES.R)
     private fun registrationStateLabel(state: Int): String = when (state) {

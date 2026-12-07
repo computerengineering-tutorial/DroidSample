@@ -6,6 +6,7 @@ import android.app.PictureInPictureParams
 import android.app.RemoteAction
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.util.Rational
@@ -13,13 +14,16 @@ import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 
 /**
  * Manages Picture-in-Picture (PiP) configuration and Multi-Window mode inspection.
  *
  * Wraps [PictureInPictureParams.Builder] (API 26+), `setAutoEnterEnabled` /
- * `setSeamlessResizeEnabled` (API 31+), [RemoteAction] construction, and
- * [Activity.isInPictureInPictureMode] / [Activity.isInMultiWindowMode] state queries.
+ * `setSeamlessResizeEnabled` (API 31+), `setTitle` / `setSubtitle` /
+ * `setExpandedAspectRatio` / `setCloseAction` (API 33+), [RemoteAction] construction,
+ * [Rational] inspection, and [Activity.isInPictureInPictureMode] /
+ * [Activity.isInMultiWindowMode] state queries.
  */
 class PipAndMultiWindowController(context: Context) {
 
@@ -57,6 +61,21 @@ class PipAndMultiWindowController(context: Context) {
     }
 
     /**
+     * Parses and inspects a [Rational] string (e.g. `"16/9"`, `"4/3"`, `"NaN"`).
+     */
+    fun inspectRational(raw: String): String = runCatching {
+        val r = Rational.parseRational(raw.trim())
+        val kind = when {
+            r.isNaN -> "NaN"
+            r.isInfinite -> "Infinite"
+            r.isZero -> "Zero"
+            r.isFinite -> String.format(Locale.US, "%.3f", r.toDouble())
+            else -> "${r.toFloat()}"
+        }
+        "${r.numerator}/${r.denominator} ($kind)"
+    }.getOrElse { "Invalid Rational: ${it.message}" }
+
+    /**
      * Builds a [RemoteAction] for use in Picture-in-Picture controls (API 26+).
      */
     @RequiresApi(Build.VERSION_CODES.O)
@@ -64,14 +83,20 @@ class PipAndMultiWindowController(context: Context) {
         icon: Icon,
         title: String,
         contentDescription: String,
-        pendingIntent: PendingIntent
+        pendingIntent: PendingIntent,
+        enabled: Boolean = true,
+        shouldShowIcon: Boolean = true,
     ): RemoteAction {
-        return RemoteAction(icon, title, contentDescription, pendingIntent)
+        return RemoteAction(icon, title, contentDescription, pendingIntent).apply {
+            isEnabled = enabled
+            setShouldShowIcon(shouldShowIcon)
+        }
     }
 
     /**
      * Builds [PictureInPictureParams] (API 26+) with aspect ratio, optional [RemoteAction] list,
-     * and API 31+ `autoEnterEnabled` / `seamlessResizeEnabled` flags.
+     * [sourceRectHint], API 31+ `autoEnterEnabled` / `seamlessResizeEnabled`, and API 33+
+     * `title`, `subtitle`, `expandedAspectRatio`, and `closeAction`.
      */
     @RequiresApi(Build.VERSION_CODES.O)
     fun buildPipParams(
@@ -79,16 +104,36 @@ class PipAndMultiWindowController(context: Context) {
         aspectRatioDenominator: Int = 9,
         autoEnterEnabled: Boolean = true,
         seamlessResizeEnabled: Boolean = true,
-        actions: List<RemoteAction> = emptyList()
+        actions: List<RemoteAction> = emptyList(),
+        title: String = "DroidSample PiP",
+        subtitle: String = "Video Lab",
+        expandedAspectRatio: Rational? = null,
+        closeAction: RemoteAction? = null,
+        sourceRectHint: Rect? = null,
     ): PictureInPictureParams {
         validateAspectRatio(aspectRatioNumerator, aspectRatioDenominator)
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(aspectRatioNumerator, aspectRatioDenominator))
             .setActions(actions)
 
+        if (sourceRectHint != null) {
+            builder.setSourceRectHint(sourceRectHint)
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(autoEnterEnabled)
             builder.setSeamlessResizeEnabled(seamlessResizeEnabled)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            builder.setTitle(title)
+            builder.setSubtitle(subtitle)
+            if (expandedAspectRatio != null) {
+                builder.setExpandedAspectRatio(expandedAspectRatio)
+            }
+            if (closeAction != null) {
+                builder.setCloseAction(closeAction)
+            }
         }
 
         return builder.build()
@@ -127,7 +172,12 @@ class PipAndMultiWindowController(context: Context) {
         aspectRatioDenominator: Int = _state.value.aspectRatioDenominator,
         autoEnterEnabled: Boolean = _state.value.autoEnterEnabled,
         seamlessResizeEnabled: Boolean = _state.value.seamlessResizeEnabled,
-        actions: List<RemoteAction> = emptyList()
+        actions: List<RemoteAction> = emptyList(),
+        title: String = _state.value.title,
+        subtitle: String = _state.value.subtitle,
+        expandedAspectRatio: Rational? = null,
+        closeAction: RemoteAction? = null,
+        sourceRectHint: Rect? = null,
     ): Result<PipConfigState> = runCatching {
         check(isPipSupported()) { "Picture-in-Picture is not supported on this device" }
         val params = buildPipParams(
@@ -135,19 +185,23 @@ class PipAndMultiWindowController(context: Context) {
             aspectRatioDenominator = aspectRatioDenominator,
             autoEnterEnabled = autoEnterEnabled,
             seamlessResizeEnabled = seamlessResizeEnabled,
-            actions = actions
+            actions = actions,
+            title = title,
+            subtitle = subtitle,
+            expandedAspectRatio = expandedAspectRatio,
+            closeAction = closeAction,
+            sourceRectHint = sourceRectHint,
         )
         activity.setPictureInPictureParams(params)
-        val updated = _state.value.copy(
-            isPipSupported = true,
-            isInPipMode = activity.isInPictureInPictureMode,
-            isInMultiWindowMode = activity.isInMultiWindowMode,
-            aspectRatioNumerator = aspectRatioNumerator,
-            aspectRatioDenominator = aspectRatioDenominator,
-            autoEnterEnabled = autoEnterEnabled,
-            seamlessResizeEnabled = seamlessResizeEnabled,
-            actionsCount = actions.size,
-            lastError = null
+        val updated = snapshotFromParams(
+            activity = activity,
+            params = params,
+            fallbackNumerator = aspectRatioNumerator,
+            fallbackDenominator = aspectRatioDenominator,
+            fallbackAutoEnter = autoEnterEnabled,
+            fallbackSeamless = seamlessResizeEnabled,
+            fallbackTitle = title,
+            fallbackSubtitle = subtitle,
         )
         _state.value = updated
         updated
@@ -188,7 +242,12 @@ class PipAndMultiWindowController(context: Context) {
         aspectRatioDenominator: Int = _state.value.aspectRatioDenominator,
         autoEnterEnabled: Boolean = _state.value.autoEnterEnabled,
         seamlessResizeEnabled: Boolean = _state.value.seamlessResizeEnabled,
-        actions: List<RemoteAction> = emptyList()
+        actions: List<RemoteAction> = emptyList(),
+        title: String = _state.value.title,
+        subtitle: String = _state.value.subtitle,
+        expandedAspectRatio: Rational? = null,
+        closeAction: RemoteAction? = null,
+        sourceRectHint: Rect? = null,
     ): Result<PipConfigState> = runCatching {
         check(isPipSupported()) { "Picture-in-Picture is not supported on this device" }
         val params = buildPipParams(
@@ -196,26 +255,73 @@ class PipAndMultiWindowController(context: Context) {
             aspectRatioDenominator = aspectRatioDenominator,
             autoEnterEnabled = autoEnterEnabled,
             seamlessResizeEnabled = seamlessResizeEnabled,
-            actions = actions
+            actions = actions,
+            title = title,
+            subtitle = subtitle,
+            expandedAspectRatio = expandedAspectRatio,
+            closeAction = closeAction,
+            sourceRectHint = sourceRectHint,
         )
         val entered = activity.enterPictureInPictureMode(params)
         check(entered) { "Activity could not enter Picture-in-Picture mode" }
 
-        val updated = _state.value.copy(
-            isPipSupported = true,
-            isInPipMode = activity.isInPictureInPictureMode,
-            isInMultiWindowMode = activity.isInMultiWindowMode,
-            aspectRatioNumerator = aspectRatioNumerator,
-            aspectRatioDenominator = aspectRatioDenominator,
-            autoEnterEnabled = autoEnterEnabled,
-            seamlessResizeEnabled = seamlessResizeEnabled,
-            actionsCount = actions.size,
-            lastError = null
+        val updated = snapshotFromParams(
+            activity = activity,
+            params = params,
+            fallbackNumerator = aspectRatioNumerator,
+            fallbackDenominator = aspectRatioDenominator,
+            fallbackAutoEnter = autoEnterEnabled,
+            fallbackSeamless = seamlessResizeEnabled,
+            fallbackTitle = title,
+            fallbackSubtitle = subtitle,
         )
         _state.value = updated
         updated
     }.onFailure { error ->
         _state.value = _state.value.copy(lastError = error.message)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun snapshotFromParams(
+        activity: Activity,
+        params: PictureInPictureParams,
+        fallbackNumerator: Int,
+        fallbackDenominator: Int,
+        fallbackAutoEnter: Boolean,
+        fallbackSeamless: Boolean,
+        fallbackTitle: String,
+        fallbackSubtitle: String,
+    ): PipConfigState {
+        val ratio = params.aspectRatio ?: Rational(fallbackNumerator, fallbackDenominator)
+        val rationalSummary = "${ratio.numerator}/${ratio.denominator} (${String.format(Locale.US, "%.2f", ratio.toFloat())})"
+        val autoEnter = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.isAutoEnterEnabled else fallbackAutoEnter
+        val seamless = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.isSeamlessResizeEnabled else fallbackSeamless
+        val resolvedTitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) params.title?.toString() ?: fallbackTitle else fallbackTitle
+        val resolvedSubtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) params.subtitle?.toString() ?: fallbackSubtitle else fallbackSubtitle
+        val expandedLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            params.expandedAspectRatio?.let { "${it.numerator}:${it.denominator}" } ?: "None"
+        } else {
+            "Requires API 33+"
+        }
+        val hasClose = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) params.closeAction != null else false
+
+        return _state.value.copy(
+            isPipSupported = true,
+            isInPipMode = activity.isInPictureInPictureMode,
+            isInMultiWindowMode = activity.isInMultiWindowMode,
+            aspectRatioNumerator = ratio.numerator,
+            aspectRatioDenominator = ratio.denominator,
+            autoEnterEnabled = autoEnter,
+            seamlessResizeEnabled = seamless,
+            actionsCount = params.actions.size,
+            title = resolvedTitle,
+            subtitle = resolvedSubtitle,
+            expandedAspectRatioLabel = expandedLabel,
+            hasCloseAction = hasClose,
+            hasSourceRectHint = params.sourceRectHint != null,
+            rationalSummary = rationalSummary,
+            lastError = null,
+        )
     }
 
     private fun validateAspectRatio(numerator: Int, denominator: Int) {

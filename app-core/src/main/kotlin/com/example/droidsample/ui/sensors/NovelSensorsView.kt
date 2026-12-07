@@ -163,6 +163,11 @@ fun NovelSensorsView(
                 value = "(${String.format(Locale.US, "%+.3f", pose6DofSample.deltaTx)}, ${String.format(Locale.US, "%+.3f", pose6DofSample.deltaTy)}, ${String.format(Locale.US, "%+.3f", pose6DofSample.deltaTz)})  #${pose6DofSample.sequenceNumber}",
                 monospace = true,
             )
+            LabKeyValueRow(
+                label = "Delta Quaternion",
+                value = "(${String.format(Locale.US, "%+.3f", pose6DofSample.deltaQx)}, ${String.format(Locale.US, "%+.3f", pose6DofSample.deltaQy)}, ${String.format(Locale.US, "%+.3f", pose6DofSample.deltaQz)}, w=${String.format(Locale.US, "%+.3f", pose6DofSample.deltaQw)})",
+                monospace = true,
+            )
         }
     }
 }

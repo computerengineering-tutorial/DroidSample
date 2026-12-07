@@ -8,7 +8,6 @@ import android.hardware.SensorManager
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlin.math.pow
 
 /**
  * Snapshot of environmental sensor readings.
@@ -228,12 +227,11 @@ class EnvironmentalSensorManager(private val context: Context) {
 
     companion object {
         /**
-         * Calculates altitude above sea level using the barometric formula.
-         * H = 44330 * (1 - (p / p0)^(1/5.255))
+         * Calculates altitude above sea level using [SensorManager.getAltitude].
          */
         fun calculateAltitude(p0: Float, p: Float): Float {
             if (p <= 0f || p0 <= 0f) return 0f
-            return 44330.0f * (1.0f - (p / p0).pow(1.0f / 5.255f))
+            return SensorManager.getAltitude(p0, p)
         }
 
         /**

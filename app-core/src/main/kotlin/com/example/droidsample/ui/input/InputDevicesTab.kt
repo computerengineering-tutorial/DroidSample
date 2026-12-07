@@ -49,13 +49,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.input.ConnectedInputDeviceInfo
+import com.example.droidsample.input.HostInputSystemSummary
 import com.example.droidsample.input.InputDeviceControllerLab
 import com.example.droidsample.input.InputEventSnapshot
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
 import com.example.droidsample.ui.common.LabSectionCard
@@ -87,6 +91,7 @@ internal fun InputDevicesTab(
 ) {
     var useFlowStream by remember { mutableStateOf(false) }
     val stateFlowDevices by lab.devices.collectAsStateWithLifecycle()
+    val hostSummary by lab.hostSummary.collectAsStateWithLifecycle()
     val observedDevices by remember(lab) { lab.observeDevices() }.collectAsStateWithLifecycle(initialValue = stateFlowDevices)
     val devices = if (useFlowStream) observedDevices else stateFlowDevices
     val latestEvent by lab.latestEvent.collectAsStateWithLifecycle()
@@ -113,6 +118,13 @@ internal fun InputDevicesTab(
                     LabMetric("Stylus", devices.count { it.supportsStylus }.toString(), Icons.Filled.Edit, LabTone.INFO),
                     LabMetric("External", devices.count { it.isExternal }.toString(), Icons.Filled.Usb, LabTone.NEUTRAL),
                 ),
+            )
+        }
+
+        item {
+            HostInputSystemCard(
+                summary = hostSummary,
+                keyboardLayoutSpec = remember(lab) { lab.getKeyboardLayoutQuerySpec() },
             )
         }
 
@@ -229,14 +241,28 @@ private fun LiveEventCaptureCard(
             is InputEventSnapshot.Motion -> {
                 HorizontalDivider()
                 LabStatusBadge("MotionEvent • ${latestEvent.actionName}", tone = LabTone.INFO)
+                LabKeyValueRow(
+                    label = "Event Timestamp",
+                    value = LabFormatters.formatTimestamp(latestEvent.timestampMs),
+                    monospace = true,
+                )
                 LabKeyValueList(
                     "Device" to "${latestEvent.deviceName} (#${latestEvent.deviceId})",
                     "Tool Type" to "${latestEvent.toolTypeName} (${latestEvent.toolType})",
+                    "Classification (API 29+)" to latestEvent.classificationName,
                     "Pointers" to latestEvent.pointerCount.toString(),
                     "Position (X, Y)" to "${"%.1f".format(latestEvent.x)}, ${"%.1f".format(latestEvent.y)}",
+                    "Raw (X, Y)" to "${"%.1f".format(latestEvent.rawX)}, ${"%.1f".format(latestEvent.rawY)}",
                     "Pressure / Size" to "${"%.2f".format(latestEvent.pressure)} / ${"%.2f".format(latestEvent.size)}",
+                    "Touch Major / Minor" to "${"%.1f".format(latestEvent.touchMajor)} / ${"%.1f".format(latestEvent.touchMinor)}",
+                    "Tool Major / Minor" to "${"%.1f".format(latestEvent.toolMajor)} / ${"%.1f".format(latestEvent.toolMinor)}",
+                    "Precision (X, Y)" to "${"%.2f".format(latestEvent.xPrecision)} / ${"%.2f".format(latestEvent.yPrecision)}",
                     "Tilt / Orientation" to "${"%.2f".format(latestEvent.tiltRadians)} rad / ${"%.2f".format(latestEvent.orientationRadians)} rad",
-                    "Button State" to "0x${latestEvent.buttonState.toString(16)}",
+                    "Buttons / ActionBtn" to "0x${latestEvent.buttonState.toString(16)} / ${latestEvent.actionButton}",
+                    "Meta / Flags / Edge" to "0x${latestEvent.metaState.toString(16)} / 0x${latestEvent.flags.toString(16)} / 0x${latestEvent.edgeFlags.toString(16)}",
+                    "Down / Event Nanos" to "${latestEvent.downTimeMs} ms / ${latestEvent.eventTimeNanos} ns",
+                    "History (${latestEvent.historySize})" to latestEvent.historicalSummary,
+                    "Verified (API 30+)" to if (latestEvent.verifiedInputEvent) "Yes" else "No",
                     monospace = true,
                 )
                 if (latestEvent.axisValues.isNotEmpty()) {
@@ -250,6 +276,11 @@ private fun LiveEventCaptureCard(
             is InputEventSnapshot.Key -> {
                 HorizontalDivider()
                 LabStatusBadge("KeyEvent • ${latestEvent.actionName}", tone = LabTone.PRIMARY)
+                LabKeyValueRow(
+                    label = "Event Timestamp",
+                    value = LabFormatters.formatTimestamp(latestEvent.timestampMs),
+                    monospace = true,
+                )
                 LabKeyValueList(
                     "Device" to "${latestEvent.deviceName} (#${latestEvent.deviceId})",
                     "KeyCode" to "${latestEvent.keyCodeName} (${latestEvent.keyCode})",
@@ -310,6 +341,11 @@ private fun DeviceDetailDialog(device: ConnectedInputDeviceInfo, onDismiss: () -
                     "ID" to device.id.toString(),
                     "Vendor ID" to "0x${device.vendorId.toString(16)}",
                     "Product ID" to "0x${device.productId.toString(16)}",
+                    "Controller #" to device.controllerNumber.toString(),
+                    "Keyboard Type" to device.keyboardTypeLabel,
+                    "Battery (API 31+)" to device.batteryStatusLabel,
+                    "View Behavior (API 34+)" to device.viewBehaviorSummary,
+                    "Keys Probe" to device.hasKeysSummary,
                     monospace = true,
                 )
                 LabBooleanList(
@@ -318,6 +354,9 @@ private fun DeviceDetailDialog(device: ConnectedInputDeviceInfo, onDismiss: () -
                     "Microphone" to device.hasMicrophone,
                     "Game Controller" to device.isGameController,
                     "Supports Stylus" to device.supportsStylus,
+                    "LightsManager (API 31+)" to device.hasLightsManager,
+                    "VibratorManager (API 31+)" to device.hasVibratorManager,
+                    "SensorManager (API 31+)" to device.hasSensorManager,
                     trueLabel = "Yes",
                     falseLabel = "No",
                 )
@@ -340,4 +379,27 @@ private fun DeviceDetailDialog(device: ConnectedInputDeviceInfo, onDismiss: () -
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
+}
+
+/** Collapsible card showing [HostInputSystemSummary] policy and USI diagnostics. */
+@Composable
+private fun HostInputSystemCard(
+    summary: HostInputSystemSummary,
+    keyboardLayoutSpec: Pair<String, String>,
+) {
+    LabCollapsibleSection(
+        title = "Host InputManager Policy & USI",
+        subtitle = "USI: ${summary.hostUsiVersionSummary} • ${summary.deviceIds.size} device IDs",
+        icon = Icons.Filled.Devices,
+    ) {
+        LabKeyValueList(
+            "Host USI Version (API 34+)" to summary.hostUsiVersionSummary,
+            "Max Obscuring Opacity (API 31+)" to (summary.maximumObscuringOpacityForTouch?.let { "%.2f".format(it) } ?: "N/A"),
+            "Stylus Pointer Icon (API 34+)" to (summary.isStylusPointerIconEnabled?.toString() ?: "N/A"),
+            "InputDevice.getDeviceIds()" to summary.deviceIds.joinToString(),
+            "Layout Query Action" to keyboardLayoutSpec.first,
+            "Layout Metadata Key" to keyboardLayoutSpec.second,
+            monospace = true,
+        )
+    }
 }

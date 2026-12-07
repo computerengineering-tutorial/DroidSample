@@ -20,6 +20,7 @@ class DynamicsProcessingEngine(
     private var dynamicsProcessing: DynamicsProcessing? = null
     private var attachedSessionId: Int = 0
     private var isEffectEnabled: Boolean = true
+    private var activeVariant: Int = variant
 
     private val _config = MutableStateFlow(DynamicsStageConfig())
     val config: StateFlow<DynamicsStageConfig> = _config.asStateFlow()
@@ -124,6 +125,11 @@ class DynamicsProcessingEngine(
         preGainDb: Float? = null,
         postGainDb: Float? = null,
         enabled: Boolean? = null,
+        attackTimeMs: Float? = null,
+        releaseTimeMs: Float? = null,
+        kneeWidthDb: Float? = null,
+        noiseGateThresholdDb: Float? = null,
+        expanderRatio: Float? = null,
     ): Result<Unit> = withActiveEffect { effect ->
         val bands = _config.value.mbcBands
         require(bandIndex in bands.indices) { "MBC band index out of range: $bandIndex" }
@@ -131,8 +137,13 @@ class DynamicsProcessingEngine(
         val current = bands[bandIndex]
         val updatedBand = current.copy(
             enabled = enabled ?: current.enabled,
+            attackTimeMs = attackTimeMs ?: current.attackTimeMs,
+            releaseTimeMs = releaseTimeMs ?: current.releaseTimeMs,
             ratio = ratio ?: current.ratio,
             thresholdDb = thresholdDb ?: current.thresholdDb,
+            kneeWidthDb = kneeWidthDb ?: current.kneeWidthDb,
+            noiseGateThresholdDb = noiseGateThresholdDb ?: current.noiseGateThresholdDb,
+            expanderRatio = expanderRatio ?: current.expanderRatio,
             preGainDb = preGainDb ?: current.preGainDb,
             postGainDb = postGainDb ?: current.postGainDb,
         )
@@ -152,10 +163,16 @@ class DynamicsProcessingEngine(
         ratio: Float? = null,
         postGainDb: Float? = null,
         enabled: Boolean? = null,
+        linkGroup: Int? = null,
+        attackTimeMs: Float? = null,
+        releaseTimeMs: Float? = null,
     ): Result<Unit> = withActiveEffect { effect ->
         val current = _config.value.limiterConfig
         val updatedLimiter = current.copy(
             enabled = enabled ?: current.enabled,
+            linkGroup = linkGroup ?: current.linkGroup,
+            attackTimeMs = attackTimeMs ?: current.attackTimeMs,
+            releaseTimeMs = releaseTimeMs ?: current.releaseTimeMs,
             thresholdDb = thresholdDb ?: current.thresholdDb,
             ratio = ratio ?: current.ratio,
             postGainDb = postGainDb ?: current.postGainDb,
@@ -165,6 +182,106 @@ class DynamicsProcessingEngine(
         val updatedConfig = _config.value.copy(limiterConfig = updatedLimiter)
         _config.value = updatedConfig
         updateActiveState(updatedConfig, null)
+    }
+
+    /**
+     * Switches between [DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION] and
+     * [DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION], re-attaching if already active.
+     */
+    fun setVariant(favorTimeResolution: Boolean): Result<Unit> {
+        activeVariant = if (favorTimeResolution) {
+            DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION
+        } else {
+            DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION
+        }
+        return if (attachedSessionId > 0) {
+            attachToSession(attachedSessionId, _config.value)
+        } else {
+            Result.success(Unit)
+        }
+    }
+
+    /**
+     * Returns whether the current configuration favors time resolution over frequency resolution.
+     */
+    fun isTimeResolutionVariant(): Boolean =
+        activeVariant == DynamicsProcessing.VARIANT_FAVOR_TIME_RESOLUTION
+
+    /**
+     * Inspects live [DynamicsProcessing.Config] and per-channel stage state via [DynamicsProcessing.getConfig]
+     * and channel-indexed getters.
+     */
+    fun inspectChannelConfig(channelIndex: Int = 0): Result<DynamicsConfigSnapshot> {
+        val effect = dynamicsProcessing
+            ?: return Result.failure(IllegalStateException("DynamicsProcessing is not attached to a session"))
+        return runCatching {
+            val cfg = effect.config
+            val channel = effect.getChannelByChannelIndex(channelIndex)
+            val inputGain = effect.getInputGainByChannelIndex(channelIndex)
+            val preEq = effect.getPreEqByChannelIndex(channelIndex)
+            val mbc = effect.getMbcByChannelIndex(channelIndex)
+            val postEq = effect.getPostEqByChannelIndex(channelIndex)
+            val limiter = effect.getLimiterByChannelIndex(channelIndex)
+            DynamicsConfigSnapshot(
+                variant = cfg.variant,
+                preferredFrameDurationMs = cfg.preferredFrameDuration,
+                channelInputGainDb = inputGain.takeIf { it.isFinite() } ?: channel.inputGain,
+                isPreEqInUse = cfg.isPreEqInUse,
+                preEqBandCount = cfg.preEqBandCount,
+                isMbcInUse = cfg.isMbcInUse,
+                mbcBandCount = cfg.mbcBandCount,
+                isPostEqInUse = cfg.isPostEqInUse,
+                postEqBandCount = cfg.postEqBandCount,
+                isLimiterInUse = cfg.isLimiterInUse,
+                channelPreEqEnabled = preEq.isEnabled,
+                channelMbcEnabled = mbc.isEnabled,
+                channelPostEqEnabled = postEq.isEnabled,
+                channelLimiterEnabled = limiter.isEnabled,
+            )
+        }
+    }
+
+    /**
+     * Synchronizes channel 0 stages using channel-indexed [DynamicsProcessing] setters and getters
+     * and broadcasts the channel configuration via [DynamicsProcessing.setAllChannelsTo].
+     */
+    fun syncChannelZeroExplicitly(): Result<String> {
+        val effect = dynamicsProcessing
+            ?: return Result.failure(IllegalStateException("DynamicsProcessing is not attached to a session"))
+        return runCatching {
+            val stageCfg = _config.value
+            effect.setInputGainbyChannel(0, stageCfg.inGainDb)
+
+            val preEq = effect.getPreEqByChannelIndex(0)
+            effect.setPreEqByChannelIndex(0, preEq)
+            if (stageCfg.preEqBands.isNotEmpty()) {
+                effect.setPreEqBandByChannelIndex(0, 0, stageCfg.preEqBands[0].toPlatformBand())
+            }
+            val firstPreBand = effect.getPreEqBandByChannelIndex(0, 0)
+
+            val mbc = effect.getMbcByChannelIndex(0)
+            effect.setMbcByChannelIndex(0, mbc)
+            if (stageCfg.mbcBands.isNotEmpty()) {
+                effect.setMbcBandByChannelIndex(0, 0, stageCfg.mbcBands[0].toPlatformBand())
+            }
+            val firstMbcBand = effect.getMbcBandByChannelIndex(0, 0)
+
+            val postEq = effect.getPostEqByChannelIndex(0)
+            effect.setPostEqByChannelIndex(0, postEq)
+            if (stageCfg.postEqBands.isNotEmpty()) {
+                effect.setPostEqBandByChannelIndex(0, 0, stageCfg.postEqBands[0].toPlatformBand())
+            }
+            val firstPostBand = effect.getPostEqBandByChannelIndex(0, 0)
+
+            val limiter = stageCfg.limiterConfig.toPlatformLimiter()
+            effect.setLimiterByChannelIndex(0, limiter)
+
+            val channel0 = effect.getChannelByChannelIndex(0)
+            effect.setChannelTo(0, channel0)
+            effect.setAllChannelsTo(channel0)
+
+            "Synced ch0 (pre0=${firstPreBand.gain}dB, mbc0=${firstMbcBand.ratio}:1, post0=${firstPostBand.gain}dB)"
+        }
     }
 
     /**
@@ -287,7 +404,7 @@ class DynamicsProcessingEngine(
         val limiter = stageConfig.limiterConfig.toPlatformLimiter()
 
         return DynamicsProcessing.Config.Builder(
-            variant,
+            activeVariant,
             channelCount.coerceAtLeast(1),
             true,
             stageConfig.preEqBands.size,

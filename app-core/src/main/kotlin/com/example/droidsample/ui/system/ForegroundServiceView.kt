@@ -35,7 +35,9 @@ import com.example.droidsample.system.NotificationHelper
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabMetric
@@ -56,7 +58,7 @@ private data class ForegroundTypeOption(val flag: Int, val label: String, val ic
 @Composable
 fun ForegroundServiceView(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val serviceStatus by AppForegroundService.serviceState.collectAsStateWithLifecycle()
+    val serviceStatus: AppForegroundService.ForegroundServiceStatus by AppForegroundService.serviceState.collectAsStateWithLifecycle()
     var selectedTypesMask by remember { mutableIntStateOf(AppForegroundService.TYPE_DATA_SYNC) }
 
     val typeOptions = remember {
@@ -94,7 +96,19 @@ fun ForegroundServiceView(modifier: Modifier = Modifier) {
             title = "Foreground Service Types (Android 14+)",
             subtitle = "Select one or more declared types to start with.",
         ) {
-            LabKeyValueRow("Active Types", serviceStatus.typeDescription)
+            LabBooleanRow(
+                label = "Service Running",
+                enabled = serviceStatus.isRunning,
+                trueLabel = "ACTIVE",
+                falseLabel = "STOPPED",
+            )
+            LabKeyValueList(
+                "Active Types" to serviceStatus.typeDescription,
+                "Type Bitmask" to "0x${serviceStatus.serviceTypeMask.toString(16)}",
+                "Started At" to LabFormatters.formatTimestamp(serviceStatus.startedAt),
+                "Elapsed" to LabFormatters.formatDurationMs(serviceStatus.elapsedSeconds * 1000L),
+                monospace = true,
+            )
             typeOptions.forEach { option ->
                 val checked = (selectedTypesMask and option.flag) != 0
                 val enabled = !serviceStatus.isRunning

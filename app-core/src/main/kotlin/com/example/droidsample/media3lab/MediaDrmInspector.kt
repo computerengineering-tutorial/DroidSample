@@ -209,12 +209,135 @@ class MediaDrmInspector(context: Context) {
             DrmOperationResult(
                 operation = "getMaxSecurityLevel",
                 success = true,
-                summary = "Max security level: $maxLevel",
-                details = listOf("MaxSecurityLevel" to maxLevel.toString())
+                summary = "Max security level: ${formatSecurityLevel(maxLevel)} ($maxLevel)",
+                details = listOf(
+                    "MaxSecurityLevel" to formatSecurityLevel(maxLevel),
+                    "RawLevel" to maxLevel.toString()
+                )
             )
         } catch (t: Throwable) {
             errorResult("getMaxSecurityLevel", t)
         }
+    }
+
+    /**
+     * Exercises all [MediaMetricsManager] session factories (`BundleSession`, `RecordingSession`,
+     * `TranscodingSession`, and API 35+ `EditingSession`) plus `releaseSessionId` and `INVALID_TIMESTAMP`.
+     */
+    fun inspectAllMetricsSessions(): DrmOperationResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return apiUnavailableResult("inspectAllMetricsSessions", Build.VERSION_CODES.S)
+        }
+        return inspectAllMetricsSessionsApi31()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun inspectAllMetricsSessionsApi31(): DrmOperationResult {
+        val manager = appContext.getSystemService(MediaMetricsManager::class.java)
+            ?: return DrmOperationResult(
+                operation = "inspectAllMetricsSessions",
+                success = false,
+                summary = "MediaMetricsManager system service unavailable"
+            )
+        val details = mutableListOf<Pair<String, String>>()
+        details.add("INVALID_TIMESTAMP" to MediaMetricsManager.INVALID_TIMESTAMP.toString())
+        details.add("LOG_SESSION_ID_NONE" to LogSessionId.LOG_SESSION_ID_NONE.stringId.ifEmpty { "<empty>" })
+
+        runCatching {
+            manager.createBundleSession().use { session ->
+                val id = session.sessionId.stringId
+                details.add("BundleSession" to id)
+                manager.releaseSessionId(id)
+            }
+        }.onFailure { details.add("BundleSession" to "Error: ${it.localizedMessage}") }
+
+        runCatching {
+            manager.createRecordingSession().use { session ->
+                val id = session.sessionId.stringId
+                details.add("RecordingSession" to id)
+                manager.releaseSessionId(id)
+            }
+        }.onFailure { details.add("RecordingSession" to "Error: ${it.localizedMessage}") }
+
+        runCatching {
+            manager.createTranscodingSession().use { session ->
+                val id = session.sessionId.stringId
+                details.add("TranscodingSession" to id)
+                manager.releaseSessionId(id)
+            }
+        }.onFailure { details.add("TranscodingSession" to "Error: ${it.localizedMessage}") }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            runCatching {
+                manager.createEditingSession().use { session ->
+                    val id = session.sessionId.stringId
+                    details.add("EditingSession (API 35+)" to id)
+                    manager.releaseSessionId(id)
+                }
+            }.onFailure { details.add("EditingSession (API 35+)" to "Error: ${it.localizedMessage}") }
+        } else {
+            details.add("EditingSession (API 35+)" to "Requires API 35+ (current: ${Build.VERSION.SDK_INT})")
+        }
+
+        return DrmOperationResult(
+            operation = "inspectAllMetricsSessions",
+            success = true,
+            summary = "Inspected MediaMetricsManager session factories & releaseSessionId()",
+            details = details
+        )
+    }
+
+    /**
+     * Inspects [MediaDrm] extended properties (`PROPERTY_ALGORITHMS`, `PROPERTY_DESCRIPTION`),
+     * key types (`KEY_TYPE_OFFLINE`, `KEY_TYPE_RELEASE`), event codes, and security level constants.
+     */
+    fun inspectDrmConstantsAndProperties(schemeUuid: UUID = WIDEVINE_UUID): DrmOperationResult {
+        return runWithDrm("inspectDrmConstantsAndProperties", schemeUuid) { drm ->
+            val algorithms = runCatching { drm.getPropertyString(MediaDrm.PROPERTY_ALGORITHMS) }.getOrNull() ?: "N/A"
+            val description = runCatching { drm.getPropertyString(MediaDrm.PROPERTY_DESCRIPTION) }.getOrNull() ?: "N/A"
+            val details = mutableListOf(
+                "PROPERTY_ALGORITHMS" to algorithms,
+                "PROPERTY_DESCRIPTION" to description,
+                "KeyTypes" to "STREAMING=${MediaDrm.KEY_TYPE_STREAMING}, OFFLINE=${MediaDrm.KEY_TYPE_OFFLINE}, RELEASE=${MediaDrm.KEY_TYPE_RELEASE}",
+                "Events" to "KEY_REQUIRED=${MediaDrm.EVENT_KEY_REQUIRED}, KEY_EXPIRED=${MediaDrm.EVENT_KEY_EXPIRED}, PROVISION_REQUIRED=${MediaDrm.EVENT_PROVISION_REQUIRED}, SESSION_RECLAIMED=${MediaDrm.EVENT_SESSION_RECLAIMED}, VENDOR_DEFINED=${MediaDrm.EVENT_VENDOR_DEFINED}"
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                details.add(
+                    "SecurityLevels" to "SW_CRYPTO=${MediaDrm.SECURITY_LEVEL_SW_SECURE_CRYPTO}, SW_DECODE=${MediaDrm.SECURITY_LEVEL_SW_SECURE_DECODE}, HW_CRYPTO=${MediaDrm.SECURITY_LEVEL_HW_SECURE_CRYPTO}, HW_DECODE=${MediaDrm.SECURITY_LEVEL_HW_SECURE_DECODE}, HW_ALL=${MediaDrm.SECURITY_LEVEL_HW_SECURE_ALL}"
+                )
+            }
+            DrmOperationResult(
+                operation = "inspectDrmConstantsAndProperties",
+                success = true,
+                summary = "Algorithms=$algorithms, Description=$description",
+                details = details
+            )
+        }
+    }
+
+    /**
+     * Probes [MediaDrmException] diagnostic fields (`getVendorError`, `getOemError`, `getErrorContext`)
+     * on API 34+ (`UPSIDE_DOWN_CAKE`).
+     */
+    fun probeMediaDrmException(): DrmOperationResult {
+        val synthetic = MediaDrmException("Diagnostic probe exception")
+        val details = mutableListOf(
+            "ExceptionClass" to synthetic.javaClass.simpleName,
+            "Message" to (synthetic.message ?: "")
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            details.add("vendorError" to synthetic.vendorError.toString())
+            details.add("oemError" to synthetic.oemError.toString())
+            details.add("errorContext" to synthetic.errorContext.toString())
+        } else {
+            details.add("ThrowableFields" to "getVendorError/getOemError/getErrorContext require API 34+")
+        }
+        return DrmOperationResult(
+            operation = "probeMediaDrmException",
+            success = true,
+            summary = "Inspected MediaDrmException diagnostic fields",
+            details = details
+        )
     }
 
     /** Checks whether [mimeType] requires a secure decoder on API 31+. */
@@ -982,11 +1105,31 @@ class MediaDrmInspector(context: Context) {
     private fun errorResult(operation: String, t: Throwable): DrmOperationResult {
         val label = t.javaClass.simpleName
         val msg = t.localizedMessage ?: "Operation failed"
+        val details = mutableListOf<Pair<String, String>>()
+        if (t is MediaDrmException && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            details.add("vendorError" to t.vendorError.toString())
+            details.add("oemError" to t.oemError.toString())
+            details.add("errorContext" to t.errorContext.toString())
+        }
         return DrmOperationResult(
             operation = operation,
             success = false,
-            summary = "$label: $msg"
+            summary = "$label: $msg",
+            details = details
         )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun formatSecurityLevel(level: Int): String {
+        return when (level) {
+            MediaDrm.SECURITY_LEVEL_SW_SECURE_CRYPTO -> "SW_SECURE_CRYPTO"
+            MediaDrm.SECURITY_LEVEL_SW_SECURE_DECODE -> "SW_SECURE_DECODE"
+            MediaDrm.SECURITY_LEVEL_HW_SECURE_CRYPTO -> "HW_SECURE_CRYPTO"
+            MediaDrm.SECURITY_LEVEL_HW_SECURE_DECODE -> "HW_SECURE_DECODE"
+            MediaDrm.SECURITY_LEVEL_HW_SECURE_ALL -> "HW_SECURE_ALL"
+            MediaDrm.SECURITY_LEVEL_UNKNOWN -> "UNKNOWN"
+            else -> "Level($level)"
+        }
     }
 
     @Suppress("DEPRECATION")

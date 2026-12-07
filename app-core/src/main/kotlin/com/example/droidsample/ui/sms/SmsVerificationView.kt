@@ -44,6 +44,7 @@ import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabInfoSection
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
@@ -139,6 +140,7 @@ fun SmsVerificationView(
                     title = "OTP Detected: ${event.otpCode}",
                     badge = { LabStatusBadge("Source: ${event.source}", LabTone.PRIMARY) },
                 ) {
+                    LabKeyValueRow("Detected At", LabFormatters.formatTimestamp(event.timestamp, withDate = true), monospace = true)
                     event.senderTag?.let { LabKeyValueRow("Sender", it) }
                     LabCodeBlock(event.fullMessage, title = "Detected SMS Payload")
                 }

@@ -108,11 +108,13 @@ fun GpsDashboardView(
     var targetLonInput by remember { mutableStateOf("-122.0841") }
     var radiusInput by remember { mutableStateOf("500") }
     var rawAuditSummary by remember { mutableStateOf<String?>(null) }
+    var clockSnapshot by remember { mutableStateOf(locationManager.getSystemClockSnapshot()) }
 
     val mockEvaluation = remember(currentLocation) { MockLocationDetector.evaluateLocationData(currentLocation, context) }
     val mockSettingsEnabled = remember { MockLocationDetector.isMockSettingsEnabled(context) }
     val activeProviderProperties = remember(activeProvider) { locationManager.getProviderProperties(activeProvider) }
     val activeProviderStatus = providerStatuses[activeProvider]
+    val bestProvider = remember(providerStatuses) { locationManager.getBestProvider() }
 
     LabScrollPage(modifier = modifier) {
         AnimatedVisibility(visible = mockEvaluation.isMock, enter = fadeIn(), exit = fadeOut()) {
@@ -174,6 +176,27 @@ fun GpsDashboardView(
             "Fix Timestamp" to LabFormatters.formatTimestamp(currentLocation?.timeMillis ?: 0L),
             monospace = true,
         )
+
+        LabCollapsibleSection(
+            title = "SystemClock & Coordinate Tools",
+            subtitle = "Best Provider: ${bestProvider ?: "None"}",
+            initialExpanded = false,
+        ) {
+            LabKeyValueList(
+                "Best Provider (Criteria)" to (bestProvider ?: "Unavailable"),
+                "Elapsed Realtime (ms)" to "${clockSnapshot.elapsedRealtimeMs} ms",
+                "Elapsed Realtime (ns)" to "${clockSnapshot.elapsedRealtimeNanos} ns",
+                "GNSS Clock (API 29+)" to (clockSnapshot.gnssTimeClockMillis?.let { LabFormatters.formatTimestamp(it, withDate = true) } ?: "Unavailable"),
+                "Network Clock (API 33+)" to (clockSnapshot.networkTimeClockMillis?.let { LabFormatters.formatTimestamp(it, withDate = true) } ?: "Unavailable"),
+                "Formatted Lat" to locationManager.formatCoordinate(currentLocation?.latitude ?: 37.4220, coordFormat),
+                "Formatted Lon" to locationManager.formatCoordinate(currentLocation?.longitude ?: -122.0841, coordFormat),
+                monospace = true,
+            )
+            LabQuickActions(
+                "Refresh Clocks" to { clockSnapshot = locationManager.getSystemClockSnapshot() },
+                style = LabActionStyle.OUTLINED,
+            )
+        }
 
         AntiSpoofingDiagnosticsCard(mockEvaluation, mockSettingsEnabled, rawAuditSummary) {
             val rawLoc = Location(activeProvider).apply {
@@ -383,6 +406,7 @@ private fun AntiSpoofingDiagnosticsCard(
     ) {
         LabBooleanList(
             "Mock Flag" to mockEvaluation.hasMockFlag,
+            "Mock Settings Active" to mockEvaluation.mockSettingsActive,
             "Mock Settings Enabled" to mockSettingsEnabled,
             "Suspicious Accuracy" to mockEvaluation.hasSuspiciousAccuracy,
             "Suspicious Speed" to mockEvaluation.hasSuspiciousSpeed,

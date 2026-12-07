@@ -1,5 +1,7 @@
 package com.example.droidsample.camerapro
 
+import android.graphics.ImageFormat
+import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
@@ -7,6 +9,7 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.TonemapCurve
+import android.media.ImageReader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -184,6 +187,101 @@ class CameraIspPipelineLab(
 
         _latestTelemetry.value = snapshot
         return snapshot
+    }
+
+    /**
+     * Builds and inspects a [TonemapCurve] from RGB gamma curve arrays using [TonemapCurve.getPointCount],
+     * [TonemapCurve.getPoint], [TonemapCurve.copyColorCurve], and channel/level constants.
+     */
+    fun inspectTonemapCurve(
+        red: FloatArray,
+        green: FloatArray,
+        blue: FloatArray
+    ): TonemapCurveSummary {
+        val curve = TonemapCurve(red, green, blue)
+        val redCount = curve.getPointCount(TonemapCurve.CHANNEL_RED)
+        val greenCount = curve.getPointCount(TonemapCurve.CHANNEL_GREEN)
+        val blueCount = curve.getPointCount(TonemapCurve.CHANNEL_BLUE)
+
+        val firstPt = curve.getPoint(TonemapCurve.CHANNEL_RED, 0)
+        val midPt = curve.getPoint(TonemapCurve.CHANNEL_RED, (redCount / 2).coerceAtLeast(0))
+        val lastPt = curve.getPoint(TonemapCurve.CHANNEL_RED, (redCount - 1).coerceAtLeast(0))
+
+        val copied = FloatArray(redCount * TonemapCurve.POINT_SIZE)
+        curve.copyColorCurve(TonemapCurve.CHANNEL_RED, copied, 0)
+
+        fun fmtPt(x: Float, y: Float): String {
+            val clampedX = x.coerceIn(TonemapCurve.LEVEL_BLACK, TonemapCurve.LEVEL_WHITE)
+            val clampedY = y.coerceIn(TonemapCurve.LEVEL_BLACK, TonemapCurve.LEVEL_WHITE)
+            return "(${"%.2f".format(clampedX)}, ${"%.2f".format(clampedY)})"
+        }
+
+        return TonemapCurveSummary(
+            redPointCount = redCount,
+            greenPointCount = greenCount,
+            bluePointCount = blueCount,
+            redFirstPoint = fmtPt(firstPt.x, firstPt.y),
+            redMidPoint = fmtPt(midPt.x, midPt.y),
+            redLastPoint = fmtPt(lastPt.x, lastPt.y),
+            copiedRedArraySize = copied.size
+        )
+    }
+
+    /**
+     * Creates temporary [SurfaceTexture] and [ImageReader] instances to inspect DataSpace (API 33+),
+     * hardware buffer format/usage (API 28+), buffer discarding, and release state.
+     */
+    fun inspectSurfaceAndImageReader(
+        width: Int = 640,
+        height: Int = 480,
+        format: Int = ImageFormat.YUV_420_888
+    ): SurfaceAndReaderDiagnostics {
+        val reader = ImageReader.newInstance(width, height, format, 2)
+        var acquiredStatus = "No frame queued (null)"
+        try {
+            val img = reader.acquireNextImage()
+            if (img != null) {
+                acquiredStatus = "Acquired ${img.width}x${img.height}"
+                img.close()
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                reader.discardFreeBuffers()
+            }
+        } catch (e: Exception) {
+            acquiredStatus = "acquireNextImage: ${e.javaClass.simpleName}"
+        }
+
+        val readerFormat = reader.imageFormat
+        val readerMaxImages = reader.maxImages
+        val hwFormat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            reader.hardwareBufferFormat
+        } else null
+        val usage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            reader.usage
+        } else null
+        val readerDataSpace = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { reader.dataSpace }.getOrNull()
+        } else null
+        reader.close()
+
+        val st = SurfaceTexture(0)
+        runCatching { st.attachToGLContext(0) }
+        runCatching { st.releaseTexImage() }
+        runCatching { st.detachFromGLContext() }
+        val stDataSpace = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { st.dataSpace }.getOrNull()
+        } else readerDataSpace
+        st.release()
+
+        return SurfaceAndReaderDiagnostics(
+            surfaceTextureReleased = st.isReleased,
+            surfaceTextureDataSpace = stDataSpace,
+            imageReaderFormat = readerFormat,
+            imageReaderMaxImages = readerMaxImages,
+            imageReaderHardwareFormat = hwFormat,
+            imageReaderUsage = usage,
+            acquiredImageStatus = acquiredStatus
+        )
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)

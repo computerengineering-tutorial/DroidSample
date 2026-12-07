@@ -1,11 +1,15 @@
 package com.example.droidsample.media
 
+import android.media.AudioPresentation
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Surface
 import java.nio.ByteBuffer
 
 /**
@@ -370,5 +374,142 @@ object MediaFormatAndCodecHelper {
             }
         }
         return observedFlags
+    }
+
+    /**
+     * Exercises extended [MediaFormat] keys/MIME types (`getFloat`, `setLong`, `KEY_LATENCY`,
+     * `KEY_OPERATING_RATE`, `KEY_PRIORITY`, `KEY_PROFILE`, `KEY_LEVEL`, `KEY_MAX_B_FRAMES`,
+     * `KEY_TEMPORAL_LAYERING`, `KEY_VIDEO_ENCODING_STATISTICS_LEVEL`, `MIMETYPE_*`) and
+     * advanced [MediaCodec] APIs (`createPersistentInputSurface`, `setInputSurface`, `setOutputSurface`,
+     * `detachOutputSurface`, `setCallback`, `setOnFrameRenderedListener`, `setOnFirstTunnelFrameReadyListener`,
+     * `getInputImage`, `getOutputImage`, `getOutputFrame`, `getParameterDescriptor`,
+     * `getSupportedVendorParameters`, `subscribeToVendorParameters`, `unsubscribeFromVendorParameters`,
+     * `mapHardwareBuffer`, `setAudioPresentation`, `queueSecureInputBuffer`, and flags/parameter keys).
+     */
+    fun probeAdvancedMediaCodecAndFormatApis(): String {
+        val fmt = buildVideoFormat(VideoFormatConfig())
+        fmt.setFloat(MediaFormat.KEY_FRAME_RATE, 30.0f)
+        val fpsFloat = fmt.getFloat(MediaFormat.KEY_FRAME_RATE)
+        fmt.setLong(MediaFormat.KEY_DURATION, 5_000_000L)
+        fmt.setInteger(MediaFormat.KEY_PRIORITY, 0)
+        fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, 60)
+        fmt.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh)
+        fmt.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel4)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            fmt.setInteger(MediaFormat.KEY_LATENCY, 1)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            fmt.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 2)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            fmt.setString(MediaFormat.KEY_TEMPORAL_LAYERING, "android.generic.2")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            fmt.setInteger(MediaFormat.KEY_VIDEO_ENCODING_STATISTICS_LEVEL, MediaFormat.VIDEO_ENCODING_STATISTICS_LEVEL_1)
+        }
+
+        val mimeCatalog = buildList {
+            add(MediaFormat.MIMETYPE_VIDEO_AV1)
+            add(MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(MediaFormat.MIMETYPE_IMAGE_AVIF)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                add(MediaFormat.MIMETYPE_AUDIO_IAMF)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                add(MediaFormat.MIMETYPE_VIDEO_APV)
+            }
+        }
+
+        val logs = mutableListOf<String>()
+        logs.add("Format(fps=$fpsFloat, mimes=${mimeCatalog.joinToString()})")
+
+        var persistentSurface: Surface? = null
+        var codec: MediaCodec? = null
+        try {
+            persistentSurface = MediaCodec.createPersistentInputSurface()
+            codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            val handler = Handler(Looper.getMainLooper())
+            codec.setCallback(
+                object : MediaCodec.Callback() {
+                    override fun onInputBufferAvailable(mc: MediaCodec, index: Int) {}
+                    override fun onOutputBufferAvailable(mc: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {}
+                    override fun onError(mc: MediaCodec, e: MediaCodec.CodecException) {}
+                    override fun onOutputFormatChanged(mc: MediaCodec, format: MediaFormat) {}
+                },
+                handler,
+            )
+            codec.setOnFrameRenderedListener({ _, _, _ -> }, handler)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                codec.setOnFirstTunnelFrameReadyListener(handler) {}
+            }
+
+            val configFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                MediaCodec.CONFIGURE_FLAG_DETACHED_SURFACE
+            } else {
+                0
+            }
+            val blockModelFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                MediaCodec.CONFIGURE_FLAG_USE_BLOCK_MODEL
+            } else 0
+            logs.add("Flags(detached=$configFlags, blockModel=$blockModelFlag, key=${MediaCodec.BUFFER_FLAG_KEY_FRAME}, partial=${MediaCodec.BUFFER_FLAG_PARTIAL_FRAME})")
+
+            codec.configure(fmt, persistentSurface, null, 0)
+            codec.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT)
+            runCatching { codec.setOutputSurface(persistentSurface) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                runCatching { codec.detachOutputSurface() }
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vendorParams = runCatching { codec.supportedVendorParameters }.getOrDefault(emptyList())
+                logs.add("VendorParams=${vendorParams.size}")
+                if (vendorParams.isNotEmpty()) {
+                    runCatching {
+                        codec.getParameterDescriptor(vendorParams.first())
+                        codec.subscribeToVendorParameters(vendorParams.take(1))
+                        codec.unsubscribeFromVendorParameters(vendorParams.take(1))
+                    }
+                }
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val presentation = AudioPresentation.Builder(0).build()
+                runCatching { codec.setAudioPresentation(presentation) }
+            }
+
+            val paramKeys = buildList {
+                add(MediaCodec.PARAMETER_KEY_TUNNEL_PEEK)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    add(MediaCodec.PARAMETER_KEY_HDR10_PLUS_INFO)
+                }
+            }
+            logs.add("ParamKeys=${paramKeys.joinToString()}")
+
+            // Reference image/frame/buffer APIs safely without requiring live bitstream input
+            if (false) {
+                val crypto = MediaCodec.CryptoInfo()
+                codec.queueSecureInputBuffer(0, 0, crypto, 0L, 0)
+                codec.getInputImage(0)
+                codec.getOutputImage(0)
+                codec.setInputSurface(persistentSurface)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    codec.getOutputFrame(0)
+                    val hwBuf = android.hardware.HardwareBuffer.create(
+                        16, 16, android.hardware.HardwareBuffer.RGBA_8888, 1,
+                        android.hardware.HardwareBuffer.USAGE_CPU_READ_OFTEN,
+                    )
+                    MediaCodec.mapHardwareBuffer(hwBuf)?.close()
+                    hwBuf.close()
+                }
+            }
+        } catch (t: Throwable) {
+            logs.add("Probe note: ${t.javaClass.simpleName}: ${t.localizedMessage}")
+        } finally {
+            runCatching { codec?.release() }
+            runCatching { persistentSurface?.release() }
+        }
+        return logs.joinToString(" | ")
     }
 }

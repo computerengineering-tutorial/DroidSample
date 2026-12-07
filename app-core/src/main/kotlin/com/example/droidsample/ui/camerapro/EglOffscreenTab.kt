@@ -23,12 +23,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.camerapro.CameraProResult
 import com.example.droidsample.camerapro.EglContextInfo
+import com.example.droidsample.camerapro.EglDiagnosticsReport
 import com.example.droidsample.camerapro.EglFrameStats
 import com.example.droidsample.camerapro.EglOffscreenRenderer
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabKeyValueList
@@ -39,6 +41,7 @@ import com.example.droidsample.ui.common.LabMetricCard
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
 import com.example.droidsample.ui.common.LabTabPage
 import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
@@ -82,6 +85,9 @@ internal fun EglOffscreenTab(renderer: EglOffscreenRenderer, modifier: Modifier 
     var initResult by remember { mutableStateOf<CameraProResult<EglContextInfo>?>(null) }
     var renderResult by remember { mutableStateOf<CameraProResult<EglFrameStats>?>(null) }
     var shaderTestResult by remember { mutableStateOf<CameraProResult<Int>?>(null) }
+    var diagnosticsResult by remember { mutableStateOf<CameraProResult<EglDiagnosticsReport>?>(null) }
+    var probeResult by remember { mutableStateOf<CameraProResult<String>?>(null) }
+    var preferEs3 by remember { mutableStateOf(false) }
     var isBurstRunning by remember { mutableStateOf(false) }
     var showAllExtensions by remember { mutableStateOf(false) }
     val presets = remember { listOf("640x480" to (640 to 480), "1280x720" to (1280 to 720), "1920x1080" to (1920 to 1080)) }
@@ -107,13 +113,14 @@ internal fun EglOffscreenTab(renderer: EglOffscreenRenderer, modifier: Modifier 
                     LabTextField(widthText, { widthText = it.filter(Char::isDigit) }, "Width", keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
                     LabTextField(heightText, { heightText = it.filter(Char::isDigit) }, "Height", keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
                 }
+                LabSwitchRow("Prefer ES 3.0 Context (EGLExt)", preferEs3, { preferEs3 = it })
                 LabActionRow(listOf(
                     LabAction("Initialize PBuffer", {
                         val w = (widthText.toIntOrNull() ?: 1280).coerceIn(16, 4096)
                         val h = (heightText.toIntOrNull() ?: 720).coerceIn(16, 4096)
-                        scope.launch { initResult = withContext(glDispatcher) { renderer.initialize(w, h, null, vertexShader, fragmentShader) } }
+                        scope.launch { initResult = withContext(glDispatcher) { renderer.initialize(w, h, null, vertexShader, fragmentShader, preferEs3 = preferEs3) } }
                     }),
-                    LabAction("Release", { scope.launch { withContext(glDispatcher) { renderer.release() }; initResult = null; renderResult = null } }, style = LabActionStyle.OUTLINED, enabled = contextInfo?.isActive == true),
+                    LabAction("Release", { scope.launch { withContext(glDispatcher) { renderer.release() }; initResult = null; renderResult = null; diagnosticsResult = null; probeResult = null } }, style = LabActionStyle.OUTLINED, enabled = contextInfo?.isActive == true),
                 ))
                 CameraProResultBanner(initResult, { "Initialized ${it.surfaceWidth}x${it.surfaceHeight} (${it.glRenderer})" })
             }
@@ -187,6 +194,49 @@ internal fun EglOffscreenTab(renderer: EglOffscreenRenderer, modifier: Modifier 
                     LabAction("Reset", { vertexShader = DEFAULT_VERTEX_SHADER_TEXT; fragmentShader = DEFAULT_FRAGMENT_SHADER_TEXT; shaderTestResult = null }, style = LabActionStyle.TEXT),
                 ))
                 CameraProResultBanner(shaderTestResult, { "Fragment shader compiled cleanly (handle=$it)" })
+            }
+        }
+        item {
+            LabCollapsibleSection("EGL14 Diagnostics & Surface Probe", subtitle = "Query EGLConfigs, context/surface attributes, barriers & SyncFence", initialExpanded = false) {
+                LabQuickActions(
+                    "Inspect EGL14 State" to {
+                        scope.launch { diagnosticsResult = withContext(glDispatcher) { renderer.inspectEglDiagnostics() } }; Unit
+                    },
+                    "Probe Surface Ops" to {
+                        scope.launch { probeResult = withContext(glDispatcher) { renderer.probeAdvancedEglSurfaceOps() } }; Unit
+                    },
+                    style = LabActionStyle.TONAL,
+                    enabled = contextInfo?.isActive == true,
+                )
+                CameraProResultBanner(diagnosticsResult, { "Queried ${it.totalConfigCount} EGLConfigs (API=0x${Integer.toHexString(it.boundApi)})" })
+                (diagnosticsResult as? CameraProResult.Success)?.data?.let { diag ->
+                    LabBooleanList(
+                        "Current Context" to diag.hasCurrentContext,
+                        "Current Display" to diag.hasCurrentDisplay,
+                        "Current Draw Surface" to diag.hasCurrentDrawSurface,
+                        trueLabel = "Bound",
+                        falseLabel = "None",
+                    )
+                    LabKeyValueList(
+                        "Bound API" to "0x${Integer.toHexString(diag.boundApi)}",
+                        "Client Version" to diag.contextClientVersion.toString(),
+                        "Client Type" to "0x${Integer.toHexString(diag.contextClientType)}",
+                        "Surface Size" to "${diag.surfaceWidth}x${diag.surfaceHeight}",
+                        "Render Buffer" to "0x${Integer.toHexString(diag.renderBuffer)}",
+                        "Swap Behavior" to "0x${Integer.toHexString(diag.swapBehavior)}",
+                        "Total Configs" to diag.totalConfigCount.toString(),
+                        "Native Fence FD" to diag.nativeFenceFdStatus,
+                        monospace = true,
+                    )
+                    diag.sampleConfigs.forEach { cfg ->
+                        LabKeyValueRow(
+                            label = "Config #${cfg.configId}",
+                            value = "RGBA=${cfg.redBits}/${cfg.greenBits}/${cfg.blueBits}/${cfg.alphaBits} D=${cfg.depthBits} S=${cfg.stencilBits} surf=0x${Integer.toHexString(cfg.surfaceTypeFlags)} rend=0x${Integer.toHexString(cfg.renderableTypeFlags)}",
+                            monospace = true,
+                        )
+                    }
+                }
+                CameraProResultBanner(probeResult, { it })
             }
         }
     }

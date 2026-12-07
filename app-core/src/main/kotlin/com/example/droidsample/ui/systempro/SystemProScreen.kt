@@ -30,6 +30,8 @@ private enum class SystemProTab(val title: String) {
     RICH_NOTIFICATIONS("Rich Notifications"),
     EXACT_ALARMS("Exact Alarms"),
     SECURITY_PROFILING("Security & Profiling"),
+    STRICT_MODE_HEALTH("StrictMode & Health"),
+    LISTENER_SANDBOX("Listener & Sandbox"),
 }
 
 /**
@@ -71,6 +73,12 @@ fun SystemProScreen(
             SystemProTab.RICH_NOTIFICATIONS -> RichNotificationsTab(engine = notificationEngine)
             SystemProTab.EXACT_ALARMS -> ExactAlarmsTab(scheduler = alarmScheduler)
             SystemProTab.SECURITY_PROFILING -> SystemProExtendedTab(
+                onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+            SystemProTab.STRICT_MODE_HEALTH -> StrictModeAndHealthTab(
+                onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+            )
+            SystemProTab.LISTENER_SANDBOX -> ListenerAndSandboxTab(
                 onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
             )
         }

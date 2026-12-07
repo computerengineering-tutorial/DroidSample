@@ -19,6 +19,7 @@ import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
@@ -132,6 +133,7 @@ private fun EventCardItem(event: SystemBroadcastEvent) {
         subtitle = "${event.formattedTime} • ${event.summary}",
         badge = { LabStatusBadge(event.category.name, tone = tone) },
     ) {
+        LabKeyValueRow("Epoch Timestamp", "${event.timestamp} ms", monospace = true)
         LabCodeBlock(text = payload, title = "${event.extras.size} Extras")
     }
 }

@@ -128,3 +128,84 @@ data class EglFrameStats(
     val lastPresentationTimeNs: Long = 0L,
     val estimatedFps: Double = 0.0
 )
+
+/**
+ * Summary of an individual EGLConfig returned by EGL14.eglGetConfigs / eglGetConfigAttrib.
+ */
+data class EglConfigSummary(
+    val configId: Int,
+    val redBits: Int,
+    val greenBits: Int,
+    val blueBits: Int,
+    val alphaBits: Int,
+    val depthBits: Int,
+    val stencilBits: Int,
+    val surfaceTypeFlags: Int,
+    val renderableTypeFlags: Int
+)
+
+/**
+ * Detailed EGL14/EGLExt diagnostics report from an active EglOffscreenRenderer.
+ */
+data class EglDiagnosticsReport(
+    val boundApi: Int,
+    val contextClientVersion: Int,
+    val contextClientType: Int,
+    val surfaceWidth: Int,
+    val surfaceHeight: Int,
+    val renderBuffer: Int,
+    val swapBehavior: Int,
+    val hasCurrentContext: Boolean,
+    val hasCurrentDisplay: Boolean,
+    val hasCurrentDrawSurface: Boolean,
+    val totalConfigCount: Int,
+    val sampleConfigs: List<EglConfigSummary>,
+    val nativeFenceFdStatus: String
+)
+
+/**
+ * Colorimetry, chromatic adaptation, and DataSpace diagnostics for a [android.graphics.ColorSpace].
+ */
+data class ColorSpaceDiagnostics(
+    val colorSpaceName: String,
+    val model: String,
+    val componentCount: Int,
+    val isSrgb: Boolean,
+    val isWideGamut: Boolean,
+    val minValue: Float,
+    val maxValue: Float,
+    val dataSpaceId: Int?,
+    val roundTripColorSpaceName: String?,
+    val adaptedWhiteName: String,
+    val whiteXyz: String,
+    val d65ToD50MatrixSample: String,
+    val sampleTransformRgbToXyz: String,
+    val sampleConnectedOutput: String,
+    val matchedSrgbName: String?
+)
+
+/**
+ * Summary of a Camera2 [android.hardware.camera2.params.TonemapCurve] across RGB channels.
+ */
+data class TonemapCurveSummary(
+    val redPointCount: Int,
+    val greenPointCount: Int,
+    val bluePointCount: Int,
+    val redFirstPoint: String,
+    val redMidPoint: String,
+    val redLastPoint: String,
+    val copiedRedArraySize: Int
+)
+
+/**
+ * Diagnostics snapshot for [android.graphics.SurfaceTexture] and [android.media.ImageReader].
+ */
+data class SurfaceAndReaderDiagnostics(
+    val surfaceTextureReleased: Boolean,
+    val surfaceTextureDataSpace: Int?,
+    val imageReaderFormat: Int,
+    val imageReaderMaxImages: Int,
+    val imageReaderHardwareFormat: Int?,
+    val imageReaderUsage: Long?,
+    val acquiredImageStatus: String
+)

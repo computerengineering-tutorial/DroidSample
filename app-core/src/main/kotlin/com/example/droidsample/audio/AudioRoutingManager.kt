@@ -6,6 +6,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.AudioProfile
 import android.media.Spatializer
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -33,6 +34,14 @@ class AudioRoutingManager(private val context: Context) {
         val channelCounts: List<Int>,
         val sampleRates: List<Int>,
         val encodings: List<Int>,
+        val address: String,
+        val channelMasks: List<Int>,
+        val channelIndexMasks: List<Int>,
+        val encapsulationModes: List<Int>,
+        val encapsulationMetadataTypes: List<Int>,
+        val profilesSummary: String,
+        val descriptorsCount: Int,
+        val speakerLayoutMask: String,
         val rawDevice: AudioDeviceInfo
     )
 
@@ -414,6 +423,30 @@ class AudioRoutingManager(private val context: Context) {
             } else "Device #${info.id}"
 
             val typeName = getDeviceTypeName(info.type)
+            val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.address.ifBlank { "none" } else "API 28+"
+            val channelMasks = info.channelMasks.toList()
+            val channelIndexMasks = info.channelIndexMasks.toList()
+            val encModes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) info.encapsulationModes.toList() else emptyList()
+            val encMeta = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) info.encapsulationMetadataTypes.toList() else emptyList()
+            val profilesSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                info.audioProfiles.take(3).joinToString("; ") { p ->
+                    val enc = when (p.encapsulationType) {
+                        AudioProfile.AUDIO_ENCAPSULATION_TYPE_PCM -> "PCM"
+                        AudioProfile.AUDIO_ENCAPSULATION_TYPE_IEC61937 -> "IEC61937"
+                        AudioProfile.AUDIO_ENCAPSULATION_TYPE_NONE -> "NONE"
+                        else -> "${p.encapsulationType}"
+                    }
+                    "fmt=${p.format}/$enc/ch=${p.channelMasks.size}/idx=${p.channelIndexMasks.size}"
+                }.ifBlank { "none" }
+            } else {
+                "API 31+"
+            }
+            val descriptorsCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) info.audioDescriptors.size else 0
+            val speakerLayout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                "0x${info.speakerLayoutChannelMask.toString(16)}"
+            } else {
+                "API 34+"
+            }
 
             return DeviceInfoSummary(
                 id = info.id,
@@ -425,6 +458,14 @@ class AudioRoutingManager(private val context: Context) {
                 channelCounts = channelCounts,
                 sampleRates = sampleRates,
                 encodings = encodings,
+                address = address,
+                channelMasks = channelMasks,
+                channelIndexMasks = channelIndexMasks,
+                encapsulationModes = encModes,
+                encapsulationMetadataTypes = encMeta,
+                profilesSummary = profilesSummary,
+                descriptorsCount = descriptorsCount,
+                speakerLayoutMask = speakerLayout,
                 rawDevice = info
             )
         }
@@ -459,7 +500,13 @@ class AudioRoutingManager(private val context: Context) {
                 AudioDeviceInfo.TYPE_BLE_SPEAKER -> "BLE Speaker"
                 AudioDeviceInfo.TYPE_BLE_BROADCAST -> "BLE Broadcast"
                 AudioDeviceInfo.TYPE_DOCK_ANALOG -> "Dock Analog"
-                else -> "Audio Device ($type)"
+                AudioDeviceInfo.TYPE_REMOTE_SUBMIX -> "Remote Submix"
+                AudioDeviceInfo.TYPE_UNKNOWN -> "Unknown"
+                else -> when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && type == AudioDeviceInfo.TYPE_HDMI_EARC -> "HDMI eARC"
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && type == AudioDeviceInfo.TYPE_MULTICHANNEL_GROUP -> "Multichannel Group"
+                    else -> "Audio Device ($type)"
+                }
             }
         }
     }

@@ -26,6 +26,8 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
@@ -269,6 +271,43 @@ internal fun RichNotificationsTab(
                         }),
                     ),
                 )
+            }
+        }
+
+        item {
+            var personSummary by remember { mutableStateOf<String?>(null) }
+            var zenSummary by remember { mutableStateOf<String?>(null) }
+            var personIsBot by remember { mutableStateOf(false) }
+            LabCollapsibleSection(
+                title = "Platform Person & ZenPolicy Builders",
+                subtitle = "android.app.Person.Builder (API 28+), Condition & ZenPolicy/ZenDeviceEffects",
+                initialExpanded = false,
+            ) {
+                LabSwitchRow(
+                    title = "Mark Person as Bot",
+                    checked = personIsBot,
+                    onCheckedChange = { personIsBot = it },
+                )
+                LabActionRow(
+                    actions = listOf(
+                        LabAction("Build Person (API 28+)", {
+                            val senderName = "DroidSample"
+                            personSummary = engine.buildRichPlatformPerson(
+                                name = senderName,
+                                uri = "mailto:sender@example.com",
+                                key = "key_$senderName",
+                                isBot = personIsBot,
+                                isImportant = true,
+                                iconRes = smallIcon,
+                            )
+                        }),
+                        LabAction("Build ZenPolicy & Effects", {
+                            zenSummary = engine.buildZenPolicyAndEffectsSummary()
+                        }, style = LabActionStyle.TONAL),
+                    ),
+                )
+                personSummary?.let { LabCodeBlock(text = it, title = "android.app.Person") }
+                zenSummary?.let { LabCodeBlock(text = it, title = "Condition / ZenPolicy / ZenDeviceEffects") }
             }
         }
     }

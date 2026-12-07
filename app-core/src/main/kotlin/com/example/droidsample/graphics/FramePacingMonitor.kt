@@ -83,6 +83,10 @@ class FramePacingMonitor(
             }
             val instance = choreographer ?: Choreographer.getInstance().also { choreographer = it }
             instance.postFrameCallback(frameCallback)
+            instance.postFrameCallbackDelayed(delayedSampleCallback, 16L)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerVsyncCallbackApi33(instance)
+            }
         }
     }
 
@@ -94,6 +98,10 @@ class FramePacingMonitor(
             if (!isMonitoring) return@runOnMainThread
             isMonitoring = false
             choreographer?.removeFrameCallback(frameCallback)
+            choreographer?.removeFrameCallback(delayedSampleCallback)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                choreographer?.let { unregisterVsyncCallbackApi33(it) }
+            }
             lastFrameTimeNanos = 0L
             _metrics.update { it.copy(isMonitoring = false) }
         }
@@ -171,6 +179,60 @@ class FramePacingMonitor(
         _metrics.update { it.copy(adpfSessionActive = false) }
     }
 
+    /**
+     * Inspects ADPF [PerformanceHintManager.getPreferredUpdateRateNanos], optionally applies
+     * API 34+ power-efficiency & thread-binding hints on the active session, and returns
+     * [AdpfSessionDiagnostics].
+     */
+    fun inspectAdpfDiagnostics(preferPowerEfficiency: Boolean = false): AdpfSessionDiagnostics {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return AdpfSessionDiagnostics(
+                preferredUpdateRateNanos = -1L,
+                sessionActive = false,
+                powerEfficiencyApplied = false,
+                threadsUpdated = false,
+                vsyncCallbackCount = vsyncCallbackCount,
+            )
+        }
+        val manager = appContext.getSystemService(PerformanceHintManager::class.java)
+        val preferredRate = manager?.preferredUpdateRateNanos ?: -1L
+        val holder = adpfHolder as? AdpfSessionHolder
+        var powerOk = false
+        var threadsOk = false
+        if (holder != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            powerOk = holder.setPreferPowerEfficiencyApi34(preferPowerEfficiency)
+            threadsOk = holder.setThreadsApi34(intArrayOf(Process.myTid()))
+        }
+        return AdpfSessionDiagnostics(
+            preferredUpdateRateNanos = preferredRate,
+            sessionActive = holder != null,
+            powerEfficiencyApplied = powerOk,
+            threadsUpdated = threadsOk,
+            vsyncCallbackCount = vsyncCallbackCount,
+        )
+    }
+
+    private var vsyncCallbackCount: Int = 0
+    private var vsyncCallbackObj: Any? = null
+
+    private val delayedSampleCallback = Choreographer.FrameCallback {
+        // Delayed probe callback exercises postFrameCallbackDelayed.
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun registerVsyncCallbackApi33(instance: Choreographer) {
+        val cb = vsyncCallbackObj as? Choreographer.VsyncCallback ?: Choreographer.VsyncCallback {
+            vsyncCallbackCount += 1
+        }.also { vsyncCallbackObj = it }
+        instance.postVsyncCallback(cb)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun unregisterVsyncCallbackApi33(instance: Choreographer) {
+        val cb = vsyncCallbackObj as? Choreographer.VsyncCallback ?: return
+        instance.removeVsyncCallback(cb)
+    }
+
     private fun recordFrameInterval(intervalNs: Long) {
         totalFrames += 1L
         val vsyncNs = _metrics.value.vsyncPeriodNs
@@ -229,6 +291,18 @@ class FramePacingMonitor(
         fun updateTargetWorkDuration(targetDurationNanos: Long) {
             session.updateTargetWorkDuration(targetDurationNanos)
         }
+
+        @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        fun setPreferPowerEfficiencyApi34(enabled: Boolean): Boolean = runCatching {
+            session.setPreferPowerEfficiency(enabled)
+            true
+        }.getOrDefault(false)
+
+        @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        fun setThreadsApi34(tids: IntArray): Boolean = runCatching {
+            session.setThreads(tids)
+            true
+        }.getOrDefault(false)
 
         fun close() {
             session.close()

@@ -141,6 +141,11 @@ internal fun SpatializerTab(
                         LabBooleanList("Available" to status.available, "Enabled" to status.enabled, trueLabel = "Yes", falseLabel = "No")
                         LabBooleanRow("Head Tracker", status.headTrackerAvailable, trueLabel = "Available", falseLabel = "Unavailable")
                         LabKeyValueRow("Immersive Level", status.immersiveLevel.label, tone = LabTone.PRIMARY)
+                        LabKeyValueRow(
+                            label = "Spatialized Masks (API 33+)",
+                            value = status.spatializedChannelMasks.joinToString { "0x${it.toString(16)}" }.ifBlank { "None" },
+                            monospace = true,
+                        )
                     }
                 }
                 item {
@@ -158,7 +163,11 @@ internal fun SpatializerTab(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(cap.label, style = MaterialTheme.typography.bodyMedium)
-                                    Text("${cap.sampleRateHz} Hz", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        "${cap.sampleRateHz} Hz • mask=0x${cap.channelMask.toString(16)} • enc=${cap.encoding}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                                 LabStatusBadge(
                                     text = if (cap.canBeSpatialized) "Spatializable" else "No",

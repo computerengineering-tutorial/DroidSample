@@ -21,6 +21,7 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabInfoSection
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabQuickActions
@@ -167,6 +168,18 @@ fun SystemProExtendedTab(
                         enabled = diagnostics.isProfilingSupported,
                     ),
                     LabAction(
+                        label = "Unregister Listener",
+                        onClick = {
+                            val msg = diagnostics.unregisterForAllProfilingResults().fold(
+                                onSuccess = { "Unregistered global profiling listener" },
+                                onFailure = { "Unregister failed: ${it.message}" },
+                            )
+                            onShowMessage(msg)
+                        },
+                        style = LabActionStyle.OUTLINED,
+                        enabled = diagnostics.isProfilingSupported,
+                    ),
+                    LabAction(
                         label = "Cancel",
                         onClick = {
                             diagnostics.cancelActiveProfiling()
@@ -174,6 +187,51 @@ fun SystemProExtendedTab(
                         },
                         style = LabActionStyle.OUTLINED,
                         enabled = diagnostics.isProfilingSupported,
+                    ),
+                ),
+            )
+            LabActionRow(
+                actions = listOf(
+                    LabAction(
+                        label = "Add Triggers (API 36)",
+                        onClick = {
+                            val msg = diagnostics.addDefaultProfilingTriggers().fold(
+                                onSuccess = { "Added ANR + FULLY_DRAWN triggers" },
+                                onFailure = { "Add triggers failed: ${it.message}" },
+                            )
+                            onShowMessage(msg)
+                        },
+                        style = LabActionStyle.TONAL,
+                        enabled = diagnostics.isProfilingTriggersSupported,
+                    ),
+                    LabAction(
+                        label = "Remove ANR Trigger",
+                        onClick = {
+                            val type = if (Build.VERSION.SDK_INT >= 36) {
+                                android.os.ProfilingTrigger.TRIGGER_TYPE_ANR
+                            } else {
+                                2
+                            }
+                            val msg = diagnostics.removeProfilingTriggerByType(type).fold(
+                                onSuccess = { "Removed ANR trigger" },
+                                onFailure = { "Remove trigger failed: ${it.message}" },
+                            )
+                            onShowMessage(msg)
+                        },
+                        style = LabActionStyle.OUTLINED,
+                        enabled = diagnostics.isProfilingTriggersSupported,
+                    ),
+                    LabAction(
+                        label = "Clear Triggers",
+                        onClick = {
+                            val msg = diagnostics.clearProfilingTriggers().fold(
+                                onSuccess = { "Cleared all profiling triggers" },
+                                onFailure = { "Clear triggers failed: ${it.message}" },
+                            )
+                            onShowMessage(msg)
+                        },
+                        style = LabActionStyle.OUTLINED,
+                        enabled = diagnostics.isProfilingTriggersSupported,
                     ),
                 ),
             )
@@ -186,7 +244,16 @@ fun SystemProExtendedTab(
                 )
                 profilingResults.take(5).forEach { rec ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("${rec.profilingTypeLabel} • ${rec.errorLabel}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = "${rec.profilingTypeLabel} (${rec.profilingType}) • ${rec.errorLabel} • trigger=${rec.triggerTypeLabel}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = "Time: ${LabFormatters.formatTimestamp(rec.timestampMs, withDate = true)} • Tag: ${rec.tag ?: "none"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         if (!rec.resultFilePath.isNullOrBlank()) {
                             Text("File: ${rec.resultFilePath}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -204,7 +271,7 @@ fun SystemProExtendedTab(
             "Power Save Mode" to power.isPowerSaveMode.toString(),
             "Device Idle (Doze)" to power.isDeviceIdleMode.toString(),
             "Location Power Save" to power.locationPowerSaveModeLabel,
-            "Thermal Status (API 29+)" to power.thermalStatusLabel,
+            "Thermal Status (API 29+)" to "${power.thermalStatusLabel} (${power.thermalStatus ?: "N/A"})",
             "Thermal Headroom 30s (API 30+)" to (power.thermalHeadroom30s?.let { String.format(Locale.US, "%.2f", it) } ?: "Unavailable"),
             "Battery Discharge Prediction (API 31+)" to (power.batteryDischargePredictionSeconds?.let { secs ->
                 "${secs / 3600}h ${(secs % 3600) / 60}m (${secs}s)"
@@ -217,7 +284,7 @@ fun SystemProExtendedTab(
             "Bubbles Allowed (API 29+)" to (notification.bubblesAllowed?.toString() ?: "API 29+"),
             "Bubble Preference (API 31+)" to notification.bubblePreferenceLabel,
             "DND Policy Access Granted" to notification.policyAccessGranted.toString(),
-            "Interruption Filter" to notification.interruptionFilterLabel,
+            "Interruption Filter" to "${notification.interruptionFilterLabel} (${notification.interruptionFilter})",
         )
     }
 }

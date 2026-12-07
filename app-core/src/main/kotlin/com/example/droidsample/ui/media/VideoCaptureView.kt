@@ -80,6 +80,7 @@ fun VideoCaptureView(
     val lifecycleOwner = LocalLifecycleOwner.current
     val recorder = remember { CameraVideoRecorder(context) }
     val camera2Recorder = remember { Camera2MediaRecorder(context) }
+    val camera2State by camera2Recorder.pipelineState.collectAsState()
 
     val recordingState by recorder.recordingState.collectAsState()
     val isAudioEnabled by recorder.isAudioEnabled.collectAsState()
@@ -222,7 +223,7 @@ fun VideoCaptureView(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    when (recordingState) {
+                    when (val state = recordingState) {
                         RecordingStatus.Idle, is RecordingStatus.Completed, is RecordingStatus.Error -> {
                             IconButton(
                                 onClick = { recorder.startRecording(saveToMediaStore = true) },
@@ -231,9 +232,9 @@ fun VideoCaptureView(
                                 Box(Modifier.fillMaxSize().clip(CircleShape).background(MaterialTheme.colorScheme.error))
                             }
                         }
-                        is RecordingStatus.Starting -> Text("Initializing recorder...")
+                        is RecordingStatus.Starting -> Text("Initializing recorder (${state.targetQuality})...")
                         is RecordingStatus.Recording, is RecordingStatus.Paused -> {
-                            val isPaused = recordingState is RecordingStatus.Paused
+                            val isPaused = state is RecordingStatus.Paused
                             FilledTonalIconButton(
                                 onClick = { if (isPaused) recorder.resumeRecording() else recorder.pauseRecording() },
                                 modifier = Modifier.size(56.dp),
@@ -257,6 +258,7 @@ fun VideoCaptureView(
                     (recordingState as? RecordingStatus.Completed)?.let { completed ->
                         val details = buildString {
                             append("Duration: ${completed.durationSeconds}s | Size: ${LabFormatters.formatBytes(completed.bytesRecorded)}")
+                            completed.filePath?.let { append("\nFile: $it") }
                             completed.outputUri?.let { append("\nURI: $it") }
                         }
                         LabBanner(
@@ -276,6 +278,20 @@ fun VideoCaptureView(
                         )
                     }
                 }
+                val cam2Label = when (val st = camera2State) {
+                    Camera2MediaRecorder.PipelineState.Idle -> "Camera2 Pipeline: Idle"
+                    Camera2MediaRecorder.PipelineState.Initializing -> "Camera2 Pipeline: Initializing"
+                    Camera2MediaRecorder.PipelineState.Previewing -> "Camera2 Pipeline: Previewing"
+                    is Camera2MediaRecorder.PipelineState.Recording -> "Camera2 Recording: ${st.outputPath} (${st.durationSeconds}s)"
+                    is Camera2MediaRecorder.PipelineState.Finished -> "Camera2 Finished: ${st.file.name} (${st.durationSeconds}s, ${st.file.length()}B)"
+                    is Camera2MediaRecorder.PipelineState.Error -> "Camera2 Error: ${st.message}"
+                }
+                Text(
+                    text = cam2Label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = DroidSpacing.sm),
+                )
             }
         }
     }

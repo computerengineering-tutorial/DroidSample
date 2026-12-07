@@ -313,6 +313,11 @@ fun MotionOscilloscopeView(
                 valueText = "${String.format(Locale.US, "%.1f", cutoffFrequencyHz)} Hz",
                 valueRange = 0.5f..10.0f,
             )
+            LabKeyValueRow(
+                label = "Active Sensor Type",
+                value = "${currentSample.sensorType}",
+                monospace = true,
+            )
         }
 
         // Real-Time Value Badges
@@ -492,6 +497,11 @@ fun MotionOscilloscopeView(
         // Limited-Axes Motion Card (API 33+)
         limitedAxesSample?.let { limited ->
             LabSectionCard(title = "Limited-Axes Accelerometer (API 33+)") {
+                LabKeyValueRow(
+                    label = "Sensor Type",
+                    value = "${limited.sensorType}",
+                    monospace = true,
+                )
                 LabKeyValueRow(
                     label = "Axes",
                     value = "X=${String.format(Locale.US, "%+.2f", limited.x)} (${if (limited.xSupported) "OK" else "N/A"})  " +

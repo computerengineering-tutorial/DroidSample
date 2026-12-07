@@ -24,13 +24,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.camerapro.Camera10BitHdrEngine
 import com.example.droidsample.camerapro.CameraProResult
+import com.example.droidsample.camerapro.ColorSpaceDiagnostics
 import com.example.droidsample.camerapro.ColorSpaceProfileInfo
 import com.example.droidsample.camerapro.HdrProfileInfo
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
@@ -75,11 +80,15 @@ private fun HdrAndColorSpaceTabApi33(
 
     var hdrInspectResult by remember { mutableStateOf<CameraProResult<List<HdrProfileInfo>>?>(null) }
     var colorSpaceResult by remember { mutableStateOf<CameraProResult<List<ColorSpaceProfileInfo>>?>(null) }
+    var drColorSpaceResult by remember { mutableStateOf<CameraProResult<List<String>>?>(null) }
     var outputConfigResult by remember { mutableStateOf<CameraProResult<OutputConfiguration>?>(null) }
 
     var selectedProfileId by remember { mutableLongStateOf(DynamicRangeProfiles.HLG10) }
     var selectedImageFormat by remember { mutableIntStateOf(ImageFormat.PRIVATE) }
     var selectedColorSpaceName by remember { mutableStateOf("BT2020_HLG") }
+    var selectedIlluminant by remember { mutableStateOf("D65") }
+    var cctKelvin by remember { mutableIntStateOf(6500) }
+    var colorSpaceDiagnostics by remember { mutableStateOf<ColorSpaceDiagnostics?>(null) }
 
     val availableFormats = remember {
         listOf(ImageFormat.PRIVATE, ImageFormat.YUV_420_888, ImageFormat.JPEG, ImageFormat.YCBCR_P010, ImageFormat.RAW_SENSOR)
@@ -165,12 +174,26 @@ private fun HdrAndColorSpaceTabApi33(
                     "Inspect ColorSpace Profiles" to {
                         cameraId?.let { colorSpaceResult = hdrEngine.inspectColorSpaceProfiles(cameraId = it, imageFormat = selectedImageFormat) }
                     },
+                    "Spaces for Dynamic Range" to {
+                        cameraId?.let {
+                            drColorSpaceResult = hdrEngine.inspectColorSpaceProfilesForDynamicRange(
+                                cameraId = it,
+                                imageFormat = selectedImageFormat,
+                                dynamicRangeProfile = selectedProfileId,
+                            )
+                        }
+                    },
                     style = LabActionStyle.FILLED,
                     enabled = cameraId != null,
                 )
                 CameraProResultBanner(
                     result = colorSpaceResult,
                     successSummary = { "Found ${it.size} color space profile(s) for ${imageFormatLabel(selectedImageFormat)}" },
+                    onRequestPermission = onRequestCameraPermission,
+                )
+                CameraProResultBanner(
+                    result = drColorSpaceResult,
+                    successSummary = { list -> "DynamicRange spaces: ${list.joinToString("; ").ifEmpty { "None" }}" },
                     onRequestPermission = onRequestCameraPermission,
                 )
 
@@ -230,6 +253,67 @@ private fun HdrAndColorSpaceTabApi33(
                     "Supported DR Profiles" to (cs.supportedDynamicRangeProfiles.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "None"),
                     monospace = true,
                 )
+            }
+        }
+
+        item {
+            LabCollapsibleSection(
+                title = "ColorSpace Colorimetry & Adaptation",
+                subtitle = "Chromaticity, CCT-to-XYZ, Bradford adaptation & DataSpace round-trip",
+                initialExpanded = false,
+            ) {
+                val csChoices = remember {
+                    listOf(ColorSpace.Named.SRGB, ColorSpace.Named.DISPLAY_P3, ColorSpace.Named.BT2020_HLG, ColorSpace.Named.BT2020_PQ)
+                }
+                val illuminants = remember { listOf("D65", "D50", "D55", "D60", "D75", "A", "B", "C", "E") }
+                LabChipSelector(
+                    options = csChoices,
+                    selected = csChoices.firstOrNull { it.name == selectedColorSpaceName } ?: csChoices.first(),
+                    onSelect = { selectedColorSpaceName = it.name },
+                    labelProvider = { it.name },
+                )
+                LabChipSelector(
+                    options = illuminants,
+                    selected = selectedIlluminant,
+                    onSelect = { selectedIlluminant = it },
+                    labelProvider = { it },
+                )
+                LabLabeledSlider(
+                    label = "CCT (Kelvin)",
+                    value = cctKelvin.toFloat(),
+                    onValueChange = { cctKelvin = it.toInt() },
+                    valueText = "${cctKelvin}K",
+                    valueRange = 2700f..9000f,
+                )
+                LabQuickActions(
+                    "Analyze ColorSpace" to {
+                        val chosen = csChoices.firstOrNull { it.name == selectedColorSpaceName } ?: ColorSpace.Named.SRGB
+                        colorSpaceDiagnostics = hdrEngine.analyzeColorSpace(chosen, cctKelvin, selectedIlluminant)
+                    },
+                    style = LabActionStyle.TONAL,
+                )
+                colorSpaceDiagnostics?.let { diag ->
+                    LabBooleanList(
+                        "Is sRGB" to diag.isSrgb,
+                        "Is Wide Gamut" to diag.isWideGamut,
+                        trueLabel = "Yes",
+                        falseLabel = "No",
+                    )
+                    LabKeyValueList(
+                        "ColorSpace" to diag.colorSpaceName,
+                        "Model" to "${diag.model} (${diag.componentCount} ch)",
+                        "Range" to "[${diag.minValue}, ${diag.maxValue}]",
+                        "DataSpace ID" to (diag.dataSpaceId?.toString() ?: "N/A"),
+                        "DataSpace Round-Trip" to (diag.roundTripColorSpaceName ?: "N/A"),
+                        "Adapted White" to diag.adaptedWhiteName,
+                        "CCT White XYZ" to diag.whiteXyz,
+                        "Adaptation Row 0" to diag.d65ToD50MatrixSample,
+                        "RGB->XYZ Sample" to diag.sampleTransformRgbToXyz,
+                        "Connected sRGB Out" to diag.sampleConnectedOutput,
+                        "Matched sRGB" to (diag.matchedSrgbName ?: "None"),
+                        monospace = true,
+                    )
+                }
             }
         }
     }

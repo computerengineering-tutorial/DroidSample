@@ -743,7 +743,7 @@ fun InteractiveCameraPipelineVisualizer(onClose: () -> Unit, modifier: Modifier 
                 Column(Modifier.fillMaxSize().padding(DroidSpacing.lg), verticalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         LabStatusBadge(currentStage.category, tone = LabTone.INFO)
-                        Text("Stage ${activeStageIndex + 1} of ${stages.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Stage ${activeStageIndex + 1} of ${stages.size} (${currentStage.id})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(currentStage.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(currentStage.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, lineHeight = 20.sp)

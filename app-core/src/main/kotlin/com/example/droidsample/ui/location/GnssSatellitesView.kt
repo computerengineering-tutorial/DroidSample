@@ -231,7 +231,21 @@ private fun SatelliteCard(satellite: SatelliteInfo) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (satellite.hasEphemeris) MetaTag("EPH")
                     if (satellite.hasAlmanac) MetaTag("ALM")
-                    satellite.carrierFrequencyMhz?.let { freq -> MetaTag(String.format(Locale.US, "%.1f MHz", freq)) }
+                    if (satellite.hasCarrierFrequency) {
+                        val freqHz = satellite.carrierFrequencyHz
+                        val mhz = satellite.carrierFrequencyMhz
+                        MetaTag(
+                            if (mhz != null && freqHz != null) {
+                                String.format(Locale.US, "%.1f MHz (%.0f Hz)", mhz, freqHz)
+                            } else {
+                                "CF"
+                            },
+                        )
+                    }
+                    if (satellite.hasBasebandCn0) {
+                        val bb = satellite.basebandCn0DbHz
+                        MetaTag(bb?.let { String.format(Locale.US, "BB %.1f dB-Hz", it) } ?: "BB C/N0")
+                    }
                 }
             }
         }

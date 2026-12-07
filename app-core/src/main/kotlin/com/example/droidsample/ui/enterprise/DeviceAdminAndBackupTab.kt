@@ -27,6 +27,7 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabInfoSection
@@ -52,6 +53,11 @@ fun DeviceAdminAndBackupTab(
 ) {
     val context = LocalContext.current
     var policySnapshot by remember(lab) { mutableStateOf(lab.inspectDevicePolicy()) }
+    var postureSnapshot by remember(lab) { mutableStateOf(lab.inspectDevicePosture()) }
+    var securitySnapshot by remember(lab) { mutableStateOf(lab.inspectSecurityPosture()) }
+    var updateSnapshot by remember(lab) { mutableStateOf(lab.inspectUpdateAndLockTask()) }
+    var restrictionsSnapshot by remember(lab) { mutableStateOf(lab.inspectRestrictions()) }
+    var frpAdminSnapshot by remember(lab) { mutableStateOf(lab.inspectFrpAndAdminMetadata()) }
     var backupSnapshot by remember { mutableStateOf(BackupSnapshot()) }
     var serialInput by remember { mutableStateOf("0") }
 
@@ -64,7 +70,12 @@ fun DeviceAdminAndBackupTab(
                 headerAction = {
                     IconButton(onClick = {
                         policySnapshot = lab.inspectDevicePolicy()
-                        onShowMessage("Refreshed DevicePolicyManager snapshot")
+                        postureSnapshot = lab.inspectDevicePosture()
+                        securitySnapshot = lab.inspectSecurityPosture()
+                        updateSnapshot = lab.inspectUpdateAndLockTask()
+                        restrictionsSnapshot = lab.inspectRestrictions()
+                        frpAdminSnapshot = lab.inspectFrpAndAdminMetadata()
+                        onShowMessage("Refreshed DevicePolicyManager & Enterprise snapshots")
                     }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh policy snapshot") }
                 },
                 metrics = listOf(
@@ -123,6 +134,165 @@ fun DeviceAdminAndBackupTab(
                     badge = { LabStatusBadge("${policySnapshot.diagnostics.size}", LabTone.WARNING) },
                 ) {
                     LabCodeBlock(policySnapshot.diagnostics.joinToString("\n"))
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "Ownership, Provisioning & Attestation",
+                subtitle = "Read-only DevicePolicyManager posture",
+            ) {
+                LabKeyValueList(
+                    "Managed Profile (API 30+)" to (postureSnapshot.isManagedProfile?.toString() ?: "Restricted / Unavailable"),
+                    "Org-Owned Managed Profile (API 30+)" to (postureSnapshot.isOrgOwnedWithManagedProfile?.toString() ?: "Restricted / Unavailable"),
+                    "Device Financed (API 34+)" to (postureSnapshot.isDeviceFinanced?.toString() ?: "Restricted / Unavailable"),
+                    "Affiliated User (API 28+)" to (postureSnapshot.isAffiliatedUser?.toString() ?: "Restricted / Unavailable"),
+                    "Enrollment Specific ID (API 31+)" to (postureSnapshot.enrollmentSpecificId ?: "Restricted / Unavailable"),
+                    "DPM Role Holder (API 33+)" to (postureSnapshot.dpmRoleHolderPackage ?: "None / Unavailable"),
+                    "Device ID Attestation (API 28+)" to (postureSnapshot.deviceIdAttestationSupported?.toString() ?: "Unavailable"),
+                    "Unique Attestation (API 30+)" to (postureSnapshot.uniqueDeviceAttestationSupported?.toString() ?: "Unavailable"),
+                    monospace = true,
+                )
+                LabBooleanRow("Provisioning: Managed Profile", postureSnapshot.provisioningManagedProfileAllowed, trueLabel = "Allowed", falseLabel = "Not Allowed")
+                LabBooleanRow("Provisioning: Managed Device", postureSnapshot.provisioningManagedDeviceAllowed, trueLabel = "Allowed", falseLabel = "Not Allowed")
+                if (postureSnapshot.diagnostics.isNotEmpty()) {
+                    LabCollapsibleSection(
+                        title = "Posture Diagnostics",
+                        badge = { LabStatusBadge("${postureSnapshot.diagnostics.size}", LabTone.WARNING) },
+                    ) {
+                        LabCodeBlock(postureSnapshot.diagnostics.joinToString("\n"))
+                    }
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "Security Posture & MTE / Content Protection",
+                subtitle = "Password complexity, USB signaling, MTE, and Wi-Fi security",
+            ) {
+                LabKeyValueList(
+                    "Password Complexity (API 29+)" to securitySnapshot.passwordComplexityLabel,
+                    "Required Complexity (API 31+)" to securitySnapshot.requiredPasswordComplexityLabel,
+                    "Active Password Sufficient" to securitySnapshot.isActivePasswordSufficient.toString(),
+                    "Sufficient for Device (API 31+)" to (securitySnapshot.isActivePasswordSufficientForDevice?.toString() ?: "Restricted / Unavailable"),
+                    "Keyguard Disabled Features Mask" to "0x${securitySnapshot.keyguardDisabledFeaturesMask.toString(16)}",
+                    "Status Bar Disabled (API 34+)" to (securitySnapshot.isStatusBarDisabled?.toString() ?: "Restricted / Unavailable"),
+                    "USB Data Signaling (API 31+)" to (securitySnapshot.isUsbDataSignalingEnabled?.toString() ?: "Restricted / Unavailable"),
+                    "MTE Policy Enforced (API 34+)" to (securitySnapshot.isMtePolicyEnforced?.toString() ?: "Unavailable"),
+                    "MTE Policy (API 34+)" to securitySnapshot.mtePolicyLabel,
+                    "Content Protection (API 35+)" to securitySnapshot.contentProtectionPolicyLabel,
+                    "App Functions Policy (API 36)" to securitySnapshot.appFunctionsPolicyLabel,
+                    "Min Wi-Fi Security (API 33+)" to securitySnapshot.minWifiSecurityLevelLabel,
+                    monospace = true,
+                )
+                if (securitySnapshot.diagnostics.isNotEmpty()) {
+                    LabCollapsibleSection(
+                        title = "Security Posture Diagnostics",
+                        badge = { LabStatusBadge("${securitySnapshot.diagnostics.size}", LabTone.WARNING) },
+                    ) {
+                        LabCodeBlock(securitySnapshot.diagnostics.joinToString("\n"))
+                    }
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "Permitted Apps, Updates & Lock Task",
+                subtitle = "System update, auto-time, nearby streaming, and network policies",
+            ) {
+                LabKeyValueList(
+                    "Permitted Accessibility" to (updateSnapshot.permittedAccessibilityServices?.joinToString(", ")?.ifEmpty { "Empty" } ?: "All / Restricted"),
+                    "Permitted Input Methods" to (updateSnapshot.permittedInputMethods?.joinToString(", ")?.ifEmpty { "Empty" } ?: "All / Restricted"),
+                    "System Update Policy" to updateSnapshot.systemUpdatePolicyLabel,
+                    "Pending System Update (API 26+)" to updateSnapshot.pendingSystemUpdateLabel,
+                    "LockTask Features Mask (API 28+)" to (updateSnapshot.lockTaskFeaturesMask?.let { "0x${it.toString(16)}" } ?: "Restricted / Unavailable"),
+                    "App LockTask Permitted" to updateSnapshot.isAppLockTaskPermitted.toString(),
+                    "Auto Time Policy (API 36)" to updateSnapshot.autoTimePolicyLabel,
+                    "Auto TimeZone Policy (API 36)" to updateSnapshot.autoTimeZonePolicyLabel,
+                    "Nearby App Streaming (API 33+)" to updateSnapshot.nearbyAppStreamingPolicyLabel,
+                    "Nearby Notif Streaming (API 33+)" to updateSnapshot.nearbyNotificationStreamingPolicyLabel,
+                    "Preferential Network (API 33+)" to (updateSnapshot.preferentialNetworkEnabled?.toString() ?: "Restricted / Unavailable"),
+                    "Preferential Net Configs (API 33+)" to (updateSnapshot.preferentialNetworkConfigsCount?.toString() ?: "Restricted / Unavailable"),
+                    "Global User Restrictions (API 35+)" to (updateSnapshot.globalUserRestrictionsCount?.toString() ?: "Restricted / Unavailable"),
+                    monospace = true,
+                )
+                if (updateSnapshot.diagnostics.isNotEmpty()) {
+                    LabCollapsibleSection(
+                        title = "Update & LockTask Diagnostics",
+                        badge = { LabStatusBadge("${updateSnapshot.diagnostics.size}", LabTone.WARNING) },
+                    ) {
+                        LabCodeBlock(updateSnapshot.diagnostics.joinToString("\n"))
+                    }
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "RestrictionsManager & Managed Config",
+                subtitle = "App restrictions, per-admin bundles & manifest RestrictionEntry",
+            ) {
+                LabBooleanRow("Has Restrictions Provider", restrictionsSnapshot.hasRestrictionsProvider, trueLabel = "Yes", falseLabel = "No")
+                LabKeyValueList(
+                    "App Restrictions Keys" to restrictionsSnapshot.appRestrictionsCount.toString(),
+                    "Per-Admin Bundles" to restrictionsSnapshot.perAdminBundlesCount.toString(),
+                    "Manifest Restriction Entries" to restrictionsSnapshot.manifestRestrictionsCount.toString(),
+                    "Local Approval Intent" to if (restrictionsSnapshot.localApprovalIntentAvailable) "Available" else "Unavailable",
+                    "RestrictionsReceiver" to restrictionsSnapshot.restrictionsReceiverClass,
+                    monospace = true,
+                )
+                if (restrictionsSnapshot.appRestrictionsSummary.isNotEmpty()) {
+                    LabCodeBlock(restrictionsSnapshot.appRestrictionsSummary.joinToString("\n"), title = "App Restrictions")
+                }
+                if (restrictionsSnapshot.manifestRestrictionsSummary.isNotEmpty()) {
+                    LabCodeBlock(restrictionsSnapshot.manifestRestrictionsSummary.joinToString("\n"), title = "Manifest Restrictions")
+                }
+                LabActionRow(
+                    listOf(
+                        LabAction("Launch Local Approval Intent", style = LabActionStyle.TONAL, enabled = restrictionsSnapshot.localApprovalIntentAvailable, onClick = {
+                            val intent = lab.buildLocalApprovalIntent()
+                            if (intent == null) {
+                                onShowMessage("No local approval intent available on this device")
+                            } else {
+                                runCatching { context.startActivity(intent) }.onFailure {
+                                    onShowMessage("Unable to launch approval intent: ${it.message}")
+                                }
+                            }
+                        }),
+                    ),
+                )
+                if (restrictionsSnapshot.diagnostics.isNotEmpty()) {
+                    LabCollapsibleSection(
+                        title = "Restrictions Diagnostics",
+                        badge = { LabStatusBadge("${restrictionsSnapshot.diagnostics.size}", LabTone.WARNING) },
+                    ) {
+                        LabCodeBlock(restrictionsSnapshot.diagnostics.joinToString("\n"))
+                    }
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "FRP & DeviceAdminReceiver Metadata",
+                subtitle = "PersistentDataBlockManager (API 34+) & DeviceAdminReceiver constants",
+            ) {
+                LabKeyValueList(
+                    "Factory Reset Protection (API 34+)" to "${frpAdminSnapshot.frpStatusLabel} (${frpAdminSnapshot.frpActive ?: "null"})",
+                    "DeviceAdmin Metadata Key" to frpAdminSnapshot.deviceAdminMetaDataKey,
+                    monospace = true,
+                )
+                LabCodeBlock(frpAdminSnapshot.deviceAdminActions.joinToString("\n"), title = "DeviceAdminReceiver Actions")
+                if (frpAdminSnapshot.diagnostics.isNotEmpty()) {
+                    LabCollapsibleSection(
+                        title = "FRP Diagnostics",
+                        badge = { LabStatusBadge("${frpAdminSnapshot.diagnostics.size}", LabTone.WARNING) },
+                    ) {
+                        LabCodeBlock(frpAdminSnapshot.diagnostics.joinToString("\n"))
+                    }
                 }
             }
         }

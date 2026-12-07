@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Piano
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.SurroundSound
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.SnackbarHostState
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.droidsample.audiopro.AudioPresentationLab
 import com.example.droidsample.audiopro.AudioTrackExtendedLab
 import com.example.droidsample.audiopro.DynamicsProcessingEngine
 import com.example.droidsample.audiopro.MidiDeviceLab
@@ -40,6 +42,7 @@ private enum class AudioProTab(val title: String, val icon: ImageVector) {
     SPATIALIZER("Spatializer", Icons.Default.SurroundSound),
     MIDI_LAB("MIDI Lab", Icons.Default.Piano),
     TRACK_LAB("AudioTrack Lab", Icons.Default.Audiotrack),
+    PRESENTATION("Presentation", Icons.Default.RecordVoiceOver),
 }
 
 /** Top-level Audio Pro screen hosting PCM synthesis, dynamics DSP, spatializer, MIDI, and AudioTrack labs. */
@@ -67,6 +70,8 @@ fun AudioProScreen(
     var isMidiDiscovering by remember { mutableStateOf(false) }
     val trackLab = remember(context) { AudioTrackExtendedLab(context) }
     val trackLabState by trackLab.state.collectAsStateWithLifecycle()
+    val presentationLab = remember(context) { AudioPresentationLab(context) }
+    val presentationState by presentationLab.state.collectAsStateWithLifecycle()
 
     DisposableEffect(synth, midiLab, trackLab) {
         onDispose {
@@ -120,6 +125,7 @@ fun AudioProScreen(
                 onActionFeedback = showFeedback,
             )
             AudioProTab.TRACK_LAB -> AudioTrackExtendedTab(trackLab, trackLabState, showFeedback)
+            AudioProTab.PRESENTATION -> AudioPresentationTab(presentationLab, presentationState, showFeedback)
         }
     }
 }

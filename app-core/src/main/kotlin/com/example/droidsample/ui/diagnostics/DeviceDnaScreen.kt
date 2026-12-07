@@ -1,8 +1,10 @@
 package com.example.droidsample.ui.diagnostics
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,21 +48,26 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.diagnostics.DeviceDnaReport
 import com.example.droidsample.diagnostics.DeviceDnaReportManager
 import com.example.droidsample.diagnostics.DeviceDnaState
+import com.example.droidsample.diagnostics.PlatformFlagsAndSecurityLab
 import com.example.droidsample.ui.common.DroidLabScaffold
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabSwitchRow
 import com.example.droidsample.ui.common.LabTab
 import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.launch
 import java.text.DateFormat
@@ -95,6 +103,7 @@ fun DeviceDnaScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val manager = remember { DeviceDnaReportManager(context.applicationContext) }
+    val flagsLab = remember(context) { PlatformFlagsAndSecurityLab(context) }
     val dnaState by manager.state.collectAsState()
 
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -104,7 +113,7 @@ fun DeviceDnaScreen(
         title = "Device DNA Diagnostics",
         onBack = onBack,
         modifier = modifier,
-        tabs = listOf(LabTab("Overview"), LabTab("Export & Raw")),
+        tabs = listOf(LabTab("Overview"), LabTab("Export & Raw"), LabTab("Flags & Keyguard")),
         selectedTabIndex = selectedTab,
         onSelectTab = { selectedTab = it },
         snackbarHostState = snackbarHostState,
@@ -145,6 +154,12 @@ fun DeviceDnaScreen(
                     if (!launched) {
                         scope.launch { snackbarHostState.showSnackbar("No app available to share report") }
                     }
+                },
+            )
+            2 -> FlagsAndKeyguardTab(
+                lab = flagsLab,
+                onShowMessage = { msg ->
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
                 },
             )
         }
@@ -359,3 +374,146 @@ private fun buildDnaSections(report: DeviceDnaReport): List<DnaSectionSpec> {
 
 /** Converts a byte count into whole mebibytes. */
 private fun formatMb(bytes: Long): Long = bytes / (1024L * 1024L)
+
+/**
+ * Tab for inspecting live [android.app.KeyguardManager] lock state/listeners and probing
+ * Android 16 (API 36) [android.os.flagging.AconfigPackage] feature flags.
+ */
+@Composable
+private fun FlagsAndKeyguardTab(
+    lab: PlatformFlagsAndSecurityLab,
+    onShowMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    var keyguardSnapshot by remember(lab) { mutableStateOf(lab.inspectKeyguard()) }
+    var listenKeyguard by remember { mutableStateOf(false) }
+    var aconfigPkgName by remember { mutableStateOf("com.android.internal.os") }
+    var aconfigFlagName by remember { mutableStateOf("enable_some_flag") }
+    var aconfigDefault by remember { mutableStateOf(false) }
+    var aconfigResult by remember(lab) {
+        mutableStateOf(lab.probeAconfigFlag("com.android.internal.os", "enable_some_flag", false))
+    }
+
+    DisposableEffect(listenKeyguard, lab) {
+        if (!listenKeyguard) {
+            onDispose {}
+        } else {
+            val unregister = lab.observeKeyguardLockedState { locked ->
+                keyguardSnapshot = lab.inspectKeyguard("LockedStateChanged: locked=$locked")
+            }
+            onDispose { unregister() }
+        }
+    }
+
+    LabTabPage {
+        item {
+            LabSectionCard(
+                title = "KeyguardManager Live State",
+                subtitle = "Lock screen posture, KeyguardLockedStateListener (API 33+) & dismiss actions",
+                icon = Icons.Default.Security,
+            ) {
+                LabBooleanRow("Keyguard Locked", keyguardSnapshot.isKeyguardLocked, trueLabel = "Locked", falseLabel = "Unlocked")
+                LabBooleanRow("Keyguard Secure", keyguardSnapshot.isKeyguardSecure, trueLabel = "Secure", falseLabel = "Insecure")
+                LabBooleanRow("Device Locked", keyguardSnapshot.isDeviceLocked, trueLabel = "Locked", falseLabel = "Unlocked")
+                LabBooleanRow("Device Secure", keyguardSnapshot.isDeviceSecure, trueLabel = "Secure", falseLabel = "Insecure")
+                LabBooleanRow("Restricted Input Mode", keyguardSnapshot.inRestrictedInputMode, trueLabel = "Active", falseLabel = "Normal")
+                LabBooleanRow("LockedStateListener (API 33+)", keyguardSnapshot.listenerSupportedApi33, trueLabel = "Supported", falseLabel = "Requires API 33+")
+                LabKeyValueList(
+                    "Last Listener Event" to keyguardSnapshot.lastListenerEvent,
+                    monospace = true,
+                )
+                LabSwitchRow(
+                    title = "Observe KeyguardLockedStateListener (API 33+)",
+                    checked = listenKeyguard,
+                    enabled = keyguardSnapshot.listenerSupportedApi33,
+                    onCheckedChange = { listenKeyguard = it },
+                )
+                LabActionRow(
+                    actions = listOf(
+                        LabAction("Refresh", {
+                            keyguardSnapshot = lab.inspectKeyguard(keyguardSnapshot.lastListenerEvent)
+                            onShowMessage("Refreshed KeyguardManager snapshot")
+                        }, Icons.Default.Refresh),
+                        LabAction("Request Dismiss (API 26+)", {
+                            val activity = context.findActivity()
+                            if (activity == null) {
+                                onShowMessage("No Activity context available for requestDismissKeyguard")
+                            } else {
+                                lab.requestKeyguardDismiss(activity, onShowMessage)
+                            }
+                        }, style = LabActionStyle.TONAL),
+                        LabAction("Confirm Credential Intent", {
+                            val intent = lab.buildConfirmCredentialIntent(
+                                title = "DroidSample Verification",
+                                description = "Verify device credential",
+                            )
+                            if (intent == null) {
+                                onShowMessage("Confirm device credential intent unavailable")
+                            } else {
+                                runCatching { context.startActivity(intent) }.onFailure {
+                                    onShowMessage("Unable to launch credential intent: ${it.message}")
+                                }
+                            }
+                        }, style = LabActionStyle.OUTLINED),
+                    ),
+                )
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "AconfigPackage Feature Flags (API 36)",
+                subtitle = "android.os.flagging.AconfigPackage & AconfigStorageReadException",
+                icon = Icons.Default.Memory,
+            ) {
+                LabTextField(
+                    value = aconfigPkgName,
+                    onValueChange = { aconfigPkgName = it },
+                    label = "Aconfig Package Name",
+                    monospace = true,
+                )
+                LabTextField(
+                    value = aconfigFlagName,
+                    onValueChange = { aconfigFlagName = it },
+                    label = "Boolean Flag Name",
+                    monospace = true,
+                )
+                LabSwitchRow(
+                    title = "Default Value",
+                    checked = aconfigDefault,
+                    onCheckedChange = { aconfigDefault = it },
+                )
+                LabActionRow(
+                    actions = listOf(
+                        LabAction("Probe Aconfig Flag", {
+                            aconfigResult = lab.probeAconfigFlag(
+                                packageName = aconfigPkgName.trim(),
+                                flagName = aconfigFlagName.trim(),
+                                defaultValue = aconfigDefault,
+                            )
+                            onShowMessage("Aconfig probe: ${aconfigResult.statusLabel}")
+                        }),
+                    ),
+                )
+                LabBooleanRow("API 36 Supported", aconfigResult.supportedApi36, trueLabel = "Supported", falseLabel = "Requires API 36+")
+                LabKeyValueList(
+                    "Package" to aconfigResult.packageName,
+                    "Flag" to aconfigResult.flagName,
+                    "Default Value" to aconfigResult.defaultValue.toString(),
+                    "Resolved Value" to (aconfigResult.resolvedValue?.toString() ?: "N/A"),
+                    "Status" to aconfigResult.statusLabel,
+                    "Error Code" to (aconfigResult.errorCodeLabel ?: "None"),
+                    "Error Message" to (aconfigResult.errorMessage ?: "None"),
+                    monospace = true,
+                )
+            }
+        }
+    }
+}
+
+/** Unwraps a [Context] chain to locate the hosting [Activity], if present. */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

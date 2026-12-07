@@ -4,6 +4,7 @@ import android.content.Context
 import android.hardware.HardwareBuffer
 import android.hardware.Sensor
 import android.hardware.SensorDirectChannel
+import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.MemoryFile
@@ -76,7 +77,7 @@ sealed class DynamicSensorEvent {
  */
 class SensorInventoryManager(private val context: Context) {
 
-    val sensorManager: SensorManager by lazy {
+    private val sensorManager: SensorManager by lazy {
         context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     }
 
@@ -195,6 +196,13 @@ class SensorInventoryManager(private val context: Context) {
         return sensor.isDirectChannelTypeSupported(channelType)
     }
 
+    /**
+     * Flushes the hardware FIFO for all sensors registered with [listener].
+     */
+    fun flush(listener: SensorEventListener): Boolean {
+        return sensorManager.flush(listener)
+    }
+
     private fun sensorToMetadata(sensor: Sensor): SensorMetadata {
         val reportingMode = when (sensor.reportingMode) {
             Sensor.REPORTING_MODE_CONTINUOUS -> SensorReportingMode.CONTINUOUS
@@ -240,7 +248,8 @@ class SensorInventoryManager(private val context: Context) {
             false
         }
 
-        val stringType = sensor.stringType ?: "android.sensor.unknown"
+        val stringType = sensor.stringType?.takeIf { it.isNotBlank() }
+            ?: getCanonicalStringType(sensor.type)
 
         return SensorMetadata(
             id = sensorId,
@@ -364,6 +373,67 @@ class SensorInventoryManager(private val context: Context) {
                 Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT -> "Off-body Detect"
                 Sensor.TYPE_HINGE_ANGLE -> "Hinge Angle"
                 else -> "Custom / Unknown ($sensorType)"
+            }
+        }
+
+        /**
+         * Maps a [Sensor] integer type constant to its canonical [Sensor].STRING_TYPE_* identifier.
+         */
+        @Suppress("DEPRECATION")
+        fun getCanonicalStringType(sensorType: Int): String {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                when (sensorType) {
+                    Sensor.TYPE_ACCELEROMETER_LIMITED_AXES -> return Sensor.STRING_TYPE_ACCELEROMETER_LIMITED_AXES
+                    Sensor.TYPE_ACCELEROMETER_LIMITED_AXES_UNCALIBRATED -> {
+                        return Sensor.STRING_TYPE_ACCELEROMETER_LIMITED_AXES_UNCALIBRATED
+                    }
+                    Sensor.TYPE_GYROSCOPE_LIMITED_AXES -> return Sensor.STRING_TYPE_GYROSCOPE_LIMITED_AXES
+                    Sensor.TYPE_GYROSCOPE_LIMITED_AXES_UNCALIBRATED -> {
+                        return Sensor.STRING_TYPE_GYROSCOPE_LIMITED_AXES_UNCALIBRATED
+                    }
+                    Sensor.TYPE_HEAD_TRACKER -> return Sensor.STRING_TYPE_HEAD_TRACKER
+                    Sensor.TYPE_HEADING -> return Sensor.STRING_TYPE_HEADING
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && sensorType == Sensor.TYPE_HINGE_ANGLE) {
+                return Sensor.STRING_TYPE_HINGE_ANGLE
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                sensorType == Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT
+            ) {
+                return Sensor.STRING_TYPE_LOW_LATENCY_OFFBODY_DETECT
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && sensorType == Sensor.TYPE_POSE_6DOF) {
+                return Sensor.STRING_TYPE_POSE_6DOF
+            }
+
+            return when (sensorType) {
+                Sensor.TYPE_ACCELEROMETER -> Sensor.STRING_TYPE_ACCELEROMETER
+                Sensor.TYPE_ACCELEROMETER_UNCALIBRATED -> Sensor.STRING_TYPE_ACCELEROMETER_UNCALIBRATED
+                Sensor.TYPE_GYROSCOPE -> Sensor.STRING_TYPE_GYROSCOPE
+                Sensor.TYPE_GYROSCOPE_UNCALIBRATED -> Sensor.STRING_TYPE_GYROSCOPE_UNCALIBRATED
+                Sensor.TYPE_GRAVITY -> Sensor.STRING_TYPE_GRAVITY
+                Sensor.TYPE_LINEAR_ACCELERATION -> Sensor.STRING_TYPE_LINEAR_ACCELERATION
+                Sensor.TYPE_ROTATION_VECTOR -> Sensor.STRING_TYPE_ROTATION_VECTOR
+                Sensor.TYPE_GAME_ROTATION_VECTOR -> Sensor.STRING_TYPE_GAME_ROTATION_VECTOR
+                Sensor.TYPE_LIGHT -> Sensor.STRING_TYPE_LIGHT
+                Sensor.TYPE_PRESSURE -> Sensor.STRING_TYPE_PRESSURE
+                Sensor.TYPE_AMBIENT_TEMPERATURE -> Sensor.STRING_TYPE_AMBIENT_TEMPERATURE
+                Sensor.TYPE_RELATIVE_HUMIDITY -> Sensor.STRING_TYPE_RELATIVE_HUMIDITY
+                Sensor.TYPE_TEMPERATURE -> Sensor.STRING_TYPE_TEMPERATURE
+                Sensor.TYPE_MAGNETIC_FIELD -> Sensor.STRING_TYPE_MAGNETIC_FIELD
+                Sensor.TYPE_MAGNETIC_FIELD_UNCALIBRATED -> Sensor.STRING_TYPE_MAGNETIC_FIELD_UNCALIBRATED
+                Sensor.TYPE_PROXIMITY -> Sensor.STRING_TYPE_PROXIMITY
+                Sensor.TYPE_ORIENTATION -> Sensor.STRING_TYPE_ORIENTATION
+                Sensor.TYPE_STEP_COUNTER -> Sensor.STRING_TYPE_STEP_COUNTER
+                Sensor.TYPE_STEP_DETECTOR -> Sensor.STRING_TYPE_STEP_DETECTOR
+                Sensor.TYPE_SIGNIFICANT_MOTION -> Sensor.STRING_TYPE_SIGNIFICANT_MOTION
+                Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR -> Sensor.STRING_TYPE_GEOMAGNETIC_ROTATION_VECTOR
+                Sensor.TYPE_STATIONARY_DETECT -> Sensor.STRING_TYPE_STATIONARY_DETECT
+                Sensor.TYPE_MOTION_DETECT -> Sensor.STRING_TYPE_MOTION_DETECT
+                Sensor.TYPE_HEART_RATE -> Sensor.STRING_TYPE_HEART_RATE
+                Sensor.TYPE_HEART_BEAT -> Sensor.STRING_TYPE_HEART_BEAT
+                else -> "android.sensor.unknown.$sensorType"
             }
         }
     }

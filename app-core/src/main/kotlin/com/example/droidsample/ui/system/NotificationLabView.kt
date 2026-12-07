@@ -8,7 +8,10 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,11 +22,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.example.droidsample.system.NotificationHelper
+import com.example.droidsample.system.PeopleAndBlobLab
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabPermissionBanner
 import com.example.droidsample.ui.common.LabQuickActions
@@ -31,6 +39,7 @@ import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
 import com.example.droidsample.ui.common.rememberLabPermissionState
 
@@ -135,6 +144,8 @@ fun NotificationLabView(modifier: Modifier = Modifier) {
                     LabAction("InboxStyle", { NotificationHelper.postInboxNotification(context = context) }),
                     LabAction("MessagingStyle", { NotificationHelper.postMessagingNotification(context = context) }),
                     LabAction("Grouped (3 + Summary)", { NotificationHelper.postGroupedNotifications(context = context) }),
+                    LabAction("Rich Platform (API 36)", { NotificationHelper.postRichPlatformNotification(context = context) }),
+                    LabAction("CallStyle (API 31+)", { NotificationHelper.postCallStyleNotification(context = context) }),
                 ),
             )
         }
@@ -182,6 +193,130 @@ fun NotificationLabView(modifier: Modifier = Modifier) {
                     LabAction("Cancel All Notifications", { NotificationHelper.cancelAll(context) }, Icons.Default.DeleteSweep, style = LabActionStyle.DESTRUCTIVE),
                 ),
             )
+        }
+
+        ChannelGroupsAndPolicySection()
+
+        PeopleConversationStatusSection()
+    }
+}
+
+/**
+ * Displays [NotificationChannelGroup] management and [NotificationManager] DND,
+ * bubble, promoted-notification, and full-screen intent diagnostics.
+ */
+@Composable
+private fun ChannelGroupsAndPolicySection() {
+    val context = LocalContext.current
+    var groups by remember { mutableStateOf(NotificationHelper.listChannelGroups(context)) }
+    var policy by remember { mutableStateOf(NotificationHelper.getNotificationPolicySummary(context)) }
+
+    LabCollapsibleSection(
+        title = "5. Channel Groups & Policy Diagnostics",
+        subtitle = "${groups.size} groups • DND: ${policy.interruptionFilter}",
+        initialExpanded = false,
+    ) {
+        LabQuickActions(
+            "Refresh" to {
+                groups = NotificationHelper.listChannelGroups(context)
+                policy = NotificationHelper.getNotificationPolicySummary(context)
+            },
+            "Create Custom Group" to {
+                NotificationHelper.createCustomChannelGroup(context)
+                groups = NotificationHelper.listChannelGroups(context)
+            },
+            "Delete Custom Group" to {
+                NotificationHelper.deleteChannelGroup(context)
+                groups = NotificationHelper.listChannelGroups(context)
+            },
+            style = LabActionStyle.OUTLINED,
+        )
+        groups.forEach { group ->
+            LabKeyValueList(
+                "Group [${group.id}]" to "${group.name} (${group.channelCount} ch, blocked=${group.isBlocked})",
+                "Description" to group.description.ifBlank { "None" },
+                monospace = true,
+            )
+        }
+        LabKeyValueList(
+            "Interruption Filter" to policy.interruptionFilter,
+            "Bubble Preference" to policy.bubblePreference,
+            "Zen Rules" to policy.zenRuleCount.toString(),
+            "Delegate" to policy.notificationDelegate,
+            monospace = true,
+        )
+        LabBooleanList(
+            "Policy Access Granted" to policy.policyAccessGranted,
+            "Bubbles Allowed" to policy.bubblesAllowed,
+            "Can Post Promoted (API 36+)" to policy.canPostPromoted,
+            "Can Use FullScreenIntent" to policy.canUseFullScreenIntent,
+            "Notifications Paused" to policy.notificationsPaused,
+            "Hide Silent Status Icons" to policy.hideSilentStatusIcons,
+            "Zen Rules User Managed" to policy.zenRulesUserManaged,
+        )
+    }
+}
+
+/**
+ * Interactive [android.app.people.PeopleManager] conversation status CRUD card (API 31+).
+ */
+@Composable
+private fun PeopleConversationStatusSection() {
+    val context = LocalContext.current
+    var statusText by remember { mutableStateOf("On-call system diagnostics") }
+    var statuses by remember { mutableStateOf(PeopleAndBlobLab.getConversationStatuses(context)) }
+    var statusResult by remember { mutableStateOf<String?>(null) }
+
+    LabCollapsibleSection(
+        title = "6. PeopleManager Conversation Status (API 31+)",
+        subtitle = "${statuses.size} active statuses on ${PeopleAndBlobLab.DEFAULT_CONVERSATION_ID}",
+        icon = Icons.Default.People,
+        initialExpanded = false,
+    ) {
+        LabTextField(
+            value = statusText,
+            onValueChange = { statusText = it },
+            label = "Status Description",
+            placeholder = "Enter conversation status...",
+        )
+        LabActionRow(
+            actions = listOf(
+                LabAction("Add/Update Status", {
+                    val res = PeopleAndBlobLab.addOrUpdateConversationStatus(context, description = statusText)
+                    statusResult = res.fold(onSuccess = { it }, onFailure = { it.message ?: "Failed" })
+                    statuses = PeopleAndBlobLab.getConversationStatuses(context)
+                }),
+                LabAction("Clear Single", {
+                    val ok = PeopleAndBlobLab.clearConversationStatus(context)
+                    statusResult = if (ok) "Cleared 'status_live'" else "Failed or < API 31"
+                    statuses = PeopleAndBlobLab.getConversationStatuses(context)
+                }, style = LabActionStyle.OUTLINED),
+                LabAction("Clear All", {
+                    val ok = PeopleAndBlobLab.clearAllConversationStatuses(context)
+                    statusResult = if (ok) "Cleared all statuses" else "Failed or < API 31"
+                    statuses = PeopleAndBlobLab.getConversationStatuses(context)
+                }, style = LabActionStyle.DESTRUCTIVE),
+            ),
+        )
+        statusResult?.let { msg ->
+            LabBanner(message = msg, tone = LabTone.INFO)
+        }
+        if (statuses.isEmpty()) {
+            Text(
+                text = "No active conversation statuses.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            statuses.forEach { item ->
+                LabKeyValueList(
+                    "Status ID" to item.statusId,
+                    "Activity / Availability" to "${item.activityLabel} • ${item.availabilityLabel}",
+                    "Description" to item.description,
+                    "Window" to "${LabFormatters.formatTimestamp(item.startTimeMillis)} -> ${LabFormatters.formatTimestamp(item.endTimeMillis)}",
+                    monospace = true,
+                )
+            }
         }
     }
 }

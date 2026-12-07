@@ -150,6 +150,7 @@ fun MediaRecorderView(
                 badge = { LabStatusBadge(text = state.name, tone = stateTone) },
             ) {
                 LabKeyValueRow("Peak Level", "${String.format(Locale.US, "%.1f", stats.currentPeakDb)} dBFS", monospace = true, tone = if (stats.currentPeakDb > -3f) LabTone.ERROR else null)
+                LabKeyValueRow("Max Amp / Info Event", "${stats.currentMaxAmplitude} / code=${stats.infoEventCode}", monospace = true)
                 LinearProgressIndicator(
                     progress = { ((stats.currentPeakDb + 60f) / 60f).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(8.dp),
@@ -250,7 +251,10 @@ fun MediaRecorderView(
                     style = LabActionStyle.OUTLINED,
                 )
                 val diagRows = buildList {
-                    activeMics.forEach { add("Mic #${it.id}" to "${it.typeName} (${it.locationName}, ${it.directionalityName})") }
+                    activeMics.forEach { mic ->
+                        val mapLabel = mic.channelMapping.firstOrNull()?.let { MicrophoneCharacteristicsManager.formatChannelMapping(it.second) } ?: "N/A"
+                        add("Mic #${mic.id}" to "${mic.typeName} (${mic.locationName}, ${mic.directionalityName}, idx=${mic.indexInGroup}, map=$mapLabel, ${mic.description})")
+                    }
                     activeConfigSummary?.let { s -> add("Session #${s.clientAudioSessionId}" to "${s.sampleRate} Hz, ${s.channelCount}ch | Silenced=${s.isClientSilenced}") }
                     addAll(metricsEntries)
                 }

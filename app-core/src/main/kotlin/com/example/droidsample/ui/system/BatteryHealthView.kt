@@ -45,7 +45,9 @@ import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
 import com.example.droidsample.ui.common.LabMetricGrid
@@ -142,9 +144,10 @@ fun BatteryHealthView(modifier: Modifier = Modifier) {
                 metrics = listOf(
                     LabMetric("Health", batterySnapshot.health, tone = if (batterySnapshot.health == "Good") LabTone.SUCCESS else LabTone.WARNING),
                     LabMetric("Tech", batterySnapshot.technology, tone = LabTone.PRIMARY),
+                    LabMetric("Capacity", "${batterySnapshot.capacityPercent}%", tone = LabTone.INFO),
                     LabMetric("Present", if (batterySnapshot.present) "Yes" else "No", tone = if (batterySnapshot.present) LabTone.INFO else LabTone.ERROR),
                 ),
-                columns = 3,
+                columns = 2,
             )
         }
 
@@ -168,7 +171,73 @@ fun BatteryHealthView(modifier: Modifier = Modifier) {
             )
         }
 
+        ThermalAndClockDiagnosticsCard()
+
         BatteryIntentDecoderCard(batterySnapshot = batterySnapshot)
+    }
+}
+
+/**
+ * Displays [PowerBatteryManager.getThermalAndStandbySnapshot], live thermal headroom events,
+ * and [PowerBatteryManager.getSystemClockSnapshot] telemetry.
+ */
+@Composable
+private fun ThermalAndClockDiagnosticsCard() {
+    val context = LocalContext.current
+    var thermal by remember { mutableStateOf(PowerBatteryManager.getThermalAndStandbySnapshot(context)) }
+    var clocks by remember { mutableStateOf(PowerBatteryManager.getSystemClockSnapshot()) }
+    val latestThermalEvent by PowerBatteryManager.observeThermalHeadroom(context)
+        .collectAsStateWithLifecycle(initialValue = "Listening for thermal events...")
+
+    LabSectionCard(
+        title = "Thermal, Standby & Extended Battery",
+        subtitle = latestThermalEvent,
+        headerAction = {
+            LabQuickActions(
+                "Refresh" to {
+                    thermal = PowerBatteryManager.getThermalAndStandbySnapshot(context)
+                    clocks = PowerBatteryManager.getSystemClockSnapshot()
+                },
+                style = LabActionStyle.OUTLINED,
+            )
+        },
+    ) {
+        LabKeyValueList(
+            "Thermal Status" to thermal.thermalStatus,
+            "Headroom (10s)" to if (thermal.thermalHeadroom10s.isNaN()) "N/A" else "%.2f".format(thermal.thermalHeadroom10s),
+            "Thresholds" to thermal.thermalThresholds,
+            "Discharge Prediction" to thermal.dischargePrediction,
+            "Location Power Mode" to thermal.locationPowerSaveMode,
+            "Charge Time Left" to if (thermal.chargeTimeRemainingMs >= 0) LabFormatters.formatDurationMs(thermal.chargeTimeRemainingMs) else "N/A",
+            "Cycle Count" to if (thermal.cycleCount >= 0) thermal.cycleCount.toString() else "N/A",
+            "Charging Status" to if (thermal.chargingStatusRaw >= 0) thermal.chargingStatusRaw.toString() else "N/A",
+            "Capacity Level" to thermal.capacityLevelLabel,
+            monospace = true,
+        )
+        LabBooleanList(
+            "Personalized Prediction" to thermal.isPredictionPersonalized,
+            "Low Power Standby Enabled" to thermal.isLowPowerStandbyEnabled,
+            "Exempt From Standby" to thermal.isExemptFromLowPowerStandby,
+            "Allowed In Standby" to thermal.isAllowedInLowPowerStandby,
+            "Sustained Performance" to thermal.sustainedPerformanceSupported,
+        )
+    }
+
+    LabCollapsibleSection(
+        title = "SystemClock Telemetry",
+        subtitle = "Uptime, Elapsed Realtime, GNSS & Network Clocks",
+        initialExpanded = false,
+    ) {
+        LabKeyValueList(
+            "uptimeMillis" to "${clocks.uptimeMillis} ms",
+            "uptimeNanos" to "${clocks.uptimeNanos} ns",
+            "elapsedRealtime" to "${clocks.elapsedRealtimeMs} ms",
+            "elapsedRealtimeNanos" to "${clocks.elapsedRealtimeNanos} ns",
+            "threadTimeMillis" to "${clocks.threadTimeMillis} ms",
+            "GNSS Clock (API 29+)" to clocks.gnssClockSummary,
+            "Network Clock (API 33+)" to clocks.networkClockSummary,
+            monospace = true,
+        )
     }
 }
 

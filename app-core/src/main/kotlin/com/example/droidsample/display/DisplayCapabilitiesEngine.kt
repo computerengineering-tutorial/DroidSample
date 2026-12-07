@@ -2,11 +2,13 @@ package com.example.droidsample.display
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.hardware.display.HdrConversionMode
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.Display
+import android.view.RoundedCorner
 import android.view.Surface
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
@@ -16,10 +18,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import java.util.Locale
+import java.util.concurrent.Executor
 
 /**
- * Inspects connected displays, refresh-rate modes, HDR capabilities, [DisplayMetrics],
- * and [WindowManager] window bounds via [DisplayManager].
+ * Inspects connected displays, refresh-rate modes, HDR capabilities, ARR / frame-rate
+ * suggestions (API 36), overlay support (API 35+), [DisplayMetrics], and [WindowManager]
+ * window bounds via [DisplayManager].
  */
 class DisplayCapabilitiesEngine(context: Context) {
 
@@ -41,7 +46,8 @@ class DisplayCapabilitiesEngine(context: Context) {
     }
 
     /**
-     * Re-queries all displays and current window bounds, updating [state].
+     * Re-queries all displays, presentation displays, HDR conversion mode,
+     * frame-rate preference, and current window bounds, updating [state].
      */
     fun refresh(): DisplayCapabilitiesState {
         val manager = displayManager
@@ -57,9 +63,18 @@ class DisplayCapabilitiesEngine(context: Context) {
         }
 
         val snapshots = manager.displays.map { display -> buildDisplaySnapshot(display) }
+        val presentationCount = runCatching {
+            manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).size
+        }.getOrDefault(0)
+        val hdrConversionLabel = resolveHdrConversionMode(manager)
+        val matchFrameRateLabel = resolveMatchContentFrameRate(manager)
+
         val updated = DisplayCapabilitiesState(
             displays = snapshots,
             currentWindowBounds = getCurrentWindowBounds(),
+            presentationDisplayCount = presentationCount,
+            hdrConversionModeLabel = hdrConversionLabel,
+            matchContentFrameRateLabel = matchFrameRateLabel,
             lastUpdatedTimestampMs = System.currentTimeMillis(),
             errorMessage = null
         )
@@ -68,7 +83,16 @@ class DisplayCapabilitiesEngine(context: Context) {
     }
 
     /**
-     * Observes display additions, removals, and configuration changes via [DisplayManager.DisplayListener].
+     * Queries a single display by [displayId] via [DisplayManager.getDisplay].
+     */
+    fun queryDisplayById(displayId: Int): DisplayInfoSnapshot? {
+        val display = displayManager?.getDisplay(displayId) ?: return null
+        return buildDisplaySnapshot(display)
+    }
+
+    /**
+     * Observes display additions, removals, and configuration changes via [DisplayManager.DisplayListener]
+     * (using event-filtered [DisplayManager.registerDisplayListener] on API 35+).
      */
     fun observeDisplays(): Flow<DisplayCapabilitiesState> = callbackFlow {
         val manager = displayManager
@@ -97,8 +121,17 @@ class DisplayCapabilitiesEngine(context: Context) {
             }
         }
 
-        val handler = Handler(Looper.getMainLooper())
-        manager.registerDisplayListener(listener, handler)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            val eventMask = DisplayManager.EVENT_TYPE_DISPLAY_ADDED or
+                DisplayManager.EVENT_TYPE_DISPLAY_REMOVED or
+                DisplayManager.EVENT_TYPE_DISPLAY_CHANGED or
+                DisplayManager.EVENT_TYPE_DISPLAY_REFRESH_RATE or
+                DisplayManager.EVENT_TYPE_DISPLAY_STATE
+            val executor = Executor { runnable -> Handler(Looper.getMainLooper()).post(runnable) }
+            manager.registerDisplayListener(executor, eventMask, listener)
+        } else {
+            manager.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        }
         trySend(refresh())
 
         awaitClose {
@@ -143,15 +176,55 @@ class DisplayCapabilitiesEngine(context: Context) {
         )
     }
 
+    private fun resolveHdrConversionMode(manager: DisplayManager): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return "Requires API 34+"
+        }
+        return runCatching {
+            val mode = manager.hdrConversionMode
+            when (mode.conversionMode) {
+                HdrConversionMode.HDR_CONVERSION_PASSTHROUGH -> "Passthrough"
+                HdrConversionMode.HDR_CONVERSION_SYSTEM -> "System"
+                HdrConversionMode.HDR_CONVERSION_FORCE -> "Force (type=${mode.preferredHdrOutputType})"
+                HdrConversionMode.HDR_CONVERSION_UNSUPPORTED -> "Unsupported"
+                else -> "Mode ${mode.conversionMode}"
+            }
+        }.getOrDefault("Unavailable")
+    }
+
+    private fun resolveMatchContentFrameRate(manager: DisplayManager): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return "Requires API 31+"
+        }
+        return when (manager.matchContentFrameRateUserPreference) {
+            DisplayManager.MATCH_CONTENT_FRAMERATE_ALWAYS -> "Always"
+            DisplayManager.MATCH_CONTENT_FRAMERATE_SEAMLESSS_ONLY -> "Seamless Only"
+            DisplayManager.MATCH_CONTENT_FRAMERATE_NEVER -> "Never"
+            else -> "Unknown"
+        }
+    }
+
     private fun buildDisplaySnapshot(display: Display): DisplayInfoSnapshot {
         val metrics = resolveDisplayMetrics(display)
         val activeMode = display.mode
         val supportedModes = display.supportedModes.map { mode ->
+            val altRates = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                mode.alternativeRefreshRates.toList()
+            } else {
+                emptyList()
+            }
+            val hdrTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                mode.supportedHdrTypes.map { mapHdrType(it) }.distinct()
+            } else {
+                emptyList()
+            }
             DisplayModeSnapshot(
                 modeId = mode.modeId,
                 physicalWidthPx = mode.physicalWidth,
                 physicalHeightPx = mode.physicalHeight,
-                refreshRateHz = mode.refreshRate
+                refreshRateHz = mode.refreshRate,
+                alternativeRefreshRates = altRates,
+                supportedHdrTypes = hdrTypes,
             )
         }
         val supportedRefreshRates = supportedModes
@@ -161,6 +234,102 @@ class DisplayCapabilitiesEngine(context: Context) {
 
         val widthPx = if (activeMode.physicalWidth > 0) activeMode.physicalWidth else metrics.widthPixels
         val heightPx = if (activeMode.physicalHeight > 0) activeMode.physicalHeight else metrics.heightPixels
+
+        val minimalPostProcessing = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { display.isMinimalPostProcessingSupported }.getOrDefault(false)
+        } else {
+            false
+        }
+
+        val hasArr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            runCatching { display.hasArrSupport() }.getOrDefault(false)
+        } else {
+            false
+        }
+
+        val suggestedNormal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            runCatching { display.getSuggestedFrameRate(Display.FRAME_RATE_CATEGORY_NORMAL) }.getOrDefault(0f)
+        } else {
+            0f
+        }
+
+        val suggestedHigh = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            runCatching { display.getSuggestedFrameRate(Display.FRAME_RATE_CATEGORY_HIGH) }.getOrDefault(0f)
+        } else {
+            0f
+        }
+
+        val hdrSdrAvailable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching { display.isHdrSdrRatioAvailable }.getOrDefault(false)
+        } else {
+            false
+        }
+
+        val hdrSdrRatio = if (hdrSdrAvailable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching { display.hdrSdrRatio }.getOrDefault(1f)
+        } else {
+            1f
+        }
+
+        val highestHdrSdrRatio = if (hdrSdrAvailable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching { display.highestHdrSdrRatio }.getOrDefault(1f)
+        } else {
+            1f
+        }
+
+        val cutoutSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                val cutout = display.cutout
+                if (cutout == null) "None"
+                else "L=${cutout.safeInsetLeft} T=${cutout.safeInsetTop} R=${cutout.safeInsetRight} B=${cutout.safeInsetBottom}"
+            }.getOrDefault("Unavailable")
+        } else {
+            "Requires API 29+"
+        }
+
+        val roundedCornerSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val tl = display.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0
+                val tr = display.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0
+                val br = display.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0
+                val bl = display.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
+                "TL=$tl TR=$tr BR=$br BL=$bl px"
+            }.getOrDefault("Unavailable")
+        } else {
+            "Requires API 31+"
+        }
+
+        val shapeSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching { display.shape?.toString()?.take(48) ?: "Default" }.getOrDefault("Unavailable")
+        } else {
+            "Requires API 34+"
+        }
+
+        val productSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val info = display.deviceProductInfo
+                if (info == null) "None"
+                else "${info.name ?: "Unnamed"} (${info.manufacturerPnpId})"
+            }.getOrDefault("Unavailable")
+        } else {
+            "Requires API 31+"
+        }
+
+        val overlaySummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            runCatching {
+                val props = display.overlaySupport
+                if (props == null) "None"
+                else "MixedColor=${props.isMixedColorSpacesSupported}, LUTs=${props.lutProperties.size}"
+            }.getOrDefault("Unavailable")
+        } else {
+            "Requires API 35+"
+        }
+
+        val wideGamutSpace = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { display.preferredWideGamutColorSpace?.name ?: "None" }.getOrDefault("Unavailable")
+        } else {
+            "Requires API 29+"
+        }
 
         return DisplayInfoSnapshot(
             displayId = display.displayId,
@@ -176,7 +345,24 @@ class DisplayCapabilitiesEngine(context: Context) {
             rotationDegrees = mapRotationDegrees(display.rotation),
             density = metrics.density,
             supportedModes = supportedModes,
-            isDefaultDisplay = display.displayId == Display.DEFAULT_DISPLAY
+            isDefaultDisplay = display.displayId == Display.DEFAULT_DISPLAY,
+            isValid = display.isValid,
+            flags = display.flags,
+            appVsyncOffsetNanos = display.appVsyncOffsetNanos,
+            presentationDeadlineNanos = display.presentationDeadlineNanos,
+            minimalPostProcessingSupported = minimalPostProcessing,
+            hasArrSupport = hasArr,
+            suggestedFrameRateNormal = suggestedNormal,
+            suggestedFrameRateHigh = suggestedHigh,
+            isHdrSdrRatioAvailable = hdrSdrAvailable,
+            hdrSdrRatio = hdrSdrRatio,
+            highestHdrSdrRatio = highestHdrSdrRatio,
+            cutoutSafeInsetsSummary = cutoutSummary,
+            roundedCornerSummary = roundedCornerSummary,
+            displayShapeSummary = shapeSummary,
+            deviceProductSummary = productSummary,
+            overlaySupportSummary = overlaySummary,
+            preferredWideGamutSpace = wideGamutSpace,
         )
     }
 

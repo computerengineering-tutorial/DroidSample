@@ -880,4 +880,107 @@ object Camera1LegacyFeaturesHelper {
 
         return counts
     }
+
+    /**
+     * Reconnects a legacy [Camera] instance to the calling process after unlocking or media recording.
+     *
+     * @param camera Active legacy Camera instance.
+     * @return True if [Camera.reconnect] succeeded, false on error.
+     */
+    fun reconnectCamera(camera: Camera): Boolean {
+        return try {
+            camera.reconnect()
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to reconnect Camera1", e)
+            false
+        }
+    }
+
+    /**
+     * Starts smooth hardware zoom toward [targetZoom] if supported by the legacy [Camera].
+     *
+     * @param camera Active legacy Camera instance.
+     * @param targetZoom Target zoom index within `0..parameters.maxZoom`.
+     * @return True if smooth zoom was started, false if unsupported or failed.
+     */
+    fun startSmoothZoom(camera: Camera, targetZoom: Int): Boolean {
+        return try {
+            val params = camera.parameters ?: return false
+            if (!params.isSmoothZoomSupported) {
+                Log.w(TAG, "Smooth zoom is not supported on this Camera1 device")
+                return false
+            }
+            val clamped = targetZoom.coerceIn(0, params.maxZoom)
+            camera.startSmoothZoom(clamped)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start smooth zoom to $targetZoom", e)
+            false
+        }
+    }
+
+    /**
+     * Stops an in-progress smooth hardware zoom on the legacy [Camera].
+     *
+     * @param camera Active legacy Camera instance.
+     * @return True if [Camera.stopSmoothZoom] succeeded, false otherwise.
+     */
+    fun stopSmoothZoom(camera: Camera): Boolean {
+        return try {
+            camera.stopSmoothZoom()
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to stop smooth zoom", e)
+            false
+        }
+    }
+
+    /**
+     * Attaches legacy [Camera] error, continuous auto-focus movement, smooth-zoom, and optional
+     * one-shot preview frame callbacks.
+     *
+     * @param camera Active legacy Camera instance.
+     * @param onError Callback receiving the error code and human-readable label.
+     * @param onAutoFocusMove Callback receiving true when continuous AF starts moving, false when settled.
+     * @param onZoomChange Callback receiving `(zoomValue, stopped)`.
+     * @param onOneShotPreview Optional callback receiving one raw preview frame byte array.
+     * @return True if callbacks were attached without error.
+     */
+    fun attachLegacyCallbacks(
+        camera: Camera,
+        onError: (Int, String) -> Unit,
+        onAutoFocusMove: (Boolean) -> Unit,
+        onZoomChange: (Int, Boolean) -> Unit,
+        onOneShotPreview: ((ByteArray) -> Unit)? = null
+    ): Boolean {
+        return try {
+            camera.setErrorCallback { error, _ ->
+                val label = when (error) {
+                    Camera.CAMERA_ERROR_EVICTED -> "CAMERA_ERROR_EVICTED"
+                    Camera.CAMERA_ERROR_SERVER_DIED -> "CAMERA_ERROR_SERVER_DIED"
+                    Camera.CAMERA_ERROR_UNKNOWN -> "CAMERA_ERROR_UNKNOWN"
+                    else -> "CAMERA_ERROR_$error"
+                }
+                onError(error, label)
+            }
+            camera.setAutoFocusMoveCallback { start, _ ->
+                onAutoFocusMove(start)
+            }
+            camera.setZoomChangeListener { zoomValue, stopped, _ ->
+                onZoomChange(zoomValue, stopped)
+            }
+            if (onOneShotPreview != null) {
+                camera.setOneShotPreviewCallback { data, _ ->
+                    if (data != null) onOneShotPreview(data)
+                }
+            } else {
+                camera.setPreviewCallback(null)
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to attach legacy Camera1 callbacks", e)
+            false
+        }
+    }
 }

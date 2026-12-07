@@ -2,6 +2,7 @@ package com.example.droidsample.media
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.MediaCas
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -489,6 +490,85 @@ class MediaPipelineProcessor(private val context: Context) {
             Result.failure(e)
         } finally {
             extractor.release()
+        }
+    }
+
+    /**
+     * Exercises advanced [MediaMetadataRetriever] frame/image/metadata APIs (`getScaledFrameAtTime`,
+     * `getFrameAtIndex`, `getFramesAtIndex`, `getImageAtIndex`, `getPrimaryImage`, `getEmbeddedPicture`,
+     * `close()`, color/EXIF/XMP/frame-count keys) and [MediaExtractor.getCasInfo] / `setMediaCas`.
+     */
+    suspend fun inspectAdvancedRetrieverAndCas(uri: Uri): String = withContext(Dispatchers.IO) {
+        val retriever = MediaMetadataRetriever()
+        val extractor = MediaExtractor()
+        val parts = mutableListOf<String>()
+        try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                retriever.setDataSource(pfd.fileDescriptor)
+                extractor.setDataSource(pfd.fileDescriptor)
+            } ?: return@withContext "Unable to open URI: $uri"
+
+            val embeddedPic = retriever.getEmbeddedPicture()
+            parts.add("EmbeddedPic=${embeddedPic?.size ?: 0}B")
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                val scaled = runCatching {
+                    retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST, 160, 90)
+                }.getOrNull()
+                val nextSync = runCatching {
+                    retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_NEXT_SYNC, 160, 90)
+                }.getOrNull()
+                val prevSync = runCatching {
+                    retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC, 160, 90)
+                }.getOrNull()
+                parts.add("ScaledFrames=[closest=${scaled != null}, nextSync=${nextSync != null}, prevSync=${prevSync != null}]")
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val frame0 = runCatching { retriever.getFrameAtIndex(0) }.getOrNull()
+                val frames = runCatching { retriever.getFramesAtIndex(0, 2) }.getOrNull()
+                val image0 = runCatching { retriever.getImageAtIndex(0) }.getOrNull()
+                val primary = runCatching { retriever.getPrimaryImage() }.getOrNull()
+                parts.add("Indexed=[frame0=${frame0 != null}, batch=${frames?.size ?: 0}, img0=${image0 != null}, primary=${primary != null}]")
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val colorStd = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COLOR_STANDARD)
+                val colorTr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COLOR_TRANSFER)
+                val colorRng = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COLOR_RANGE)
+                val frameCnt = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
+                val imgCnt = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_IMAGE_COUNT)
+                val exifOff = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_EXIF_OFFSET)
+                val exifLen = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_EXIF_LENGTH)
+                val xmpOff = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_XMP_OFFSET)
+                val xmpLen = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_XMP_LENGTH)
+                parts.add("Meta=[std=$colorStd, tr=$colorTr, rng=$colorRng, frames=$frameCnt, imgs=$imgCnt, exif=$exifOff+$exifLen, xmp=$xmpOff+$xmpLen]")
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val trackCount = extractor.trackCount
+                val casInfos = (0 until trackCount).mapNotNull { idx -> extractor.getCasInfo(idx) }
+                parts.add("MediaExtractor.casInfoCount=${casInfos.size}")
+                val firstSystemId = casInfos.firstOrNull()?.systemId
+                if (firstSystemId != null) {
+                    runCatching {
+                        MediaCas(firstSystemId).use { cas -> extractor.setMediaCas(cas) }
+                        parts.add("setMediaCas=applied(sysId=$firstSystemId)")
+                    }.onFailure {
+                        parts.add("setMediaCas=${it.javaClass.simpleName}")
+                    }
+                }
+            }
+            parts.joinToString(" | ")
+        } catch (t: Throwable) {
+            "Retriever/CAS probe error: ${t.javaClass.simpleName}: ${t.localizedMessage}"
+        } finally {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching { retriever.close() }
+            } else {
+                runCatching { retriever.release() }
+            }
+            runCatching { extractor.release() }
         }
     }
 

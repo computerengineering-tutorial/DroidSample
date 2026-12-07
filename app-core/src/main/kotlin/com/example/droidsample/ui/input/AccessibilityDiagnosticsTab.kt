@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.input.AccessibilityDiagnostics
@@ -36,6 +37,9 @@ import com.example.droidsample.input.AccessibilityServiceSummary
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
@@ -58,7 +62,9 @@ internal fun AccessibilityDiagnosticsTab(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val hostView = LocalView.current
     var useFlowStream by remember { mutableStateOf(false) }
+    var actionStatus by remember { mutableStateOf<String?>(null) }
     val stateFlowSnapshot by diagnostics.snapshot.collectAsStateWithLifecycle()
     val observedSnapshot by remember(diagnostics) { diagnostics.observeEnvironment() }.collectAsStateWithLifecycle(initialValue = stateFlowSnapshot)
     val snapshot = if (useFlowStream) observedSnapshot else stateFlowSnapshot
@@ -112,7 +118,13 @@ internal fun AccessibilityDiagnosticsTab(
                     "Transition Animation Scale" to "${"%.2f".format(snapshot.transitionAnimationScale)}x",
                     "Window Animation Scale" to "${"%.2f".format(snapshot.windowAnimationScale)}x",
                     "High Contrast Text" to if (snapshot.highContrastTextEnabled) "Enabled" else "Disabled",
+                    "Platform High Contrast (API 36+)" to if (snapshot.isHighContrastPlatformEnabled) "Enabled" else "Disabled",
                     "Audio Description (API 33+)" to audioDesc,
+                    "A11y Button Supported (API 27+)" to if (snapshot.isAccessibilityButtonSupported) "Yes" else "No",
+                    "From A11y Tool (API 34+)" to if (snapshot.isRequestFromAccessibilityTool) "Yes" else "No",
+                    "Focus Color (API 33+)" to "0x${snapshot.focusColor.toString(16)}",
+                    "Focus Stroke Width (API 33+)" to "${snapshot.focusStrokeWidth} px",
+                    "Installed Services" to "${snapshot.installedServices.size}",
                     monospace = true,
                 )
                 LabSwitchRow("Observe via observeEnvironment() Flow", useFlowStream, { useFlowStream = it })
@@ -129,8 +141,35 @@ internal fun AccessibilityDiagnosticsTab(
                                 Unit
                             },
                         ),
+                        LabAction(
+                            label = "Announce",
+                            style = LabActionStyle.TONAL,
+                            onClick = {
+                                val ok = diagnostics.sendDiagnosticAnnouncement("DroidSample accessibility test")
+                                actionStatus = if (ok) "Sent diagnostic AccessibilityEvent" else "Accessibility disabled"
+                            },
+                        ),
+                        LabAction(
+                            label = "Interrupt",
+                            style = LabActionStyle.OUTLINED,
+                            onClick = {
+                                val ok = diagnostics.interruptFeedback()
+                                actionStatus = if (ok) "Interrupted accessibility feedback" else "Accessibility disabled"
+                            },
+                        ),
+                        LabAction(
+                            label = "Toggle Preparer",
+                            style = LabActionStyle.OUTLINED,
+                            onClick = {
+                                val active = diagnostics.toggleRequestPreparer(hostView)
+                                actionStatus = "AccessibilityRequestPreparer active=$active"
+                            },
+                        ),
                     ),
                 )
+                actionStatus?.let { status ->
+                    LabBanner(message = status, tone = LabTone.INFO)
+                }
             }
         }
 
@@ -164,8 +203,29 @@ internal fun AccessibilityDiagnosticsTab(
                 )
             }
         } else {
-            items(snapshot.enabledServices, key = { it.id }) { service ->
+            items(snapshot.enabledServices, key = { "enabled_${it.id}" }) { service ->
                 AccessibilityServiceCard(service = service)
+            }
+        }
+
+        if (snapshot.installedServices.isNotEmpty()) {
+            item {
+                LabCollapsibleSection(
+                    title = "Installed Accessibility Services (${snapshot.installedServices.size})",
+                    subtitle = "AccessibilityManager.getInstalledAccessibilityServiceList()",
+                    icon = Icons.Filled.SettingsAccessibility,
+                ) {
+                    snapshot.installedServices.forEachIndexed { index, service ->
+                        if (index > 0) HorizontalDivider()
+                        LabKeyValueList(
+                            "Service" to "${service.label} (${service.packageName})",
+                            "ID" to service.id,
+                            "Settings / Tile" to "${service.settingsActivityName.ifBlank { "None" }} / ${service.tileServiceName.ifBlank { "None" }}",
+                            "Timeouts (I/NI)" to "${service.interactiveUiTimeoutMs}ms / ${service.nonInteractiveUiTimeoutMs}ms",
+                            monospace = true,
+                        )
+                    }
+                }
             }
         }
     }
@@ -176,7 +236,23 @@ internal fun AccessibilityDiagnosticsTab(
 @Composable
 private fun AccessibilityServiceCard(service: AccessibilityServiceSummary) {
     LabSectionCard(title = service.label, subtitle = service.packageName.ifBlank { null }, icon = Icons.Filled.SettingsAccessibility) {
-        LabKeyValueRow("ID", service.id, monospace = true, copyable = true)
+        LabKeyValueList(
+            "ID" to service.id,
+            "Summary" to service.summary.ifBlank { "N/A" },
+            "Intro (API 33+)" to service.intro.ifBlank { "N/A" },
+            "Description" to service.description.ifBlank { "N/A" },
+            "Timeouts (I / NI)" to "${service.interactiveUiTimeoutMs} ms / ${service.nonInteractiveUiTimeoutMs} ms",
+            "Motion Sources (API 34+)" to "0x${service.motionEventSources.toString(16)}",
+            "Settings Activity" to service.settingsActivityName.ifBlank { "None" },
+            "Tile Service (API 31+)" to service.tileServiceName.ifBlank { "None" },
+            monospace = true,
+        )
+        LabBooleanList(
+            "Is Accessibility Tool (API 31+)" to service.isAccessibilityTool,
+            "Can Retrieve Window Content" to service.canRetrieveWindowContent,
+            trueLabel = "Yes",
+            falseLabel = "No",
+        )
         if (service.feedbackTypes.isNotEmpty()) {
             Text("Feedback Types", style = MaterialTheme.typography.labelMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -187,6 +263,12 @@ private fun AccessibilityServiceCard(service: AccessibilityServiceSummary) {
             Text("Capabilities", style = MaterialTheme.typography.labelMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 service.capabilities.forEach { LabStatusBadge(it, tone = LabTone.NEUTRAL) }
+            }
+        }
+        if (service.flagsDecoded.isNotEmpty()) {
+            Text("Flags", style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                service.flagsDecoded.forEach { LabStatusBadge(it, tone = LabTone.INFO) }
             }
         }
     }

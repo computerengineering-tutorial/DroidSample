@@ -36,6 +36,7 @@ import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
@@ -158,6 +159,7 @@ fun SmsComposerView(
             ) {
                 LabSwitchRow("7-bit only", use7BitOnlyNative, { use7BitOnlyNative = it })
                 LabKeyValueList(
+                    "Encoding Type" to "${nativeLengthInfo.encodingType}",
                     "Segments" to "${nativeLengthInfo.segmentCount}",
                     "Code Units" to "${nativeLengthInfo.codeUnitCount}",
                     "Remaining" to "${nativeLengthInfo.codeUnitsRemaining}",
@@ -176,7 +178,7 @@ fun SmsComposerView(
                         options = simCards,
                         selected = selectedSim ?: simCards.first(),
                         onSelect = { selectedSim = it },
-                        labelProvider = { "${it.displayName} (${it.carrierName})" },
+                        labelProvider = { "Slot ${it.slotIndex}: ${it.displayName} (${it.carrierName})" },
                         scrollable = true,
                     )
                 }
@@ -263,12 +265,21 @@ fun SmsComposerView(
 fun DispatchRecordItem(record: SmsDispatchRecord) {
     LabSectionCard(
         title = "To: ${record.address}",
-        badge = { LabStatusBadge("${record.segments} part(s)", LabTone.NEUTRAL) },
+        subtitle = LabFormatters.formatTimestamp(record.timestamp, withDate = true),
+        badge = {
+            LabStatusBadge(
+                text = if (record.isMultipart) "${record.segments} parts (Multipart)" else "${record.segments} part",
+                tone = LabTone.NEUTRAL,
+            )
+        },
     ) {
         Text(record.message, style = MaterialTheme.typography.bodySmall, maxLines = 2)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LabStatusBadge("Sent: ${record.sentStatus}", LabTone.PRIMARY)
             LabStatusBadge("Delivery: ${record.deliveryStatus}", if (record.deliveryStatus.contains("Delivered")) LabTone.SUCCESS else LabTone.NEUTRAL)
+        }
+        record.errorMessage?.let { err ->
+            LabBanner(err, tone = LabTone.ERROR)
         }
     }
 }

@@ -73,12 +73,88 @@ data class DomainVerificationReport(
 )
 
 /**
- * Observable snapshot of [QuickSettingsLabTileService] state.
+ * Observable snapshot of [QuickSettingsLabTileService] state and tile capabilities.
  */
 data class QuickSettingsTileSnapshot(
     val isActive: Boolean = false,
     val isTileAdded: Boolean = false,
     val label: String = "DroidSample Lab",
     val subtitle: String = "Standby",
+    val stateDescription: String = "Standby",
+    val contentDescription: String = "DroidSample Quick Settings Tile (Standby)",
+    val isLocked: Boolean = false,
+    val isSecure: Boolean = false,
+    val hasActivityLaunchForClick: Boolean = false,
+    val canLaunchCaptureNote: Boolean = false,
     val lastUpdatedEpochMs: Long = 0L,
+)
+
+/**
+ * Summary of an installed [android.appwidget.AppWidgetProviderInfo] discovered via [android.appwidget.AppWidgetManager].
+ */
+data class AppWidgetProviderSummary(
+    val providerComponent: String,
+    val packageName: String,
+    val label: String,
+    val description: String,
+    val minWidthDp: Int,
+    val minHeightDp: Int,
+    val targetCellWidth: Int,
+    val targetCellHeight: Int,
+    val resizeModeLabel: String,
+    val categoryLabel: String,
+    val isConfigurable: Boolean,
+)
+
+/**
+ * Observable state for [AppWidgetHostLab] including allocated IDs and installed providers.
+ */
+data class AppWidgetHostState(
+    val isPinSupported: Boolean = false,
+    val hostListening: Boolean = false,
+    val allocatedWidgetIds: List<Int> = emptyList(),
+    val installedProviders: List<AppWidgetProviderSummary> = emptyList(),
+    val previewStatus: String = "No widget bound",
+)
+
+/**
+ * Supported [android.service.controls.templates.ControlTemplate] categories in the Device Controls lab.
+ */
+enum class DeviceControlTemplateType(val label: String) {
+    STATELESS("Stateless"),
+    TOGGLE("Toggle"),
+    RANGE("Range"),
+    TOGGLE_RANGE("Toggle + Range"),
+    TEMPERATURE("Temperature"),
+}
+
+/**
+ * Immutable representation of a smart-home control published by [AppControlsProviderService].
+ */
+data class DeviceControlItem(
+    val controlId: String,
+    val title: String,
+    val subtitle: String,
+    val structure: String,
+    val zone: String,
+    val deviceTypeLabel: String,
+    val templateType: DeviceControlTemplateType,
+    val statusText: String,
+    val isChecked: Boolean = false,
+    val currentValue: Float = 0f,
+    val minValue: Float = 0f,
+    val maxValue: Float = 100f,
+    val stepValue: Float = 1f,
+    val currentMode: Int = 0,
+    val authRequired: Boolean = false,
+)
+
+/**
+ * Observable state of the Android 11+ Device Controls (`ControlsProviderService`) lab.
+ */
+data class DeviceControlsLabState(
+    val isSupported: Boolean = false,
+    val controls: List<DeviceControlItem> = emptyList(),
+    val lastActionResult: String = "No action dispatched",
+    val actionLogs: List<String> = emptyList(),
 )

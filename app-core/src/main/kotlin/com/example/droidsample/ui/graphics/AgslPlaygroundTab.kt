@@ -47,6 +47,12 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
@@ -66,6 +72,7 @@ import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabTabPage
 import com.example.droidsample.ui.common.LabTone
@@ -263,6 +270,45 @@ private fun AgslPlaygroundApi33(
                         value = "(${touchPos.x.toInt()}, ${touchPos.y.toInt()})",
                         monospace = true,
                     )
+                }
+            }
+        }
+
+        item {
+            LabCollapsibleSection(
+                title = "RuntimeShader Input Bindings",
+                subtitle = "Exercises setInputShader, setInputBuffer, setInputColorFilter & setInputXfermode (API 36+)",
+                initialExpanded = false,
+            ) {
+                var boundSummary by remember { mutableStateOf<String?>(null) }
+                LabQuickActions(
+                    "Probe Input Bindings" to {
+                        val probeSource = """
+                            uniform shader inputShader;
+                            uniform shader inputBuffer;
+                            uniform colorFilter inputColorFilter;
+                            half4 main(float2 c) {
+                                return inputColorFilter.eval(inputShader.eval(c) * 0.5 + inputBuffer.eval(c) * 0.5);
+                            }
+                        """.trimIndent()
+                        val probeShader = android.graphics.RuntimeShader(probeSource)
+                        val bmp = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+                        val bmpShader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                        val grad = LinearGradient(0f, 0f, 64f, 64f, 0xFF38BDF8.toInt(), 0xFFA855F7.toInt(), Shader.TileMode.CLAMP)
+                        val cf = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0.5f) })
+                        val bound = AgslShaderLibrary.configureShaderInputs(
+                            shader = probeShader,
+                            childShader = grad,
+                            bitmapShader = bmpShader,
+                            colorFilter = cf,
+                        )
+                        bmp.recycle()
+                        boundSummary = bound.joinToString(", ").ifEmpty { "None" }
+                    },
+                    style = LabActionStyle.TONAL,
+                )
+                boundSummary?.let {
+                    LabKeyValueRow(label = "Bound Inputs", value = it, monospace = true)
                 }
             }
         }

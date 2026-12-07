@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.MiscellaneousServices
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Icon
@@ -24,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.media3lab.AppCameraPrewarmService
+import com.example.droidsample.media3lab.AppMediaBrowserService
 import com.example.droidsample.media3lab.DrmOperationResult
 import com.example.droidsample.media3lab.DrmSchemeCapability
 import com.example.droidsample.media3lab.MediaDrmInspector
@@ -103,6 +106,8 @@ internal fun DrmMetricsTab(
         }
 
         item { MediaDrmApiLabCard(inspector) }
+
+        item { MediaServicesStatusCard() }
     }
 }
 
@@ -136,6 +141,9 @@ private fun MediaDrmApiLabCard(inspector: MediaDrmInspector) {
             "getSupportedCryptoSchemes" to { inspector.getSupportedCryptoSchemes() },
             "getMaxSecurityLevel" to { inspector.getMaxSecurityLevel() },
             "requiresSecureDecoder" to { inspector.requiresSecureDecoder(selectedUuid) },
+            "inspectDrmConstants" to { inspector.inspectDrmConstantsAndProperties(selectedUuid) },
+            "inspectAllMetricsSessions" to { inspector.inspectAllMetricsSessions() },
+            "probeMediaDrmException" to { inspector.probeMediaDrmException() },
         ),
         "Session & Crypto" to listOf(
             "openSession" to { inspector.openSession(selectedUuid) },
@@ -244,5 +252,39 @@ private fun DrmSchemeCard(
         if (!capability.errorMessage.isNullOrBlank()) {
             LabBanner(message = "Note: ${capability.errorMessage}", tone = LabTone.ERROR)
         }
+    }
+}
+
+/** Card displaying status and catalog details for [AppMediaBrowserService] and [AppCameraPrewarmService]. */
+@Composable
+private fun MediaServicesStatusCard() {
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val catalog = remember(refreshTick) { AppMediaBrowserService.buildSampleCatalog() }
+    val serviceCreated = remember(refreshTick) { AppMediaBrowserService.isServiceCreated }
+    val lastClient = remember(refreshTick) { AppMediaBrowserService.lastClientPackage }
+    val prewarmCount = remember(refreshTick) { AppCameraPrewarmService.prewarmCount }
+    val cooldownCount = remember(refreshTick) { AppCameraPrewarmService.cooldownCount }
+    val lastIntentFired = remember(refreshTick) { AppCameraPrewarmService.lastCameraIntentFired }
+    val prewarmState = remember(refreshTick) { AppCameraPrewarmService.lastState }
+
+    LabSectionCard(
+        title = "Platform Media Services (android.service.media)",
+        subtitle = "AppMediaBrowserService & AppCameraPrewarmService",
+        icon = Icons.Default.MiscellaneousServices,
+        headerAction = {
+            IconButton(onClick = { refreshTick += 1 }) {
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh service status")
+            }
+        },
+    ) {
+        LabBooleanRow("MediaBrowserService Active", serviceCreated, trueLabel = "Created", falseLabel = "Idle")
+        LabKeyValueList(
+            "Root ID" to AppMediaBrowserService.ROOT_ID,
+            "Sample Catalog Items" to "${catalog.size} (${catalog.joinToString { it.description.title?.toString() ?: it.mediaId.orEmpty() }})",
+            "Last Browser Client" to (lastClient ?: "None"),
+            "CameraPrewarm State" to prewarmState,
+            "Prewarm / Cooldown Count" to "$prewarmCount / $cooldownCount",
+            "Last Intent Fired" to (lastIntentFired?.toString() ?: "N/A"),
+        )
     }
 }

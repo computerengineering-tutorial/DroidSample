@@ -66,7 +66,8 @@ data class ProfilingResultRecord(
     val errorLabel: String,
     val resultFilePath: String?,
     val errorMessage: String?,
-    val timestampMs: Long = System.currentTimeMillis()
+    val timestampMs: Long = System.currentTimeMillis(),
+    val triggerTypeLabel: String = "NONE",
 )
 
 /**
@@ -99,6 +100,9 @@ class SystemExtendedDiagnostics(context: Context) {
 
     val isProfilingSupported: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+
+    val isProfilingTriggersSupported: Boolean
+        get() = Build.VERSION.SDK_INT >= 36
 
     val isSecurityStateSupported: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
@@ -133,6 +137,87 @@ class SystemExtendedDiagnostics(context: Context) {
             manager.registerForAllProfilingResults(mainExecutor, listener)
             globalResultListener = listener
         }
+    }
+
+    /**
+     * Unregisters the global [ProfilingManager] results listener (API 35+).
+     */
+    fun unregisterForAllProfilingResults(): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            return Result.failure(UnsupportedOperationException("ProfilingManager requires API 35+"))
+        }
+        return unregisterForAllProfilingResultsApi35()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun unregisterForAllProfilingResultsApi35(): Result<Unit> = runCatching {
+        val manager = appContext.getSystemService(ProfilingManager::class.java)
+            ?: error("ProfilingManager unavailable")
+        @Suppress("UNCHECKED_CAST")
+        val listener = globalResultListener as? Consumer<ProfilingResult>
+        if (listener != null) {
+            manager.unregisterForAllProfilingResults(listener)
+            globalResultListener = null
+        }
+    }
+
+    /**
+     * Registers default `ProfilingTrigger` entries (`TRIGGER_TYPE_APP_FULLY_DRAWN`, `TRIGGER_TYPE_ANR`) on API 36+.
+     */
+    fun addDefaultProfilingTriggers(): Result<Unit> {
+        if (Build.VERSION.SDK_INT < 36) {
+            return Result.failure(UnsupportedOperationException("ProfilingTrigger requires API 36+"))
+        }
+        return addDefaultProfilingTriggersApi36()
+    }
+
+    @RequiresApi(36)
+    private fun addDefaultProfilingTriggersApi36(): Result<Unit> = runCatching {
+        val manager = appContext.getSystemService(ProfilingManager::class.java)
+            ?: error("ProfilingManager unavailable")
+        val triggers = listOf(
+            android.os.ProfilingTrigger.Builder(android.os.ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN)
+                .setRateLimitingPeriodHours(1)
+                .build(),
+            android.os.ProfilingTrigger.Builder(android.os.ProfilingTrigger.TRIGGER_TYPE_ANR)
+                .setRateLimitingPeriodHours(1)
+                .build(),
+        )
+        manager.addProfilingTriggers(triggers)
+    }
+
+    /**
+     * Removes `ProfilingTrigger` entries by type on API 36+.
+     */
+    fun removeProfilingTriggerByType(triggerType: Int): Result<Unit> {
+        if (Build.VERSION.SDK_INT < 36) {
+            return Result.failure(UnsupportedOperationException("ProfilingTrigger requires API 36+"))
+        }
+        return removeProfilingTriggerByTypeApi36(triggerType)
+    }
+
+    @RequiresApi(36)
+    private fun removeProfilingTriggerByTypeApi36(triggerType: Int): Result<Unit> = runCatching {
+        val manager = appContext.getSystemService(ProfilingManager::class.java)
+            ?: error("ProfilingManager unavailable")
+        manager.removeProfilingTriggersByType(intArrayOf(triggerType))
+    }
+
+    /**
+     * Clears all registered `ProfilingTrigger` entries on API 36+.
+     */
+    fun clearProfilingTriggers(): Result<Unit> {
+        if (Build.VERSION.SDK_INT < 36) {
+            return Result.failure(UnsupportedOperationException("ProfilingTrigger requires API 36+"))
+        }
+        return clearProfilingTriggersApi36()
+    }
+
+    @RequiresApi(36)
+    private fun clearProfilingTriggersApi36(): Result<Unit> = runCatching {
+        val manager = appContext.getSystemService(ProfilingManager::class.java)
+            ?: error("ProfilingManager unavailable")
+        manager.clearProfilingTriggers()
     }
 
     /**
@@ -188,7 +273,19 @@ class SystemExtendedDiagnostics(context: Context) {
             ProfilingResult.ERROR_FAILED_EXECUTING -> "FAILED_EXECUTING"
             ProfilingResult.ERROR_FAILED_POST_PROCESSING -> "FAILED_POST_PROCESSING"
             ProfilingResult.ERROR_FAILED_NO_DISK_SPACE -> "NO_DISK_SPACE"
+            ProfilingResult.ERROR_FAILED_INVALID_REQUEST -> "INVALID_REQUEST"
+            ProfilingResult.ERROR_UNKNOWN -> "ERROR_UNKNOWN"
             else -> "ERROR_${result.errorCode}"
+        }
+        val triggerLabel = if (Build.VERSION.SDK_INT >= 36) {
+            when (result.triggerType) {
+                android.os.ProfilingTrigger.TRIGGER_TYPE_ANR -> "ANR"
+                android.os.ProfilingTrigger.TRIGGER_TYPE_APP_FULLY_DRAWN -> "APP_FULLY_DRAWN"
+                android.os.ProfilingTrigger.TRIGGER_TYPE_NONE -> "NONE"
+                else -> "TRIGGER_${result.triggerType}"
+            }
+        } else {
+            "API_35"
         }
         val record = ProfilingResultRecord(
             profilingType = profilingType,
@@ -197,7 +294,8 @@ class SystemExtendedDiagnostics(context: Context) {
             errorCode = result.errorCode,
             errorLabel = errorLabel,
             resultFilePath = result.resultFilePath,
-            errorMessage = result.errorMessage
+            errorMessage = result.errorMessage,
+            triggerTypeLabel = triggerLabel,
         )
         _profilingResults.value = listOf(record) + _profilingResults.value.take(19)
     }

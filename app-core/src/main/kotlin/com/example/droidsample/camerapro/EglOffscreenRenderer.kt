@@ -1,13 +1,16 @@
 package com.example.droidsample.camerapro
 
 import android.opengl.EGL14
+import android.opengl.EGL15
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES20
+import android.os.Build
 import android.view.Surface
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,20 +43,23 @@ class EglOffscreenRenderer : Closeable {
 
     /**
      * Initializes an EGL14 context and surface. If [outputSurface] is null, creates an offscreen
-     * PBuffer surface of [width] x [height].
+     * PBuffer surface of [width] x [height]. When [preferEs3] is true, requests an OpenGL ES 3.0
+     * context via [EGLExt] attributes, falling back to ES 2.0 if unavailable.
      */
     fun initialize(
         width: Int = 1280,
         height: Int = 720,
         outputSurface: Surface? = null,
         vertexShaderSource: String = DEFAULT_VERTEX_SHADER,
-        fragmentShaderSource: String = DEFAULT_FRAGMENT_SHADER
+        fragmentShaderSource: String = DEFAULT_FRAGMENT_SHADER,
+        preferEs3: Boolean = false
     ): CameraProResult<EglContextInfo> {
         if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
             release()
         }
 
         return try {
+            EGL14.eglBindAPI(EGL14.EGL_OPENGL_ES_API)
             val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
             if (display == EGL14.EGL_NO_DISPLAY) {
                 return CameraProResult.Error("eglGetDisplay returned EGL_NO_DISPLAY")
@@ -65,14 +71,27 @@ class EglOffscreenRenderer : Closeable {
             }
             eglDisplay = display
 
-            val config = chooseEglConfig(display, isWindowSurface = outputSurface != null)
+            val config = chooseEglConfig(display, isWindowSurface = outputSurface != null, preferEs3 = preferEs3)
                 ?: return CameraProResult.Error("No matching EGLConfig found").also { release() }
 
-            val contextAttribs = intArrayOf(
-                EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
-                EGL14.EGL_NONE
-            )
-            val context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
+            val contextAttribs = if (preferEs3) {
+                intArrayOf(
+                    EGLExt.EGL_CONTEXT_MAJOR_VERSION_KHR, 3,
+                    EGLExt.EGL_CONTEXT_MINOR_VERSION_KHR, 0,
+                    EGLExt.EGL_CONTEXT_FLAGS_KHR, 0,
+                    EGL14.EGL_NONE
+                )
+            } else {
+                intArrayOf(
+                    EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
+                    EGL14.EGL_NONE
+                )
+            }
+            var context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
+            if ((context == null || context == EGL14.EGL_NO_CONTEXT) && preferEs3) {
+                val fallbackAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
+                context = EGL14.eglCreateContext(display, config, EGL14.EGL_NO_CONTEXT, fallbackAttribs, 0)
+            }
             if (context == null || context == EGL14.EGL_NO_CONTEXT) {
                 return CameraProResult.Error("eglCreateContext failed: 0x${Integer.toHexString(EGL14.eglGetError())}")
                     .also { release() }
@@ -190,7 +209,178 @@ class EglOffscreenRenderer : Closeable {
     }
 
     /**
-     * Safely tears down GL program, EGL surface, EGL context, and EGL display.
+     * Queries live [EGL14] and [EGLExt] state: bound API, current context/display/surface,
+     * enumerated EGL configs, context/surface attributes, swap interval, GL/client barriers,
+     * and native sync fence FD (API 33+).
+     */
+    fun inspectEglDiagnostics(): CameraProResult<EglDiagnosticsReport> {
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY ||
+            eglSurface == EGL14.EGL_NO_SURFACE ||
+            eglContext == EGL14.EGL_NO_CONTEXT
+        ) {
+            return CameraProResult.Error("EglOffscreenRenderer is not initialized")
+        }
+
+        return try {
+            EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
+            val boundApi = EGL14.eglQueryAPI()
+            val hasCurrentContext = EGL14.eglGetCurrentContext() != EGL14.EGL_NO_CONTEXT
+            val hasCurrentDisplay = EGL14.eglGetCurrentDisplay() != EGL14.EGL_NO_DISPLAY
+            val hasCurrentDrawSurface = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW) != EGL14.EGL_NO_SURFACE
+
+            val valBuf = IntArray(1)
+            EGL14.eglQueryContext(eglDisplay, eglContext, EGL14.EGL_CONTEXT_CLIENT_VERSION, valBuf, 0)
+            val clientVersion = valBuf[0]
+            EGL14.eglQueryContext(eglDisplay, eglContext, EGL14.EGL_CONTEXT_CLIENT_TYPE, valBuf, 0)
+            val clientType = valBuf[0]
+
+            EGL14.eglQuerySurface(eglDisplay, eglSurface, EGL14.EGL_WIDTH, valBuf, 0)
+            val queriedW = valBuf[0]
+            EGL14.eglQuerySurface(eglDisplay, eglSurface, EGL14.EGL_HEIGHT, valBuf, 0)
+            val queriedH = valBuf[0]
+            EGL14.eglQuerySurface(eglDisplay, eglSurface, EGL14.EGL_RENDER_BUFFER, valBuf, 0)
+            val renderBuffer = valBuf[0]
+            EGL14.eglSurfaceAttrib(eglDisplay, eglSurface, EGL14.EGL_SWAP_BEHAVIOR, EGL14.EGL_BUFFER_PRESERVED)
+            EGL14.eglQuerySurface(eglDisplay, eglSurface, EGL14.EGL_SWAP_BEHAVIOR, valBuf, 0)
+            val swapBehavior = valBuf[0]
+
+            EGL14.eglSwapInterval(eglDisplay, 1)
+            EGL14.eglWaitGL()
+            EGL14.eglWaitClient()
+            EGL14.eglWaitNative(EGL14.EGL_CORE_NATIVE_ENGINE)
+
+            val totalCountBuf = IntArray(1)
+            EGL14.eglGetConfigs(eglDisplay, null, 0, 0, totalCountBuf, 0)
+            val totalConfigs = totalCountBuf[0].coerceAtLeast(0)
+            val fetchCount = totalConfigs.coerceAtMost(6)
+            val configs = arrayOfNulls<EGLConfig>(fetchCount)
+            val fetchedBuf = IntArray(1)
+            if (fetchCount > 0) {
+                EGL14.eglGetConfigs(eglDisplay, configs, 0, fetchCount, fetchedBuf, 0)
+            }
+            val summaries = configs.take(fetchedBuf[0]).filterNotNull().map { cfg ->
+                EglConfigSummary(
+                    configId = queryConfigAttrib(eglDisplay, cfg, EGL14.EGL_CONFIG_ID),
+                    redBits = queryConfigAttrib(eglDisplay, cfg, EGL14.EGL_RED_SIZE),
+                    greenBits = queryConfigAttrib(eglDisplay, cfg, EGL14.EGL_GREEN_SIZE),
+                    blueBits = queryConfigAttrib(eglDisplay, cfg, EGL14.EGL_BLUE_SIZE),
+                    alphaBits = queryConfigAttrib(eglDisplay, cfg, EGL14.EGL_ALPHA_SIZE),
+                    depthBits = queryConfigAttrib(eglDisplay, cfg, EGL14.EGL_DEPTH_SIZE),
+                    stencilBits = queryConfigAttrib(eglDisplay, cfg, EGL14.EGL_STENCIL_SIZE),
+                    surfaceTypeFlags = queryConfigAttrib(eglDisplay, cfg, EGL14.EGL_SURFACE_TYPE),
+                    renderableTypeFlags = queryConfigAttrib(eglDisplay, cfg, EGL14.EGL_RENDERABLE_TYPE),
+                )
+            }
+
+            val fenceStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                probeNativeFenceApi33(eglDisplay)
+            } else {
+                "SyncFence requires API 33+"
+            }
+
+            CameraProResult.Success(
+                EglDiagnosticsReport(
+                    boundApi = boundApi,
+                    contextClientVersion = clientVersion,
+                    contextClientType = clientType,
+                    surfaceWidth = queriedW,
+                    surfaceHeight = queriedH,
+                    renderBuffer = renderBuffer,
+                    swapBehavior = swapBehavior,
+                    hasCurrentContext = hasCurrentContext,
+                    hasCurrentDisplay = hasCurrentDisplay,
+                    hasCurrentDrawSurface = hasCurrentDrawSurface,
+                    totalConfigCount = totalConfigs,
+                    sampleConfigs = summaries,
+                    nativeFenceFdStatus = fenceStatus,
+                )
+            )
+        } catch (e: Exception) {
+            CameraProResult.Error("Failed to inspect EGL14 diagnostics", e)
+        }
+    }
+
+    /**
+     * Probes optional/legacy [EGL14] surface and texture-binding entry points safely without
+     * mutating the active rendering surface.
+     */
+    fun probeAdvancedEglSurfaceOps(): CameraProResult<String> {
+        if (eglDisplay == EGL14.EGL_NO_DISPLAY || eglSurface == EGL14.EGL_NO_SURFACE) {
+            return CameraProResult.Error("EglOffscreenRenderer is not initialized")
+        }
+        return try {
+            val cfg = chooseEglConfig(eglDisplay, isWindowSurface = false, preferEs3 = false)
+            val emptyAttribs = intArrayOf(EGL14.EGL_NONE)
+            val clientBuf = if (cfg != null) {
+                runCatching {
+                    EGL14.eglCreatePbufferFromClientBuffer(
+                        eglDisplay,
+                        EGL14.EGL_OPENVG_IMAGE,
+                        0,
+                        cfg,
+                        emptyAttribs,
+                        0
+                    )
+                }.getOrNull()
+            } else null
+            val pixmapSurf = if (cfg != null) {
+                runCatching {
+                    EGL14.eglCreatePixmapSurface(eglDisplay, cfg, 0, emptyAttribs, 0)
+                }.getOrNull()
+            } else null
+
+            val bindTexOk = EGL14.eglBindTexImage(eglDisplay, eglSurface, EGL14.EGL_BACK_BUFFER)
+            val releaseTexOk = EGL14.eglReleaseTexImage(eglDisplay, eglSurface, EGL14.EGL_BACK_BUFFER)
+            val copyOk = EGL14.eglCopyBuffers(eglDisplay, eglSurface, 0)
+            val err = EGL14.eglGetError()
+
+            if (clientBuf != null && clientBuf != EGL14.EGL_NO_SURFACE) {
+                EGL14.eglDestroySurface(eglDisplay, clientBuf)
+            }
+            if (pixmapSurf != null && pixmapSurf != EGL14.EGL_NO_SURFACE) {
+                EGL14.eglDestroySurface(eglDisplay, pixmapSurf)
+            }
+
+            CameraProResult.Success(
+                "clientBuf=${clientBuf != null && clientBuf != EGL14.EGL_NO_SURFACE}, " +
+                    "pixmap=${pixmapSurf != null && pixmapSurf != EGL14.EGL_NO_SURFACE}, " +
+                    "bindTex=$bindTexOk, releaseTex=$releaseTexOk, copyBuf=$copyOk, lastErr=0x${Integer.toHexString(err)}"
+            )
+        } catch (e: Exception) {
+            CameraProResult.Error("Failed probing advanced EGL14 surface ops", e)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun probeNativeFenceApi33(display: EGLDisplay): String {
+        return try {
+            val sync = EGL15.eglCreateSync(
+                display,
+                EGLExt.EGL_SYNC_NATIVE_FENCE_ANDROID,
+                longArrayOf(EGL14.EGL_NONE.toLong()),
+                0
+            )
+            if (sync == null || sync == EGL15.EGL_NO_SYNC) {
+                "EGL_SYNC_NATIVE_FENCE_ANDROID unsupported (err=0x${Integer.toHexString(EGL14.eglGetError())})"
+            } else {
+                val fence = EGLExt.eglDupNativeFenceFDANDROID(display, sync)
+                val valid = fence.isValid
+                fence.close()
+                EGL15.eglDestroySync(display, sync)
+                "SyncFence duplicated (isValid=$valid)"
+            }
+        } catch (t: Throwable) {
+            "Native fence probe unavailable: ${t.message}"
+        }
+    }
+
+    private fun queryConfigAttrib(display: EGLDisplay, config: EGLConfig, attrib: Int): Int {
+        val out = IntArray(1)
+        return if (EGL14.eglGetConfigAttrib(display, config, attrib, out, 0)) out[0] else -1
+    }
+
+    /**
+     * Safely tears down GL program, EGL surface, EGL context, EGL display, and thread state.
      */
     fun release() {
         if (glProgram != 0) {
@@ -214,6 +404,7 @@ class EglOffscreenRenderer : Closeable {
                 eglContext = EGL14.EGL_NO_CONTEXT
             }
             EGL14.eglTerminate(eglDisplay)
+            EGL14.eglReleaseThread()
             eglDisplay = EGL14.EGL_NO_DISPLAY
         }
 
@@ -224,13 +415,37 @@ class EglOffscreenRenderer : Closeable {
         release()
     }
 
-    private fun chooseEglConfig(display: EGLDisplay, isWindowSurface: Boolean): EGLConfig? {
+    private fun chooseEglConfig(
+        display: EGLDisplay,
+        isWindowSurface: Boolean,
+        preferEs3: Boolean
+    ): EGLConfig? {
         val surfaceType = if (isWindowSurface) {
             EGL14.EGL_WINDOW_BIT
         } else {
             EGL14.EGL_PBUFFER_BIT
         }
+        val renderable = if (preferEs3) {
+            EGLExt.EGL_OPENGL_ES3_BIT_KHR
+        } else {
+            EGL14.EGL_OPENGL_ES2_BIT
+        }
         val attribList = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, renderable,
+            EGL14.EGL_SURFACE_TYPE, surfaceType,
+            EGLExt.EGL_RECORDABLE_ANDROID, 1,
+            EGL14.EGL_NONE
+        )
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val numConfigs = IntArray(1)
+        val ok = EGL14.eglChooseConfig(display, attribList, 0, configs, 0, configs.size, numConfigs, 0)
+        if (ok && numConfigs[0] > 0) return configs[0]
+
+        val fallbackAttribs = intArrayOf(
             EGL14.EGL_RED_SIZE, 8,
             EGL14.EGL_GREEN_SIZE, 8,
             EGL14.EGL_BLUE_SIZE, 8,
@@ -239,10 +454,8 @@ class EglOffscreenRenderer : Closeable {
             EGL14.EGL_SURFACE_TYPE, surfaceType,
             EGL14.EGL_NONE
         )
-        val configs = arrayOfNulls<EGLConfig>(1)
-        val numConfigs = IntArray(1)
-        val ok = EGL14.eglChooseConfig(display, attribList, 0, configs, 0, configs.size, numConfigs, 0)
-        return if (ok && numConfigs[0] > 0) configs[0] else null
+        val fallbackOk = EGL14.eglChooseConfig(display, fallbackAttribs, 0, configs, 0, configs.size, numConfigs, 0)
+        return if (fallbackOk && numConfigs[0] > 0) configs[0] else null
     }
 
     private fun createGlProgram(vertexSource: String, fragmentSource: String): Int {

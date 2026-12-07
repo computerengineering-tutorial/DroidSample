@@ -4,6 +4,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -45,14 +47,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.storagepro.PersistedTreePermission
+import com.example.droidsample.storagepro.SafDocumentDetails
 import com.example.droidsample.storagepro.SafDocumentNode
 import com.example.droidsample.storagepro.SafDocumentTreeEngine
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricGrid
 import com.example.droidsample.ui.common.LabQuickActions
@@ -78,6 +83,7 @@ fun SafDocumentTreeTab(
     val scope = rememberCoroutineScope()
     val children by engine.children.collectAsState()
     val persistedPermissions by engine.persistedPermissions.collectAsState()
+    val selectedDetails by engine.selectedDetails.collectAsState()
     val lastError by engine.lastError.collectAsState()
 
     var activeTreeUri by remember { mutableStateOf<Uri?>(null) }
@@ -105,6 +111,10 @@ fun SafDocumentTreeTab(
                 onFailure = { onShowMessage(it.message ?: errFallback) },
             )
         }
+    }
+
+    val webLinkLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        onShowMessage("Web link intent closed")
     }
 
     val openTreeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -184,6 +194,7 @@ fun SafDocumentTreeTab(
                 item { LabEmptyState(Icons.Default.Folder, "This folder is empty", "Tap Create to add a new text file or subfolder.") }
             } else {
                 val subDirectories = children.filter { it.isDirectory }
+                val parentUri = currentParentDocId?.let { DocumentsContract.buildDocumentUriUsingTree(treeUri, it) }
                 items(children, key = { it.uri.toString() }) { node ->
                     SafDocumentNodeCard(
                         node = node,
@@ -196,13 +207,43 @@ fun SafDocumentTreeTab(
                                 scope.launch { engine.listChildren(treeUri, docId) }
                             }
                         },
+                        onInspect = {
+                            scope.launch {
+                                engine.inspectDocumentDetails(node.uri).fold(
+                                    onSuccess = {
+                                        val isChild = parentUri?.let { p -> engine.isChildDocument(p, node.uri).getOrNull() }
+                                        onShowMessage("Inspected ${node.name} (isChild=$isChild)")
+                                    },
+                                    onFailure = { onShowMessage("Inspect failed: ${it.message}") },
+                                )
+                            }
+                        },
+                        onWebLink = {
+                            scope.launch {
+                                engine.createWebLinkIntent(node.uri).fold(
+                                    onSuccess = { sender -> webLinkLauncher.launch(IntentSenderRequest.Builder(sender).build()) },
+                                    onFailure = { onShowMessage("Web link: ${it.message}") },
+                                )
+                            }
+                        },
                         onRename = { renamingNode = node },
                         onCopy = { copyMoveNode = node to false },
                         onMove = { copyMoveNode = node to true },
+                        onRemove = {
+                            if (parentUri != null) {
+                                runTreeOp(treeUri, "Remove failed", { engine.removeDocument(node.uri, parentUri) }) {
+                                    if (it) "Removed ${node.name} from parent" else "Could not remove ${node.name}"
+                                }
+                            }
+                        },
                         onDelete = { runTreeOp(treeUri, "Delete failed", { engine.deleteDocument(node.uri) }) { if (it) "Deleted ${node.name}" else "Could not delete ${node.name}" } },
                     )
                 }
             }
+        }
+
+        selectedDetails?.let { details ->
+            item { SafDocumentDetailsCard(details = details) }
         }
     }
 
@@ -288,11 +329,15 @@ private fun SafDocumentNodeCard(
     formattedSize: String,
     hasCopyMoveTargets: Boolean,
     onOpenDir: () -> Unit,
+    onInspect: () -> Unit,
+    onWebLink: () -> Unit,
     onRename: () -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
+    onRemove: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val modifiedText = LabFormatters.formatTimestamp(node.lastModifiedMs, withDate = true)
     Card(modifier = Modifier.fillMaxWidth().then(if (node.isDirectory) Modifier.clickable(onClick = onOpenDir) else Modifier)) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -304,13 +349,53 @@ private fun SafDocumentNodeCard(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(node.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (node.isDirectory) "Directory" else "${node.mimeType} • $formattedSize", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = if (node.isDirectory) "Directory • $modifiedText" else "${node.mimeType} • $formattedSize • $modifiedText",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+                IconButton(onClick = onInspect) { Icon(Icons.Default.Info, contentDescription = "Inspect") }
                 IconButton(onClick = onRename) { Icon(Icons.Default.Edit, contentDescription = "Rename") }
                 IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
             }
-            if (hasCopyMoveTargets) LabQuickActions("Copy To..." to onCopy, "Move To..." to onMove, style = LabActionStyle.TEXT)
+            val quickActions = buildList {
+                add("Web Link" to onWebLink)
+                add("Remove" to onRemove)
+                if (hasCopyMoveTargets) {
+                    add("Copy To..." to onCopy)
+                    add("Move To..." to onMove)
+                }
+            }
+            LabQuickActions(*quickActions.toTypedArray(), style = LabActionStyle.TEXT)
         }
+    }
+}
+
+/**
+ * Card displaying [SafDocumentDetails] returned by [DocumentsContract] inspection APIs.
+ */
+@Composable
+private fun SafDocumentDetailsCard(details: SafDocumentDetails) {
+    LabSectionCard(
+        title = "Document Details",
+        subtitle = details.documentUri.toString(),
+        icon = Icons.Default.Info,
+    ) {
+        LabBooleanList(
+            "isTreeUri" to details.isTreeUri,
+            "isDocumentUri" to details.isDocumentUri,
+            "Has Thumbnail" to details.hasThumbnail,
+            trueLabel = "Yes",
+            falseLabel = "No",
+        )
+        LabKeyValueList(
+            "Root ID (API 26+)" to (details.rootId ?: "N/A"),
+            "Path Segments" to if (details.pathSegments.isEmpty()) "N/A" else details.pathSegments.joinToString(" / "),
+            "Metadata Keys (API 29+)" to if (details.metadataKeys.isEmpty()) "None" else details.metadataKeys.joinToString(", "),
+            "Thumbnail Size" to if (details.hasThumbnail) "${details.thumbnailWidth}x${details.thumbnailHeight}" else "None",
+            monospace = true,
+        )
     }
 }
 

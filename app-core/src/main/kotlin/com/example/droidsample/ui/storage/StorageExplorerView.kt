@@ -50,6 +50,7 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabSectionCard
@@ -230,7 +231,14 @@ fun StorageExplorerView(modifier: Modifier = Modifier) {
                 )
                 selectedDocMetadata?.let { meta ->
                     HorizontalDivider()
-                    LabKeyValueList("Name" to meta.displayName, "Size" to StorageHelper.formatFileSize(meta.size), "MIME" to (meta.mimeType ?: "Unknown"), "URI" to meta.uri.toString(), monospace = true)
+                    LabKeyValueList(
+                        "Name" to meta.displayName,
+                        "Size" to StorageHelper.formatFileSize(meta.size),
+                        "MIME" to (meta.mimeType ?: "Unknown"),
+                        "Directory" to if (meta.isDirectory) "Yes" else "No",
+                        "URI" to meta.uri.toString(),
+                        monospace = true,
+                    )
                     docContentPreview?.let { LabCodeBlock(text = it, title = "Preview") }
                 }
             }
@@ -249,7 +257,12 @@ private fun StorageLocationCard(location: StorageLocationInfo) {
         subtitle = location.path,
         badge = { LabStatusBadge(if (location.isExternal) "External" else "Internal", if (location.isExternal) LabTone.INFO else LabTone.PRIMARY) },
     ) {
-        LabKeyValueList("Files" to location.fileCount.toString(), "Used" to StorageHelper.formatFileSize(location.usedBytes))
+        LabKeyValueList(
+            "Files" to location.fileCount.toString(),
+            "Used" to StorageHelper.formatFileSize(location.usedBytes),
+            "Free" to StorageHelper.formatFileSize(location.freeBytes),
+        )
+        LabBooleanRow(label = "Removable", enabled = location.isRemovable, trueLabel = "Yes", falseLabel = "No")
         if (location.totalBytes > 0) {
             LinearProgressIndicator(progress = { (location.usedBytes.toFloat() / location.totalBytes.toFloat()).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
         }

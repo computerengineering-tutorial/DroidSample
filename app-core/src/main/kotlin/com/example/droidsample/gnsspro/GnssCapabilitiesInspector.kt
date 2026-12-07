@@ -148,7 +148,11 @@ class GnssCapabilitiesInspector(
     private fun GnssAntennaInfo.toSummary(): AntennaSummary {
         val offset = phaseCenterOffset
         val pcv = phaseCenterVariationCorrections
-        val meanPcv = pcv?.let { computeMeanCorrection(it.correctionsArray) }
+        val pcvGrid = pcv?.correctionsArray
+        val meanPcv = pcvGrid?.let { computeMeanCorrection(it) }
+        val gain = signalGainCorrections
+        val gainGrid = gain?.correctionsArray
+        val meanGain = gainGrid?.let { computeMeanCorrection(it) }
 
         return AntennaSummary(
             carrierFrequencyMHz = carrierFrequencyMHz,
@@ -162,7 +166,14 @@ class GnssCapabilitiesInspector(
             phaseCenterVariationDeltaThetaDeg = pcv?.deltaTheta,
             phaseCenterVariationDeltaPhiDeg = pcv?.deltaPhi,
             phaseCenterVariationMeanCorrectionMm = meanPcv,
-            hasSignalGainCorrections = signalGainCorrections != null
+            phaseCenterVariationGridRows = pcvGrid?.size,
+            phaseCenterVariationGridCols = pcvGrid?.firstOrNull()?.size,
+            hasSignalGainCorrections = gain != null,
+            signalGainDeltaThetaDeg = gain?.deltaTheta,
+            signalGainDeltaPhiDeg = gain?.deltaPhi,
+            signalGainGridRows = gainGrid?.size,
+            signalGainGridCols = gainGrid?.firstOrNull()?.size,
+            signalGainMeanDb = meanGain
         )
     }
 

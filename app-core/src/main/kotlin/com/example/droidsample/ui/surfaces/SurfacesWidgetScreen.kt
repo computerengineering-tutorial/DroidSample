@@ -2,6 +2,7 @@ package com.example.droidsample.ui.surfaces
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Launch
+import androidx.compose.material.icons.filled.DevicesOther
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Widgets
@@ -27,6 +28,7 @@ private enum class SurfacesTab(val title: String, val icon: ImageVector) {
     QUICK_SETTINGS("Quick Settings", Icons.Default.Tune),
     APP_SHORTCUTS("App Shortcuts", Icons.AutoMirrored.Filled.Launch),
     SHARE_AND_LINKS("ShareSheet & Links", Icons.Default.Share),
+    DEVICE_CONTROLS("Device Controls", Icons.Default.DevicesOther),
 }
 
 /**
@@ -67,6 +69,7 @@ fun SurfacesWidgetScreen(
             SurfacesTab.QUICK_SETTINGS -> QuickSettingsTileTab(onShowMessage = showMessage)
             SurfacesTab.APP_SHORTCUTS -> AppShortcutsTab(onShowMessage = showMessage)
             SurfacesTab.SHARE_AND_LINKS -> ShareSheetAndLinksTab(onShowMessage = showMessage)
+            SurfacesTab.DEVICE_CONTROLS -> DeviceControlsTab(onShowMessage = showMessage)
         }
     }
 }

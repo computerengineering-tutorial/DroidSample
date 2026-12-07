@@ -1,7 +1,10 @@
 package com.example.droidsample.nfc
 
 import android.nfc.cardemulation.HostApduService
+import android.nfc.cardemulation.PollingFrame
+import android.os.Build
 import android.os.Bundle
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,16 +19,37 @@ object HceApduHistoryRepository {
     private const val MAX_LOG_ENTRIES = 200
 
     private val _logs = MutableStateFlow<List<ApduExchangeLog>>(emptyList())
+
+    /** Observable list of recorded APDU command/response exchanges. */
     val logs: StateFlow<List<ApduExchangeLog>> = _logs.asStateFlow()
 
+    private val _pollingFrames = MutableStateFlow<List<PollingFrameLog>>(emptyList())
+
+    /** Observable list of recorded NFC polling loop frames (API 35+). */
+    val pollingFrames: StateFlow<List<PollingFrameLog>> = _pollingFrames.asStateFlow()
+
+    /** Appends an APDU exchange [log] entry to the history buffer. */
     fun recordExchange(log: ApduExchangeLog) {
         _logs.update { current ->
             (listOf(log) + current).take(MAX_LOG_ENTRIES)
         }
     }
 
+    /** Appends a [PollingFrameLog] entry to the polling frame buffer. */
+    fun recordPollingFrame(frame: PollingFrameLog) {
+        _pollingFrames.update { current ->
+            (listOf(frame) + current).take(MAX_LOG_ENTRIES)
+        }
+    }
+
+    /** Clears all recorded APDU exchange logs. */
     fun clear() {
         _logs.value = emptyList()
+    }
+
+    /** Clears all recorded polling frame logs. */
+    fun clearPollingFrames() {
+        _pollingFrames.value = emptyList()
     }
 }
 
@@ -52,6 +76,11 @@ class DroidHostApduService : HostApduService() {
         val p2 = commandApdu[3].toInt() and 0xFF
 
         val (response, description) = when {
+            cla == 0xFF && ins == 0xFF -> {
+                notifyUnhandled()
+                return ByteArray(0)
+            }
+
             cla == 0x00 && ins == 0xA4 && p1 == 0x04 && p2 == 0x00 ->
                 handleSelectAid(commandApdu)
 
@@ -73,10 +102,36 @@ class DroidHostApduService : HostApduService() {
         return response
     }
 
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    override fun processPollingFrames(frames: MutableList<PollingFrame>) {
+        val nowMs = System.currentTimeMillis()
+        frames.forEach { frame ->
+            val typeLabel = when (frame.type) {
+                PollingFrame.POLLING_LOOP_TYPE_A -> "TYPE_A"
+                PollingFrame.POLLING_LOOP_TYPE_B -> "TYPE_B"
+                PollingFrame.POLLING_LOOP_TYPE_F -> "TYPE_F"
+                PollingFrame.POLLING_LOOP_TYPE_ON -> "FIELD_ON"
+                PollingFrame.POLLING_LOOP_TYPE_OFF -> "FIELD_OFF"
+                PollingFrame.POLLING_LOOP_TYPE_UNKNOWN -> "UNKNOWN"
+                else -> "TYPE_${frame.type}"
+            }
+            HceApduHistoryRepository.recordPollingFrame(
+                PollingFrameLog(
+                    timestampMs = nowMs,
+                    frameType = typeLabel,
+                    dataHex = frame.data.toHexString(" "),
+                    vendorSpecificGain = frame.vendorSpecificGain,
+                    triggeredAutoTransact = frame.triggeredAutoTransact,
+                    deviceTimestampNs = frame.timestamp,
+                ),
+            )
+        }
+    }
+
     override fun onDeactivated(reason: Int) {
         val reasonLabel = when (reason) {
-            0 -> "HCE deactivated: Link lost"
-            1 -> "HCE deactivated: Deselected"
+            DEACTIVATION_LINK_LOSS -> "HCE deactivated: Link lost"
+            DEACTIVATION_DESELECTED -> "HCE deactivated: Deselected"
             else -> "HCE deactivated (reason=$reason)"
         }
         HceApduHistoryRepository.recordExchange(

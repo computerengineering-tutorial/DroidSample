@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.example.droidsample.storagepro.MediaStoreCrudEngine
+import com.example.droidsample.storagepro.MtpStorageInspector
 import com.example.droidsample.storagepro.SafDocumentTreeEngine
 import com.example.droidsample.storagepro.StorageVolumeAnalyzer
 import com.example.droidsample.ui.common.DroidLabScaffold
@@ -44,6 +45,7 @@ fun StorageProScreen(
     val mediaEngine = remember(context) { MediaStoreCrudEngine(context) }
     val safEngine = remember(context) { SafDocumentTreeEngine(context) }
     val volumeAnalyzer = remember(context) { StorageVolumeAnalyzer(context) }
+    val mtpInspector = remember(context) { MtpStorageInspector(context) }
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     val tabs = StorageProTab.entries
@@ -66,7 +68,11 @@ fun StorageProScreen(
         when (tabs[selectedTabIndex]) {
             StorageProTab.MEDIA_STORE -> MediaStoreCrudTab(engine = mediaEngine, onShowMessage = showMessage)
             StorageProTab.SAF_TREE -> SafDocumentTreeTab(engine = safEngine, onShowMessage = showMessage)
-            StorageProTab.VOLUMES_STATFS -> StorageVolumesTab(analyzer = volumeAnalyzer, onShowMessage = showMessage)
+            StorageProTab.VOLUMES_STATFS -> StorageVolumesTab(
+                analyzer = volumeAnalyzer,
+                mtpInspector = mtpInspector,
+                onShowMessage = showMessage,
+            )
         }
     }
 }

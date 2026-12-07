@@ -138,7 +138,11 @@ fun ScreenCaptureView(
                         )
                     }
                     Spacer(Modifier.height(DroidSpacing.sm))
-                    Text("Output: ${recording.outputFile.name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                    Text(
+                        "Output: ${recording.outputFile.name} (${recording.config.width}x${recording.config.height} @ ${recording.config.frameRate}fps)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
                     Spacer(Modifier.height(DroidSpacing.lg))
                     Button(
                         onClick = { manager.stopRecording() },

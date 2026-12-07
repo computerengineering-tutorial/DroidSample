@@ -37,6 +37,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -73,6 +74,7 @@ import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabQuickActions
@@ -162,6 +164,7 @@ fun MediaInspectorView(modifier: Modifier = Modifier) {
             ContainerMetadataSection(info)
 
             if (info.hasVideo && info.durationMs > 0) {
+                var retrieverProbeResult by remember { mutableStateOf<String?>(null) }
                 LabSectionCard(title = "Frame Extraction (MediaMetadataRetriever)") {
                     extractedThumbnail?.let { bmp ->
                         Image(bmp.asImageBitmap(), "Extracted Frame", Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(DroidSpacing.badgeCorner)))
@@ -185,6 +188,18 @@ fun MediaInspectorView(modifier: Modifier = Modifier) {
                         valueRange = 0f..info.durationMs.toFloat(),
                     )
                     if (isExtractingThumbnail) Text("Extracting frame...", style = MaterialTheme.typography.labelSmall)
+                    OutlinedButton(
+                        onClick = {
+                            selectedUri?.let { u ->
+                                scope.launch {
+                                    retrieverProbeResult = processor.inspectAdvancedRetrieverAndCas(u)
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Probe Scaled/Indexed Frames & CAS")
+                    }
+                    retrieverProbeResult?.let { LabBanner(message = it, tone = LabTone.INFO) }
                 }
             }
 
@@ -318,6 +333,16 @@ private fun InspectorVideoPlayerCard(
             }
         }
     }
+    val stateSummary = when (playerState) {
+        PlayerState.Idle -> "Idle"
+        PlayerState.Preparing -> "Preparing"
+        is PlayerState.Ready -> "Ready (${playerState.durationMs} ms)"
+        is PlayerState.Playing -> "Playing @ ${playerState.positionMs} ms"
+        is PlayerState.Paused -> "Paused @ ${playerState.positionMs} ms"
+        is PlayerState.Completed -> "Completed (${playerState.durationMs} ms)"
+        is PlayerState.Error -> "Error (what=${playerState.what}, extra=${playerState.extra}): ${playerState.message}"
+    }
+    LabKeyValueRow("Player State", stateSummary)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
         Icon(Icons.AutoMirrored.Filled.VolumeUp, null)
         Text("Volume", style = MaterialTheme.typography.labelMedium)
@@ -330,11 +355,16 @@ private fun InspectorVideoPlayerCard(
 @Composable
 private fun ContainerMetadataSection(info: MediaFileInfo) {
     val rows = buildList {
+        add("Title" to (info.title ?: "Untitled"))
         add("MIME Type" to (info.mimeType ?: "Unknown"))
         add("Duration" to "${info.durationMs} ms (${info.durationMs / 1000}s)")
+        add("Cached Duration" to "${info.cachedDurationUs} us (EOS=${info.hasCacheReachedEndOfStream})")
         if (info.hasVideo) { add("Resolution" to "${info.width} x ${info.height}"); add("Rotation" to "${info.rotation}°") }
         if (info.bitrate > 0) add("Bitrate" to "${info.bitrate / 1000} Kbps (${info.bitrate / 1_000_000f} Mbps)")
         if (info.fileSizeBytes > 0) add("File Size" to LabFormatters.formatBytes(info.fileSizeBytes))
+        add("DRM Init Data" to "${info.hasDrmInitData} (PSSH=${info.psshEntryCount})")
+        add("LogSessionId" to (info.logSessionId ?: "N/A"))
+        add("Extractor Metrics" to "${info.extractorMetricsCount} keys")
         info.date?.let { add("Encoded Date" to it) }
         info.location?.let { add("Geo Location" to it) }
     }
@@ -344,13 +374,25 @@ private fun ContainerMetadataSection(info: MediaFileInfo) {
         Text("Tracks (${info.tracks.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         info.tracks.forEach { track ->
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
-                    Icon(if (track.isVideo) Icons.Default.Movie else Icons.Default.Audiotrack, null, tint = MaterialTheme.colorScheme.primary)
-                    Column {
-                        Text("Track #${track.trackIndex}: ${track.mimeType ?: "Unknown"}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                        if (track.isVideo) Text("${track.width}x${track.height} @ ${track.frameRate} fps", style = MaterialTheme.typography.labelSmall)
-                        if (track.isAudio) Text("${track.channelCount} channels, ${track.sampleRate} Hz", style = MaterialTheme.typography.labelSmall)
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
+                        Icon(if (track.isVideo) Icons.Default.Movie else Icons.Default.Audiotrack, null, tint = MaterialTheme.colorScheme.primary)
+                        Column {
+                            Text("Track #${track.trackIndex}: ${track.mimeType ?: "Unknown"}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                            if (track.isVideo) Text("${track.width}x${track.height} @ ${track.frameRate} fps • ${track.rotationDegrees}°", style = MaterialTheme.typography.labelSmall)
+                            if (track.isAudio) Text("${track.channelCount} channels, ${track.sampleRate} Hz • Presentations=${track.audioPresentationCount}", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
+                    LabKeyValueList(
+                        items = listOf(
+                            "Duration / Lang" to "${track.durationUs} us • ${track.language ?: "und"}",
+                            "Codecs / Format Keys" to "${track.codecsString ?: "—"} (${track.formatKeyCount} keys)",
+                            "Color" to "std=${track.colorStandard ?: "—"}, tr=${track.colorTransfer ?: "—"}, rng=${track.colorRange ?: "—"}",
+                            "HDR Static / 10+" to "static=${track.hasHdrStaticInfo}, hdr10+=${track.hasHdr10PlusInfo}",
+                            "Enabled Features" to (track.enabledFeatures.takeIf { it.isNotEmpty() }?.joinToString() ?: "None"),
+                        ),
+                        monospace = true,
+                    )
                 }
             }
         }

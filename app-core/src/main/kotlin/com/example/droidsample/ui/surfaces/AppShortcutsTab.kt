@@ -239,6 +239,18 @@ private fun ShortcutRow(
                 verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
             ) {
                 LabStatusBadge("id: ${shortcut.id}", LabTone.NEUTRAL)
+                LabStatusBadge(
+                    text = if (shortcut.isDynamic) "Dynamic" else "Static",
+                    tone = if (shortcut.isDynamic) LabTone.INFO else LabTone.NEUTRAL,
+                )
+                LabStatusBadge(
+                    text = if (shortcut.isPinned) "Pinned" else "Unpinned",
+                    tone = if (shortcut.isPinned) LabTone.PRIMARY else LabTone.NEUTRAL,
+                )
+                LabStatusBadge(
+                    text = if (shortcut.isEnabled) "Enabled" else "Disabled",
+                    tone = if (shortcut.isEnabled) LabTone.SUCCESS else LabTone.WARNING,
+                )
                 if (!shortcut.targetRoute.isNullOrBlank()) LabStatusBadge("route: ${shortcut.targetRoute}", LabTone.INFO)
             }
         }

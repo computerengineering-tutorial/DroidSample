@@ -2,6 +2,7 @@
 
 package com.example.droidsample.audio
 
+import android.media.AudioFormat
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.AutomaticGainControl
@@ -73,6 +74,7 @@ class AudioEffectsManager {
         val hasEqualizerControl: Boolean = false,
         val attachedEffectsInfo: List<EffectRuntimeInfo> = emptyList(),
         val availableSystemEffects: List<EffectDescriptor> = emptyList(),
+        val diagnosticSummary: String = "",
         val lastErrorMessage: String? = null
     )
 
@@ -178,6 +180,11 @@ class AudioEffectsManager {
                     _effectsState.value = _effectsState.value.copy(isEqualizerEnabled = isEnabled)
                     refreshAttachedEffectMetadata()
                 }
+                setParameterListener { _, _, param1, _, _ ->
+                    _effectsState.value = _effectsState.value.copy(
+                        diagnosticSummary = "EQ param changed (p1=$param1)"
+                    )
+                }
                 enabled = true
             }
             equalizer = eq
@@ -222,6 +229,11 @@ class AudioEffectsManager {
         // 5. Bass Boost
         try {
             val bb = BassBoost(0, sessionId).apply {
+                setParameterListener { _, _, param, value ->
+                    _effectsState.value = _effectsState.value.copy(
+                        diagnosticSummary = "BassBoost param=$param val=$value"
+                    )
+                }
                 if (strengthSupported) {
                     setStrength(500.toShort()) // 50%
                 }
@@ -240,6 +252,11 @@ class AudioEffectsManager {
         // 6. Virtualizer
         try {
             val virt = Virtualizer(0, sessionId).apply {
+                setParameterListener { _, _, param, value ->
+                    _effectsState.value = _effectsState.value.copy(
+                        diagnosticSummary = "Virtualizer param=$param val=$value"
+                    )
+                }
                 if (strengthSupported) {
                     setStrength(500.toShort())
                 }
@@ -419,6 +436,54 @@ class AudioEffectsManager {
         } catch (e: Exception) {
             _effectsState.value = _effectsState.value.copy(lastErrorMessage = e.message)
         }
+    }
+
+    /**
+     * Inspects and round-trips [Equalizer.Settings], [BassBoost.Settings], [Virtualizer.Settings],
+     * [Equalizer.getBand], [Equalizer.getBandFreqRange], [Virtualizer.canVirtualize],
+     * [Virtualizer.getSpeakerAngles], [Virtualizer.getVirtualizationMode], and [LoudnessEnhancer.getTargetGain].
+     */
+    fun runEffectsDiagnostics(forceBinaural: Boolean = false): String {
+        val parts = mutableListOf<String>()
+        equalizer?.let { eq ->
+            runCatching {
+                val band1k = eq.getBand(1_000_000)
+                val range = eq.getBandFreqRange(0)
+                val props = eq.properties
+                eq.properties = props
+                parts.add("EQ(band@1kHz=$band1k, b0=${range.firstOrNull()}..${range.lastOrNull()}mHz, preset=${props.curPreset})")
+            }
+        }
+        bassBoost?.let { bb ->
+            runCatching {
+                val props = bb.properties
+                bb.properties = props
+                parts.add("BassBoost(str=${props.strength})")
+            }
+        }
+        virtualizer?.let { virt ->
+            runCatching {
+                val mode = virt.virtualizationMode
+                val canVirt = virt.canVirtualize(AudioFormat.CHANNEL_OUT_STEREO, Virtualizer.VIRTUALIZATION_MODE_BINAURAL)
+                val angles = IntArray(6)
+                val hasAngles = virt.getSpeakerAngles(AudioFormat.CHANNEL_OUT_STEREO, Virtualizer.VIRTUALIZATION_MODE_BINAURAL, angles)
+                if (forceBinaural) {
+                    virt.forceVirtualizationMode(Virtualizer.VIRTUALIZATION_MODE_BINAURAL)
+                }
+                val props = virt.properties
+                virt.properties = props
+                parts.add("Virt(mode=$mode, canBinaural=$canVirt, angles=$hasAngles, str=${props.strength})")
+            }
+        }
+        loudnessEnhancer?.let { le ->
+            runCatching {
+                val target = le.targetGain
+                parts.add("Loudness(gain=${target}mB, param=${LoudnessEnhancer.PARAM_TARGET_GAIN_MB})")
+            }
+        }
+        val summary = if (parts.isEmpty()) "No active effects attached" else parts.joinToString(" • ")
+        _effectsState.value = _effectsState.value.copy(diagnosticSummary = summary)
+        return summary
     }
 
     fun release() {

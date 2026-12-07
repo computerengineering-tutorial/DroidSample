@@ -1,7 +1,10 @@
 package com.example.droidsample.graphics
 
+import android.graphics.Bitmap
+import android.graphics.BlendMode
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.Matrix
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
@@ -61,6 +64,73 @@ object RenderEffectFactory {
         shader: RuntimeShader,
         uniformShaderName: String = "inputShader",
     ): RenderEffect = RenderEffect.createRuntimeShaderEffect(shader, uniformShaderName)
+
+    /**
+     * Creates a [RenderEffect] that renders [bitmap] directly via [RenderEffect.createBitmapEffect].
+     */
+    fun createBitmapRenderEffect(bitmap: Bitmap): RenderEffect =
+        RenderEffect.createBitmapEffect(bitmap)
+
+    /**
+     * Blends two [RenderEffect] nodes ([dst] and [src]) using the specified [blendMode].
+     */
+    fun createBlendModeRenderEffect(
+        dst: RenderEffect,
+        src: RenderEffect,
+        blendMode: BlendMode = BlendMode.SRC_OVER,
+    ): RenderEffect = RenderEffect.createBlendModeEffect(dst, src, blendMode)
+
+    /**
+     * Wraps a [Shader] into a [RenderEffect], optionally reading and applying a local [Matrix].
+     */
+    fun createShaderRenderEffect(
+        shader: Shader,
+        transformMatrix: Matrix? = null,
+    ): RenderEffect {
+        if (transformMatrix != null) {
+            val existing = Matrix()
+            shader.getLocalMatrix(existing)
+            existing.postConcat(transformMatrix)
+            shader.setLocalMatrix(existing)
+        }
+        return RenderEffect.createShaderEffect(shader)
+    }
+
+    /**
+     * Exercises [ColorMatrix] operations (`getArray`, `reset`, `set`, `setScale`, `setRotate`,
+     * `setConcat`, `preConcat`, `postConcat`, `setRGB2YUV`, `setYUV2RGB`) and verifies
+     * [ColorMatrixColorFilter.getColorMatrix] round-trip fidelity.
+     */
+    fun inspectColorMatrixAndFilter(preset: ColorFilterPreset): ColorMatrixDiagnostics {
+        val base = createColorMatrix(preset)
+        val filter = ColorMatrixColorFilter(base)
+        val readBack = ColorMatrix()
+        filter.getColorMatrix(readBack)
+        val roundTripOk = base.array.contentEquals(readBack.array)
+
+        val scaled = ColorMatrix().apply { setScale(1.1f, 0.95f, 1.0f, 1.0f) }
+        val rotated = ColorMatrix().apply { setRotate(0, 18f) }
+        val concat = ColorMatrix().apply {
+            setConcat(base, scaled)
+            preConcat(rotated)
+            postConcat(ColorMatrix().apply { set(base) })
+        }
+        val yuv = ColorMatrix().apply {
+            reset()
+            setRGB2YUV()
+            postConcat(ColorMatrix().apply { setYUV2RGB() })
+        }
+
+        return ColorMatrixDiagnostics(
+            presetName = preset.name,
+            arrayPreview = base.array.take(5).joinToString(", ") { "%.2f".format(it) },
+            scaleSummary = scaled.array.take(5).joinToString(", ") { "%.2f".format(it) },
+            rotatedSummary = rotated.array.take(5).joinToString(", ") { "%.2f".format(it) },
+            concatSummary = concat.array.take(5).joinToString(", ") { "%.2f".format(it) },
+            yuvSample = yuv.array.take(5).joinToString(", ") { "%.2f".format(it) },
+            filterRoundTripOk = roundTripOk,
+        )
+    }
 
     /**
      * Builds the [ColorMatrix] corresponding to [preset].

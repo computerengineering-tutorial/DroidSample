@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -47,13 +48,18 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.storagepro.MediaCollection
 import com.example.droidsample.storagepro.MediaItemEntry
 import com.example.droidsample.storagepro.MediaMutationResult
+import com.example.droidsample.storagepro.MediaStoreCapabilities
 import com.example.droidsample.storagepro.MediaStoreCrudEngine
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabTabPage
@@ -85,6 +91,7 @@ fun MediaStoreCrudTab(
     val scope = rememberCoroutineScope()
 
     val mediaItems by engine.mediaItems.collectAsState()
+    val capabilities by engine.capabilities.collectAsState()
     val isQuerying by engine.isQuerying.collectAsState()
     val lastError by engine.lastError.collectAsState()
 
@@ -93,6 +100,7 @@ fun MediaStoreCrudTab(
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<MediaItemEntry?>(null) }
     var pendingConsent by remember { mutableStateOf<PendingConsentAction?>(null) }
+    var uriInteropSummary by remember { mutableStateOf<String?>(null) }
 
     val applyResult: suspend (MediaMutationResult, String, (Uri) -> String, () -> Unit) -> MediaMutationResult.RecoverableSecurityRequired? =
         { res, actionName, successMsg, onSuccessExtra ->
@@ -103,9 +111,13 @@ fun MediaStoreCrudTab(
                     engine.queryMedia(selectedCollection)
                     null
                 }
-                is MediaMutationResult.RecoverableSecurityRequired -> res
+                is MediaMutationResult.RecoverableSecurityRequired -> {
+                    res.message?.takeIf { it.isNotBlank() }?.let { onShowMessage(it) }
+                    res
+                }
                 is MediaMutationResult.Failure -> {
-                    onShowMessage("$actionName failed: ${res.error}")
+                    val cause = res.throwable?.let { " (${it.javaClass.simpleName})" }.orEmpty()
+                    onShowMessage("$actionName failed: ${res.error}$cause")
                     null
                 }
             }
@@ -155,6 +167,10 @@ fun MediaStoreCrudTab(
         onSuccessExtra: () -> Unit = {},
     ) {
         applyResult(res, actionName, successMsg, onSuccessExtra)?.let { launchConsent(retryAction, it.intentSender) }
+    }
+
+    LaunchedEffect(Unit) {
+        engine.refreshCapabilities()
     }
 
     LaunchedEffect(selectedCollection) {
@@ -211,8 +227,19 @@ fun MediaStoreCrudTab(
                     val targetTrashed = !mediaItems.filter { it.contentUri in selectedUris }.all { it.isTrashed }
                     launchBatch(if (targetTrashed) "Trash" else "Untrash", engine.createTrashRequest(selectedUris, trashed = targetTrashed), "createTrashRequest failed")
                 },
+                onFavoriteRequest = {
+                    launchBatch("Favorite", engine.createFavoriteRequest(selectedUris, favorite = true), "createFavoriteRequest failed")
+                },
                 onDeleteRequest = { launchBatch("Delete", engine.createDeleteRequest(selectedUris), "createDeleteRequest failed") },
             )
+        }
+
+        capabilities?.let { caps ->
+            item { MediaStoreCapabilitiesCard(caps = caps) }
+        }
+
+        uriInteropSummary?.let { summary ->
+            item { LabBanner(message = summary, title = "URI Interop", tone = LabTone.INFO) }
         }
 
         lastError?.let { error -> item { LabBanner(message = error, tone = LabTone.ERROR) } }
@@ -232,6 +259,11 @@ fun MediaStoreCrudTab(
                     isSelected = item.contentUri in selectedUris,
                     formattedSize = Formatter.formatFileSize(context, item.sizeBytes),
                     onToggleSelect = { checked -> selectedUris = if (checked) selectedUris + item.contentUri else selectedUris - item.contentUri },
+                    onInspect = {
+                        scope.launch {
+                            uriInteropSummary = engine.inspectUriInterop(item.contentUri)
+                        }
+                    },
                     onEdit = { editingItem = item },
                     onDelete = {
                         scope.launch {
@@ -305,6 +337,7 @@ private fun BatchConsentCard(
     onSelectAll: () -> Unit,
     onWriteRequest: () -> Unit,
     onTrashRequest: () -> Unit,
+    onFavoriteRequest: () -> Unit,
     onDeleteRequest: () -> Unit,
 ) {
     val api30Supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
@@ -315,12 +348,13 @@ private fun BatchConsentCard(
         headerAction = { if (totalCount > 0) TextButton(onClick = onSelectAll) { Text(if (selectedCount == totalCount) "Clear" else "Select All") } },
     ) {
         if (!api30Supported) {
-            LabBanner(message = "createWriteRequest / createTrashRequest / createDeleteRequest require Android 11 (API 30+).", tone = LabTone.WARNING)
+            LabBanner(message = "createWriteRequest / createTrashRequest / createFavoriteRequest / createDeleteRequest require Android 11 (API 30+).", tone = LabTone.WARNING)
         }
         LabActionRow(
             listOf(
                 LabAction("Write Req", onWriteRequest, style = LabActionStyle.OUTLINED, enabled = batchEnabled),
                 LabAction("Trash Req", onTrashRequest, style = LabActionStyle.OUTLINED, enabled = batchEnabled),
+                LabAction("Favorite Req", onFavoriteRequest, style = LabActionStyle.OUTLINED, enabled = batchEnabled),
                 LabAction("Delete Req", onDeleteRequest, style = LabActionStyle.DESTRUCTIVE, enabled = batchEnabled),
             ),
         )
@@ -328,7 +362,35 @@ private fun BatchConsentCard(
 }
 
 /**
- * Card displaying a [MediaItemEntry] with selection toggle, edit, and delete actions.
+ * Collapsible card displaying [MediaStoreCapabilities] platform metadata.
+ */
+@Composable
+private fun MediaStoreCapabilitiesCard(caps: MediaStoreCapabilities) {
+    LabCollapsibleSection(
+        title = "MediaStore Capabilities",
+        subtitle = "Version: ${caps.version}",
+        initialExpanded = false,
+    ) {
+        LabBooleanRow(
+            label = "canManageMedia (API 31+)",
+            enabled = caps.canManageMedia ?: false,
+            trueLabel = "Granted",
+            falseLabel = "No",
+        )
+        LabKeyValueList(
+            "Version" to caps.version,
+            "Primary Vol Version" to (caps.collectionVersion ?: "N/A"),
+            "Generation (API 30+)" to (caps.generation?.toString() ?: "N/A"),
+            "External Vols (API 29+)" to if (caps.externalVolumes.isEmpty()) "None" else caps.externalVolumes.joinToString(", "),
+            "Recent Vols (API 30+)" to if (caps.recentExternalVolumes.isEmpty()) "None" else caps.recentExternalVolumes.joinToString(", "),
+            "PickImagesMax (API 33+)" to (caps.pickImagesMaxLimit?.toString() ?: "N/A"),
+            monospace = true,
+        )
+    }
+}
+
+/**
+ * Card displaying a [MediaItemEntry] with selection toggle, inspect, edit, and delete actions.
  */
 @Composable
 private fun MediaItemCard(
@@ -336,15 +398,17 @@ private fun MediaItemCard(
     isSelected: Boolean,
     formattedSize: String,
     onToggleSelect: (Boolean) -> Unit,
+    onInspect: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val modifiedText = LabFormatters.formatTimestamp(item.dateModifiedSec * 1000L, withDate = true)
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = isSelected, onCheckedChange = onToggleSelect)
             Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(item.displayName.ifBlank { "(unnamed #${item.id})" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${item.mimeType.ifBlank { "unknown" }} • $formattedSize", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${item.mimeType.ifBlank { "unknown" }} • $formattedSize • $modifiedText", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 item.relativePath?.let { Text("Path: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (item.isPending || item.isTrashed) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -353,6 +417,7 @@ private fun MediaItemCard(
                     }
                 }
             }
+            IconButton(onClick = onInspect) { Icon(Icons.Default.Info, contentDescription = "Inspect URI interop") }
             IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "Rename or update") }
             IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
         }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.os.Build
 import android.os.Bundle
 import android.speech.AlternativeSpans
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.io.File
 import java.util.Locale
 import java.util.UUID
 
@@ -56,6 +58,10 @@ data class SpeechAndTtsState(
     val preferOffline: Boolean = false,
     val partialResults: Boolean = true,
     val enableFormatting: Boolean = true,
+    val enableLanguageDetection: Boolean = false,
+    val enableLanguageSwitch: Boolean = false,
+    val segmentedSession: Boolean = false,
+    val maskOffensiveWords: Boolean = true,
     val languageModel: SpeechLanguageModel = SpeechLanguageModel.FREE_FORM,
     val maxResults: Int = 5,
     val isListening: Boolean = false,
@@ -64,7 +70,11 @@ data class SpeechAndTtsState(
     val partialText: String = "",
     val recognizedResults: List<RecognizedHypothesis> = emptyList(),
     val detectedLanguage: String? = null,
+    val languageSwitchResult: String? = null,
     val alternativesCount: Int = 0,
+    val alternativeSpansSummary: String? = null,
+    val segmentResultsCount: Int = 0,
+    val voiceDetailsSummary: String? = null,
     val lastSpeechError: String? = null,
     val recognitionSupportSummary: String? = null,
     val ttsInitialized: Boolean = false,
@@ -78,7 +88,11 @@ data class SpeechAndTtsState(
     val engines: List<TtsEngineSummary> = emptyList(),
     val availableLocalesCount: Int = 0,
     val voicesCount: Int = 0,
-    val languageStatusLabel: String = "Not checked"
+    val languageStatusLabel: String = "Not checked",
+    val ttsSynthesisInfo: String? = null,
+    val ttsCapabilitiesSummary: String? = null,
+    val ttsLastFilePath: String? = null,
+    val eventLog: List<String> = emptyList()
 )
 
 /**
@@ -93,6 +107,7 @@ class SpeechAndTtsManager(context: Context) {
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
+    private var voiceIndex: Int = 0
 
     init {
         refreshAvailability()
@@ -136,6 +151,10 @@ class SpeechAndTtsManager(context: Context) {
         preferOffline: Boolean = _state.value.preferOffline,
         partialResults: Boolean = _state.value.partialResults,
         enableFormatting: Boolean = _state.value.enableFormatting,
+        enableLanguageDetection: Boolean = _state.value.enableLanguageDetection,
+        enableLanguageSwitch: Boolean = _state.value.enableLanguageSwitch,
+        segmentedSession: Boolean = _state.value.segmentedSession,
+        maskOffensiveWords: Boolean = _state.value.maskOffensiveWords,
         languageModel: SpeechLanguageModel = _state.value.languageModel
     ) {
         _state.update { current ->
@@ -144,9 +163,27 @@ class SpeechAndTtsManager(context: Context) {
                 preferOffline = preferOffline,
                 partialResults = partialResults,
                 enableFormatting = enableFormatting,
+                enableLanguageDetection = enableLanguageDetection,
+                enableLanguageSwitch = enableLanguageSwitch,
+                segmentedSession = segmentedSession,
+                maskOffensiveWords = maskOffensiveWords,
                 languageModel = languageModel
             )
         }
+    }
+
+    /**
+     * Probes [RecognizerIntent.getVoiceDetailsIntent] and summarizes the resolved intent.
+     */
+    fun inspectVoiceDetailsIntent() {
+        val detailsIntent = RecognizerIntent.getVoiceDetailsIntent(appContext)
+        val summary = if (detailsIntent == null) {
+            "No voice details broadcast intent found on this device"
+        } else {
+            "Action=${detailsIntent.action}, Component=${detailsIntent.component?.flattenToShortString() ?: "implicit"}"
+        }
+        _state.update { it.copy(voiceDetailsSummary = summary) }
+        appendLog("RecognizerIntent.getVoiceDetailsIntent -> $summary")
     }
 
     /**
@@ -183,12 +220,15 @@ class SpeechAndTtsManager(context: Context) {
                         append(support.onlineLanguages.take(5).ifEmpty { listOf("none") }.joinToString())
                     }
                     _state.update { it.copy(recognitionSupportSummary = summary) }
+                    appendLog("RecognitionSupport: $summary")
                 }
 
                 override fun onError(error: Int) {
+                    val mapped = mapSpeechError(error)
                     _state.update {
-                        it.copy(recognitionSupportSummary = "Support check error: ${mapSpeechError(error)}")
+                        it.copy(recognitionSupportSummary = "Support check error: $mapped")
                     }
+                    appendLog("RecognitionSupport error: $mapped")
                 }
             }
         )
@@ -206,9 +246,11 @@ class SpeechAndTtsManager(context: Context) {
         }
         val recognizer = ensureRecognizer(preferOnDevice = true) ?: return
         recognizer.triggerModelDownload(buildRecognizerIntent())
+        val tag = Locale.getDefault().toLanguageTag()
         _state.update {
-            it.copy(recognitionSupportSummary = "Model download triggered for ${Locale.getDefault().toLanguageTag()}")
+            it.copy(recognitionSupportSummary = "Model download triggered for $tag")
         }
+        appendLog("Triggered on-device model download for $tag")
     }
 
     /**
@@ -252,10 +294,12 @@ class SpeechAndTtsManager(context: Context) {
                 isListening = true,
                 speechStatus = "Starting...",
                 partialText = "",
+                segmentResultsCount = 0,
                 lastSpeechError = null
             )
         }
         recognizer.startListening(buildRecognizerIntent())
+        appendLog("SpeechRecognizer.startListening (onDevice=${current.useOnDevice})")
     }
 
     /**
@@ -264,6 +308,7 @@ class SpeechAndTtsManager(context: Context) {
     fun stopListening() {
         speechRecognizer?.stopListening()
         _state.update { it.copy(isListening = false, speechStatus = "Processing...") }
+        appendLog("SpeechRecognizer.stopListening")
     }
 
     /**
@@ -278,6 +323,7 @@ class SpeechAndTtsManager(context: Context) {
                 speechStatus = "Cancelled"
             )
         }
+        appendLog("SpeechRecognizer.cancel")
     }
 
     /**
@@ -313,6 +359,8 @@ class SpeechAndTtsManager(context: Context) {
                             languageStatusLabel = mapLanguageAvailability(langResult)
                         )
                     }
+                    inspectTtsCapabilities()
+                    appendLog("TTS initialized (engine=${tts.defaultEngine}, voices=$voicesSize)")
                 }
             } else {
                 _state.update {
@@ -321,8 +369,78 @@ class SpeechAndTtsManager(context: Context) {
                         ttsStatus = "Initialization failed (code $status)"
                     )
                 }
+                appendLog("TTS init failed (code $status)")
             }
         }
+    }
+
+    /**
+     * Inspects [TextToSpeech] voice, language, feature, and limit capabilities.
+     */
+    @Suppress("DEPRECATION")
+    fun inspectTtsCapabilities() {
+        val tts = textToSpeech ?: return
+        val defaultVoiceName = tts.defaultVoice?.name ?: "none"
+        val currentVoiceName = tts.voice?.name ?: "none"
+        val defaultLang = tts.defaultLanguage?.toLanguageTag() ?: "none"
+        val currentLang = tts.language?.toLanguageTag() ?: "none"
+        val availCode = tts.isLanguageAvailable(Locale.getDefault())
+        val features = tts.getFeatures(Locale.getDefault())?.joinToString().orEmpty().ifBlank { "none" }
+        val maxInput = TextToSpeech.getMaxSpeechInputLength()
+        val defaultsEnforced = tts.areDefaultsEnforced()
+
+        val summary = "Voice=$currentVoiceName (Default=$defaultVoiceName) | " +
+            "Lang=$currentLang (Default=$defaultLang, ${mapLanguageAvailability(availCode)}) | " +
+            "MaxInput=$maxInput | DefaultsEnforced=$defaultsEnforced | Features=$features"
+        _state.update { it.copy(ttsCapabilitiesSummary = summary) }
+        appendLog("TTS Capabilities: $summary")
+    }
+
+    /**
+     * Cycles through available [TextToSpeech.getVoices] and applies the next voice via [TextToSpeech.setVoice].
+     */
+    fun cycleTtsVoice() {
+        val tts = textToSpeech ?: return
+        val voices = tts.voices?.toList().orEmpty()
+        if (voices.isEmpty()) {
+            _state.update { it.copy(ttsStatus = "No TTS voices available") }
+            return
+        }
+        voiceIndex = (voiceIndex + 1) % voices.size
+        val nextVoice = voices[voiceIndex]
+        val result = tts.setVoice(nextVoice)
+        val label = if (result == TextToSpeech.SUCCESS) {
+            "Voice set: ${nextVoice.name} (${nextVoice.locale.toLanguageTag()})"
+        } else {
+            "setVoice failed (${mapTtsError(result)})"
+        }
+        _state.update { it.copy(ttsStatus = label) }
+        inspectTtsCapabilities()
+    }
+
+    /**
+     * Applies [AudioAttributes] to the active [TextToSpeech] instance.
+     */
+    fun applyTtsAudioAttributes(speechContent: Boolean) {
+        val tts = textToSpeech ?: return
+        val attrs = AudioAttributes.Builder()
+            .setUsage(
+                if (speechContent) AudioAttributes.USAGE_ASSISTANT
+                else AudioAttributes.USAGE_MEDIA
+            )
+            .setContentType(
+                if (speechContent) AudioAttributes.CONTENT_TYPE_SPEECH
+                else AudioAttributes.CONTENT_TYPE_MUSIC
+            )
+            .build()
+        val result = tts.setAudioAttributes(attrs)
+        val msg = if (result == TextToSpeech.SUCCESS) {
+            "AudioAttributes applied (${if (speechContent) "ASSISTANT/SPEECH" else "MEDIA/MUSIC"})"
+        } else {
+            "setAudioAttributes failed (${mapTtsError(result)})"
+        }
+        _state.update { it.copy(ttsStatus = msg) }
+        appendLog(msg)
     }
 
     /**
@@ -343,10 +461,86 @@ class SpeechAndTtsManager(context: Context) {
         val utteranceId = UUID.randomUUID().toString()
         val result = tts.speak(trimmed, _state.value.queueMode, Bundle(), utteranceId)
         if (result == TextToSpeech.ERROR) {
-            _state.update { it.copy(ttsStatus = "Speak failed (TextToSpeech.ERROR)") }
+            _state.update { it.copy(ttsStatus = "Speak failed (${mapTtsError(result)})") }
         } else {
             _state.update { it.copy(isSpeaking = tts.isSpeaking || true, ttsStatus = "Queued utterance") }
+            appendLog("TTS speak queued ($utteranceId)")
         }
+    }
+
+    /**
+     * Plays a 500ms silent utterance via [TextToSpeech.playSilentUtterance].
+     */
+    fun playSilentUtterance(durationMs: Long = 500L) {
+        val tts = textToSpeech ?: return
+        val utteranceId = "silent_${UUID.randomUUID()}"
+        val res = tts.playSilentUtterance(durationMs, _state.value.queueMode, utteranceId)
+        val msg = if (res == TextToSpeech.SUCCESS) {
+            "Silent utterance queued (${durationMs}ms)"
+        } else {
+            "playSilentUtterance failed (${mapTtsError(res)})"
+        }
+        _state.update { it.copy(ttsStatus = msg) }
+        appendLog(msg)
+    }
+
+    /**
+     * Registers a sample earcon and speech mapping via [TextToSpeech.addEarcon] / [TextToSpeech.addSpeech]
+     * and plays the earcon via [TextToSpeech.playEarcon].
+     */
+    fun playEarconSample() {
+        val tts = textToSpeech ?: return
+        val sampleFile = File(appContext.cacheDir, "tts_earcon_sample.wav")
+        val earconTag = "[droidsample_earcon]"
+        val addEarconRes = tts.addEarcon(earconTag, sampleFile)
+        val addSpeechRes = tts.addSpeech("DroidSample", sampleFile)
+        val playRes = tts.playEarcon(earconTag, _state.value.queueMode, Bundle(), "earcon_${UUID.randomUUID()}")
+        val msg = "addEarcon=$addEarconRes, addSpeech=$addSpeechRes, playEarcon=$playRes"
+        _state.update { it.copy(ttsStatus = msg) }
+        appendLog("Earcon probe: $msg")
+    }
+
+    /**
+     * Synthesizes [text] to a WAV file in the app cache directory using [TextToSpeech.synthesizeToFile].
+     */
+    fun synthesizeToWavFile(text: String) {
+        val tts = textToSpeech
+        if (tts == null || !_state.value.ttsInitialized) {
+            _state.update { it.copy(ttsStatus = "TTS not ready") }
+            return
+        }
+        val trimmed = text.trim().ifEmpty { "DroidSample file synthesis test." }
+        val outFile = File(appContext.cacheDir, "tts_sample_${System.currentTimeMillis()}.wav")
+        val utteranceId = "file_${UUID.randomUUID()}"
+        val res = tts.synthesizeToFile(trimmed, Bundle(), outFile, utteranceId)
+        if (res == TextToSpeech.SUCCESS) {
+            _state.update {
+                it.copy(
+                    ttsLastFilePath = outFile.absolutePath,
+                    ttsStatus = "Synthesizing to ${outFile.name}"
+                )
+            }
+            appendLog("synthesizeToFile queued -> ${outFile.absolutePath}")
+        } else {
+            _state.update { it.copy(ttsStatus = "synthesizeToFile failed (${mapTtsError(res)})") }
+        }
+    }
+
+    /**
+     * Attempts to switch the active engine via [TextToSpeech.setEngineByPackageName] and probes
+     * legacy [TextToSpeech.setOnUtteranceCompletedListener] before restoring [UtteranceProgressListener].
+     */
+    @Suppress("DEPRECATION")
+    fun selectTtsEngine(packageName: String) {
+        val tts = textToSpeech ?: return
+        tts.setOnUtteranceCompletedListener { id ->
+            appendLog("Legacy OnUtteranceCompletedListener: $id")
+        }
+        configureTtsListener(tts)
+        val res = tts.setEngineByPackageName(packageName)
+        val msg = "setEngineByPackageName($packageName) -> $res"
+        _state.update { it.copy(ttsStatus = msg) }
+        appendLog(msg)
     }
 
     /**
@@ -355,6 +549,7 @@ class SpeechAndTtsManager(context: Context) {
     fun stopSpeaking() {
         textToSpeech?.stop()
         _state.update { it.copy(isSpeaking = false, ttsStatus = "Stopped") }
+        appendLog("TTS stopped")
     }
 
     /**
@@ -394,6 +589,14 @@ class SpeechAndTtsManager(context: Context) {
                 languageStatusLabel = mapLanguageAvailability(result)
             )
         }
+        inspectTtsCapabilities()
+    }
+
+    /**
+     * Clears the recognition and TTS event log.
+     */
+    fun clearEventLog() {
+        _state.update { it.copy(eventLog = emptyList()) }
     }
 
     /**
@@ -432,6 +635,17 @@ class SpeechAndTtsManager(context: Context) {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, current.maxResults)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, current.enableFormatting)
+                putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, current.segmentedSession)
+                putExtra(RecognizerIntent.EXTRA_MASK_OFFENSIVE_WORDS, current.maskOffensiveWords)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, current.enableLanguageDetection)
+                if (current.enableLanguageSwitch) {
+                    putExtra(
+                        RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,
+                        RecognizerIntent.LANGUAGE_SWITCH_BALANCED
+                    )
+                }
             }
         }
     }
@@ -440,10 +654,12 @@ class SpeechAndTtsManager(context: Context) {
         return object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 _state.update { it.copy(speechStatus = "Listening...", isListening = true) }
+                appendLog("RecognitionListener.onReadyForSpeech")
             }
 
             override fun onBeginningOfSpeech() {
                 _state.update { it.copy(speechStatus = "Speech detected") }
+                appendLog("RecognitionListener.onBeginningOfSpeech")
             }
 
             override fun onRmsChanged(rmsdB: Float) {
@@ -454,17 +670,20 @@ class SpeechAndTtsManager(context: Context) {
 
             override fun onEndOfSpeech() {
                 _state.update { it.copy(speechStatus = "Processing results...", isListening = false) }
+                appendLog("RecognitionListener.onEndOfSpeech")
             }
 
             override fun onError(error: Int) {
+                val mapped = mapSpeechError(error)
                 _state.update {
                     it.copy(
                         isListening = false,
                         rmsDb = 0f,
                         speechStatus = "Error",
-                        lastSpeechError = mapSpeechError(error)
+                        lastSpeechError = mapped
                     )
                 }
+                appendLog("RecognitionListener.onError: $mapped")
             }
 
             override fun onResults(results: Bundle?) {
@@ -479,13 +698,18 @@ class SpeechAndTtsManager(context: Context) {
                 } else {
                     null
                 }
-                val alternatives = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val altSpans = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     results?.getParcelableArrayList(
                         SpeechRecognizer.RESULTS_ALTERNATIVES,
                         AlternativeSpans::class.java
-                    )?.size ?: 0
+                    ).orEmpty()
                 } else {
-                    0
+                    emptyList()
+                }
+                val spansSummary = if (altSpans.isNotEmpty()) {
+                    altSpans.joinToString("; ") { "spans=${it.spans.size}" }
+                } else {
+                    null
                 }
 
                 _state.update {
@@ -495,10 +719,12 @@ class SpeechAndTtsManager(context: Context) {
                         speechStatus = "Completed (${hypotheses.size} results)",
                         recognizedResults = hypotheses,
                         detectedLanguage = detectedLang,
-                        alternativesCount = alternatives,
+                        alternativesCount = altSpans.size,
+                        alternativeSpansSummary = spansSummary,
                         lastSpeechError = null
                     )
                 }
+                appendLog("RecognitionListener.onResults (${hypotheses.size} items, altSpans=${altSpans.size})")
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -511,6 +737,50 @@ class SpeechAndTtsManager(context: Context) {
                 }
             }
 
+            override fun onSegmentResults(segmentResults: Bundle) {
+                val segText = segmentResults
+                    .getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    .orEmpty()
+                val hasParts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    segmentResults.containsKey(SpeechRecognizer.RECOGNITION_PARTS)
+                } else {
+                    false
+                }
+                _state.update { it.copy(segmentResultsCount = it.segmentResultsCount + 1) }
+                appendLog("RecognitionListener.onSegmentResults: '$segText' (parts=$hasParts)")
+            }
+
+            override fun onEndOfSegmentedSession() {
+                _state.update { it.copy(speechStatus = "Segmented session ended", isListening = false) }
+                appendLog("RecognitionListener.onEndOfSegmentedSession")
+            }
+
+            override fun onLanguageDetection(results: Bundle) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val lang = results.getString(SpeechRecognizer.DETECTED_LANGUAGE)
+                    val confidence = results.getInt(
+                        SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL,
+                        SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL_UNKNOWN
+                    )
+                    val switchResult = results.getInt(
+                        SpeechRecognizer.LANGUAGE_SWITCH_RESULT,
+                        SpeechRecognizer.LANGUAGE_SWITCH_RESULT_NOT_ATTEMPTED
+                    )
+                    val topAlts = results.getStringArrayList(SpeechRecognizer.TOP_LOCALE_ALTERNATIVES)
+                        ?.joinToString()
+                        .orEmpty()
+                    val summary = "conf=$confidence, switch=$switchResult, alts=[$topAlts]"
+                    _state.update {
+                        it.copy(
+                            detectedLanguage = lang ?: it.detectedLanguage,
+                            languageSwitchResult = summary
+                        )
+                    }
+                    appendLog("RecognitionListener.onLanguageDetection: lang=$lang ($summary)")
+                }
+            }
+
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         }
     }
@@ -519,21 +789,63 @@ class SpeechAndTtsManager(context: Context) {
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 _state.update { it.copy(isSpeaking = true, ttsStatus = "Speaking...") }
+                appendLog("TTS.onStart($utteranceId)")
             }
 
             override fun onDone(utteranceId: String?) {
                 _state.update { it.copy(isSpeaking = false, ttsStatus = "Finished") }
+                appendLog("TTS.onDone($utteranceId)")
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
                 _state.update { it.copy(isSpeaking = false, ttsStatus = "TTS error") }
+                appendLog("TTS.onError($utteranceId)")
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
-                _state.update { it.copy(isSpeaking = false, ttsStatus = "TTS error (code $errorCode)") }
+                val mapped = mapTtsError(errorCode)
+                _state.update { it.copy(isSpeaking = false, ttsStatus = "TTS error ($mapped)") }
+                appendLog("TTS.onError($utteranceId, $mapped)")
+            }
+
+            override fun onBeginSynthesis(
+                utteranceId: String?,
+                sampleRateInHz: Int,
+                audioFormat: Int,
+                channelCount: Int
+            ) {
+                val info = "rate=${sampleRateInHz}Hz, fmt=$audioFormat, ch=$channelCount"
+                _state.update { it.copy(ttsSynthesisInfo = info) }
+                appendLog("TTS.onBeginSynthesis($utteranceId: $info)")
+            }
+
+            override fun onAudioAvailable(utteranceId: String?, audio: ByteArray?) {
+                appendLog("TTS.onAudioAvailable($utteranceId: ${audio?.size ?: 0} bytes)")
+            }
+
+            override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) {
+                _state.update {
+                    it.copy(ttsSynthesisInfo = "range=[$start..$end], frame=$frame")
+                }
+            }
+
+            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                _state.update {
+                    it.copy(
+                        isSpeaking = false,
+                        ttsStatus = if (interrupted) "Interrupted" else "Stopped"
+                    )
+                }
+                appendLog("TTS.onStop($utteranceId, interrupted=$interrupted)")
             }
         })
+    }
+
+    private fun appendLog(entry: String) {
+        _state.update { current ->
+            current.copy(eventLog = (current.eventLog + entry).takeLast(60))
+        }
     }
 
     private fun mapSpeechError(error: Int): String = when (error) {
@@ -541,11 +853,30 @@ class SpeechAndTtsManager(context: Context) {
         SpeechRecognizer.ERROR_CLIENT -> "ERROR_CLIENT ($error)"
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "ERROR_INSUFFICIENT_PERMISSIONS ($error)"
         SpeechRecognizer.ERROR_NETWORK -> "ERROR_NETWORK ($error)"
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ERROR_NETWORK_TIMEOUT ($error)"
         SpeechRecognizer.ERROR_NO_MATCH -> "ERROR_NO_MATCH ($error)"
         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "ERROR_RECOGNIZER_BUSY ($error)"
         SpeechRecognizer.ERROR_SERVER -> "ERROR_SERVER ($error)"
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "ERROR_SPEECH_TIMEOUT ($error)"
+        SpeechRecognizer.ERROR_SERVER_DISCONNECTED -> "ERROR_SERVER_DISCONNECTED ($error)"
+        SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> "ERROR_TOO_MANY_REQUESTS ($error)"
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "ERROR_LANGUAGE_NOT_SUPPORTED ($error)"
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "ERROR_LANGUAGE_UNAVAILABLE ($error)"
+        SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT -> "ERROR_CANNOT_CHECK_SUPPORT ($error)"
+        SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS -> "ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS ($error)"
         else -> "ERROR_UNKNOWN ($error)"
+    }
+
+    private fun mapTtsError(code: Int): String = when (code) {
+        TextToSpeech.ERROR_INVALID_REQUEST -> "ERROR_INVALID_REQUEST ($code)"
+        TextToSpeech.ERROR_NETWORK -> "ERROR_NETWORK ($code)"
+        TextToSpeech.ERROR_NETWORK_TIMEOUT -> "ERROR_NETWORK_TIMEOUT ($code)"
+        TextToSpeech.ERROR_NOT_INSTALLED_YET -> "ERROR_NOT_INSTALLED_YET ($code)"
+        TextToSpeech.ERROR_OUTPUT -> "ERROR_OUTPUT ($code)"
+        TextToSpeech.ERROR_SERVICE -> "ERROR_SERVICE ($code)"
+        TextToSpeech.ERROR_SYNTHESIS -> "ERROR_SYNTHESIS ($code)"
+        TextToSpeech.STOPPED -> "STOPPED ($code)"
+        else -> "Code ($code)"
     }
 
     private fun mapLanguageAvailability(code: Int): String = when (code) {

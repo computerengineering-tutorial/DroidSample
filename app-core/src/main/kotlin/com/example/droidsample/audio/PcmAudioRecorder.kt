@@ -4,14 +4,17 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
 import android.media.AudioRouting
 import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import android.media.MicrophoneDirection
+import android.media.metrics.MediaMetricsManager
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -108,6 +111,7 @@ class PcmAudioRecorder(
 
     private var audioRecord: AudioRecord? = null
     private var routingChangedListener: AudioRouting.OnRoutingChangedListener? = null
+    private var recordingCallback: Any? = null
     private var recordJob: Job? = null
     private var activeConfig: Config = Config()
     private var outputStream: FileOutputStream? = null
@@ -494,7 +498,128 @@ class PcmAudioRecorder(
         return audioRecord?.setPreferredMicrophoneFieldDimension(zoom) ?: false
     }
 
+    /**
+     * Returns a comprehensive diagnostic summary for the active [AudioRecord], covering
+     * [AudioRecord.getAudioFormat], [AudioRecord.getRoutedDevices] (API 36+),
+     * [AudioRecord.getMetrics] (API 28+), and [AudioRecord.getLogSessionId] (API 31+).
+     */
+    fun inspectRecorderDiagnostics(): String {
+        val record = audioRecord ?: return "AudioRecord uninitialized (state=${AudioRecord.STATE_UNINITIALIZED})"
+        val format = record.audioFormat
+        val marker = record.notificationMarkerPosition
+        val period = record.positionNotificationPeriod
+        val routed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            runCatching { record.routedDevices.joinToString { it.productName.toString() } }.getOrDefault("err")
+        } else {
+            record.routedDevice?.productName?.toString() ?: "default"
+        }
+        val metrics = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { record.metrics?.keySet()?.take(4)?.joinToString() ?: "empty" }.getOrDefault("unavailable")
+        } else {
+            "API 28+"
+        }
+        val logId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { record.logSessionId.stringId }.getOrDefault("none")
+        } else {
+            "API 31+"
+        }
+        return "fmt=$format, marker=$marker, period=$period, routed=$routed, metrics=[$metrics], logId=$logId"
+    }
+
+    /**
+     * Creates and attaches a [android.media.metrics.LogSessionId] to the active [AudioRecord] (API 31+).
+     */
+    fun attachLogSessionId(): String {
+        val record = audioRecord ?: return "AudioRecord not initialized"
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return "LogSessionId requires API 31+"
+        return runCatching {
+            val mgr = context.getSystemService(MediaMetricsManager::class.java)
+                ?: return "MediaMetricsManager unavailable"
+            val session = mgr.createRecordingSession()
+            record.logSessionId = session.sessionId
+            val readBack = record.logSessionId.stringId
+            session.close()
+            "Attached LogSessionId: $readBack"
+        }.getOrElse { it.message ?: "Failed to attach LogSessionId" }
+    }
+
+    /**
+     * Configures marker/periodic position notifications and [AudioRecord.setRecordPositionUpdateListener].
+     */
+    fun configurePositionNotifications(
+        markerFrames: Int = 16_000,
+        periodFrames: Int = 4_800,
+        onEvent: (String) -> Unit,
+    ): String {
+        val record = audioRecord ?: return "AudioRecord not initialized"
+        record.setRecordPositionUpdateListener(
+            object : AudioRecord.OnRecordPositionUpdateListener {
+                override fun onMarkerReached(recorder: AudioRecord?) {
+                    onEvent("AudioRecord marker reached @ ${recorder?.notificationMarkerPosition}")
+                }
+
+                override fun onPeriodicNotification(recorder: AudioRecord?) {
+                    onEvent("AudioRecord periodic @ ${recorder?.positionNotificationPeriod}")
+                }
+            },
+        )
+        val mCode = record.setNotificationMarkerPosition(markerFrames)
+        val pCode = record.setPositionNotificationPeriod(periodFrames)
+        return "marker=${formatRecordCode(mCode)} (${record.notificationMarkerPosition}), period=${formatRecordCode(pCode)} (${record.positionNotificationPeriod})"
+    }
+
+    /**
+     * Registers or unregisters [AudioManager.AudioRecordingCallback] on the active [AudioRecord] (API 29+).
+     */
+    fun toggleRecordingCallback(enable: Boolean, onConfigChanged: (Int) -> Unit): String {
+        val record = audioRecord ?: return "AudioRecord not initialized"
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "AudioRecordingCallback requires API 29+"
+        return toggleRecordingCallbackApi29(record, enable, onConfigChanged)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun toggleRecordingCallbackApi29(
+        record: AudioRecord,
+        enable: Boolean,
+        onConfigChanged: (Int) -> Unit,
+    ): String {
+        if (enable) {
+            val cb = (recordingCallback as? AudioManager.AudioRecordingCallback)
+                ?: object : AudioManager.AudioRecordingCallback() {
+                    override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>?) {
+                        onConfigChanged(configs?.size ?: 0)
+                    }
+                }.also { recordingCallback = it }
+            record.registerAudioRecordingCallback(ContextCompat.getMainExecutor(context), cb)
+            return "Registered AudioRecordingCallback"
+        } else {
+            (recordingCallback as? AudioManager.AudioRecordingCallback)?.let {
+                record.unregisterAudioRecordingCallback(it)
+            }
+            recordingCallback = null
+            return "Unregistered AudioRecordingCallback"
+        }
+    }
+
+    /**
+     * Formats [AudioRecord] error/status codes and non-blocking read mode constant.
+     */
+    fun formatRecordCode(code: Int): String = when (code) {
+        AudioRecord.SUCCESS -> "SUCCESS"
+        AudioRecord.ERROR_BAD_VALUE -> "ERROR_BAD_VALUE"
+        AudioRecord.ERROR_DEAD_OBJECT -> "ERROR_DEAD_OBJECT"
+        AudioRecord.ERROR_INVALID_OPERATION -> "ERROR_INVALID_OPERATION"
+        AudioRecord.READ_NON_BLOCKING -> "READ_NON_BLOCKING"
+        else -> "CODE($code)"
+    }
+
     private fun releaseRecorder() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (recordingCallback as? AudioManager.AudioRecordingCallback)?.let { cb ->
+                runCatching { audioRecord?.unregisterAudioRecordingCallback(cb) }
+            }
+            recordingCallback = null
+        }
         routingChangedListener?.let { listener ->
             try {
                 audioRecord?.removeOnRoutingChangedListener(listener)

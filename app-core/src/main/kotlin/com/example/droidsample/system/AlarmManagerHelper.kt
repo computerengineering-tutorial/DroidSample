@@ -12,6 +12,19 @@ import android.provider.Settings
 import androidx.annotation.RequiresApi
 
 /**
+ * Summary of the next scheduled system alarm clock from [AlarmManager.getNextAlarmClock].
+ *
+ * @property hasNextAlarm Whether a next alarm clock is scheduled on the device.
+ * @property triggerTimeMillis Epoch timestamp of the next alarm clock (`0L` if none).
+ * @property showIntentCreator Package name of the [PendingIntent] creator or `"None"`.
+ */
+data class NextAlarmClockSummary(
+    val hasNextAlarm: Boolean,
+    val triggerTimeMillis: Long,
+    val showIntentCreator: String,
+)
+
+/**
  * Handles scheduling of exact and inexact alarms via AlarmManager.
  * Complies with Android 12+ (API 31+) SCHEDULE_EXACT_ALARM restrictions.
  */
@@ -111,6 +124,106 @@ object AlarmManagerHelper {
         val pendingIntent = createAlarmPendingIntent(context, alarmId, "cancel")
         alarmManager.cancel(pendingIntent)
         pendingIntent.cancel()
+    }
+
+    /**
+     * Queries [AlarmManager.getNextAlarmClock] for the next user-visible alarm clock.
+     */
+    fun getNextAlarmClockSummary(context: Context): NextAlarmClockSummary {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            ?: return NextAlarmClockSummary(false, 0L, "Unavailable")
+        val info = alarmManager.nextAlarmClock
+            ?: return NextAlarmClockSummary(false, 0L, "None")
+        return NextAlarmClockSummary(
+            hasNextAlarm = true,
+            triggerTimeMillis = info.triggerTime,
+            showIntentCreator = info.showIntent?.creatorPackage ?: "Unknown",
+        )
+    }
+
+    /**
+     * Schedules a user-visible [AlarmManager.AlarmClockInfo] alarm via `setAlarmClock`.
+     */
+    fun scheduleAlarmClock(
+        context: Context,
+        triggerAfterSeconds: Long,
+        alarmId: Int = 103,
+        label: String = "AlarmClock Info",
+    ): Boolean {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+            return false
+        }
+        val triggerAtMillis = System.currentTimeMillis() + (triggerAfterSeconds * 1000)
+        val pendingIntent = createAlarmPendingIntent(context, alarmId, label)
+        val showIntent = PendingIntent.getBroadcast(
+            context,
+            alarmId + 1000,
+            Intent(ACTION_ALARM_TRIGGERED).setPackage(context.packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return try {
+            alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent), pendingIntent)
+            true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /**
+     * Schedules a windowed alarm using [AlarmManager.OnAlarmListener] on API 31+ (or
+     * [PendingIntent] fallback on older releases).
+     */
+    fun scheduleWindowAlarm(
+        context: Context,
+        windowStartSeconds: Long = 3L,
+        windowLengthSeconds: Long = 5L,
+        tag: String = "droidsample_window_alarm",
+        onFired: (String) -> Unit = {},
+    ): Boolean {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        val startMillis = SystemClock.elapsedRealtime() + (windowStartSeconds * 1000)
+        val lengthMillis = windowLengthSeconds * 1000
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val listener = AlarmManager.OnAlarmListener {
+                onFired("Window alarm '$tag' fired at ${SystemClock.elapsedRealtime()}ms")
+            }
+            alarmManager.setWindow(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                startMillis,
+                lengthMillis,
+                tag,
+                context.mainExecutor,
+                listener,
+            )
+            true
+        } else {
+            val pendingIntent = createAlarmPendingIntent(context, 104, tag)
+            alarmManager.setWindow(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                startMillis,
+                lengthMillis,
+                pendingIntent,
+            )
+            true
+        }
+    }
+
+    /**
+     * Cancels all alarms registered by this app using `AlarmManager.cancelAll()` (API 34+)
+     * or individual known IDs on older releases.
+     */
+    fun cancelAllAlarms(context: Context): Boolean {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            alarmManager.cancelAll()
+        } else {
+            cancelAlarm(context, 101)
+            cancelAlarm(context, 102)
+            cancelAlarm(context, 103)
+            cancelAlarm(context, 104)
+        }
+        return true
     }
 
     private fun createAlarmPendingIntent(context: Context, alarmId: Int, label: String): PendingIntent {

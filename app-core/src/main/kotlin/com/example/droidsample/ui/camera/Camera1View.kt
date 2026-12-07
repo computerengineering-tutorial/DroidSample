@@ -302,12 +302,43 @@ fun Camera1View(modifier: Modifier = Modifier) {
                         onError = { e -> Toast.makeText(context, "takePicture err: ${e.message}", Toast.LENGTH_SHORT).show() },
                     )
                 },
+                "Reconnect" to {
+                    manager.getCameraInstance()?.let { cam ->
+                        val ok = Camera1LegacyFeaturesHelper.reconnectCamera(cam)
+                        Toast.makeText(context, "Reconnect: $ok", Toast.LENGTH_SHORT).show()
+                    }
+                    Unit
+                },
+                "SmoothZoom" to {
+                    manager.getCameraInstance()?.let { cam ->
+                        Camera1LegacyFeaturesHelper.startSmoothZoom(cam, (currentInfo.maxZoom / 2).coerceAtLeast(1))
+                    }
+                    Unit
+                },
+                "StopZoom" to {
+                    manager.getCameraInstance()?.let { cam ->
+                        Camera1LegacyFeaturesHelper.stopSmoothZoom(cam)
+                    }
+                    Unit
+                },
+                "Callbacks" to {
+                    manager.getCameraInstance()?.let { cam ->
+                        Camera1LegacyFeaturesHelper.attachLegacyCallbacks(
+                            camera = cam,
+                            onError = { _, label -> Toast.makeText(context, "Cam1 Err: $label", Toast.LENGTH_SHORT).show() },
+                            onAutoFocusMove = { moving -> Toast.makeText(context, "AF move: $moving", Toast.LENGTH_SHORT).show() },
+                            onZoomChange = { z, stopped -> Toast.makeText(context, "Zoom=$z stopped=$stopped", Toast.LENGTH_SHORT).show() },
+                            onOneShotPreview = { bytes -> Toast.makeText(context, "OneShot: ${bytes.size}B", Toast.LENGTH_SHORT).show() },
+                        )
+                    }
+                    Unit
+                },
             )
 
             Surface(Modifier.padding(top = 64.dp, start = DroidSpacing.md, end = DroidSpacing.md).wrapContentSize(), color = droid.overlaySurface, shape = RoundedCornerShape(DroidSpacing.tileCorner)) {
                 Column(Modifier.padding(DroidSpacing.sm), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
                     Text(
-                        "$stateLabel | Facing=${activeDeviceInfo?.facing ?: 0} | Disp=${displayRot}° Pic=${picRot}° | MaxZoom=${currentInfo.maxZoom}",
+                        "$stateLabel | Facing=${activeDeviceInfo?.facing ?: 0} | Disp=${displayRot}° Pic=${picRot}° | MaxZoom=${currentInfo.maxZoom} | FPS=${currentInfo.supportedFpsRanges.joinToString { "${it.first}..${it.second}" }}",
                         style = MaterialTheme.typography.labelSmall,
                         color = droid.onOverlaySurface,
                     )

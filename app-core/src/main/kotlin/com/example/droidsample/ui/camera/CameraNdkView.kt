@@ -302,6 +302,14 @@ fun CameraNdkView(modifier: Modifier = Modifier) {
             Surface(Modifier.padding(top = 64.dp, start = DroidSpacing.lg, end = DroidSpacing.lg).wrapContentSize(), color = droid.overlaySurface, shape = RoundedCornerShape(DroidSpacing.tileCorner)) {
                 Column(Modifier.padding(DroidSpacing.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("NDK Telemetry", style = MaterialTheme.typography.labelSmall, color = droid.warning)
+                    charsInfo?.let { ci ->
+                        Text("Facing: ${ci.facingName} | Level: ${ci.hardwareLevelName}", color = droid.onOverlaySurface, style = MaterialTheme.typography.labelSmall)
+                    }
+                    when (val cur = state) {
+                        is NdkCameraState.Opened -> Text("Opened: ${cur.info.facingName} (${cur.info.hardwareLevelName})", color = droid.info, style = MaterialTheme.typography.labelSmall)
+                        is NdkCameraState.Streaming -> Text("Stream: zoom=${cur.settings.zoomRatio}x | frames=${cur.stats.frameCount}", color = droid.success, style = MaterialTheme.typography.labelSmall)
+                        else -> Unit
+                    }
                     Text("FPS: ${String.format(Locale.US, "%.1f", stats.fps)} | Frames: ${stats.frameCount}", color = droid.onOverlaySurface, style = MaterialTheme.typography.bodySmall)
                     Text("ISO: ${stats.lastIso} | Exp: ${stats.lastExposureDurationNs / 1_000_000}ms", color = droid.onOverlaySurface, style = MaterialTheme.typography.bodySmall)
                     Text("OIS: ${if (settings.oisEnabled) "Enabled" else "Off"}", color = droid.onOverlaySurface, style = MaterialTheme.typography.bodySmall)

@@ -1,6 +1,10 @@
 package com.example.droidsample.graphics
 
+import android.graphics.BitmapShader
+import android.graphics.ColorFilter
 import android.graphics.RuntimeShader
+import android.graphics.RuntimeXfermode
+import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
 
@@ -15,6 +19,7 @@ object AgslShaderLibrary {
     const val PRESET_CHROMATIC_ABERRATION = "chromatic_aberration"
     const val PRESET_FROSTED_GRAIN = "frosted_grain"
     const val PRESET_NEON_GRID = "neon_grid"
+    const val PRESET_COLOR_TINT = "color_tint"
 
     private val plasmaGradientSource = """
         uniform float uTime;
@@ -115,6 +120,23 @@ object AgslShaderLibrary {
         }
     """.trimIndent()
 
+    private val colorTintSource = """
+        layout(color) uniform half4 uTintColor;
+        uniform int uMode;
+        uniform float2 uResolution;
+
+        half4 main(float2 fragCoord) {
+            float2 res = max(uResolution, float2(1.0, 1.0));
+            float2 uv = fragCoord / res;
+            half grad = half(0.35 + 0.65 * uv.y);
+            if (uMode == 1) {
+                return half4(uTintColor.rgb * grad, 1.0);
+            }
+            half radial = half(1.0 - clamp(length(uv - float2(0.5, 0.5)) * 1.4, 0.0, 1.0));
+            return half4(mix(uTintColor.rgb * 0.25, uTintColor.rgb, radial), 1.0);
+        }
+    """.trimIndent()
+
     /**
      * All built-in AGSL shader presets.
      */
@@ -172,6 +194,17 @@ object AgslShaderLibrary {
                 "uResolution" to AgslUniformValue.Vec2Value(1080f, 1920f),
             ),
         ),
+        AgslShaderPreset(
+            id = PRESET_COLOR_TINT,
+            title = "Color & Int Uniform Tint",
+            description = "Demonstrates setColorUniform and setIntUniform mode switching.",
+            agslSource = colorTintSource,
+            defaultUniforms = mapOf(
+                "uTintColor" to AgslUniformValue.ColorValue(0xFF38BDF8.toInt()),
+                "uMode" to AgslUniformValue.IntValue(0),
+                "uResolution" to AgslUniformValue.Vec2Value(1080f, 1920f),
+            ),
+        ),
     )
 
     /**
@@ -196,7 +229,62 @@ object AgslShaderLibrary {
             when (value) {
                 is AgslUniformValue.FloatValue -> shader.setFloatUniform(name, value.value)
                 is AgslUniformValue.Vec2Value -> shader.setFloatUniform(name, value.x, value.y)
+                is AgslUniformValue.ColorValue -> shader.setColorUniform(name, value.colorInt)
+                is AgslUniformValue.IntValue -> shader.setIntUniform(name, value.value)
             }
         }
+    }
+
+    /**
+     * Binds optional child [Shader], [BitmapShader], [ColorFilter], and (API 36+) [RuntimeXfermode]
+     * inputs onto [shader], returning a summary of bound input names.
+     */
+    fun configureShaderInputs(
+        shader: RuntimeShader,
+        childShader: Shader? = null,
+        childShaderName: String = "inputShader",
+        bitmapShader: BitmapShader? = null,
+        bitmapBufferName: String = "inputBuffer",
+        colorFilter: ColorFilter? = null,
+        colorFilterName: String = "inputColorFilter",
+        xfermodeSource: String? = null,
+        xfermodeName: String = "inputXfermode",
+    ): List<String> {
+        val bound = mutableListOf<String>()
+        if (childShader != null) {
+            runCatching {
+                shader.setInputShader(childShaderName, childShader)
+                bound.add("setInputShader($childShaderName)")
+            }
+        }
+        if (bitmapShader != null) {
+            runCatching {
+                shader.setInputBuffer(bitmapBufferName, bitmapShader)
+                bound.add("setInputBuffer($bitmapBufferName)")
+            }
+        }
+        if (colorFilter != null) {
+            runCatching {
+                shader.setInputColorFilter(colorFilterName, colorFilter)
+                bound.add("setInputColorFilter($colorFilterName)")
+            }
+        }
+        if (xfermodeSource != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            bindXfermodeApi36(shader, xfermodeName, xfermodeSource)?.let { bound.add(it) }
+        }
+        return bound
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun bindXfermodeApi36(
+        shader: RuntimeShader,
+        name: String,
+        agslXfermodeSource: String,
+    ): String? {
+        return runCatching {
+            val xfer = RuntimeXfermode(agslXfermodeSource)
+            shader.setInputXfermode(name, xfer)
+            "setInputXfermode($name)"
+        }.getOrNull()
     }
 }

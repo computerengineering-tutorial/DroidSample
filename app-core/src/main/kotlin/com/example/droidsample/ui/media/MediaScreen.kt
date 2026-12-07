@@ -2,6 +2,7 @@ package com.example.droidsample.ui.media
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ScreenShare
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Videocam
@@ -16,7 +17,8 @@ import com.example.droidsample.ui.common.DroidLabScaffold
 import com.example.droidsample.ui.common.LabTab
 
 /**
- * Top-level media studio screen with tabs for Camera Studio, Screen Recorder, Codec Explorer, and Media Inspector.
+ * Top-level media studio screen with tabs for Camera Studio, Screen Recorder, Codec Explorer,
+ * Media Inspector, and Effects & Quality.
  */
 @Composable
 fun MediaScreen(
@@ -30,6 +32,7 @@ fun MediaScreen(
             LabTab("Screen Recorder", Icons.AutoMirrored.Filled.ScreenShare),
             LabTab("Codec Explorer", Icons.Default.Code),
             LabTab("Media Inspector", Icons.Default.Info),
+            LabTab("Effects & Quality", Icons.Default.AutoFixHigh),
         )
     }
 
@@ -47,6 +50,7 @@ fun MediaScreen(
             1 -> ScreenCaptureView()
             2 -> CodecCapabilityBrowserView()
             3 -> MediaInspectorView()
+            4 -> MediaEffectsQualityTab()
         }
     }
 }

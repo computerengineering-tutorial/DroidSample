@@ -18,22 +18,95 @@ import kotlinx.coroutines.withContext
 
 /**
  * Provides MediaStore CRUD operations, pending-item atomic writes,
- * [RecoverableSecurityException] handling (API 29+), and scoped-storage batch
- * consent requests (API 30+).
+ * [RecoverableSecurityException] handling (API 29+), scoped-storage batch
+ * consent requests (API 30+ `createWriteRequest` / `createTrashRequest` /
+ * `createDeleteRequest` / `createFavoriteRequest`), and platform capability
+ * inspection (`getVersion`, `getGeneration`, `getExternalVolumeNames`,
+ * `canManageMedia`, `getPickImagesMaxLimit`, `setRequireOriginal`, `getDocumentUri`).
  */
 class MediaStoreCrudEngine(
     context: Context,
 ) {
-    private val contentResolver: ContentResolver = context.applicationContext.contentResolver
+    private val appContext: Context = context.applicationContext
+    private val contentResolver: ContentResolver = appContext.contentResolver
 
     private val _mediaItems = MutableStateFlow<List<MediaItemEntry>>(emptyList())
+
+    /** Observable list of queried [MediaItemEntry] items. */
     val mediaItems: StateFlow<List<MediaItemEntry>> = _mediaItems.asStateFlow()
 
+    private val _capabilities = MutableStateFlow<MediaStoreCapabilities?>(null)
+
+    /** Observable [MediaStoreCapabilities] snapshot for the current device/API level. */
+    val capabilities: StateFlow<MediaStoreCapabilities?> = _capabilities.asStateFlow()
+
     private val _isQuerying = MutableStateFlow(false)
+
+    /** Whether a MediaStore query is currently in flight. */
     val isQuerying: StateFlow<Boolean> = _isQuerying.asStateFlow()
 
     private val _lastError = MutableStateFlow<String?>(null)
+
+    /** Observable last error message, if any operation failed. */
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
+
+    /**
+     * Collects [MediaStore] version, generation (API 30+), external volume names (API 29+/30+),
+     * `canManageMedia` (API 31+), and `getPickImagesMaxLimit` (API 33+), updating [capabilities].
+     */
+    suspend fun refreshCapabilities(): MediaStoreCapabilities = withContext(Dispatchers.IO) {
+        val version = runCatching { MediaStore.getVersion(appContext) }.getOrDefault("unknown")
+        val primaryVolume = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.VOLUME_EXTERNAL_PRIMARY
+        } else {
+            "external"
+        }
+        val collectionVersion = runCatching {
+            MediaStore.getVersion(appContext, primaryVolume)
+        }.getOrNull()
+
+        val generation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { MediaStore.getGeneration(appContext, primaryVolume) }.getOrNull()
+        } else {
+            null
+        }
+
+        val externalVolumes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { MediaStore.getExternalVolumeNames(appContext).sorted() }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+
+        val recentVolumes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { MediaStore.getRecentExternalVolumeNames(appContext).sorted() }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+
+        val canManage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { MediaStore.canManageMedia(appContext) }.getOrNull()
+        } else {
+            null
+        }
+
+        val pickMax = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { MediaStore.getPickImagesMaxLimit() }.getOrNull()
+        } else {
+            null
+        }
+
+        val caps = MediaStoreCapabilities(
+            version = version,
+            collectionVersion = collectionVersion,
+            generation = generation,
+            externalVolumes = externalVolumes,
+            recentExternalVolumes = recentVolumes,
+            canManageMedia = canManage,
+            pickImagesMaxLimit = pickMax,
+        )
+        _capabilities.value = caps
+        caps
+    }
 
     /**
      * Resolves the external MediaStore collection [Uri] for [collection].
@@ -75,6 +148,41 @@ class MediaStoreCrudEngine(
      */
     fun buildItemUri(collectionUri: Uri, id: Long): Uri =
         ContentUris.withAppendedId(collectionUri, id)
+
+    /**
+     * Inspects URI interoperability for [mediaUri] using `getVolumeName` (API 29+),
+     * `setRequireOriginal`/`getRequireOriginal` (API 29+), `getDocumentUri` (API 26+),
+     * `getMediaUri` (API 29+), and `getRedactedUri` (API 33+).
+     */
+    suspend fun inspectUriInterop(mediaUri: Uri): String = withContext(Dispatchers.IO) {
+        buildString {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val vol = runCatching { MediaStore.getVolumeName(mediaUri) }.getOrNull()
+                append("volume=${vol ?: "N/A"}")
+                val reqOrigUri = runCatching { MediaStore.setRequireOriginal(mediaUri) }.getOrNull()
+                val reqOrigFlag = reqOrigUri?.let {
+                    runCatching { MediaStore.getRequireOriginal(it) }.getOrNull()
+                }
+                append(" • requireOriginal=$reqOrigFlag")
+                val includePending = runCatching { MediaStore.setIncludePending(mediaUri) }.getOrNull()
+                append(" • pendingUri=${includePending != null}")
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val docUri = runCatching { MediaStore.getDocumentUri(appContext, mediaUri) }.getOrNull()
+                append(" • docUri=${docUri ?: "none"}")
+                if (docUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val roundTrip = runCatching { MediaStore.getMediaUri(appContext, docUri) }.getOrNull()
+                    append(" • roundTrip=${roundTrip != null}")
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val redacted = runCatching {
+                    MediaStore.getRedactedUri(contentResolver, mediaUri)
+                }.getOrNull()
+                append(" • redacted=${redacted ?: "none"}")
+            }
+        }.ifBlank { "URI interop requires API 26+" }
+    }
 
     /**
      * Queries [collection] via [ContentResolver.query] and updates [mediaItems].
@@ -278,6 +386,16 @@ class MediaStoreCrudEngine(
     }
 
     /**
+     * Creates a batch favorite-consent [IntentSender] via [MediaStore.createFavoriteRequest] (API 30+).
+     */
+    fun createFavoriteRequest(uris: Collection<Uri>, favorite: Boolean = true): Result<IntentSender> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return Result.failure(UnsupportedOperationException("createFavoriteRequest requires API 30+"))
+        }
+        return createFavoriteRequestApi30(uris, favorite)
+    }
+
+    /**
      * Creates a batch delete-consent [IntentSender] via [MediaStore.createDeleteRequest] (API 30+).
      */
     fun createDeleteRequest(uris: Collection<Uri>): Result<IntentSender> {
@@ -301,6 +419,14 @@ class MediaStoreCrudEngine(
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
+    private fun createFavoriteRequestApi30(
+        uris: Collection<Uri>,
+        favorite: Boolean,
+    ): Result<IntentSender> = runCatching {
+        MediaStore.createFavoriteRequest(contentResolver, uris, favorite).intentSender
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
     private fun createDeleteRequestApi30(uris: Collection<Uri>): Result<IntentSender> = runCatching {
         MediaStore.createDeleteRequest(contentResolver, uris).intentSender
     }
@@ -310,7 +436,7 @@ class MediaStoreCrudEngine(
             return MediaMutationResult.RecoverableSecurityRequired(
                 uri = uri,
                 intentSender = e.userAction.actionIntent.intentSender,
-                message = e.message,
+                message = e.userMessage.toString(),
             )
         }
         return MediaMutationResult.Failure(e.message ?: "SecurityException", e)

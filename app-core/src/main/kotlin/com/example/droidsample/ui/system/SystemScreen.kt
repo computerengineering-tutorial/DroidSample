@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.WorkHistory
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +42,9 @@ enum class SystemScreenTab(val title: String, val icon: ImageVector) {
 
     /** WorkManager and AlarmManager scheduling lab. */
     SCHEDULER("Scheduler", Icons.Default.Schedule),
+
+    /** JobScheduler and BlobStoreManager lab. */
+    JOB_AND_BLOB("JobScheduler & Blob", Icons.Default.WorkHistory),
 }
 
 /**
@@ -78,6 +82,7 @@ fun SystemScreen(
             SystemScreenTab.BATTERY -> BatteryHealthView()
             SystemScreenTab.FOREGROUND -> ForegroundServiceView()
             SystemScreenTab.SCHEDULER -> BackgroundSchedulerView()
+            SystemScreenTab.JOB_AND_BLOB -> JobSchedulerAndPeopleTab()
         }
     }
 }

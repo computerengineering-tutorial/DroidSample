@@ -1,5 +1,9 @@
 package com.example.droidsample.ui.graphics
 
+import android.graphics.Bitmap
+import android.graphics.BlendMode
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
@@ -29,15 +33,20 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.graphics.ColorFilterPreset
+import com.example.droidsample.graphics.ColorMatrixDiagnostics
 import com.example.droidsample.graphics.RenderEffectFactory
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabSwitchRow
 import com.example.droidsample.ui.common.LabTabPage
@@ -289,6 +298,48 @@ private fun RenderEffectLabApi31(
                         ),
                     ),
                 )
+            }
+        }
+
+        item {
+            var matrixDiag by remember { mutableStateOf<ColorMatrixDiagnostics?>(null) }
+            var compositeSummary by remember { mutableStateOf<String?>(null) }
+            LabCollapsibleSection(
+                title = "ColorMatrix & Composite RenderEffect Probe",
+                subtitle = "Exercises ColorMatrix, ColorMatrixColorFilter, BitmapEffect, BlendModeEffect & ShaderEffect",
+                initialExpanded = false,
+            ) {
+                LabQuickActions(
+                    "Inspect ColorMatrix" to {
+                        matrixDiag = RenderEffectFactory.inspectColorMatrixAndFilter(colorPreset)
+                    },
+                    "Build Composite Effects" to {
+                        val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+                        val bmpFx = RenderEffectFactory.createBitmapRenderEffect(bmp)
+                        val shader = LinearGradient(0f, 0f, 32f, 32f, 0xFF38BDF8.toInt(), 0xFFA855F7.toInt(), Shader.TileMode.CLAMP)
+                        val matrix = Matrix().apply { postRotate(30f) }
+                        val shaderFx = RenderEffectFactory.createShaderRenderEffect(shader, matrix)
+                        val blendedFx = RenderEffectFactory.createBlendModeRenderEffect(bmpFx, shaderFx, BlendMode.SCREEN)
+                        bmp.recycle()
+                        compositeSummary = "Built Bitmap + Shader(Matrix) + BlendMode(SCREEN) -> $blendedFx"
+                    },
+                    style = LabActionStyle.TONAL,
+                )
+                matrixDiag?.let { diag ->
+                    LabBooleanList("ColorMatrixColorFilter Round-Trip" to diag.filterRoundTripOk, trueLabel = "Matched", falseLabel = "Mismatch")
+                    LabKeyValueList(
+                        "Preset" to diag.presetName,
+                        "Base Row 0" to diag.arrayPreview,
+                        "Scale Row 0" to diag.scaleSummary,
+                        "Rotate Row 0" to diag.rotatedSummary,
+                        "Concat Row 0" to diag.concatSummary,
+                        "RGB->YUV->RGB Row 0" to diag.yuvSample,
+                        monospace = true,
+                    )
+                }
+                compositeSummary?.let {
+                    LabKeyValueRow(label = "Composite Effect", value = it, monospace = true, maxLines = 4)
+                }
             }
         }
     }

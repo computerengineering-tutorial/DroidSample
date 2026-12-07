@@ -25,12 +25,15 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.nfc.ApduExchangeLog
 import com.example.droidsample.nfc.DroidHostApduService
 import com.example.droidsample.nfc.NfcHardwareStatus
+import com.example.droidsample.nfc.PollingFrameLog
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
@@ -44,8 +47,10 @@ import com.example.droidsample.ui.common.LabTone
 fun HceApduTab(
     hardwareStatus: NfcHardwareStatus,
     logs: List<ApduExchangeLog>,
+    pollingFrames: List<PollingFrameLog> = emptyList(),
     onRecordSampleExchange: (ApduExchangeLog) -> Unit,
     onClearLogs: () -> Unit,
+    onClearPollingFrames: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val sampleTemplates = remember {
@@ -138,6 +143,32 @@ fun HceApduTab(
                 ApduLogCard(
                     entry = entry,
                     formattedTime = LabFormatters.formatTimestamp(entry.timestampMs),
+                )
+            }
+        }
+
+        item {
+            LabCollapsibleSection(
+                title = "Polling Loop Frames (API 35+)",
+                subtitle = "${pollingFrames.size} frame(s) captured via processPollingFrames",
+                initialExpanded = pollingFrames.isNotEmpty(),
+                badge = {
+                    LabStatusBadge(
+                        text = if (hardwareStatus.observeModeEnabled) "Observe ON" else "${pollingFrames.size}",
+                        tone = if (pollingFrames.isNotEmpty()) LabTone.INFO else LabTone.NEUTRAL,
+                    )
+                },
+            ) {
+                val formattedFrames = pollingFrames.map { frame ->
+                    val time = LabFormatters.formatTimestamp(frame.timestampMs)
+                    val auto = if (frame.triggeredAutoTransact) " autoTx=true" else ""
+                    "[$time] ${frame.frameType} gain=${frame.vendorSpecificGain}$auto ts=${frame.deviceTimestampNs}ns data=${frame.dataHex.ifBlank { "-" }}"
+                }
+                LabLogConsole(
+                    title = "PollingFrame Stream",
+                    logs = formattedFrames,
+                    onClear = if (pollingFrames.isNotEmpty()) onClearPollingFrames else null,
+                    emptyMessage = "No polling frames observed yet (requires API 35+ & Observe Mode or active HCE polling).",
                 )
             }
         }

@@ -128,8 +128,11 @@ fun CameraXView(modifier: Modifier = Modifier) {
         CameraXVisionAnalyzer { result ->
             when (result) {
                 is DetectionResult.BarcodeFound -> visionDetectionText = "Barcode (${result.format}): ${result.value}"
-                is DetectionResult.TextFound -> visionDetectionText = "OCR: ${result.fullText.take(50)}"
-                is DetectionResult.FaceFound -> visionFaces = listOf(UiFaceBox(id = 1, rect = result.bounds, score = 90))
+                is DetectionResult.TextFound -> visionDetectionText = "OCR (${result.blocks.size} blocks): ${result.fullText.take(50)}"
+                is DetectionResult.FaceFound -> {
+                    visionFaces = listOf(UiFaceBox(id = 1, rect = result.bounds, score = 90))
+                    visionDetectionText = "Face roll=${String.format(Locale.US, "%.1f", result.rollAngle)}° yaw=${String.format(Locale.US, "%.1f", result.yawAngle)}°"
+                }
             }
         }
     }
@@ -310,10 +313,13 @@ fun CameraXView(modifier: Modifier = Modifier) {
                             if (videoQualityOptions.isNotEmpty() || selectedQualityResolution != null) {
                                 Text(
                                     text = "Selected=${selectedQualityResolution ?: "Auto"} | " +
-                                        videoQualityOptions.filter { it.isSupported }.joinToString(" | ") { "${it.name.substringBefore(" ")}:${it.resolution?.let { r -> "${r.width}x${r.height}" } ?: "?"}" },
+                                        videoQualityOptions.filter { it.isSupported }.joinToString(" | ") { "${it.name.substringBefore(" ")}(${it.quality}):${it.resolution?.let { r -> "${r.width}x${r.height}" } ?: "?"}" },
                                     color = droid.onOverlaySurface,
                                     style = MaterialTheme.typography.labelSmall,
                                 )
+                            }
+                            (recordingState as? VideoRecordingState.Recording)?.let { rec ->
+                                Text("Recording: ${rec.bytesWritten} bytes", color = droid.warning, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -399,7 +405,7 @@ fun CameraXView(modifier: Modifier = Modifier) {
                     Surface(Modifier.padding(top = 64.dp, start = DroidSpacing.lg, end = DroidSpacing.lg), color = droid.overlaySurface, shape = RoundedCornerShape(DroidSpacing.tileCorner)) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
                             Text("CameraX Vision AI & Interop", style = MaterialTheme.typography.labelMedium, color = droid.warning)
-                            Text("FPS: ${String.format(Locale.US, "%.1f", analysisStats.fps)} | Luma: ${String.format(Locale.US, "%.1f", analysisStats.averageLuminance)}", color = droid.onOverlaySurface, style = MaterialTheme.typography.bodySmall)
+                            Text("FPS: ${String.format(Locale.US, "%.1f", analysisStats.fps)} | Luma: ${String.format(Locale.US, "%.1f", analysisStats.averageLuminance)} | ${analysisStats.frameWidth}x${analysisStats.frameHeight} @ ${analysisStats.timestampMs}", color = droid.onOverlaySurface, style = MaterialTheme.typography.bodySmall)
                             visionDetectionText?.let { Text(it, color = droid.success, style = MaterialTheme.typography.bodySmall) }
                             interopSummary?.let { Text(it, color = droid.info, style = MaterialTheme.typography.labelSmall) }
                             Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(DroidSpacing.xs)) {
@@ -416,6 +422,7 @@ fun CameraXView(modifier: Modifier = Modifier) {
                 UnifiedCameraMode.EXTENSIONS -> {
                     val extChips = listOf(
                         Triple(ExtensionMode.NONE, "None", true),
+                        Triple(ExtensionMode.AUTO, "Auto", availableExtensions.isAutoAvailable),
                         Triple(ExtensionMode.HDR, "HDR", availableExtensions.isHdrAvailable),
                         Triple(ExtensionMode.NIGHT, "Night", availableExtensions.isNightAvailable),
                         Triple(ExtensionMode.BOKEH, "Bokeh", availableExtensions.isBokeAvailable),
@@ -425,6 +432,9 @@ fun CameraXView(modifier: Modifier = Modifier) {
                         Row(Modifier.padding(6.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(DroidSpacing.xs)) {
                             extChips.forEach { (mode, label, enabled) ->
                                 FilterChip(selectedExtension == mode, { selectedExtension = mode }, enabled = enabled, label = { Text(label) })
+                            }
+                            (extensionsState as? ExtensionsState.Ready)?.let { ready ->
+                                Text("Mode=${ready.currentMode}", color = droid.onOverlaySurface, style = MaterialTheme.typography.labelSmall)
                             }
                             OutlinedButton(
                                 onClick = {

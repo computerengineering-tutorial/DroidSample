@@ -1,6 +1,9 @@
 package com.example.droidsample.ui.surfaces
 
+import android.app.Activity
 import android.app.StatusBarManager
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,8 +36,9 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabFormatters
-import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
 import com.example.droidsample.ui.common.LabSectionCard
@@ -50,9 +56,10 @@ internal fun QuickSettingsTileTab(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val tileSnapshot by QuickSettingsLabTileService.tileState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) { QuickSettingsLabTileService.refreshSnapshot(context) }
+    LaunchedEffect(Unit) { QuickSettingsLabTileService.refreshSnapshot(context, activity) }
 
     val updatedText = if (tileSnapshot.lastUpdatedEpochMs > 0L) {
         LabFormatters.formatTimestamp(tileSnapshot.lastUpdatedEpochMs)
@@ -107,10 +114,36 @@ internal fun QuickSettingsTileTab(
                             onShowMessage("Requested Quick Settings tile listening update.")
                         }, Icons.Default.NotificationsActive, LabActionStyle.TONAL),
                         LabAction("Refresh Snapshot", {
-                            val refreshed = QuickSettingsLabTileService.refreshSnapshot(context)
+                            val refreshed = QuickSettingsLabTileService.refreshSnapshot(context, activity)
                             onShowMessage("Snapshot refreshed (${refreshed.subtitle}).")
                         }, Icons.Default.Refresh, LabActionStyle.OUTLINED),
+                        LabAction("Check Capture Note", {
+                            val supported = QuickSettingsLabTileService.canLaunchCaptureContentForNote(context, activity)
+                            QuickSettingsLabTileService.refreshSnapshot(context, activity)
+                            onShowMessage(
+                                if (supported) "Capture content for note is allowed (API 34+)."
+                                else "Capture content for note is unavailable or requires API 34+.",
+                            )
+                        }, Icons.Default.Security, LabActionStyle.OUTLINED),
                     ),
+                )
+            }
+        }
+
+        item {
+            LabSectionCard(title = "TileService & StatusBarManager Telemetry", icon = Icons.Default.Security) {
+                LabKeyValueList(
+                    "State Description" to tileSnapshot.stateDescription,
+                    "Content Description" to tileSnapshot.contentDescription,
+                    monospace = true,
+                )
+                LabBooleanList(
+                    "Device Locked (isLocked)" to tileSnapshot.isLocked,
+                    "Secure Lockscreen (isSecure)" to tileSnapshot.isSecure,
+                    "Click Launch Intent (API 34+)" to tileSnapshot.hasActivityLaunchForClick,
+                    "Capture Note Allowed (API 34+)" to tileSnapshot.canLaunchCaptureNote,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
                 )
             }
         }
@@ -155,7 +188,10 @@ private fun TilePreviewCard(
                 }
             }
         }
-        LabKeyValueRow("Last Updated", updatedLabel, monospace = true)
+        LabKeyValueList(
+            "Last Updated" to updatedLabel,
+            monospace = true,
+        )
     }
 }
 
@@ -170,4 +206,13 @@ private fun describeAddTileResult(resultCode: Int): String {
         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> "User declined or tile was not added."
         else -> "Quick Settings add-tile result code: $resultCode"
     }
+}
+
+/**
+ * Unwraps this [Context] chain to find the hosting [Activity], or returns `null`.
+ */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

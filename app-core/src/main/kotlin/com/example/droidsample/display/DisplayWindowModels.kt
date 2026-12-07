@@ -44,7 +44,9 @@ data class DisplayModeSnapshot(
     val modeId: Int,
     val physicalWidthPx: Int,
     val physicalHeightPx: Int,
-    val refreshRateHz: Float
+    val refreshRateHz: Float,
+    val alternativeRefreshRates: List<Float> = emptyList(),
+    val supportedHdrTypes: List<HdrFormat> = emptyList(),
 )
 
 /**
@@ -64,7 +66,24 @@ data class DisplayInfoSnapshot(
     val rotationDegrees: Int,
     val density: Float = 1f,
     val supportedModes: List<DisplayModeSnapshot> = emptyList(),
-    val isDefaultDisplay: Boolean = false
+    val isDefaultDisplay: Boolean = false,
+    val isValid: Boolean = true,
+    val flags: Int = 0,
+    val appVsyncOffsetNanos: Long = 0L,
+    val presentationDeadlineNanos: Long = 0L,
+    val minimalPostProcessingSupported: Boolean = false,
+    val hasArrSupport: Boolean = false,
+    val suggestedFrameRateNormal: Float = 0f,
+    val suggestedFrameRateHigh: Float = 0f,
+    val isHdrSdrRatioAvailable: Boolean = false,
+    val hdrSdrRatio: Float = 1f,
+    val highestHdrSdrRatio: Float = 1f,
+    val cutoutSafeInsetsSummary: String = "None",
+    val roundedCornerSummary: String = "None",
+    val displayShapeSummary: String = "Default",
+    val deviceProductSummary: String = "Unknown",
+    val overlaySupportSummary: String = "Unavailable",
+    val preferredWideGamutSpace: String = "Default",
 )
 
 /**
@@ -131,6 +150,9 @@ data class FoldablePostureState(
 data class DisplayCapabilitiesState(
     val displays: List<DisplayInfoSnapshot> = emptyList(),
     val currentWindowBounds: HingeBounds? = null,
+    val presentationDisplayCount: Int = 0,
+    val hdrConversionModeLabel: String = "Unavailable",
+    val matchContentFrameRateLabel: String = "Unavailable",
     val lastUpdatedTimestampMs: Long = 0L,
     val errorMessage: String? = null
 )
@@ -147,5 +169,45 @@ data class PipConfigState(
     val autoEnterEnabled: Boolean = true,
     val seamlessResizeEnabled: Boolean = true,
     val actionsCount: Int = 0,
+    val title: String = "DroidSample PiP",
+    val subtitle: String = "Video Lab",
+    val expandedAspectRatioLabel: String = "None",
+    val hasCloseAction: Boolean = false,
+    val hasSourceRectHint: Boolean = false,
+    val rationalSummary: String = "16/9 (1.78)",
     val lastError: String? = null
+)
+
+/**
+ * Immutable state for [android.view.displayhash.DisplayHashManager] generation and verification.
+ */
+data class DisplayHashState(
+    val isSupported: Boolean = false,
+    val supportedAlgorithms: List<String> = emptyList(),
+    val selectedAlgorithm: String = "",
+    val lastHashSummary: String = "No hash generated",
+    val verifiedTimeMs: Long = 0L,
+    val verifiedBounds: String = "N/A",
+    val verifiedAlgorithm: String = "N/A",
+    val verifiedImageHashHex: String = "N/A",
+    val lastError: String? = null,
+)
+
+/**
+ * Immutable state for [android.app.WallpaperManager], [android.app.wallpaper.WallpaperDescription] (API 36),
+ * and [android.service.dreams.DreamService] telemetry.
+ */
+data class WallpaperAndDreamState(
+    val isWallpaperSupported: Boolean = false,
+    val isSetWallpaperAllowed: Boolean = false,
+    val systemWallpaperId: Int = -1,
+    val lockWallpaperId: Int = -1,
+    val desiredMinWidth: Int = 0,
+    val desiredMinHeight: Int = 0,
+    val systemWallpaperInfoLabel: String = "Static / None",
+    val lockWallpaperInfoLabel: String = "Static / None",
+    val systemColorsSummary: String = "Unavailable",
+    val wallpaperDescriptionSummary: String = "Requires API 36+",
+    val dreamServiceSummary: String = "DreamService (API 17+)",
+    val colorChangeEventsCount: Int = 0,
 )

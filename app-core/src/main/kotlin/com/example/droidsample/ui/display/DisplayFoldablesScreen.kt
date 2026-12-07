@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Monitor
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.runtime.Composable
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.example.droidsample.display.DisplayCapabilitiesEngine
+import com.example.droidsample.display.DisplayHashAndWallpaperLab
 import com.example.droidsample.display.FoldablePostureTracker
 import com.example.droidsample.display.PipAndMultiWindowController
 import com.example.droidsample.ui.common.DroidLabScaffold
@@ -29,6 +31,7 @@ private enum class DisplayTab(val title: String, val icon: ImageVector) {
     FOLDABLE_POSTURE("Foldable & Metrics", Icons.Default.AspectRatio),
     DISPLAY_CAPABILITIES("Display Capabilities", Icons.Default.Monitor),
     PIP_MULTI_WINDOW("PiP & Multi-Window", Icons.Default.PictureInPictureAlt),
+    DISPLAY_HASH_WALLPAPER("DisplayHash & Wallpaper", Icons.Default.Fingerprint),
 }
 
 /**
@@ -46,6 +49,7 @@ fun DisplayFoldablesScreen(
     val postureTracker = remember { FoldablePostureTracker() }
     val capabilitiesEngine = remember(context) { DisplayCapabilitiesEngine(context) }
     val pipController = remember(context) { PipAndMultiWindowController(context) }
+    val hashWallpaperLab = remember(context) { DisplayHashAndWallpaperLab(context) }
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     val tabs = DisplayTab.entries
@@ -63,6 +67,7 @@ fun DisplayFoldablesScreen(
             DisplayTab.FOLDABLE_POSTURE -> FoldablePostureTab(postureTracker, activity)
             DisplayTab.DISPLAY_CAPABILITIES -> DisplayCapabilitiesTab(capabilitiesEngine)
             DisplayTab.PIP_MULTI_WINDOW -> PipMultiWindowTab(pipController, activity)
+            DisplayTab.DISPLAY_HASH_WALLPAPER -> DisplayHashWallpaperTab(hashWallpaperLab)
         }
     }
 }

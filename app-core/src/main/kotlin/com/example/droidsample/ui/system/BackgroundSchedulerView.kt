@@ -39,8 +39,11 @@ import com.example.droidsample.system.WorkSchedulerHelper
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabScrollPage
@@ -65,6 +68,8 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
 
     var alarmDelaySeconds by remember { mutableFloatStateOf(5f) }
     var canScheduleExact by remember { mutableStateOf(AlarmManagerHelper.canScheduleExactAlarms(context)) }
+    var nextAlarmSummary by remember { mutableStateOf(AlarmManagerHelper.getNextAlarmClockSummary(context)) }
+    var windowAlarmStatus by remember { mutableStateOf("No windowed alarm triggered yet") }
 
     val oneTimeWorkInfos by WorkSchedulerHelper.getWorkInfosByTagFlow(
         context,
@@ -87,13 +92,23 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
         )
     }
 
-    fun buildConstraints() = WorkSchedulerConstraints(
-        networkType = selectedNetworkType,
-        requiresCharging = requiresCharging,
-        requiresBatteryNotLow = requiresBatteryNotLow,
-        requiresDeviceIdle = requiresDeviceIdle,
-        requiresStorageNotLow = requiresStorageNotLow,
-    )
+    val activeConstraints = remember(
+        selectedNetworkType,
+        requiresCharging,
+        requiresBatteryNotLow,
+        requiresDeviceIdle,
+        requiresStorageNotLow,
+    ) {
+        WorkSchedulerConstraints(
+            networkType = selectedNetworkType,
+            requiresCharging = requiresCharging,
+            requiresBatteryNotLow = requiresBatteryNotLow,
+            requiresDeviceIdle = requiresDeviceIdle,
+            requiresStorageNotLow = requiresStorageNotLow,
+        )
+    }
+
+    fun buildConstraints() = activeConstraints
 
     LabScrollPage(modifier = modifier) {
         LabSectionCard(title = "1. WorkManager Task Constraints", icon = Icons.Default.Schedule) {
@@ -109,6 +124,18 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
                 Triple("Requires Battery Not Low", requiresBatteryNotLow) { requiresBatteryNotLow = it },
                 Triple("Requires Device Idle (Doze friendly)", requiresDeviceIdle) { requiresDeviceIdle = it },
                 Triple("Requires Storage Not Low", requiresStorageNotLow) { requiresStorageNotLow = it },
+            )
+            LabKeyValueList(
+                "Constraint Network" to activeConstraints.networkType.name,
+                monospace = true,
+            )
+            LabBooleanList(
+                "Profile Charging" to activeConstraints.requiresCharging,
+                "Profile Battery Not Low" to activeConstraints.requiresBatteryNotLow,
+                "Profile Device Idle" to activeConstraints.requiresDeviceIdle,
+                "Profile Storage Not Low" to activeConstraints.requiresStorageNotLow,
+                trueLabel = "YES",
+                falseLabel = "NO",
             )
             LabLabeledSlider(
                 label = "Initial Delay",
@@ -240,13 +267,46 @@ fun BackgroundSchedulerView(modifier: Modifier = Modifier) {
                     )
                     Toast.makeText(context, "Inexact Alarm scheduled", Toast.LENGTH_SHORT).show()
                 },
+                "Set AlarmClock" to {
+                    val ok = AlarmManagerHelper.scheduleAlarmClock(
+                        context = context,
+                        triggerAfterSeconds = alarmDelaySeconds.toLong(),
+                    )
+                    nextAlarmSummary = AlarmManagerHelper.getNextAlarmClockSummary(context)
+                    Toast.makeText(context, if (ok) "AlarmClock scheduled" else "Permission required", Toast.LENGTH_SHORT).show()
+                },
+                "Set Window Alarm" to {
+                    AlarmManagerHelper.scheduleWindowAlarm(
+                        context = context,
+                        windowStartSeconds = alarmDelaySeconds.toLong(),
+                        windowLengthSeconds = 5L,
+                    ) { msg -> windowAlarmStatus = msg }
+                    Toast.makeText(context, "Window alarm scheduled", Toast.LENGTH_SHORT).show()
+                },
                 style = LabActionStyle.FILLED,
+            )
+            LabBooleanRow(
+                label = "Next AlarmClock Scheduled",
+                enabled = nextAlarmSummary.hasNextAlarm,
+                trueLabel = "YES",
+                falseLabel = "NONE",
+            )
+            LabKeyValueList(
+                "Next Trigger" to LabFormatters.formatTimestamp(nextAlarmSummary.triggerTimeMillis, withDate = true),
+                "Show Intent Creator" to nextAlarmSummary.showIntentCreator,
+                "Window Listener" to windowAlarmStatus,
+                monospace = true,
             )
             LabActionRow(
                 actions = listOf(
+                    LabAction("Refresh Next Alarm", {
+                        nextAlarmSummary = AlarmManagerHelper.getNextAlarmClockSummary(context)
+                    }, style = LabActionStyle.OUTLINED),
                     LabAction("Cancel Alarms", {
                         AlarmManagerHelper.cancelAlarm(context, 101)
                         AlarmManagerHelper.cancelAlarm(context, 102)
+                        AlarmManagerHelper.cancelAllAlarms(context)
+                        nextAlarmSummary = AlarmManagerHelper.getNextAlarmClockSummary(context)
                         Toast.makeText(context, "Alarms canceled", Toast.LENGTH_SHORT).show()
                     }, Icons.Default.AlarmOff, style = LabActionStyle.OUTLINED),
                     LabAction("Trigger ${AlarmReceiver::class.java.simpleName} Now", {

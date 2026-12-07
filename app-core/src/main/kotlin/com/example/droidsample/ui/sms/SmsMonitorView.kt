@@ -155,7 +155,16 @@ fun ReceivedSmsCard(sms: ReceivedSms) {
         badge = { LabStatusBadge("${sms.format.uppercase()} (${sms.pduCount} PDU)", LabTone.PRIMARY) },
     ) {
         Text(sms.body, style = MaterialTheme.typography.bodyMedium)
-        sms.serviceCenterAddress?.let { LabKeyValueRow("SMSC", it, monospace = true) }
+        LabKeyValueList(
+            buildList {
+                add("Message ID" to sms.id)
+                add("User Data Size" to LabFormatters.formatBytes(sms.userDataSizeBytes.toLong()))
+                add("Status Report" to if (sms.isStatusReport) "Yes" else "No")
+                add("MWI (CPHS/Set/Clear/NoStore)" to "${sms.isCphsMwi}/${sms.mwiSet}/${sms.mwiClear}/${sms.mwiDontStore}")
+                sms.serviceCenterAddress?.let { add("SMSC" to it) }
+            },
+            monospace = true,
+        )
         if (sms.rawPduHexList.isNotEmpty()) {
             LabCollapsibleSection("Raw PDU Bytes (${sms.rawPduHexList.size} part(s))") {
                 sms.rawPduHexList.forEachIndexed { idx, hex ->
@@ -180,8 +189,12 @@ fun MmsNotificationCard(mms: MmsNotification) {
         badge = { LabStatusBadge("MMS v${mms.mmsVersion}", LabTone.INFO) },
     ) {
         LabKeyValueList(
+            "Notification ID" to mms.id,
+            "Message Type" to "0x%02X".format(mms.messageType),
             "MMSC Location URL" to mms.contentLocationUrl,
             "Size" to LabFormatters.formatBytes(mms.messageSizeBytes),
+            "Expiry" to "${mms.expirySeconds}s",
+            "Received" to LabFormatters.formatTimestamp(mms.receivedTimestamp, withDate = true),
             "TX ID" to mms.transactionId,
             monospace = true,
             copyable = true,

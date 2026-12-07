@@ -364,10 +364,11 @@ private fun SensorDetailDialog(
                     trueLabel = "Yes",
                     falseLabel = "No",
                 )
-                LabBooleanRow("Direct MemoryFile", memoryFileDirectSupported, falseLabel = "No")
-                LabBooleanRow("Direct HwBuffer", hwBufferDirectSupported, falseLabel = "No")
+                LabBooleanRow("Direct MemoryFile", sensor.supportsMemoryFileDirectChannel, falseLabel = "No")
+                LabBooleanRow("Direct HwBuffer", sensor.supportsHardwareBufferDirectChannel, falseLabel = "No")
                 LabKeyValueRow("FIFO Max Events", "${sensor.fifoMaxEventCount}", monospace = true)
                 LabKeyValueRow("FIFO Reserved", "${sensor.fifoReservedEventCount}", monospace = true)
+                LabKeyValueRow("Debug Summary", sensor.debugSummary, monospace = true, copyable = true)
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                     (memoryFileDirectSupported || hwBufferDirectSupported)

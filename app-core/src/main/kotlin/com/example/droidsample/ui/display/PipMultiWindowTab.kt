@@ -5,8 +5,10 @@ import android.app.PendingIntent
 import android.app.RemoteAction
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.util.Rational
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -38,7 +40,7 @@ import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCollapsibleSection
-import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
 import com.example.droidsample.ui.common.LabQuickActions
@@ -63,7 +65,7 @@ private val ASPECT_RATIO_PRESETS = listOf(
 
 /**
  * Interactive tab for configuring Picture-in-Picture parameters, [RemoteAction]s,
- * and inspecting Multi-Window state via [PipAndMultiWindowController].
+ * [Rational] parsing, and inspecting Multi-Window state via [PipAndMultiWindowController].
  */
 @Composable
 internal fun PipMultiWindowTab(
@@ -76,9 +78,15 @@ internal fun PipMultiWindowTab(
 
     var numeratorText by remember { mutableStateOf(pipState.aspectRatioNumerator.toString()) }
     var denominatorText by remember { mutableStateOf(pipState.aspectRatioDenominator.toString()) }
+    var titleText by remember { mutableStateOf(pipState.title) }
+    var subtitleText by remember { mutableStateOf(pipState.subtitle) }
     var autoEnterEnabled by remember { mutableStateOf(pipState.autoEnterEnabled) }
     var seamlessResizeEnabled by remember { mutableStateOf(pipState.seamlessResizeEnabled) }
     var includeRemoteAction by remember { mutableStateOf(false) }
+    var includeCloseAction by remember { mutableStateOf(false) }
+    var useSourceRectHint by remember { mutableStateOf(false) }
+    var rationalInput by remember { mutableStateOf("16/9") }
+    var rationalOutput by remember { mutableStateOf(controller.inspectRational("16/9")) }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(controller, activity) {
@@ -104,6 +112,10 @@ internal fun PipMultiWindowTab(
             autoEnter = autoEnterEnabled,
             seamlessResize = seamlessResizeEnabled,
             includeAction = includeRemoteAction,
+            includeCloseAction = includeCloseAction,
+            useSourceRectHint = useSourceRectHint,
+            title = titleText,
+            subtitle = subtitleText,
         )
         actionFeedback = result.fold(
             onSuccess = {
@@ -157,6 +169,8 @@ internal fun PipMultiWindowTab(
                     LabTextField(numeratorText, { numeratorText = it.filter(Char::isDigit) }, "Numerator", keyboardType = KeyboardType.Number, monospace = true, modifier = Modifier.weight(1f))
                     LabTextField(denominatorText, { denominatorText = it.filter(Char::isDigit) }, "Denominator", keyboardType = KeyboardType.Number, monospace = true, modifier = Modifier.weight(1f))
                 }
+                LabTextField(titleText, { titleText = it }, "PiP Title (API 33+)")
+                LabTextField(subtitleText, { subtitleText = it }, "PiP Subtitle (API 33+)")
                 LabSwitchRow(
                     "Auto-Enter PiP",
                     autoEnterEnabled,
@@ -175,6 +189,18 @@ internal fun PipMultiWindowTab(
                     { includeRemoteAction = it },
                     subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) "Attach a Play RemoteAction control to PiP overlay (API 26+)" else "RemoteAction requires Android 8.0 (API 26+)",
                 )
+                LabSwitchRow(
+                    "Include Custom Close Action (API 33+)",
+                    includeCloseAction,
+                    { includeCloseAction = it },
+                    subtitle = "Attach setCloseAction(RemoteAction) + setExpandedAspectRatio(16:9)",
+                )
+                LabSwitchRow(
+                    "Attach SourceRectHint",
+                    useSourceRectHint,
+                    { useSourceRectHint = it },
+                    subtitle = "Sets Rect(0, 0, 640, 360) via setSourceRectHint",
+                )
                 LabActionRow(
                     listOf(
                         LabAction("Apply Params", { runPip(enter = false) }, style = LabActionStyle.OUTLINED),
@@ -185,14 +211,47 @@ internal fun PipMultiWindowTab(
         }
 
         item {
+            LabSectionCard(title = "Rational Parser & Inspector", icon = Icons.Default.AspectRatio) {
+                LabTextField(
+                    value = rationalInput,
+                    onValueChange = { rationalInput = it },
+                    label = "Rational Expression (e.g. 16/9, 4/3, NaN)",
+                    monospace = true,
+                )
+                LabKeyValueList("Parsed Rational" to rationalOutput, monospace = true)
+                LabQuickActions(
+                    "Parse Rational" to { rationalOutput = controller.inspectRational(rationalInput) },
+                    "16/9" to {
+                        rationalInput = "16/9"
+                        rationalOutput = controller.inspectRational("16/9")
+                    },
+                    "NaN" to {
+                        rationalInput = "NaN"
+                        rationalOutput = controller.inspectRational("NaN")
+                    },
+                    style = LabActionStyle.TONAL,
+                )
+            }
+        }
+
+        item {
             LabCollapsibleSection(title = "Window Mode Diagnostics", icon = Icons.Default.Refresh, initialExpanded = false) {
                 LabBooleanList(
                     "Auto-Enter Enabled" to pipState.autoEnterEnabled,
                     "Seamless Resize" to pipState.seamlessResizeEnabled,
+                    "Has Close Action" to pipState.hasCloseAction,
+                    "Has SourceRectHint" to pipState.hasSourceRectHint,
                     trueLabel = "Yes",
                     falseLabel = "No",
                 )
-                LabKeyValueRow("RemoteActions Count", pipState.actionsCount.toString(), monospace = true)
+                LabKeyValueList(
+                    "PiP Title" to pipState.title,
+                    "PiP Subtitle" to pipState.subtitle,
+                    "Expanded Aspect Ratio" to pipState.expandedAspectRatioLabel,
+                    "Rational Summary" to pipState.rationalSummary,
+                    "RemoteActions Count" to pipState.actionsCount.toString(),
+                    monospace = true,
+                )
                 LabQuickActions(
                     "Refresh Window Mode" to {
                         if (activity != null) {
@@ -220,7 +279,7 @@ internal fun PipMultiWindowTab(
 }
 
 /**
- * Updates PiP params or enters Picture-in-Picture mode using the configured aspect ratio, flags, and optional action.
+ * Updates PiP params or enters Picture-in-Picture mode using the configured aspect ratio, flags, and optional actions.
  */
 private fun executePipAction(
     controller: PipAndMultiWindowController,
@@ -232,49 +291,64 @@ private fun executePipAction(
     autoEnter: Boolean,
     seamlessResize: Boolean,
     includeAction: Boolean,
+    includeCloseAction: Boolean,
+    useSourceRectHint: Boolean,
+    title: String,
+    subtitle: String,
 ): Result<PipConfigState> {
-    val withActions = includeAction && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && controller.isPipSupported()
-    return when {
-        enterMode && withActions -> controller.enterPipModeApi26(
-            activity = activity,
-            aspectRatioNumerator = numerator,
-            aspectRatioDenominator = denominator,
-            autoEnterEnabled = autoEnter,
-            seamlessResizeEnabled = seamlessResize,
-            actions = listOf(createSampleRemoteAction(controller, context)),
-        )
-        enterMode -> controller.enterPipMode(
-            activity = activity,
-            aspectRatioNumerator = numerator,
-            aspectRatioDenominator = denominator,
-            autoEnterEnabled = autoEnter,
-            seamlessResizeEnabled = seamlessResize,
-        )
-        withActions -> controller.updatePipParamsApi26(
-            activity = activity,
-            aspectRatioNumerator = numerator,
-            aspectRatioDenominator = denominator,
-            autoEnterEnabled = autoEnter,
-            seamlessResizeEnabled = seamlessResize,
-            actions = listOf(createSampleRemoteAction(controller, context)),
-        )
-        else -> controller.updatePipParams(
-            activity = activity,
-            aspectRatioNumerator = numerator,
-            aspectRatioDenominator = denominator,
-            autoEnterEnabled = autoEnter,
-            seamlessResizeEnabled = seamlessResize,
-        )
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && controller.isPipSupported()) {
+        val actions = if (includeAction) listOf(createSampleRemoteAction(controller, context, "Play")) else emptyList()
+        val closeAction = if (includeCloseAction) createSampleRemoteAction(controller, context, "Close") else null
+        val expanded = if (includeCloseAction) Rational(16, 9) else null
+        val rectHint = if (useSourceRectHint) Rect(0, 0, 640, 360) else null
+        return if (enterMode) {
+            controller.enterPipModeApi26(
+                activity = activity,
+                aspectRatioNumerator = numerator,
+                aspectRatioDenominator = denominator,
+                autoEnterEnabled = autoEnter,
+                seamlessResizeEnabled = seamlessResize,
+                actions = actions,
+                title = title,
+                subtitle = subtitle,
+                expandedAspectRatio = expanded,
+                closeAction = closeAction,
+                sourceRectHint = rectHint,
+            )
+        } else {
+            controller.updatePipParamsApi26(
+                activity = activity,
+                aspectRatioNumerator = numerator,
+                aspectRatioDenominator = denominator,
+                autoEnterEnabled = autoEnter,
+                seamlessResizeEnabled = seamlessResize,
+                actions = actions,
+                title = title,
+                subtitle = subtitle,
+                expandedAspectRatio = expanded,
+                closeAction = closeAction,
+                sourceRectHint = rectHint,
+            )
+        }
+    }
+    return if (enterMode) {
+        controller.enterPipMode(activity, numerator, denominator, autoEnter, seamlessResize)
+    } else {
+        controller.updatePipParams(activity, numerator, denominator, autoEnter, seamlessResize)
     }
 }
 
 /**
- * Builds a sample play [RemoteAction] backed by a broadcast [PendingIntent] for PiP controls.
+ * Builds a sample [RemoteAction] backed by a broadcast [PendingIntent] for PiP controls.
  */
 @RequiresApi(Build.VERSION_CODES.O)
-private fun createSampleRemoteAction(controller: PipAndMultiWindowController, context: Context): RemoteAction {
+private fun createSampleRemoteAction(
+    controller: PipAndMultiWindowController,
+    context: Context,
+    label: String,
+): RemoteAction {
     val intent = Intent("com.example.droidsample.ACTION_PIP_SAMPLE").setPackage(context.packageName)
-    val pendingIntent = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    val pendingIntent = PendingIntent.getBroadcast(context, label.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     val icon = Icon.createWithResource(context, android.R.drawable.ic_media_play)
-    return controller.buildRemoteAction(icon = icon, title = "Play", contentDescription = "Sample PiP Play Action", pendingIntent = pendingIntent)
+    return controller.buildRemoteAction(icon = icon, title = label, contentDescription = "Sample PiP $label Action", pendingIntent = pendingIntent)
 }

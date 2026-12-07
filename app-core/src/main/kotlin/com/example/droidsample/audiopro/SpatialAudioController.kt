@@ -147,12 +147,18 @@ class SpatialAudioController(
         } else {
             false
         }
+        val spatializedMasks = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { spatializer.spatializedChannelMasks }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
 
         return SpatializerStatus(
             available = spatializer.isAvailable,
             enabled = spatializer.isEnabled,
             headTrackerAvailable = headTrackerAvailable,
             immersiveLevel = mapImmersiveLevel(spatializer.immersiveAudioLevel),
+            spatializedChannelMasks = spatializedMasks,
             compatibleFormats = probeCommonFormats(spatializer),
         )
     }

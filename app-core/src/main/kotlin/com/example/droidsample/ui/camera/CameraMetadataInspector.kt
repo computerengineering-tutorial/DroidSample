@@ -35,6 +35,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
 import com.example.droidsample.camera.Camera2CharacteristicsInspector
 import com.example.droidsample.camera.Camera2ManagerDiagnostics
+import com.example.droidsample.camera.Camera2MultiCameraHelper
+import com.example.droidsample.camera.OutputConfigurationProbeReport
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
@@ -198,9 +200,18 @@ fun CameraMetadataInspector(modifier: Modifier = Modifier) {
 
             if (currentMeta.physicalCameras.isNotEmpty()) {
                 item {
+                    val physicalDescriptors = remember(currentMeta.cameraId) {
+                        Camera2MultiCameraHelper.queryPhysicalCameras(cm, currentMeta.cameraId)
+                    }
+                    val descItems = buildList {
+                        add("Physical Sensor IDs" to currentMeta.physicalCameras.joinToString(", "))
+                        physicalDescriptors.forEach { d ->
+                            add("Physical ${d.id}" to "facing=${d.lensFacing}, f=${d.focalLengths.joinToString()}mm, f/${d.aperture}")
+                        }
+                    }
                     LabInfoSection(
                         title = "Logical Multi-Camera Subsystems",
-                        "Physical Sensor IDs" to currentMeta.physicalCameras.joinToString(", "),
+                        *descItems.toTypedArray(),
                         icon = Icons.Default.DeviceHub,
                         monospace = true,
                         copyable = true,
@@ -221,20 +232,64 @@ fun CameraMetadataInspector(modifier: Modifier = Modifier) {
                 val report = remember(currentMeta.cameraId) { Camera2CharacteristicsInspector.inspectCamera(context, currentMeta.cameraId) }
                 val torchDetails = remember(currentMeta.cameraId) { Camera2ManagerDiagnostics.queryTorchStrengthDetails(cm, currentMeta.cameraId) }
                 val setupReport = remember(currentMeta.cameraId) { Camera2ManagerDiagnostics.inspectCameraDeviceSetup(cm, currentMeta.cameraId) }
+                val sensorLensReport = remember(currentMeta.cameraId) { Camera2CharacteristicsInspector.inspectSensorAndLens(context, currentMeta.cameraId) }
+                var outputProbe by remember { mutableStateOf<OutputConfigurationProbeReport?>(null) }
+                val pipelineReport = remember(currentMeta.cameraId) { Camera2CharacteristicsInspector.inspectCapturePipeline() }
+
                 val diagItems = buildList {
                     report?.let { r ->
-                        add("Total Keys" to "${r.totalCharacteristicsKeys}")
+                        add("Total Keys / Facing" to "${r.totalCharacteristicsKeys} / ${r.lensFacing}")
                         add("Capture Req / Res Keys" to "${r.availableCaptureRequestKeys.size} / ${r.availableCaptureResultKeys.size}")
                         add("Session Keys" to "${r.availableSessionKeys.size}")
+                        add("AE / AF / AWB Modes" to "${r.aeModes.joinToString()} | ${r.afModes.joinToString()} | ${r.awbModes.joinToString()}")
+                        add("AE Comp Range / Step" to "${r.aeCompensationRange ?: "N/A"} / ${r.aeCompensationStep ?: "N/A"}")
+                        add("Max Regions (AE/AF/AWB)" to "${r.maxRegionsAe} / ${r.maxRegionsAf} / ${r.maxRegionsAwb}")
                         add("AE / AWB Lock" to "${r.isAeLockAvailable} / ${r.isAwbLockAvailable}")
                         add("Zoom Ratio Range" to "${r.zoomRatioRange ?: "N/A"}")
+                        add("Automotive Facing / Loc" to "${r.automotiveLensFacing?.joinToString() ?: "N/A"} / ${r.automotiveLocation ?: "N/A"}")
                     }
-                    add("Torch Strength Control" to "${torchDetails.isStrengthControlSupported} (max=${torchDetails.maxTorchLevel})")
+                    add("Torch Strength Control" to "${torchDetails.isStrengthControlSupported} (max=${torchDetails.maxTorchLevel}, singleDef=${torchDetails.singleFlashDefaultLevel ?: "N/A"}, torchDef=${torchDetails.torchModeDefaultLevel ?: "N/A"})")
                     add("DeviceSetup (API 35+)" to "${setupReport.isSupported} (id=${setupReport.setupId ?: "N/A"})")
                 }
                 LabCollapsibleSection("Diagnostics & Characteristics Report", initialExpanded = true) {
                     LabBooleanRow("Flash Unit", currentMeta.flashAvailable, trueLabel = "Available", falseLabel = "None")
                     LabKeyValueList(diagItems, monospace = true)
+                    sensorLensReport?.let { sl ->
+                        LabKeyValueList(
+                            "Sensor (${sl.cameraId})" to "${sl.physicalSizeMm} | ${sl.pixelArraySize} | CFA=${sl.cfaArrangement}",
+                            "White / MaxAnalogISO" to "${sl.whiteLevel} / ${sl.maxAnalogSensitivity}",
+                            "BlackLvl / Cal1 / Fwd1" to "${sl.hasBlackLevelPattern} / ${sl.hasCalibrationTransform1} / ${sl.hasForwardMatrix1}",
+                            "Hyperfocal / MinFocus" to "${sl.hyperfocalDistance} / ${sl.minFocusDistance} D",
+                            "Intrinsic / Distortion" to "${sl.hasIntrinsicCalibration} / ${sl.hasLensDistortion}",
+                            "CtrlModes / Cropping / Sync" to "${sl.controlModesCount} / ${sl.scalerCroppingType} / ${sl.syncMaxLatency}",
+                            "MandatoryStreams / OIS" to "${sl.mandatoryStreamCombinationsCount} / ${sl.oisDataModesCount}",
+                            "Target FPS Ranges" to sl.targetFpsRanges.joinToString(),
+                            monospace = true,
+                        )
+                    }
+                    LabActionRow(
+                        listOf(
+                            LabAction("Probe OutputConfiguration", {
+                                outputProbe = Camera2CharacteristicsInspector.probeOutputConfiguration()
+                            }, style = LabActionStyle.OUTLINED),
+                        ),
+                    )
+                    outputProbe?.let { op ->
+                        LabKeyValueList(
+                            "OutputConfig Surfaces / Base" to "${op.surfaceCount} / ${op.timestampBase}",
+                            "ReadoutTS / SensorPixelMode" to "${op.readoutTimestampEnabled} / ${op.sensorPixelModeProbed}",
+                            monospace = true,
+                        )
+                    }
+                    LabKeyValueList(
+                        "Pipeline Req (Keys/Tag/Reproc)" to "${pipelineReport.requestKeysCount} / ${pipelineReport.requestTag} / ${pipelineReport.isReprocessRequest}",
+                        "ZSL / BlackLvlLock / Intent" to "${pipelineReport.zslEnabled} / ${pipelineReport.blackLevelLock} / ${pipelineReport.captureIntent}",
+                        "Res Cam/Keys/Seq/Frame" to "${pipelineReport.resultCameraId} / ${pipelineReport.resultKeysCount} / ${pipelineReport.resultSequenceId} / ${pipelineReport.resultFrameNumber}",
+                        "Skew / FrameDur (ns)" to "${pipelineReport.rollingShutterSkewNs} / ${pipelineReport.frameDurationNs}",
+                        "3A States (AE/AF/AWB)" to "${pipelineReport.aeState} / ${pipelineReport.afState} / ${pipelineReport.awbState}",
+                        "Session Reproc / Offline" to "${pipelineReport.isReprocessableSession} / ${pipelineReport.supportsOfflineProcessing}",
+                        monospace = true,
+                    )
                 }
             }
 

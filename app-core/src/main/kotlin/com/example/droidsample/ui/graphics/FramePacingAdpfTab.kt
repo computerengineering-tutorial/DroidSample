@@ -17,16 +17,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.droidsample.graphics.AdpfSessionDiagnostics
 import com.example.droidsample.graphics.FramePacingMonitor
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricGrid
+import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
 import com.example.droidsample.ui.common.LabTabPage
 import com.example.droidsample.ui.common.LabTone
 import java.util.Locale
@@ -216,6 +221,35 @@ internal fun FramePacingAdpfTab(
 
                     adpfStatusMessage?.let { status ->
                         LabBanner(message = status, tone = LabTone.INFO)
+                    }
+
+                    var preferPowerEff by remember { mutableStateOf(false) }
+                    var adpfDiag by remember { mutableStateOf<AdpfSessionDiagnostics?>(null) }
+                    LabSwitchRow(
+                        title = "Prefer Power Efficiency (API 34+)",
+                        checked = preferPowerEff,
+                        onCheckedChange = { preferPowerEff = it },
+                        enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                    )
+                    LabQuickActions(
+                        "Inspect ADPF & VSync Hints" to {
+                            adpfDiag = monitor.inspectAdpfDiagnostics(preferPowerEff)
+                        },
+                        style = LabActionStyle.TONAL,
+                    )
+                    adpfDiag?.let { diag ->
+                        LabBooleanList(
+                            "ADPF Session Active" to diag.sessionActive,
+                            "Power Efficiency Applied" to diag.powerEfficiencyApplied,
+                            "Threads Updated (API 34+)" to diag.threadsUpdated,
+                            trueLabel = "Yes",
+                            falseLabel = "No",
+                        )
+                        LabKeyValueList(
+                            "Preferred Update Rate (ns)" to diag.preferredUpdateRateNanos.toString(),
+                            "Choreographer VSync Samples" to diag.vsyncCallbackCount.toString(),
+                            monospace = true,
+                        )
                     }
                 }
             }

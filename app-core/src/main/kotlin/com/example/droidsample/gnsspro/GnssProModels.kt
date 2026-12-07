@@ -73,6 +73,26 @@ data class GnssHardwareCapabilities(
 
 /**
  * Immutable summary of a single GNSS antenna calibration entry from [android.location.GnssAntennaInfo].
+ *
+ * @property carrierFrequencyMHz Carrier frequency in MHz.
+ * @property phaseCenterOffsetXMm Phase center X offset in millimeters.
+ * @property phaseCenterOffsetXUncertaintyMm Uncertainty of X offset in millimeters.
+ * @property phaseCenterOffsetYMm Phase center Y offset in millimeters.
+ * @property phaseCenterOffsetYUncertaintyMm Uncertainty of Y offset in millimeters.
+ * @property phaseCenterOffsetZMm Phase center Z offset in millimeters.
+ * @property phaseCenterOffsetZUncertaintyMm Uncertainty of Z offset in millimeters.
+ * @property hasPhaseCenterVariationCorrections Whether phase center variation spherical corrections exist.
+ * @property phaseCenterVariationDeltaThetaDeg Polar angle grid spacing in degrees for PCV corrections.
+ * @property phaseCenterVariationDeltaPhiDeg Azimuthal angle grid spacing in degrees for PCV corrections.
+ * @property phaseCenterVariationMeanCorrectionMm Mean PCV correction across the spherical grid in mm.
+ * @property phaseCenterVariationGridRows Number of theta rows in the PCV spherical correction matrix.
+ * @property phaseCenterVariationGridCols Number of phi columns in the PCV spherical correction matrix.
+ * @property hasSignalGainCorrections Whether signal gain spherical corrections exist.
+ * @property signalGainDeltaThetaDeg Polar angle grid spacing in degrees for signal gain corrections.
+ * @property signalGainDeltaPhiDeg Azimuthal angle grid spacing in degrees for signal gain corrections.
+ * @property signalGainGridRows Number of theta rows in the signal gain spherical correction matrix.
+ * @property signalGainGridCols Number of phi columns in the signal gain spherical correction matrix.
+ * @property signalGainMeanDb Mean signal gain correction across the spherical grid in dB.
  */
 data class AntennaSummary(
     val carrierFrequencyMHz: Double,
@@ -86,7 +106,14 @@ data class AntennaSummary(
     val phaseCenterVariationDeltaThetaDeg: Double? = null,
     val phaseCenterVariationDeltaPhiDeg: Double? = null,
     val phaseCenterVariationMeanCorrectionMm: Double? = null,
-    val hasSignalGainCorrections: Boolean
+    val phaseCenterVariationGridRows: Int? = null,
+    val phaseCenterVariationGridCols: Int? = null,
+    val hasSignalGainCorrections: Boolean,
+    val signalGainDeltaThetaDeg: Double? = null,
+    val signalGainDeltaPhiDeg: Double? = null,
+    val signalGainGridRows: Int? = null,
+    val signalGainGridCols: Int? = null,
+    val signalGainMeanDb: Double? = null
 )
 
 /**
@@ -154,7 +181,7 @@ data class ParsedNmeaSentence(
 )
 
 /**
- * Snapshot of [android.location.GnssClock] timing, bias, and drift metrics.
+ * Snapshot of [android.location.GnssClock] timing, bias, drift, and ISB reference metrics.
  */
 data class GnssClockSnapshot(
     val timeNanos: Long,
@@ -163,7 +190,27 @@ data class GnssClockSnapshot(
     val biasUncertaintyNanos: Double?,
     val driftNanosPerSecond: Double?,
     val driftUncertaintyNanosPerSecond: Double?,
-    val hardwareClockDiscontinuityCount: Int
+    val hardwareClockDiscontinuityCount: Int,
+    val elapsedRealtimeNanos: Long? = null,
+    val elapsedRealtimeUncertaintyNanos: Double? = null,
+    val leapSecond: Int? = null,
+    val timeUncertaintyNanos: Double? = null,
+    val referenceConstellationTypeForIsb: Int? = null,
+    val referenceCodeTypeForIsb: String? = null,
+    val referenceCarrierFrequencyHzForIsb: Double? = null
+)
+
+/**
+ * Snapshot of a single [android.location.GnssAutomaticGainControl] entry (API 33+).
+ *
+ * @property constellation GNSS constellation for this AGC channel.
+ * @property carrierFrequencyHz Carrier frequency in Hz.
+ * @property levelDb Automatic gain control level in dB.
+ */
+data class GnssAgcSnapshot(
+    val constellation: GnssConstellation,
+    val carrierFrequencyHz: Long,
+    val levelDb: Double
 )
 
 /**
@@ -185,12 +232,46 @@ data class RawGnssSatelliteMeasurement(
 )
 
 /**
- * Batch of raw GNSS measurements paired with the receiver clock snapshot.
+ * Batch of raw GNSS measurements paired with the receiver clock snapshot, tracking state, and AGC entries.
+ *
+ * @property timestampMs Epoch timestamp in milliseconds when the batch was received.
+ * @property clock Receiver [GnssClockSnapshot].
+ * @property measurements Decoded per-satellite raw measurements.
+ * @property isFullTracking Whether the GNSS chipset is in full-tracking mode (API 33+), or `null` if unavailable.
+ * @property automaticGainControls Per-constellation/frequency AGC levels (API 33+).
  */
 data class RawGnssMeasurementBatch(
     val timestampMs: Long,
     val clock: GnssClockSnapshot,
-    val measurements: List<RawGnssSatelliteMeasurement>
+    val measurements: List<RawGnssSatelliteMeasurement>,
+    val isFullTracking: Boolean? = null,
+    val automaticGainControls: List<GnssAgcSnapshot> = emptyList()
+)
+
+/**
+ * Result of converting a WGS84 Height Above Ellipsoid (HAE) altitude to orthometric
+ * Mean Sea Level (MSL) altitude using [android.location.altitude.AltitudeConverter] (API 34+).
+ *
+ * @property latitudeDeg Input latitude in degrees.
+ * @property longitudeDeg Input longitude in degrees.
+ * @property haeAltitudeMeters Input WGS84 ellipsoidal height (HAE) in meters.
+ * @property mslAltitudeMeters Converted orthometric MSL altitude in meters, or `null` if unsupported.
+ * @property mslAltitudeAccuracyMeters Estimated 1-sigma MSL altitude accuracy in meters.
+ * @property geoidUndulationMeters Geoid undulation `N = HAE - MSL` in meters.
+ * @property usedCachedTiles Whether the fast non-blocking cached tile path succeeded.
+ * @property isSupported Whether `AltitudeConverter` (API 34+) is supported on this device.
+ * @property sourceLabel Diagnostic source description for the conversion.
+ */
+data class AltitudeConversionResult(
+    val latitudeDeg: Double,
+    val longitudeDeg: Double,
+    val haeAltitudeMeters: Double,
+    val mslAltitudeMeters: Double?,
+    val mslAltitudeAccuracyMeters: Float?,
+    val geoidUndulationMeters: Double?,
+    val usedCachedTiles: Boolean,
+    val isSupported: Boolean,
+    val sourceLabel: String
 )
 
 /**

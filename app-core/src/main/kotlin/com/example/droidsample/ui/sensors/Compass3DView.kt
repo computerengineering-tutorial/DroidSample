@@ -480,6 +480,11 @@ fun Compass3DView(
             LabKeyValueRow("RotVec Euler", rvText, monospace = true)
             LabKeyValueRow("Camera Axes (X/Z)", camText, monospace = true)
             LabKeyValueRow(
+                label = "Euler (rad)",
+                value = "Az=${String.format(Locale.US, "%+.3f", orientation.azimuthRad)} P=${String.format(Locale.US, "%+.3f", orientation.pitchRad)} R=${String.format(Locale.US, "%+.3f", orientation.rollRad)} rad",
+                monospace = true,
+            )
+            LabKeyValueRow(
                 label = "Angle Delta",
                 value = "ΔAz=${String.format(Locale.US, "%+.3f", angleDeltaRad[0])} ΔP=${String.format(Locale.US, "%+.3f", angleDeltaRad[1])} ΔR=${String.format(Locale.US, "%+.3f", angleDeltaRad[2])} rad",
                 monospace = true,
@@ -501,6 +506,11 @@ fun Compass3DView(
             LabKeyValueRow(
                 label = "Hardware State",
                 value = if (hasProximity) "${proximity.distanceCm} cm" else "Unavailable",
+                monospace = true,
+            )
+            LabKeyValueRow(
+                label = "Max Range",
+                value = if (hasProximity) "${proximity.maxRangeCm} cm" else "Unavailable",
                 monospace = true,
             )
         }

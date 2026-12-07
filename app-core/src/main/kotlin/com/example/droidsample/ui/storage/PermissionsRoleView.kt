@@ -43,6 +43,7 @@ import com.example.droidsample.storage.PermissionRoleManager
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabTabPage
@@ -81,6 +82,11 @@ fun PermissionsRoleView(modifier: Modifier = Modifier) {
                 icon = Icons.Default.Fingerprint,
                 badge = { LabStatusBadge(if (biometricStatus.isAvailable) "Ready" else "Unavailable", if (biometricStatus.isAvailable) LabTone.SUCCESS else LabTone.ERROR) },
             ) {
+                LabKeyValueRow(
+                    label = "Auth Status Code",
+                    value = biometricStatus.canAuthenticateCode.toString(),
+                    monospace = true,
+                )
                 biometricResultMsg?.let { LabBanner(message = "Result: $it", tone = LabTone.INFO) }
                 LabActionRow(
                     listOf(
@@ -175,6 +181,11 @@ fun PermissionsRoleView(modifier: Modifier = Modifier) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(perm.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(perm.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = "SDK Range: API ${perm.minSdk}–${perm.maxSdk?.toString() ?: "Latest"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
                     Spacer(Modifier.width(8.dp))
                     if (perm.isGranted) {

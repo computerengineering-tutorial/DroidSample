@@ -107,7 +107,11 @@ internal fun PowerAndThermalTab(
                     trueLabel = "true",
                     falseLabel = "false",
                 )
-                LabKeyValueRow("App Standby Bucket", "${snapshot.appStandbyBucketName} (${snapshot.appStandbyBucket})")
+                LabKeyValueList(
+                    "Snapshot Thermal Status" to "${snapshot.thermalStatusName} (${snapshot.thermalStatus})",
+                    "Snapshot Thermal Headroom" to (snapshot.thermalHeadroomSec?.let { String.format(Locale.US, "%.2f s", it) } ?: "Unavailable"),
+                    "App Standby Bucket" to "${snapshot.appStandbyBucketName} (${snapshot.appStandbyBucket})",
+                )
                 LabActionRow(
                     actions = listOf(
                         LabAction("Refresh Power Snapshot", {

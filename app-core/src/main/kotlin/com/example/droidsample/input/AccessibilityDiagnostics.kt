@@ -4,7 +4,12 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
+import android.view.View
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityRequestPreparer
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,22 +17,28 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import java.util.concurrent.Executor
 
 /**
- * Diagnostics wrapper around [AccessibilityManager] and system accessibility/display settings.
+ * Diagnostics wrapper around [AccessibilityManager], [AccessibilityServiceInfo],
+ * and system accessibility/display settings.
  */
 class AccessibilityDiagnostics(context: Context) {
 
     private val appContext: Context = context.applicationContext
     private val accessibilityManager: AccessibilityManager? =
         appContext.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+    private val mainExecutor: Executor = Executor { runnable ->
+        android.os.Handler(android.os.Looper.getMainLooper()).post(runnable)
+    }
 
     private val _snapshot = MutableStateFlow(buildSnapshot())
 
-    /** Latest snapshot of accessibility state, enabled services, and display/animation settings. */
+    /** Latest snapshot of accessibility state, enabled/installed services, and display/animation settings. */
     val snapshot: StateFlow<AccessibilityEnvironmentSnapshot> = _snapshot.asStateFlow()
 
     private var activeSubscription: ListenerHandle? = null
+    private var activePreparer: AccessibilityRequestPreparer? = null
 
     /** Captures a fresh [AccessibilityEnvironmentSnapshot] and updates [snapshot]. */
     fun captureSnapshot(): AccessibilityEnvironmentSnapshot {
@@ -92,6 +103,70 @@ class AccessibilityDiagnostics(context: Context) {
         }
     }
 
+    /**
+     * Interrupts any ongoing accessibility feedback via [AccessibilityManager.interrupt].
+     */
+    fun interruptFeedback(): Boolean {
+        val manager = accessibilityManager ?: return false
+        if (!manager.isEnabled) return false
+        manager.interrupt()
+        return true
+    }
+
+    /**
+     * Sends a diagnostic announcement [AccessibilityEvent] via [AccessibilityManager.sendAccessibilityEvent].
+     */
+    fun sendDiagnosticAnnouncement(message: String): Boolean {
+        val manager = accessibilityManager ?: return false
+        if (!manager.isEnabled) return false
+        @Suppress("DEPRECATION")
+        val event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_ANNOUNCEMENT).apply {
+            packageName = appContext.packageName
+            className = AccessibilityDiagnostics::class.java.name
+            text.add(message)
+        }
+        return runCatching {
+            manager.sendAccessibilityEvent(event)
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Registers a sample [AccessibilityRequestPreparer] for [view] on API 27+ and immediately
+     * detaches any previous preparer.
+     */
+    fun toggleRequestPreparer(view: View): Boolean {
+        val manager = accessibilityManager ?: return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return false
+        val existing = activePreparer
+        if (existing != null) {
+            manager.removeAccessibilityRequestPreparer(existing)
+            activePreparer = null
+            return false
+        }
+        val preparer = createRequestPreparer(view)
+        manager.addAccessibilityRequestPreparer(preparer)
+        activePreparer = preparer
+        return true
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O_MR1)
+    private fun createRequestPreparer(view: View): AccessibilityRequestPreparer {
+        return object : AccessibilityRequestPreparer(
+            view,
+            AccessibilityRequestPreparer.REQUEST_TYPE_EXTRA_DATA,
+        ) {
+            override fun onPrepareExtraData(
+                virtualViewId: Int,
+                extraDataKey: String?,
+                args: android.os.Bundle?,
+                requestCompleteCallback: android.os.Message,
+            ) {
+                requestCompleteCallback.sendToTarget()
+            }
+        }
+    }
+
     private fun registerPlatformListeners(
         manager: AccessibilityManager,
         onChanged: () -> Unit,
@@ -105,15 +180,31 @@ class AccessibilityDiagnostics(context: Context) {
             val listener = AccessibilityManager.AccessibilityServicesStateChangeListener { onChanged() }
             manager.addAccessibilityServicesStateChangeListener(listener)
             listener
-        } else {
-            null
-        }
+        } else null
+
+        val audioDescListener = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val listener = AccessibilityManager.AudioDescriptionRequestedChangeListener { onChanged() }
+            manager.addAudioDescriptionRequestedChangeListener(mainExecutor, listener)
+            listener
+        } else null
+
+        val highContrastListener = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            val listener = AccessibilityManager.HighContrastTextStateChangeListener { onChanged() }
+            manager.addHighContrastTextStateChangeListener(mainExecutor, listener)
+            listener
+        } else null
 
         return ListenerHandle {
             manager.removeAccessibilityStateChangeListener(stateListener)
             manager.removeTouchExplorationStateChangeListener(touchListener)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && servicesListener != null) {
                 manager.removeAccessibilityServicesStateChangeListener(servicesListener)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && audioDescListener != null) {
+                manager.removeAudioDescriptionRequestedChangeListener(audioDescListener)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && highContrastListener != null) {
+                manager.removeHighContrastTextStateChangeListener(highContrastListener)
             }
         }
     }
@@ -122,10 +213,18 @@ class AccessibilityDiagnostics(context: Context) {
         val manager = accessibilityManager
         val isEnabled = manager?.isEnabled == true
         val isTouchExploration = manager?.isTouchExplorationEnabled == true
-        val services = manager
+        val enabledServices = manager
             ?.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
             .orEmpty()
             .map(::mapServiceInfo)
+
+        val installedServices = manager
+            ?.installedAccessibilityServiceList
+            .orEmpty()
+            .map(::mapServiceInfo)
+
+        @Suppress("DEPRECATION")
+        manager?.accessibilityServiceList
 
         val resolver = appContext.contentResolver
         val fontScale = appContext.resources.configuration.fontScale
@@ -153,10 +252,38 @@ class AccessibilityDiagnostics(context: Context) {
             false
         }
 
+        val a11yButtonSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            AccessibilityManager.isAccessibilityButtonSupported()
+        } else false
+
+        val platformHighContrast = if (
+            manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
+        ) {
+            manager.isHighContrastTextEnabled
+        } else highContrastText
+
+        val fromA11yTool = if (
+            manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        ) {
+            manager.isRequestFromAccessibilityTool
+        } else false
+
+        val focusColor = if (
+            manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            manager.accessibilityFocusColor
+        } else 0
+
+        val focusStrokeWidth = if (
+            manager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            manager.accessibilityFocusStrokeWidth
+        } else 0
+
         return AccessibilityEnvironmentSnapshot(
             isEnabled = isEnabled,
             isTouchExplorationEnabled = isTouchExploration,
-            enabledServices = services,
+            enabledServices = enabledServices,
             fontScale = fontScale,
             animatorDurationScale = animatorDurationScale,
             transitionAnimationScale = transitionAnimationScale,
@@ -164,6 +291,12 @@ class AccessibilityDiagnostics(context: Context) {
             highContrastTextEnabled = highContrastText,
             isAudioDescriptionRequested = audioDescriptionRequested,
             capturedAtMs = System.currentTimeMillis(),
+            installedServices = installedServices,
+            isAccessibilityButtonSupported = a11yButtonSupported,
+            isHighContrastPlatformEnabled = platformHighContrast,
+            isRequestFromAccessibilityTool = fromA11yTool,
+            focusColor = focusColor,
+            focusStrokeWidth = focusStrokeWidth,
         )
     }
 
@@ -181,49 +314,127 @@ class AccessibilityDiagnostics(context: Context) {
             ?: info.id
             ?: "Unknown Service"
 
+        @Suppress("DEPRECATION")
+        val descFallback = info.description
+        val loadedDesc = info.loadDescription(pm).orEmpty().ifBlank { descFallback.orEmpty() }
+        val loadedSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            info.loadSummary(pm)?.toString().orEmpty()
+        } else ""
+        val loadedIntro = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            info.loadIntro(pm)?.toString().orEmpty()
+        } else ""
+
+        val interactiveTimeout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            info.interactiveUiTimeoutMillis
+        } else 0
+        val nonInteractiveTimeout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            info.nonInteractiveUiTimeoutMillis
+        } else 0
+        val motionSources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            info.motionEventSources
+        } else 0
+        val tileService = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            info.tileServiceName.orEmpty()
+        } else ""
+        val isA11yTool = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            info.isAccessibilityTool
+        } else false
+
         return AccessibilityServiceSummary(
             id = info.id.orEmpty(),
             packageName = packageName,
             label = label,
             feedbackTypes = decodeFeedbackTypes(info.feedbackType),
             capabilities = decodeCapabilities(info.capabilities),
+            description = loadedDesc,
+            intro = loadedIntro,
+            summary = loadedSummary,
+            flagsDecoded = decodeFlags(info.flags),
+            interactiveUiTimeoutMs = interactiveTimeout,
+            nonInteractiveUiTimeoutMs = nonInteractiveTimeout,
+            motionEventSources = motionSources,
+            settingsActivityName = info.settingsActivityName.orEmpty(),
+            tileServiceName = tileService,
+            isAccessibilityTool = isA11yTool,
+            canRetrieveWindowContent = info.canRetrieveWindowContent,
         )
     }
 
     private fun decodeFeedbackTypes(feedbackType: Int): List<String> = buildList {
-        if (hasFlag(feedbackType, AccessibilityServiceInfo.FEEDBACK_SPOKEN)) add("SPOKEN")
-        if (hasFlag(feedbackType, AccessibilityServiceInfo.FEEDBACK_HAPTIC)) add("HAPTIC")
-        if (hasFlag(feedbackType, AccessibilityServiceInfo.FEEDBACK_AUDIBLE)) add("AUDIBLE")
-        if (hasFlag(feedbackType, AccessibilityServiceInfo.FEEDBACK_VISUAL)) add("VISUAL")
-        if (hasFlag(feedbackType, AccessibilityServiceInfo.FEEDBACK_GENERIC)) add("GENERIC")
-        if (hasFlag(feedbackType, AccessibilityServiceInfo.FEEDBACK_BRAILLE)) add("BRAILLE")
+        val masks = listOf(
+            AccessibilityServiceInfo.FEEDBACK_SPOKEN,
+            AccessibilityServiceInfo.FEEDBACK_HAPTIC,
+            AccessibilityServiceInfo.FEEDBACK_AUDIBLE,
+            AccessibilityServiceInfo.FEEDBACK_VISUAL,
+            AccessibilityServiceInfo.FEEDBACK_GENERIC,
+            AccessibilityServiceInfo.FEEDBACK_BRAILLE,
+        )
+        masks.forEach { mask ->
+            if (hasFlag(feedbackType, mask)) {
+                add(AccessibilityServiceInfo.feedbackTypeToString(mask))
+            }
+        }
     }
 
     private fun decodeCapabilities(capabilities: Int): List<String> = buildList {
-        if (hasFlag(capabilities, AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT)) {
-            add("RETRIEVE_WINDOW_CONTENT")
+        val masks = buildList {
+            add(AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT)
+            add(AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_TOUCH_EXPLORATION)
+            add(AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FILTER_KEY_EVENTS)
+            add(AccessibilityServiceInfo.CAPABILITY_CAN_CONTROL_MAGNIFICATION)
+            add(AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES)
+            @Suppress("DEPRECATION")
+            add(AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_ENHANCED_WEB_ACCESSIBILITY)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                add(AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FINGERPRINT_GESTURES)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT)
+            }
         }
-        if (hasFlag(capabilities, AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_TOUCH_EXPLORATION)) {
-            add("TOUCH_EXPLORATION")
+        masks.forEach { mask ->
+            if (hasFlag(capabilities, mask)) {
+                add(AccessibilityServiceInfo.capabilityToString(mask))
+            }
         }
-        if (hasFlag(capabilities, AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FILTER_KEY_EVENTS)) {
-            add("FILTER_KEY_EVENTS")
+    }
+
+    private fun decodeFlags(flags: Int): List<String> = buildList {
+        val masks = buildList {
+            add(AccessibilityServiceInfo.DEFAULT)
+            add(AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS)
+            add(AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE)
+            @Suppress("DEPRECATION")
+            add(AccessibilityServiceInfo.FLAG_REQUEST_ENHANCED_WEB_ACCESSIBILITY)
+            add(AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS)
+            add(AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS)
+            add(AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                add(AccessibilityServiceInfo.FLAG_ENABLE_ACCESSIBILITY_VOLUME)
+                add(AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON)
+                add(AccessibilityServiceInfo.FLAG_REQUEST_FINGERPRINT_GESTURES)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(AccessibilityServiceInfo.FLAG_REQUEST_SHORTCUT_WARNING_DIALOG_SPOKEN_FEEDBACK)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(AccessibilityServiceInfo.FLAG_REQUEST_MULTI_FINGER_GESTURES)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(AccessibilityServiceInfo.FLAG_REQUEST_2_FINGER_PASSTHROUGH)
+                add(AccessibilityServiceInfo.FLAG_SERVICE_HANDLES_DOUBLE_TAP)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                add(AccessibilityServiceInfo.FLAG_SEND_MOTION_EVENTS)
+            }
         }
-        if (hasFlag(capabilities, AccessibilityServiceInfo.CAPABILITY_CAN_CONTROL_MAGNIFICATION)) {
-            add("CONTROL_MAGNIFICATION")
-        }
-        if (hasFlag(capabilities, AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES)) {
-            add("PERFORM_GESTURES")
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            hasFlag(capabilities, AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FINGERPRINT_GESTURES)
-        ) {
-            add("FINGERPRINT_GESTURES")
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            hasFlag(capabilities, AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT)
-        ) {
-            add("TAKE_SCREENSHOT")
+        masks.forEach { mask ->
+            if (hasFlag(flags, mask)) {
+                AccessibilityServiceInfo.flagToString(mask)?.let(::add)
+            }
         }
     }
 

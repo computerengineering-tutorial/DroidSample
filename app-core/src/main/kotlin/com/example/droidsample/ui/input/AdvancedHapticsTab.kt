@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -41,12 +42,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.input.AdvancedHapticsEngine
+import com.example.droidsample.input.EnvelopeControlPoint
+import com.example.droidsample.input.EnvelopeHapticConfig
+import com.example.droidsample.input.EnvelopeMode
 import com.example.droidsample.input.HapticCompositionStep
 import com.example.droidsample.input.HapticPatternPreset
 import com.example.droidsample.input.HapticPlaybackResult
 import com.example.droidsample.input.HapticPredefinedEffect
 import com.example.droidsample.input.HapticPresets
 import com.example.droidsample.input.HapticPrimitive
+import com.example.droidsample.input.LightsDeviceSummary
+import com.example.droidsample.input.VibratorHardwareProfile
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
@@ -54,6 +60,7 @@ import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabMetric
@@ -77,7 +84,14 @@ internal fun AdvancedHapticsTab(
     modifier: Modifier = Modifier,
 ) {
     val capabilities by engine.capabilities.collectAsStateWithLifecycle()
+    val lights by engine.lights.collectAsStateWithLifecycle()
     var lastResult by remember { mutableStateOf<HapticPlaybackResult?>(null) }
+    var envelopeMode by remember { mutableStateOf(EnvelopeMode.BASIC_ENVELOPE) }
+    var envelopeInitialValue by remember { mutableFloatStateOf(0.4f) }
+    var envelopeIntensity by remember { mutableFloatStateOf(0.85f) }
+    var envelopeSharpnessOrHz by remember { mutableFloatStateOf(0.75f) }
+    var envelopeDurationMs by remember { mutableFloatStateOf(180f) }
+    var envelopeRepeat by remember { mutableStateOf(false) }
     var oneShotDurationMs by remember { mutableFloatStateOf(80f) }
     var oneShotAmplitude by remember { mutableFloatStateOf(180f) }
     var useDefaultAmplitude by remember { mutableStateOf(false) }
@@ -153,6 +167,10 @@ internal fun AdvancedHapticsTab(
                         LabStatusBadge("${primitive.name} (${primitive.minApiLevel}+)", tone = if (active) LabTone.SUCCESS else LabTone.NEUTRAL)
                     }
                 }
+                capabilities.hardwareProfile?.let { profile ->
+                    HorizontalDivider()
+                    VibratorHardwareProfileSection(profile = profile)
+                }
             }
         }
 
@@ -166,7 +184,70 @@ internal fun AdvancedHapticsTab(
         }
 
         item {
+            LabSectionCard(
+                title = "Envelope Haptics (API 36 / Baklava)",
+                subtitle = "BasicEnvelopeBuilder & WaveformEnvelopeBuilder",
+                icon = Icons.Filled.Tune,
+                badge = { LabStatusBadge(if (capabilities.hardwareProfile?.envelopeEffectsSupported == true) "Supported" else "API 36+", tone = if (capabilities.hardwareProfile?.envelopeEffectsSupported == true) LabTone.SUCCESS else LabTone.INFO) },
+            ) {
+                LabChipSelector(
+                    options = EnvelopeMode.entries,
+                    selected = envelopeMode,
+                    onSelect = {
+                        envelopeMode = it
+                        if (it == EnvelopeMode.WAVEFORM_ENVELOPE && envelopeSharpnessOrHz <= 1.0f) {
+                            envelopeInitialValue = 120f
+                            envelopeSharpnessOrHz = 180f
+                        } else if (it == EnvelopeMode.BASIC_ENVELOPE && envelopeSharpnessOrHz > 1.0f) {
+                            envelopeInitialValue = 0.4f
+                            envelopeSharpnessOrHz = 0.75f
+                        }
+                    },
+                    labelProvider = { it.name },
+                )
+                if (envelopeMode == EnvelopeMode.BASIC_ENVELOPE) {
+                    LabLabeledSlider("Initial Sharpness", envelopeInitialValue.coerceIn(0f, 1f), { envelopeInitialValue = it }, "%.2f".format(envelopeInitialValue.coerceIn(0f, 1f)), valueRange = 0f..1f)
+                    LabLabeledSlider("Target Intensity", envelopeIntensity, { envelopeIntensity = it }, "%.2f".format(envelopeIntensity), valueRange = 0f..1f)
+                    LabLabeledSlider("Target Sharpness", envelopeSharpnessOrHz.coerceIn(0f, 1f), { envelopeSharpnessOrHz = it }, "%.2f".format(envelopeSharpnessOrHz.coerceIn(0f, 1f)), valueRange = 0f..1f)
+                } else {
+                    LabLabeledSlider("Initial Freq (Hz)", envelopeInitialValue.coerceIn(40f, 300f), { envelopeInitialValue = it }, "${envelopeInitialValue.roundToInt()} Hz", valueRange = 40f..300f)
+                    LabLabeledSlider("Target Amplitude", envelopeIntensity, { envelopeIntensity = it }, "%.2f".format(envelopeIntensity), valueRange = 0f..1f)
+                    LabLabeledSlider("Target Freq (Hz)", envelopeSharpnessOrHz.coerceIn(40f, 300f), { envelopeSharpnessOrHz = it }, "${envelopeSharpnessOrHz.roundToInt()} Hz", valueRange = 40f..300f)
+                }
+                LabLabeledSlider("Segment Duration", envelopeDurationMs, { envelopeDurationMs = it }, "${envelopeDurationMs.roundToInt()} ms", valueRange = 20f..800f)
+                LabSwitchRow("Wrap with createRepeatingEffect()", envelopeRepeat, { envelopeRepeat = it })
+                LabActionRow(
+                    listOf(
+                        LabAction("Play Envelope", {
+                            val dur = envelopeDurationMs.roundToInt().toLong()
+                            val config = EnvelopeHapticConfig(
+                                mode = envelopeMode,
+                                initialValue = envelopeInitialValue,
+                                controlPoints = listOf(
+                                    EnvelopeControlPoint(envelopeIntensity, envelopeSharpnessOrHz, dur),
+                                    EnvelopeControlPoint(0f, envelopeSharpnessOrHz, dur / 2L),
+                                ),
+                                repeatEffect = envelopeRepeat,
+                            )
+                            lastResult = engine.playEnvelope(config)
+                        }, Icons.Filled.PlayArrow),
+                        LabAction("Parallel Multi-Vib", {
+                            lastResult = engine.playParallelMultiVibrator(HapticPresets.crispClick)
+                        }, Icons.Filled.Vibration, LabActionStyle.TONAL),
+                    ),
+                )
+            }
+        }
+
+        item {
             LabSectionCard(title = "Predefined System Effects (API 29+)", subtitle = "VibrationEffect.createPredefined") {
+                val allSupported = remember(capabilities) {
+                    engine.areAllPredefinedEffectsSupported(*HapticPredefinedEffect.entries.toTypedArray())
+                }
+                LabStatusBadge(
+                    text = if (allSupported) "All Predefined Effects Supported" else "Partial / Unknown Support",
+                    tone = if (allSupported) LabTone.SUCCESS else LabTone.NEUTRAL,
+                )
                 LabSwitchRow("Fallback to One-Shot on API < 29", predefinedFallback, { predefinedFallback = it })
                 LabActionRow(
                     HapticPredefinedEffect.entries.map { effect ->
@@ -256,6 +337,97 @@ internal fun AdvancedHapticsTab(
                     Spacer(Modifier.width(6.dp))
                     Text("Play Composition (${compositionSteps.size} steps)")
                 }
+            }
+        }
+
+        item {
+            LightsManagerCard(
+                lights = lights,
+                onRefresh = { engine.refreshLights() },
+                onApplyColor = { id, color, player -> lastResult = engine.applyLightColor(id, color, player) },
+                onClearLight = { id -> lastResult = engine.clearLight(id) },
+            )
+        }
+    }
+}
+
+/** Renders [VibratorHardwareProfile] resonance, frequency, envelope limits, and primitive durations. */
+@Composable
+private fun VibratorHardwareProfileSection(profile: VibratorHardwareProfile) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Actuator & Envelope Profile", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        LabKeyValueList(
+            "Vibrator ID" to profile.vibratorId.toString(),
+            "Resonant Freq (API 34+)" to (profile.resonantFrequencyHz?.let { "${"%.1f".format(it)} Hz" } ?: "N/A"),
+            "Q-Factor (API 34+)" to (profile.qFactor?.let { "%.2f".format(it) } ?: "N/A"),
+            "Envelope Effects (API 36+)" to if (profile.envelopeEffectsSupported) "Supported" else "No",
+            "Max Envelope Size" to (profile.maxEnvelopeSize?.toString() ?: "N/A"),
+            "Max Envelope Duration" to (profile.maxEnvelopeDurationMs?.let { "$it ms" } ?: "N/A"),
+            "Control Point Duration" to if (profile.minControlPointDurationMs != null && profile.maxControlPointDurationMs != null) {
+                "${profile.minControlPointDurationMs}..${profile.maxControlPointDurationMs} ms"
+            } else "N/A",
+            "Frequency Range (API 36+)" to if (profile.minFrequencyHz != null && profile.maxFrequencyHz != null) {
+                "${"%.0f".format(profile.minFrequencyHz)}..${"%.0f".format(profile.maxFrequencyHz)} Hz"
+            } else "N/A",
+            "Max Output Accel (API 36+)" to (profile.maxOutputAccelerationGs?.let { "${"%.2f".format(it)} G" } ?: "N/A"),
+            monospace = true,
+        )
+        if (profile.primitiveDurationsMs.isNotEmpty()) {
+            LabKeyValueRow(
+                label = "Primitive Durations",
+                value = profile.primitiveDurationsMs.entries.joinToString { (p, d) -> "${p.name}=${d}ms" },
+                monospace = true,
+            )
+        }
+        if (profile.predefinedEffectSupport.isNotEmpty()) {
+            LabKeyValueRow(
+                label = "Predefined Support",
+                value = profile.predefinedEffectSupport.entries.joinToString { (e, s) -> "${e.name}=$s" },
+                monospace = true,
+            )
+        }
+    }
+}
+
+/** Card inspecting [android.hardware.lights.LightsManager] hardware lights (API 31+). */
+@Composable
+private fun LightsManagerCard(
+    lights: List<LightsDeviceSummary>,
+    onRefresh: () -> Unit,
+    onApplyColor: (Int, Int, Int) -> Unit,
+    onClearLight: (Int) -> Unit,
+) {
+    LabCollapsibleSection(
+        title = "Hardware Lights (LightsManager API 31+)",
+        subtitle = "${lights.size} lights detected",
+        icon = Icons.Filled.Lightbulb,
+        badge = {
+            IconButton(onClick = onRefresh) {
+                Icon(Icons.Filled.Refresh, contentDescription = "Refresh lights")
+            }
+        },
+    ) {
+        if (lights.isEmpty()) {
+            Text(
+                text = "No hardware lights reported by LightsManager on this device.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            lights.forEachIndexed { index, light ->
+                if (index > 0) HorizontalDivider()
+                LabKeyValueList(
+                    "Light #${light.id} (${light.name})" to "type=${light.typeLabel} ord=${light.ordinal}",
+                    "Capabilities" to "brightness=${light.hasBrightnessControl} rgb=${light.hasRgbControl}",
+                    "State" to "color=0x${light.currentColor.toString(16)} player=${light.currentPlayerId}",
+                    monospace = true,
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction("Set Cyan", { onApplyColor(light.id, 0xFF00BCD4.toInt(), 1) }, style = LabActionStyle.TONAL),
+                        LabAction("Clear", { onClearLight(light.id) }, style = LabActionStyle.OUTLINED),
+                    ),
+                )
             }
         }
     }

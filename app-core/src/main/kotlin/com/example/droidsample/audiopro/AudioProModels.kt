@@ -66,6 +66,26 @@ data class DynamicsStageConfig(
 }
 
 /**
+ * Diagnostic snapshot of the live [android.media.audiofx.DynamicsProcessing.Config] and channel 0 stages.
+ */
+data class DynamicsConfigSnapshot(
+    val variant: Int,
+    val preferredFrameDurationMs: Float,
+    val channelInputGainDb: Float,
+    val isPreEqInUse: Boolean,
+    val preEqBandCount: Int,
+    val isMbcInUse: Boolean,
+    val mbcBandCount: Int,
+    val isPostEqInUse: Boolean,
+    val postEqBandCount: Int,
+    val isLimiterInUse: Boolean,
+    val channelPreEqEnabled: Boolean,
+    val channelMbcEnabled: Boolean,
+    val channelPostEqEnabled: Boolean,
+    val channelLimiterEnabled: Boolean,
+)
+
+/**
  * Built-in presets for [DynamicsProcessingEngine].
  */
 enum class DynamicsPreset(val label: String) {
@@ -118,6 +138,7 @@ data class SpatializerStatus(
     val enabled: Boolean = false,
     val headTrackerAvailable: Boolean = false,
     val immersiveLevel: ImmersiveLevel = ImmersiveLevel.NONE,
+    val spatializedChannelMasks: List<Int> = emptyList(),
     val compatibleFormats: List<SpatialFormatCapability> = emptyList(),
 )
 

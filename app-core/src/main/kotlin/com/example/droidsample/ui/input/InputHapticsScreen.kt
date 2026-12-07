@@ -3,6 +3,7 @@ package com.example.droidsample.ui.input
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.Vibration
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import com.example.droidsample.input.AccessibilityDiagnostics
 import com.example.droidsample.input.AdvancedHapticsEngine
+import com.example.droidsample.input.GestureImeLab
 import com.example.droidsample.input.InputDeviceControllerLab
 import com.example.droidsample.ui.common.DroidLabScaffold
 import com.example.droidsample.ui.common.LabTab
@@ -34,6 +36,9 @@ private enum class InputHapticsTab(val title: String, val icon: ImageVector) {
 
     /** Accessibility environment and timeout calculator tab. */
     ACCESSIBILITY("Accessibility", Icons.Filled.AccessibilityNew),
+
+    /** Gesture recognition and stylus IME diagnostics tab. */
+    GESTURES_IME("Gestures & IME", Icons.Filled.Gesture),
 }
 
 /**
@@ -49,6 +54,7 @@ fun InputHapticsScreen(
     val hapticsEngine = remember(context) { AdvancedHapticsEngine(context) }
     val inputLab = remember(context) { InputDeviceControllerLab(context) }
     val accessibilityDiagnostics = remember(context) { AccessibilityDiagnostics(context) }
+    val gestureImeLab = remember(context) { GestureImeLab(context) }
 
     DisposableEffect(hapticsEngine, inputLab, accessibilityDiagnostics) {
         inputLab.startListening()
@@ -83,6 +89,7 @@ fun InputHapticsScreen(
                         InputHapticsTab.HAPTICS -> hapticsEngine.refreshCapabilities()
                         InputHapticsTab.INPUT_DEVICES -> inputLab.refreshDevices()
                         InputHapticsTab.ACCESSIBILITY -> accessibilityDiagnostics.captureSnapshot()
+                        InputHapticsTab.GESTURES_IME -> gestureImeLab.refreshAll()
                     }
                 },
             ) {
@@ -94,6 +101,7 @@ fun InputHapticsScreen(
             InputHapticsTab.HAPTICS -> AdvancedHapticsTab(engine = hapticsEngine)
             InputHapticsTab.INPUT_DEVICES -> InputDevicesTab(lab = inputLab)
             InputHapticsTab.ACCESSIBILITY -> AccessibilityDiagnosticsTab(diagnostics = accessibilityDiagnostics)
+            InputHapticsTab.GESTURES_IME -> GestureImeTab(lab = gestureImeLab)
         }
     }
 }

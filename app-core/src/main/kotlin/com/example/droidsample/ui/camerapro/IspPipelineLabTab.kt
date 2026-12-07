@@ -35,9 +35,12 @@ import com.example.droidsample.camerapro.CameraIspPipelineLab
 import com.example.droidsample.camerapro.CameraProResult
 import com.example.droidsample.camerapro.IspCapabilityReport
 import com.example.droidsample.camerapro.IspPipelineConfig
+import com.example.droidsample.camerapro.SurfaceAndReaderDiagnostics
+import com.example.droidsample.camerapro.TonemapCurveSummary
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabQuickActions
@@ -70,6 +73,8 @@ internal fun IspPipelineLabTab(
 
     var inspectResult by remember { mutableStateOf<CameraProResult<IspCapabilityReport>?>(null) }
     var liveCaptureResult by remember { mutableStateOf<CameraProResult<Unit>?>(null) }
+    var tonemapSummary by remember { mutableStateOf<TonemapCurveSummary?>(null) }
+    var surfaceReaderDiag by remember { mutableStateOf<SurfaceAndReaderDiagnostics?>(null) }
     var isCapturing by remember { mutableStateOf(false) }
 
     var selectedTonemapMode by remember { mutableStateOf<Int?>(CameraMetadata.TONEMAP_MODE_FAST) }
@@ -190,6 +195,46 @@ internal fun IspPipelineLabTab(
                         "Low-Light Boost State" to (snap.lowLightBoostState?.toString() ?: "N/A"),
                         "Exposure Time (ns)" to (snap.exposureTimeNs?.toString() ?: "N/A"),
                         "ISO Sensitivity" to (snap.isoSensitivity?.toString() ?: "N/A"),
+                        monospace = true,
+                    )
+                }
+            }
+        }
+
+        item {
+            LabCollapsibleSection("TonemapCurve & Surface/ImageReader Inspector", subtitle = "Inspect TonemapCurve points/copyColorCurve and SurfaceTexture/ImageReader DataSpace & usage", initialExpanded = false) {
+                LabQuickActions(
+                    "Inspect TonemapCurve" to {
+                        tonemapSummary = ispLab.inspectTonemapCurve(
+                            buildGammaCurve(redGamma),
+                            buildGammaCurve(greenGamma),
+                            buildGammaCurve(blueGamma),
+                        )
+                    },
+                    "Inspect Surface & ImageReader" to {
+                        surfaceReaderDiag = ispLab.inspectSurfaceAndImageReader()
+                    },
+                    style = LabActionStyle.TONAL,
+                )
+                tonemapSummary?.let { tc ->
+                    LabKeyValueList(
+                        "Point Counts (R/G/B)" to "${tc.redPointCount} / ${tc.greenPointCount} / ${tc.bluePointCount}",
+                        "Red First Point" to tc.redFirstPoint,
+                        "Red Mid Point" to tc.redMidPoint,
+                        "Red Last Point" to tc.redLastPoint,
+                        "Copied Red Array Size" to tc.copiedRedArraySize.toString(),
+                        monospace = true,
+                    )
+                }
+                surfaceReaderDiag?.let { sr ->
+                    LabBooleanList("SurfaceTexture Released" to sr.surfaceTextureReleased, trueLabel = "Released", falseLabel = "Active")
+                    LabKeyValueList(
+                        "SurfaceTexture DataSpace" to (sr.surfaceTextureDataSpace?.toString() ?: "N/A"),
+                        "ImageReader Format" to sr.imageReaderFormat.toString(),
+                        "ImageReader Max Images" to sr.imageReaderMaxImages.toString(),
+                        "ImageReader HW Format" to (sr.imageReaderHardwareFormat?.let { "0x${Integer.toHexString(it)}" } ?: "N/A"),
+                        "ImageReader Usage" to (sr.imageReaderUsage?.let { "0x${java.lang.Long.toHexString(it)}" } ?: "N/A"),
+                        "Acquired Image Status" to sr.acquiredImageStatus,
                         monospace = true,
                     )
                 }

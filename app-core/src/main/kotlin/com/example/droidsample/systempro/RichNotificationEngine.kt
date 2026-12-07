@@ -329,6 +329,93 @@ class RichNotificationEngine(private val context: Context) {
             .build()
     }
 
+    /**
+     * Builds a platform `android.app.Person` (API 28+) exercising `setName`, `setIcon`,
+     * `setUri`, `setKey`, `setBot`, and `setImportant`, and returns a diagnostic summary.
+     */
+    fun buildRichPlatformPerson(
+        name: String,
+        uri: String?,
+        key: String?,
+        isBot: Boolean,
+        isImportant: Boolean,
+        @DrawableRes iconRes: Int? = null,
+    ): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return "android.app.Person requires API 28+"
+        }
+        return buildRichPlatformPersonApi28(name, uri, key, isBot, isImportant, iconRes)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun buildRichPlatformPersonApi28(
+        name: String,
+        uri: String?,
+        key: String?,
+        isBot: Boolean,
+        isImportant: Boolean,
+        @DrawableRes iconRes: Int?,
+    ): String {
+        val builder = android.app.Person.Builder()
+            .setName(name.ifBlank { "DroidSample User" })
+            .setUri(uri?.takeIf { it.isNotBlank() } ?: "mailto:user@example.com")
+            .setKey(key?.takeIf { it.isNotBlank() } ?: "droidsample_person_1")
+            .setBot(isBot)
+            .setImportant(isImportant)
+        if (iconRes != null) {
+            builder.setIcon(Icon.createWithResource(context, iconRes))
+        }
+        val person = builder.build()
+        return "Person(name=${person.name}, key=${person.key}, uri=${person.uri}, bot=${person.isBot}, important=${person.isImportant})"
+    }
+
+    /**
+     * Builds a `Condition`, `ZenPolicy` (API 29+), and `ZenDeviceEffects` (API 35+) preview string.
+     */
+    fun buildZenPolicyAndEffectsSummary(
+        allowAlarms: Boolean = true,
+        allowMedia: Boolean = false,
+        dimWallpaper: Boolean = true,
+        useNightMode: Boolean = true,
+    ): String {
+        val condUri = android.service.notification.Condition.newId(context)
+            .appendPath("droidsample_rule")
+            .build()
+        val condition = android.service.notification.Condition(
+            condUri,
+            "DroidSample Focus Rule",
+            android.service.notification.Condition.STATE_TRUE,
+        )
+        val zenPolicyDesc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val policy = android.service.notification.ZenPolicy.Builder()
+                .allowAlarms(allowAlarms)
+                .allowMedia(allowMedia)
+                .allowCalls(android.service.notification.ZenPolicy.PEOPLE_TYPE_CONTACTS)
+                .allowMessages(android.service.notification.ZenPolicy.PEOPLE_TYPE_STARRED)
+                .showBadges(false)
+                .showLights(false)
+                .build()
+            "ZenPolicy(alarms=${policy.priorityCategoryAlarms}, media=${policy.priorityCategoryMedia})"
+        } else {
+            "ZenPolicy(API 29+)"
+        }
+        val effectsDesc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            val effects = android.service.notification.ZenDeviceEffects.Builder()
+                .setShouldDimWallpaper(dimWallpaper)
+                .setShouldUseNightMode(useNightMode)
+                .setShouldDisplayGrayscale(false)
+                .setShouldSuppressAmbientDisplay(true)
+                .build()
+            "ZenDeviceEffects(dim=${effects.shouldDimWallpaper()}, night=${effects.shouldUseNightMode()})"
+        } else {
+            "ZenDeviceEffects(API 35+)"
+        }
+        return "Condition(${android.service.notification.Condition.stateToString(condition.state)}) | $zenPolicyDesc | $effectsDesc"
+    }
+
+    /**
+     * Cancels a posted notification by ID.
+     */
     fun cancel(notificationId: Int) {
         notificationManagerCompat.cancel(notificationId)
     }

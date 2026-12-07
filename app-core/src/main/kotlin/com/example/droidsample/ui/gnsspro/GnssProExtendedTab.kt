@@ -4,8 +4,11 @@ import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Height
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sensors
@@ -20,11 +23,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.droidsample.gnsspro.AltitudeConversionResult
 import com.example.droidsample.gnsspro.GnssExtendedAnalyzer
 import com.example.droidsample.gnsspro.GnssMeasurementDecoded
 import com.example.droidsample.ui.common.LabAction
@@ -40,8 +49,10 @@ import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
 import com.example.droidsample.ui.common.resolveLabToneColors
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -56,9 +67,15 @@ fun GnssProExtendedTab(
 ) {
     val context = LocalContext.current.applicationContext
     val analyzer = remember { GnssExtendedAnalyzer(context) }
+    val scope = rememberCoroutineScope()
     val capabilities by analyzer.capabilities.collectAsStateWithLifecycle()
     val measurements by analyzer.measurements.collectAsStateWithLifecycle()
     val isListening by analyzer.isListening.collectAsStateWithLifecycle()
+
+    var latInput by rememberSaveable { mutableStateOf("37.4220") }
+    var lonInput by rememberSaveable { mutableStateOf("-122.0841") }
+    var haeInput by rememberSaveable { mutableStateOf("32.5") }
+    var altitudeResult by remember { mutableStateOf<AltitudeConversionResult?>(null) }
 
     LaunchedEffect(analyzer) { analyzer.refreshCapabilities() }
     DisposableEffect(analyzer) { onDispose { analyzer.stopLiveMeasurements() } }
@@ -96,6 +113,62 @@ fun GnssProExtendedTab(
                         )
                     }
                 }
+            }
+        }
+
+        LabSectionCard(
+            title = "Orthometric MSL Altitude Converter (API 34+)",
+            subtitle = "AltitudeConverter: WGS84 HAE -> EGM96/MSL orthometric height",
+            icon = Icons.Default.Height,
+            badge = {
+                LabStatusBadge(
+                    text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) "API 34+" else "API < 34",
+                    tone = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) LabTone.SUCCESS else LabTone.WARNING,
+                )
+            },
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LabTextField(latInput, { latInput = it }, "Lat (°)", modifier = Modifier.weight(1f), monospace = true, keyboardType = KeyboardType.Decimal)
+                LabTextField(lonInput, { lonInput = it }, "Lon (°)", modifier = Modifier.weight(1f), monospace = true, keyboardType = KeyboardType.Decimal)
+                LabTextField(haeInput, { haeInput = it }, "HAE (m)", modifier = Modifier.weight(0.9f), monospace = true, keyboardType = KeyboardType.Decimal)
+            }
+            LabActionRow(
+                listOf(
+                    LabAction(
+                        label = "Convert HAE to MSL",
+                        icon = Icons.Default.Height,
+                        style = LabActionStyle.FILLED,
+                        onClick = {
+                            val lat = latInput.toDoubleOrNull()
+                            val lon = lonInput.toDoubleOrNull()
+                            val hae = haeInput.toDoubleOrNull()
+                            if (lat == null || lon == null || hae == null) {
+                                onShowMessage("Enter valid numeric latitude, longitude, and HAE altitude")
+                            } else {
+                                scope.launch {
+                                    analyzer.convertToMslAltitude(lat, lon, hae)
+                                        .onSuccess { res ->
+                                            altitudeResult = res
+                                            onShowMessage(res.sourceLabel)
+                                        }
+                                        .onFailure { onShowMessage("MSL conversion failed: ${it.message}") }
+                                }
+                            }
+                        },
+                    ),
+                ),
+            )
+            altitudeResult?.let { res ->
+                LabKeyValueList(
+                    "Status / Source" to "${if (res.isSupported) "Supported" else "Unsupported"} · ${res.sourceLabel}",
+                    "Coordinates" to String.format(Locale.US, "%.5f, %.5f", res.latitudeDeg, res.longitudeDeg),
+                    "WGS84 HAE" to String.format(Locale.US, "%.2f m", res.haeAltitudeMeters),
+                    "Orthometric MSL" to (res.mslAltitudeMeters?.let { String.format(Locale.US, "%.2f m", it) } ?: "Unavailable"),
+                    "MSL Accuracy (1σ)" to (res.mslAltitudeAccuracyMeters?.let { String.format(Locale.US, "±%.2f m", it) } ?: "Unavailable"),
+                    "Geoid Undulation (N)" to (res.geoidUndulationMeters?.let { String.format(Locale.US, "%.2f m", it) } ?: "Unavailable"),
+                    "Cached Geoid Tiles" to if (res.usedCachedTiles) "Yes (Non-blocking)" else "No (IO / N/A)",
+                    monospace = true,
+                )
             }
         }
 
@@ -144,12 +217,18 @@ private fun MeasurementDecodedCard(m: GnssMeasurementDecoded, initialExpanded: B
         LabKeyValueList(
             "Baseband C/N0 (API 30+)" to (m.basebandCn0DbHz?.let { String.format(Locale.US, "%.1f dB-Hz", it) } ?: "Unavailable"),
             "Carrier Frequency" to (m.carrierFrequencyHz?.let { String.format(Locale.US, "%.3f MHz", it / 1_000_000f) } ?: "Unavailable"),
+            "Code Type (API 29+)" to (m.codeType ?: "Unavailable"),
             "Pseudorange Rate" to String.format(Locale.US, "%.2f m/s", m.pseudorangeRateMps),
-            "Accumulated Delta Range" to String.format(Locale.US, "%.3f m", m.accumulatedDeltaRangeMeters),
+            "Accumulated Delta Range" to String.format(Locale.US, "%.3f ± %.3f m", m.accumulatedDeltaRangeMeters, m.accumulatedDeltaRangeUncertaintyMeters),
             "ADR State" to m.accumulatedDeltaRangeStateLabel,
             "Multipath Indicator" to m.multipathLabel,
             "SNR in dB" to (m.snrInDb?.let { String.format(Locale.US, "%.2f dB", it) } ?: "Unavailable"),
-            "Full Inter-Signal Bias (API 30+)" to (m.fullInterSignalBiasNanos?.let { String.format(Locale.US, "%.3f ns", it) } ?: "Unavailable"),
+            "AGC Level" to (m.automaticGainControlLevelDb?.let { String.format(Locale.US, "%.2f dB", it) } ?: "Unavailable"),
+            "Carrier Cycles" to (m.carrierCycles?.toString() ?: "Unavailable"),
+            "Carrier Phase ± Unc" to "${m.carrierPhase?.let { String.format(Locale.US, "%.4f", it) } ?: "--"} ± ${m.carrierPhaseUncertainty?.let { String.format(Locale.US, "%.4f", it) } ?: "--"}",
+            "SV Time Unc / Offset" to "${m.receivedSvTimeUncertaintyNanos} ns / ${String.format(Locale.US, "%.2f ns", m.timeOffsetNanos)}",
+            "Full ISB ± Unc (API 30+)" to "${m.fullInterSignalBiasNanos?.let { String.format(Locale.US, "%.3f", it) } ?: "--"} ± ${m.fullInterSignalBiasUncertaintyNanos?.let { String.format(Locale.US, "%.3f ns", it) } ?: "--"}",
+            "Sat ISB ± Unc (API 30+)" to "${m.satelliteInterSignalBiasNanos?.let { String.format(Locale.US, "%.3f", it) } ?: "--"} ± ${m.satelliteInterSignalBiasUncertaintyNanos?.let { String.format(Locale.US, "%.3f ns", it) } ?: "--"}",
             monospace = true,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

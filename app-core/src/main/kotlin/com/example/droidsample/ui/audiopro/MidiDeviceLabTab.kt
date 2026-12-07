@@ -87,7 +87,7 @@ internal fun MidiDeviceLabTab(
     val formattedLogs = remember(packetLogs) {
         packetLogs.take(40).map { entry ->
             val dir = if (entry.direction == MidiDirection.INCOMING) "IN" else "OUT"
-            "[$dir] ${LabFormatters.formatTimestamp(entry.timestampMs)} | ${entry.summary} | ${entry.deviceName} (port ${entry.portIndex}) • ${entry.rawHex}"
+            "[$dir] ${LabFormatters.formatTimestamp(entry.timestampMs)} | ch=${entry.channel} ${entry.messageType.label} (${entry.data1},${entry.data2}) | ${entry.summary} | ${entry.deviceName} (port ${entry.portIndex}) • ${entry.rawHex}"
         }
     }
 
@@ -234,6 +234,7 @@ private fun EndpointRow(
                 val details = buildString {
                     append(endpoint.type.label)
                     if (endpoint.manufacturer.isNotBlank()) append(" • ${endpoint.manufacturer}")
+                    if (endpoint.product.isNotBlank()) append(" (${endpoint.product})")
                     append(" • In:${endpoint.inputPortCount} Out:${endpoint.outputPortCount}")
                     if (endpoint.isPrivate) append(" • Private")
                 }

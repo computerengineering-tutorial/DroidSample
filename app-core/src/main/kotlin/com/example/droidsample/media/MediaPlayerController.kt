@@ -461,6 +461,7 @@ class MediaPlayerController(private val context: Context) {
     fun setPlaybackParams(speed: Float, pitch: Float) {
         try {
             val params = PlaybackParams()
+                .allowDefaults()
                 .setSpeed(speed.coerceIn(0.25f, 3.0f))
                 .setPitch(pitch.coerceIn(0.25f, 2.0f))
             mediaPlayer?.setPlaybackParams(params)
@@ -493,6 +494,7 @@ class MediaPlayerController(private val context: Context) {
     ) {
         try {
             val params = SyncParams()
+                .allowDefaults()
                 .setSyncSource(syncSource)
                 .setAudioAdjustMode(audioAdjustMode)
                 .setTolerance(tolerance)
@@ -500,6 +502,42 @@ class MediaPlayerController(private val context: Context) {
             appendEvent("setSyncParams(source=$syncSource, adjust=$audioAdjustMode, tol=$tolerance)")
         } catch (t: Throwable) {
             appendEvent("setSyncParams error: ${t.message}")
+        }
+    }
+
+    /** Queries [MediaPlayer.getMetrics] on API 26+ and returns a formatted summary. */
+    fun getMetricsSummary(): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return "MediaPlayer.getMetrics() requires API 26+"
+        }
+        val player = mediaPlayer ?: return "No active MediaPlayer"
+        return try {
+            val metrics = player.metrics
+            val keys = metrics.keySet().sorted()
+            if (keys.isEmpty()) {
+                "Metrics bundle is empty"
+            } else {
+                keys.joinToString { k -> "$k=${metrics.get(k)}" }
+            }
+        } catch (t: Throwable) {
+            "getMetrics error: ${t.message}"
+        }
+    }
+
+    /** Seeks to [msec] using [MediaPlayer.SEEK_CLOSEST] or [MediaPlayer.SEEK_CLOSEST_SYNC] on API 26+. */
+    fun seekToClosest(msec: Long, closestSync: Boolean = false) {
+        val player = mediaPlayer ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val mode = if (closestSync) MediaPlayer.SEEK_CLOSEST_SYNC else MediaPlayer.SEEK_CLOSEST
+                player.seekTo(msec, mode)
+                appendEvent("seekTo(${msec}ms, mode=${if (closestSync) "SEEK_CLOSEST_SYNC" else "SEEK_CLOSEST"})")
+            } else {
+                player.seekTo(msec.toInt())
+                appendEvent("seekTo(${msec}ms)")
+            }
+        } catch (t: Throwable) {
+            appendEvent("seekToClosest error: ${t.message}")
         }
     }
 

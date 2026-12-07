@@ -215,7 +215,7 @@ fun SmsInboxView(
                             Column(modifier = Modifier.padding(DroidSpacing.md), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(msg.address, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text("${msg.typeLabel} · ${formatTime(msg.date)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                                    Text("${msg.typeLabel} (status=${msg.status}) · ${formatTime(msg.date)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                                 }
                                 Text(msg.body, style = MaterialTheme.typography.bodySmall)
                             }
@@ -460,7 +460,7 @@ fun ConversationItemCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(conversation.address, style = MaterialTheme.typography.titleSmall, fontWeight = if (conversation.unreadCount > 0) FontWeight.Bold else FontWeight.SemiBold)
-                    Text(formatTime(conversation.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                    Text("${conversation.messageCount} msg(s) · ${formatTime(conversation.date)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                 }
                 Text(
                     text = conversation.snippet,

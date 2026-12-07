@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Contactless
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.nfc.HceApduHistoryRepository
 import com.example.droidsample.nfc.NfcReaderModeConfig
 import com.example.droidsample.nfc.NfcReaderModeManager
+import com.example.droidsample.nfc.OmapiInspector
 import com.example.droidsample.ui.common.DroidLabScaffold
 import com.example.droidsample.ui.common.LabTab
 
@@ -46,6 +48,9 @@ enum class NfcHceTab(val title: String, val icon: ImageVector) {
 
     /** Live Host Card Emulation APDU exchange log and simulator. */
     HCE_APDU("HCE APDU Log", Icons.Default.Terminal),
+
+    /** OMAPI Secure Element reader, ATR, and APDU channel inspector. */
+    OMAPI("Secure Element", Icons.Default.Security),
 }
 
 /**
@@ -61,11 +66,15 @@ fun NfcHceScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val activity = remember(context) { context.findActivity() }
     val readerModeManager = remember(context) { NfcReaderModeManager(context) }
+    val omapiInspector = remember(context) { OmapiInspector(context) }
 
     val hardwareStatus by readerModeManager.hardwareStatus.collectAsStateWithLifecycle()
     val scannedTag by readerModeManager.scannedTag.collectAsStateWithLifecycle()
     val writeResult by readerModeManager.writeResult.collectAsStateWithLifecycle()
     val apduLogs by HceApduHistoryRepository.logs.collectAsStateWithLifecycle()
+    val pollingFrames by HceApduHistoryRepository.pollingFrames.collectAsStateWithLifecycle()
+    val omapiState by omapiInspector.state.collectAsStateWithLifecycle()
+    val broadcastActions = remember(readerModeManager) { readerModeManager.getAdapterBroadcastActions() }
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(NfcHceTab.READER.ordinal) }
     var readerConfig by remember { mutableStateOf(NfcReaderModeConfig()) }
@@ -87,6 +96,7 @@ fun NfcHceScreen(
             if (activity != null && readerModeManager.hardwareStatus.value.readerModeActive) {
                 readerModeManager.disableReaderMode(activity)
             }
+            omapiInspector.shutdown()
         }
     }
 
@@ -143,6 +153,18 @@ fun NfcHceScreen(
                 onOpenNfcSettings = openNfcSettings,
                 scannedTag = scannedTag,
                 onClearTag = { readerModeManager.clearScannedTag() },
+                onToggleObserveMode = { enabled -> readerModeManager.setObserveModeEnabled(enabled) },
+                onApplyDiscoveryTech = { pollTech, listenTech ->
+                    if (activity != null) {
+                        readerModeManager.applyDiscoveryTechnology(activity, pollTech, listenTech)
+                    }
+                },
+                onResetDiscoveryTech = {
+                    if (activity != null) {
+                        readerModeManager.resetDiscoveryTechnology(activity)
+                    }
+                },
+                supportedBroadcastActions = broadcastActions,
             )
 
             NfcHceTab.NDEF_WRITER -> NdefWriterTab(
@@ -159,8 +181,20 @@ fun NfcHceScreen(
             NfcHceTab.HCE_APDU -> HceApduTab(
                 hardwareStatus = hardwareStatus,
                 logs = apduLogs,
+                pollingFrames = pollingFrames,
                 onRecordSampleExchange = { HceApduHistoryRepository.recordExchange(it) },
                 onClearLogs = { HceApduHistoryRepository.clear() },
+                onClearPollingFrames = { HceApduHistoryRepository.clearPollingFrames() },
+            )
+
+            NfcHceTab.OMAPI -> OmapiSecureElementTab(
+                state = omapiState,
+                onConnect = { omapiInspector.connect() },
+                onRefreshReaders = { omapiInspector.refreshReaders() },
+                onShutdown = { omapiInspector.shutdown() },
+                onProbeApdu = { reader, aid, cmd, logical ->
+                    omapiInspector.probeApdu(reader, aid, cmd, logical)
+                },
             )
         }
     }

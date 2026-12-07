@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.droidsample.gnsspro.GnssAgcSnapshot
 import com.example.droidsample.gnsspro.GnssClockSnapshot
 import com.example.droidsample.gnsspro.GnssConstellation
 import com.example.droidsample.gnsspro.GnssRawMeasurementAnalyzer
@@ -86,6 +87,7 @@ internal fun GnssMeasurementsTab(
     val coroutineScope = rememberCoroutineScope()
     val measurementState by analyzer.measurementState.collectAsStateWithLifecycle()
     val navigationState by analyzer.navigationState.collectAsStateWithLifecycle()
+    val lastFlushCompletedCode by analyzer.lastFlushCompletedCode.collectAsStateWithLifecycle()
 
     var isMeasuring by rememberSaveable { mutableStateOf(false) }
     var isObservingNav by rememberSaveable { mutableStateOf(false) }
@@ -197,6 +199,11 @@ internal fun GnssMeasurementsTab(
                 continuousUpdateCount = continuousUpdateCount,
                 latestLocation = latestLocation,
                 locationError = locationError,
+                lastFlushCompletedCode = lastFlushCompletedCode,
+                onRequestFlush = {
+                    analyzer.requestLocationFlush(provider = selectedProvider, requestCode = 101)
+                        .onFailure { locationError = it.message ?: "Flush failed" }
+                },
             )
         }
 
@@ -212,6 +219,32 @@ internal fun GnssMeasurementsTab(
         }
 
         if (activeBatch != null) {
+            item {
+                LabInfoSection(
+                    "Measurement Batch Metadata",
+                    "Batch Timestamp" to LabFormatters.formatTimestamp(activeBatch.timestampMs),
+                    "Full Tracking (API 33+)" to when (activeBatch.isFullTracking) {
+                        true -> "Enabled"
+                        false -> "Duty-Cycled"
+                        null -> "Unavailable"
+                    },
+                    "AGC Channels (API 33+)" to "${activeBatch.automaticGainControls.size}",
+                    monospace = true,
+                )
+            }
+            if (activeBatch.automaticGainControls.isNotEmpty()) {
+                item {
+                    LabCollapsibleSection(
+                        title = "Automatic Gain Controls (${activeBatch.automaticGainControls.size})",
+                        icon = Icons.Default.GraphicEq,
+                        initialExpanded = false,
+                    ) {
+                        activeBatch.automaticGainControls.forEach { agc ->
+                            GnssAgcRow(agc = agc)
+                        }
+                    }
+                }
+            }
             item { GnssClockCard(clock = activeBatch.clock) }
             item {
                 val constellations = remember(activeBatch.measurements) { activeBatch.measurements.map { it.constellation }.distinct() }
@@ -280,6 +313,8 @@ private fun LocationFixSectionCard(
     continuousUpdateCount: Int,
     latestLocation: Location?,
     locationError: String?,
+    lastFlushCompletedCode: Int?,
+    onRequestFlush: () -> Unit,
 ) {
     LabSectionCard(title = "Location Fix & Updates", icon = Icons.Default.MyLocation) {
         LabChipSelector(options = providers, selected = selectedProvider, onSelect = onSelectProvider, labelProvider = { it.uppercase(Locale.US) }, scrollable = true)
@@ -287,6 +322,13 @@ private fun LocationFixSectionCard(
             buildList {
                 add(LabAction(if (isFetchingSingleFix) "Acquiring Fix..." else "Get Current Fix", onGetCurrentFix, Icons.Default.MyLocation, LabActionStyle.FILLED, enabled = !isFetchingSingleFix))
                 if (isFetchingSingleFix) add(LabAction("Cancel", onCancelSingleFix, Icons.Default.Close, LabActionStyle.OUTLINED))
+                add(
+                    LabAction(
+                        label = lastFlushCompletedCode?.let { "Flush (Done: $it)" } ?: "Flush Batched",
+                        onClick = onRequestFlush,
+                        style = LabActionStyle.OUTLINED,
+                    ),
+                )
             },
         )
         if (isFetchingSingleFix) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -307,6 +349,18 @@ private fun LocationFixSectionCard(
 }
 
 /**
+ * Renders a single [GnssAgcSnapshot] row with constellation, carrier frequency, and gain level.
+ */
+@Composable
+private fun GnssAgcRow(agc: GnssAgcSnapshot) {
+    LabKeyValueRow(
+        label = "${agc.constellation.name} · ${String.format(Locale.US, "%.3f MHz", agc.carrierFrequencyHz / 1_000_000.0)}",
+        value = String.format(Locale.US, "%.2f dB", agc.levelDb),
+        monospace = true,
+    )
+}
+
+/**
  * Collapsible card displaying snapshot details from the GNSS hardware [clock].
  */
 @Composable
@@ -314,10 +368,17 @@ private fun GnssClockCard(clock: GnssClockSnapshot) {
     LabCollapsibleSection(title = "GNSS Clock Snapshot", icon = Icons.Default.Schedule, initialExpanded = true) {
         LabKeyValueList(
             "Time (ns)" to clock.timeNanos.toString(),
+            "Time Uncertainty (ns)" to (clock.timeUncertaintyNanos?.let { String.format(Locale.US, "%.2f", it) } ?: "--"),
             "Full Bias (ns)" to (clock.fullBiasNanos?.toString() ?: "--"),
             "Bias ± Unc (ns)" to "${clock.biasNanos?.let { String.format(Locale.US, "%.2f", it) } ?: "--"} ± ${clock.biasUncertaintyNanos?.let { String.format(Locale.US, "%.2f", it) } ?: "--"}",
             "Drift ± Unc (ns/s)" to "${clock.driftNanosPerSecond?.let { String.format(Locale.US, "%.3f", it) } ?: "--"} ± ${clock.driftUncertaintyNanosPerSecond?.let { String.format(Locale.US, "%.3f", it) } ?: "--"}",
             "Clock Discontinuities" to clock.hardwareClockDiscontinuityCount.toString(),
+            "Leap Second" to (clock.leapSecond?.toString() ?: "--"),
+            "Elapsed Realtime (ns)" to (clock.elapsedRealtimeNanos?.toString() ?: "--"),
+            "Elapsed Unc (ns)" to (clock.elapsedRealtimeUncertaintyNanos?.let { String.format(Locale.US, "%.2f", it) } ?: "--"),
+            "ISB Ref Constellation" to (clock.referenceConstellationTypeForIsb?.toString() ?: "--"),
+            "ISB Ref Code Type" to (clock.referenceCodeTypeForIsb ?: "--"),
+            "ISB Ref Freq (MHz)" to (clock.referenceCarrierFrequencyHzForIsb?.let { String.format(Locale.US, "%.3f", it / 1_000_000.0) } ?: "--"),
             monospace = true,
         )
     }

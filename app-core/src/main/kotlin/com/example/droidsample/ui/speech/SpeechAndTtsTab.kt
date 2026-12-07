@@ -36,8 +36,10 @@ import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricGrid
 import com.example.droidsample.ui.common.LabPermissionBanner
@@ -109,9 +111,14 @@ fun SpeechAndTtsTab(
                 onTogglePreferOffline = { manager.updateRecognitionConfig(preferOffline = it) },
                 onTogglePartialResults = { manager.updateRecognitionConfig(partialResults = it) },
                 onToggleFormatting = { manager.updateRecognitionConfig(enableFormatting = it) },
+                onToggleLanguageDetection = { manager.updateRecognitionConfig(enableLanguageDetection = it) },
+                onToggleLanguageSwitch = { manager.updateRecognitionConfig(enableLanguageSwitch = it) },
+                onToggleSegmentedSession = { manager.updateRecognitionConfig(segmentedSession = it) },
+                onToggleMaskOffensive = { manager.updateRecognitionConfig(maskOffensiveWords = it) },
                 onSelectLanguageModel = { manager.updateRecognitionConfig(languageModel = it) },
                 onCheckSupport = manager::checkOnDeviceSupport,
                 onTriggerDownload = manager::triggerOnDeviceModelDownload,
+                onInspectVoiceDetails = manager::inspectVoiceDetailsIntent,
             )
         }
 
@@ -126,7 +133,28 @@ fun SpeechAndTtsTab(
                 onRateChange = manager::updateSpeechRate,
                 onQueueModeChange = manager::updateQueueMode,
                 onSelectLocale = manager::setTtsLocale,
+                onInspectCapabilities = manager::inspectTtsCapabilities,
+                onCycleVoice = manager::cycleTtsVoice,
+                onApplyAudioAttributes = manager::applyTtsAudioAttributes,
+                onPlaySilent = { manager.playSilentUtterance() },
+                onPlayEarcon = manager::playEarconSample,
+                onSynthesizeToFile = { manager.synthesizeToWavFile(ttsInputText) },
+                onSelectEngine = manager::selectTtsEngine,
             )
+        }
+
+        item(key = "speech_event_log") {
+            LabCollapsibleSection(
+                title = "Speech & TTS Event Log",
+                subtitle = "${state.eventLog.size} events",
+                initialExpanded = false,
+            ) {
+                LabLogConsole(
+                    title = "Events",
+                    logs = state.eventLog,
+                    onClear = manager::clearEventLog,
+                )
+            }
         }
     }
 }
@@ -145,9 +173,14 @@ private fun SpeechRecognitionSection(
     onTogglePreferOffline: (Boolean) -> Unit,
     onTogglePartialResults: (Boolean) -> Unit,
     onToggleFormatting: (Boolean) -> Unit,
+    onToggleLanguageDetection: (Boolean) -> Unit,
+    onToggleLanguageSwitch: (Boolean) -> Unit,
+    onToggleSegmentedSession: (Boolean) -> Unit,
+    onToggleMaskOffensive: (Boolean) -> Unit,
     onSelectLanguageModel: (SpeechLanguageModel) -> Unit,
     onCheckSupport: () -> Unit,
     onTriggerDownload: () -> Unit,
+    onInspectVoiceDetails: () -> Unit,
 ) {
     LabSectionCard(
         title = "Speech Recognition",
@@ -218,6 +251,30 @@ private fun SpeechRecognitionSection(
             enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
             onCheckedChange = onToggleFormatting,
         )
+        LabSwitchRow(
+            title = "Segmented Session (API 33+)",
+            checked = state.segmentedSession,
+            enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+            onCheckedChange = onToggleSegmentedSession,
+        )
+        LabSwitchRow(
+            title = "Mask Offensive Words (API 33+)",
+            checked = state.maskOffensiveWords,
+            enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+            onCheckedChange = onToggleMaskOffensive,
+        )
+        LabSwitchRow(
+            title = "Language Detection (API 34+)",
+            checked = state.enableLanguageDetection,
+            enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+            onCheckedChange = onToggleLanguageDetection,
+        )
+        LabSwitchRow(
+            title = "Language Switch (API 34+)",
+            checked = state.enableLanguageSwitch,
+            enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+            onCheckedChange = onToggleLanguageSwitch,
+        )
 
         Text(
             text = "Language Model",
@@ -268,6 +325,11 @@ private fun SpeechRecognitionSection(
                     icon = Icons.Default.Download,
                     style = LabActionStyle.OUTLINED,
                 ),
+                LabAction(
+                    label = "Voice Details Intent",
+                    onClick = onInspectVoiceDetails,
+                    style = LabActionStyle.OUTLINED,
+                ),
             ),
         )
 
@@ -277,13 +339,25 @@ private fun SpeechRecognitionSection(
                 tone = LabTone.INFO,
             )
         }
+        state.voiceDetailsSummary?.let { details ->
+            LabKeyValueRow(
+                label = "Voice Details Intent",
+                value = details,
+                maxLines = 3,
+            )
+        }
 
         HorizontalDivider()
 
         LabKeyValueRow(
-            label = "Status",
+            label = "Status (max=${state.maxResults})",
             value = state.speechStatus,
             tone = if (state.isListening) LabTone.SUCCESS else null,
+        )
+        LabKeyValueRow(
+            label = "Segmented Results",
+            value = state.segmentResultsCount.toString(),
+            monospace = true,
         )
 
         if (state.isListening) {
@@ -318,10 +392,13 @@ private fun SpeechRecognitionSection(
         state.detectedLanguage?.let { lang ->
             LabKeyValueRow(label = "Detected Language", value = lang)
         }
+        state.languageSwitchResult?.let { sw ->
+            LabKeyValueRow(label = "Language Switch", value = sw, maxLines = 2)
+        }
         if (state.alternativesCount > 0) {
             LabKeyValueRow(
                 label = "Alternatives",
-                value = state.alternativesCount.toString(),
+                value = "${state.alternativesCount} (${state.alternativeSpansSummary ?: "—"})",
                 monospace = true,
             )
         }
@@ -359,6 +436,13 @@ private fun TextToSpeechSection(
     onRateChange: (Float) -> Unit,
     onQueueModeChange: (Int) -> Unit,
     onSelectLocale: (Locale) -> Unit,
+    onInspectCapabilities: () -> Unit,
+    onCycleVoice: () -> Unit,
+    onApplyAudioAttributes: (Boolean) -> Unit,
+    onPlaySilent: () -> Unit,
+    onPlayEarcon: () -> Unit,
+    onSynthesizeToFile: () -> Unit,
+    onSelectEngine: (String) -> Unit,
 ) {
     val sampleLocales = remember {
         listOf(
@@ -410,6 +494,39 @@ private fun TextToSpeechSection(
             ),
             columns = 3,
         )
+
+        state.ttsCapabilitiesSummary?.let { caps ->
+            LabKeyValueRow(
+                label = "Capabilities",
+                value = caps,
+                maxLines = 4,
+            )
+        }
+        state.ttsSynthesisInfo?.let { synth ->
+            LabKeyValueRow(
+                label = "Synthesis Telemetry",
+                value = synth,
+                monospace = true,
+            )
+        }
+        state.ttsLastFilePath?.let { path ->
+            LabKeyValueRow(
+                label = "Last WAV Output",
+                value = path,
+                monospace = true,
+                copyable = true,
+                maxLines = 2,
+            )
+        }
+        if (state.engines.isNotEmpty()) {
+            state.engines.forEach { eng ->
+                LabKeyValueRow(
+                    label = eng.label,
+                    value = eng.name,
+                    monospace = true,
+                )
+            }
+        }
 
         LabTextField(
             value = inputText,
@@ -468,6 +585,53 @@ private fun TextToSpeechSection(
                     label = "Stop",
                     onClick = onStopSpeaking,
                     icon = Icons.Default.Stop,
+                    style = LabActionStyle.OUTLINED,
+                    enabled = state.ttsInitialized,
+                ),
+                LabAction(
+                    label = "To WAV File",
+                    onClick = onSynthesizeToFile,
+                    style = LabActionStyle.TONAL,
+                    enabled = state.ttsInitialized,
+                ),
+            ),
+        )
+
+        LabActionRow(
+            actions = listOf(
+                LabAction(
+                    label = "Cycle Voice",
+                    onClick = onCycleVoice,
+                    style = LabActionStyle.OUTLINED,
+                    enabled = state.ttsInitialized,
+                ),
+                LabAction(
+                    label = "Inspect Caps",
+                    onClick = onInspectCapabilities,
+                    style = LabActionStyle.OUTLINED,
+                    enabled = state.ttsInitialized,
+                ),
+                LabAction(
+                    label = "Silent 500ms",
+                    onClick = onPlaySilent,
+                    style = LabActionStyle.OUTLINED,
+                    enabled = state.ttsInitialized,
+                ),
+                LabAction(
+                    label = "Earcon Probe",
+                    onClick = onPlayEarcon,
+                    style = LabActionStyle.OUTLINED,
+                    enabled = state.ttsInitialized,
+                ),
+                LabAction(
+                    label = "Speech Attrs",
+                    onClick = { onApplyAudioAttributes(true) },
+                    style = LabActionStyle.TONAL,
+                    enabled = state.ttsInitialized,
+                ),
+                LabAction(
+                    label = "Probe Engine API",
+                    onClick = { onSelectEngine(state.defaultEngine ?: "com.google.android.tts") },
                     style = LabActionStyle.OUTLINED,
                     enabled = state.ttsInitialized,
                 ),

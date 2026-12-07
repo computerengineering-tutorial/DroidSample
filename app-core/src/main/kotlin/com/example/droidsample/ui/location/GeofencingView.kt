@@ -2,6 +2,7 @@ package com.example.droidsample.ui.location
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -201,6 +202,12 @@ private fun ActiveGeofenceCard(
         },
     ) {
         LabKeyValueRow("Distance", distanceText, monospace = true, tone = if (isInside) LabTone.SUCCESS else null)
+        LabKeyValueRow("Created", LabFormatters.formatTimestamp(fence.createdAtMillis), monospace = true)
+        LabKeyValueRow(
+            "Expires",
+            if (fence.expirationMillis > 0L) LabFormatters.formatTimestamp(fence.expirationMillis) else "Never",
+            monospace = true,
+        )
         LabQuickActions("Simulate ENTER" to onSimulateEnter, "Simulate EXIT" to onSimulateExit, style = LabActionStyle.OUTLINED)
     }
 }
@@ -221,9 +228,17 @@ private fun GeofenceEventCard(event: GeofenceEvent) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LabStatusBadge(if (isEnter) "ENTER" else "EXIT", tone = if (isEnter) LabTone.SUCCESS else LabTone.ERROR)
-                Text(event.geofenceName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LabStatusBadge(if (isEnter) "ENTER" else "EXIT", tone = if (isEnter) LabTone.SUCCESS else LabTone.ERROR)
+                    Text(event.geofenceName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    text = "ID: ${event.geofenceId}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontFamily = FontFamily.Monospace,
+                )
             }
             Text(
                 text = LabFormatters.formatTimestamp(event.timestampMillis),

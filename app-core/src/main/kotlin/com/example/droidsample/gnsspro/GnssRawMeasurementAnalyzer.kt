@@ -51,6 +51,43 @@ class GnssRawMeasurementAnalyzer(
     val navigationState: StateFlow<GnssStreamState<NavigationMessageSnapshot>> =
         _navigationState.asStateFlow()
 
+    private val _lastFlushCompletedCode = MutableStateFlow<Int?>(null)
+    val lastFlushCompletedCode: StateFlow<Int?> = _lastFlushCompletedCode.asStateFlow()
+
+    private val flushListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) = Unit
+
+        override fun onFlushComplete(requestCode: Int) {
+            _lastFlushCompletedCode.value = requestCode
+        }
+
+        override fun onProviderEnabled(provider: String) = Unit
+
+        override fun onProviderDisabled(provider: String) = Unit
+
+        @Deprecated("Deprecated in API 29")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+    }
+
+    /**
+     * Requests a flush of batched locations for [provider] via [LocationManager.requestFlush] (API 31+).
+     * Completion is reported asynchronously through [LocationListener.onFlushComplete] to [lastFlushCompletedCode].
+     */
+    @SuppressLint("MissingPermission")
+    fun requestLocationFlush(
+        provider: String = LocationManager.GPS_PROVIDER,
+        requestCode: Int = 1
+    ): Result<Unit> {
+        val manager = locationManager
+            ?: return Result.failure(IllegalStateException("LocationManager service is unavailable"))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return Result.failure(UnsupportedOperationException("LocationManager.requestFlush requires API 31+"))
+        }
+        return runCatching {
+            manager.requestFlush(provider, flushListener, requestCode)
+        }
+    }
+
     /**
      * Registers [GnssMeasurementsEvent.Callback] (API 24+) and emits decoded batches
      * containing [GnssClockSnapshot] and [RawGnssSatelliteMeasurement] entries.
@@ -72,10 +109,30 @@ class GnssRawMeasurementAnalyzer(
 
         val callback = object : GnssMeasurementsEvent.Callback() {
             override fun onGnssMeasurementsReceived(eventArgs: GnssMeasurementsEvent) {
+                val isFullTracking = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    eventArgs.hasIsFullTracking()
+                ) {
+                    eventArgs.isFullTracking
+                } else {
+                    null
+                }
+                val agcList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    eventArgs.gnssAutomaticGainControls.map { agc ->
+                        GnssAgcSnapshot(
+                            constellation = mapConstellation(agc.constellationType),
+                            carrierFrequencyHz = agc.carrierFrequencyHz,
+                            levelDb = agc.levelDb
+                        )
+                    }
+                } else {
+                    emptyList()
+                }
                 val batch = RawGnssMeasurementBatch(
                     timestampMs = System.currentTimeMillis(),
                     clock = decodeClock(eventArgs.clock),
-                    measurements = eventArgs.measurements.map { decodeMeasurement(it) }
+                    measurements = eventArgs.measurements.map { decodeMeasurement(it) },
+                    isFullTracking = isFullTracking,
+                    automaticGainControls = agcList
                 )
                 _measurementState.value = GnssStreamState.Active(batch)
                 trySend(batch)
@@ -394,6 +451,41 @@ class GnssRawMeasurementAnalyzer(
     }
 
     private fun decodeClock(clock: GnssClock): GnssClockSnapshot {
+        val elapsedRealtimeNanos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            clock.hasElapsedRealtimeNanos()
+        ) {
+            clock.elapsedRealtimeNanos
+        } else {
+            null
+        }
+        val elapsedRealtimeUncertaintyNanos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            clock.hasElapsedRealtimeUncertaintyNanos()
+        ) {
+            clock.elapsedRealtimeUncertaintyNanos
+        } else {
+            null
+        }
+        val refConstellation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            clock.hasReferenceConstellationTypeForIsb()
+        ) {
+            clock.referenceConstellationTypeForIsb
+        } else {
+            null
+        }
+        val refCodeType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            clock.hasReferenceCodeTypeForIsb()
+        ) {
+            clock.referenceCodeTypeForIsb
+        } else {
+            null
+        }
+        val refCarrierFreq = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            clock.hasReferenceCarrierFrequencyHzForIsb()
+        ) {
+            clock.referenceCarrierFrequencyHzForIsb
+        } else {
+            null
+        }
         return GnssClockSnapshot(
             timeNanos = clock.timeNanos,
             fullBiasNanos = if (clock.hasFullBiasNanos()) clock.fullBiasNanos else null,
@@ -405,7 +497,14 @@ class GnssRawMeasurementAnalyzer(
             } else {
                 null
             },
-            hardwareClockDiscontinuityCount = clock.hardwareClockDiscontinuityCount
+            hardwareClockDiscontinuityCount = clock.hardwareClockDiscontinuityCount,
+            elapsedRealtimeNanos = elapsedRealtimeNanos,
+            elapsedRealtimeUncertaintyNanos = elapsedRealtimeUncertaintyNanos,
+            leapSecond = if (clock.hasLeapSecond()) clock.leapSecond else null,
+            timeUncertaintyNanos = if (clock.hasTimeUncertaintyNanos()) clock.timeUncertaintyNanos else null,
+            referenceConstellationTypeForIsb = refConstellation,
+            referenceCodeTypeForIsb = refCodeType,
+            referenceCarrierFrequencyHzForIsb = refCarrierFreq
         )
     }
 

@@ -88,6 +88,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
     <!-- Storage Permissions -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -373,6 +375,46 @@
                 <action android:name="android.service.quickaccesswallet.QuickAccessWalletService" />
             </intent-filter>
         </service>
+
+        <!-- Phase 2: JobScheduler Service -->
+        <service
+            android:name="com.example.droidsample.system.AppJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Phase 2: Notification Listener Service -->
+        <service
+            android:name="com.example.droidsample.systempro.AppNotificationListenerService"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Phase 2: Device Controls Provider Service (API 30+) -->
+        <service
+            android:name="com.example.droidsample.surfaces.AppControlsProviderService"
+            android:exported="true"
+            android:label="DroidSample Controls"
+            android:permission="android.permission.BIND_CONTROLS">
+            <intent-filter>
+                <action android:name="android.service.controls.ControlsProviderService" />
+            </intent-filter>
+        </service>
+
+        <!-- Phase 3: MediaBrowserService & CameraPrewarmService -->
+        <service
+            android:name="com.example.droidsample.media3lab.AppMediaBrowserService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name="com.example.droidsample.media3lab.AppCameraPrewarmService"
+            android:exported="false" />
 
     </application>
 

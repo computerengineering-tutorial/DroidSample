@@ -3,8 +3,14 @@ package com.example.droidsample.storagepro
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
+import android.graphics.Point
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.provider.DocumentsContract
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,22 +18,35 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /**
- * Wraps [DocumentsContract] tree traversal, document CRUD, copy/move (API 24+),
- * and persistable SAF URI permission management.
+ * Wraps [DocumentsContract] tree traversal, document CRUD, copy/move/remove (API 24+),
+ * path/metadata/thumbnail inspection (`findDocumentPath`, `getDocumentMetadata`,
+ * `getDocumentThumbnail`, `createWebLinkIntent`), and persistable SAF URI permission management.
  */
 class SafDocumentTreeEngine(
     context: Context,
 ) {
-    private val contentResolver: ContentResolver = context.applicationContext.contentResolver
+    private val appContext: Context = context.applicationContext
+    private val contentResolver: ContentResolver = appContext.contentResolver
 
     private val _children = MutableStateFlow<List<SafDocumentNode>>(emptyList())
+
+    /** Observable list of child documents in the currently browsed SAF folder. */
     val children: StateFlow<List<SafDocumentNode>> = _children.asStateFlow()
 
     private val _persistedPermissions = MutableStateFlow(readPersistedPermissions())
+
+    /** Observable list of persisted SAF URI permissions held by the app. */
     val persistedPermissions: StateFlow<List<PersistedTreePermission>> =
         _persistedPermissions.asStateFlow()
 
+    private val _selectedDetails = MutableStateFlow<SafDocumentDetails?>(null)
+
+    /** Observable detailed inspection snapshot for the last inspected SAF document. */
+    val selectedDetails: StateFlow<SafDocumentDetails?> = _selectedDetails.asStateFlow()
+
     private val _lastError = MutableStateFlow<String?>(null)
+
+    /** Observable last error message, if any operation failed. */
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
     /**
@@ -130,6 +149,18 @@ class SafDocumentTreeEngine(
     }
 
     /**
+     * Removes [documentUri] from [parentDocumentUri] via [DocumentsContract.removeDocument] (API 24+).
+     */
+    suspend fun removeDocument(
+        documentUri: Uri,
+        parentDocumentUri: Uri,
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatching {
+            DocumentsContract.removeDocument(contentResolver, documentUri, parentDocumentUri)
+        }.onFailure { _lastError.value = it.message }
+    }
+
+    /**
      * Copies [sourceDocumentUri] into [targetParentDocumentUri] via
      * [DocumentsContract.copyDocument] (API 24+).
      */
@@ -166,6 +197,84 @@ class SafDocumentTreeEngine(
     }
 
     /**
+     * Inspects [documentUri] using [DocumentsContract.isTreeUri],
+     * [DocumentsContract.isDocumentUri], `findDocumentPath` (API 26+),
+     * `getDocumentMetadata` (API 29+), and `getDocumentThumbnail`, updating [selectedDetails].
+     */
+    suspend fun inspectDocumentDetails(documentUri: Uri): Result<SafDocumentDetails> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val isTree = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    DocumentsContract.isTreeUri(documentUri)
+                } else {
+                    false
+                }
+                val isDoc = DocumentsContract.isDocumentUri(appContext, documentUri)
+
+                val pathObj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    findDocumentPathApi26(documentUri)
+                } else {
+                    null
+                }
+
+                val metadataKeys = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    getDocumentMetadataKeysApi29(documentUri)
+                } else {
+                    emptyList()
+                }
+
+                val thumb = runCatching {
+                    DocumentsContract.getDocumentThumbnail(
+                        contentResolver,
+                        documentUri,
+                        Point(128, 128),
+                        CancellationSignal(),
+                    )
+                }.getOrNull()
+
+                val details = SafDocumentDetails(
+                    documentUri = documentUri,
+                    isTreeUri = isTree,
+                    isDocumentUri = isDoc,
+                    rootId = pathObj?.rootId,
+                    pathSegments = pathObj?.path.orEmpty(),
+                    metadataKeys = metadataKeys,
+                    hasThumbnail = thumb != null,
+                    thumbnailWidth = thumb?.width ?: 0,
+                    thumbnailHeight = thumb?.height ?: 0,
+                )
+                thumb?.recycle()
+                _selectedDetails.value = details
+                details
+            }.onFailure { _lastError.value = it.message }
+        }
+
+    /**
+     * Checks whether [childUri] is a descendant of [parentUri] via
+     * [DocumentsContract.isChildDocument] (API 24+).
+     */
+    suspend fun isChildDocument(parentUri: Uri, childUri: Uri): Result<Boolean> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                DocumentsContract.isChildDocument(contentResolver, parentUri, childUri)
+            }.onFailure { _lastError.value = it.message }
+        }
+
+    /**
+     * Creates a web link [IntentSender] for [documentUri] via
+     * [DocumentsContract.createWebLinkIntent] (API 26+).
+     */
+    suspend fun createWebLinkIntent(documentUri: Uri): Result<IntentSender> =
+        withContext(Dispatchers.IO) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                return@withContext Result.failure(
+                    UnsupportedOperationException("createWebLinkIntent requires API 26+"),
+                )
+            }
+            createWebLinkIntentApi26(documentUri)
+        }
+
+    /**
      * Persists read and/or write URI permissions for [treeUri] across device restarts
      * and refreshes [persistedPermissions].
      */
@@ -200,6 +309,23 @@ class SafDocumentTreeEngine(
         val current = readPersistedPermissions()
         _persistedPermissions.value = current
         return current
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun findDocumentPathApi26(documentUri: Uri): DocumentsContract.Path? = runCatching {
+        DocumentsContract.findDocumentPath(contentResolver, documentUri)
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun getDocumentMetadataKeysApi29(documentUri: Uri): List<String> = runCatching {
+        val bundle: Bundle? = DocumentsContract.getDocumentMetadata(contentResolver, documentUri)
+        bundle?.keySet()?.sorted().orEmpty()
+    }.getOrDefault(emptyList())
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun createWebLinkIntentApi26(documentUri: Uri): Result<IntentSender> = runCatching {
+        DocumentsContract.createWebLinkIntent(contentResolver, documentUri, Bundle())
+            ?: throw IllegalStateException("createWebLinkIntent returned null (provider may not support web links)")
     }
 
     private fun readPersistedPermissions(): List<PersistedTreePermission> =

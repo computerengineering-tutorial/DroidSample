@@ -29,7 +29,7 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
-import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabFormatters
@@ -46,7 +46,7 @@ import kotlin.math.roundToInt
 
 /**
  * Interactive tab displaying connected displays, refresh rates, HDR capabilities,
- * supported display modes, and window bounds from [DisplayCapabilitiesEngine].
+ * ARR / frame-rate suggestions, supported display modes, and window bounds from [DisplayCapabilitiesEngine].
  */
 @Composable
 internal fun DisplayCapabilitiesTab(
@@ -63,6 +63,7 @@ internal fun DisplayCapabilitiesTab(
 
     val displayState: DisplayCapabilitiesState = if (liveListenerEnabled) liveState else engineState
     var queriedWindowBounds by remember { mutableStateOf<HingeBounds?>(null) }
+    var queriedDefaultDisplay by remember { mutableStateOf<String?>(null) }
 
     LabTabPage(modifier = modifier) {
         item {
@@ -71,24 +72,27 @@ internal fun DisplayCapabilitiesTab(
                 columns = 3,
                 metrics = listOf(
                     LabMetric("Displays", "${displayState.displays.size}", Icons.Default.Monitor, LabTone.PRIMARY),
-                    LabMetric("Listener", if (liveListenerEnabled) "Live" else "Paused", Icons.Default.Sensors, if (liveListenerEnabled) LabTone.SUCCESS else LabTone.NEUTRAL),
-                    LabMetric("Updated", LabFormatters.formatTimestamp(displayState.lastUpdatedTimestampMs), Icons.Default.Schedule, LabTone.INFO),
+                    LabMetric("Presentation", "${displayState.presentationDisplayCount}", Icons.Default.Sensors, LabTone.INFO),
+                    LabMetric("Updated", LabFormatters.formatTimestamp(displayState.lastUpdatedTimestampMs), Icons.Default.Schedule, LabTone.SUCCESS),
                 ),
             )
         }
 
         item {
-            LabSectionCard(title = "DisplayListener & Bounds", icon = Icons.Default.Tune) {
+            LabSectionCard(title = "DisplayManager & Listener", icon = Icons.Default.Tune) {
                 LabSwitchRow(
                     title = "Live DisplayListener",
-                    subtitle = "Observe display additions, removals, and mode changes",
+                    subtitle = "Observe display additions, removals, and mode changes (API 35+ event-filtered)",
                     checked = liveListenerEnabled,
                     onCheckedChange = { liveListenerEnabled = it },
                 )
                 LabKeyValueList(
                     items = listOfNotNull(
+                        "HDR Conversion Mode (API 34+)" to displayState.hdrConversionModeLabel,
+                        "Match Content Frame Rate (API 31+)" to displayState.matchContentFrameRateLabel,
                         "State Window Bounds" to formatBounds(displayState.currentWindowBounds),
                         queriedWindowBounds?.let { "Direct Bounds Query" to formatBounds(it) },
+                        queriedDefaultDisplay?.let { "getDisplay(0) Query" to it },
                     ),
                     monospace = true,
                 )
@@ -96,6 +100,10 @@ internal fun DisplayCapabilitiesTab(
                     listOf(
                         LabAction("Refresh", { engine.refresh() }, Icons.Default.Refresh),
                         LabAction("Query Bounds", { queriedWindowBounds = engine.getCurrentWindowBounds() }, style = LabActionStyle.OUTLINED),
+                        LabAction("Query Display #0", {
+                            val d = engine.queryDisplayById(0)
+                            queriedDefaultDisplay = d?.let { "${it.name} (${it.widthPx}×${it.heightPx} @ ${it.refreshRateHz.roundToInt()} Hz)" } ?: "Not found"
+                        }, style = LabActionStyle.TONAL),
                     ),
                 )
             }
@@ -126,7 +134,8 @@ internal fun DisplayCapabilitiesTab(
 }
 
 /**
- * Card presenting metrics and expandable display modes for a single [DisplayInfoSnapshot].
+ * Card presenting metrics, advanced API 29-36 capabilities, and expandable display modes
+ * for a single [DisplayInfoSnapshot].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -136,11 +145,20 @@ private fun DisplaySnapshotCard(snapshot: DisplayInfoSnapshot) {
         add("Resolution" to "${snapshot.widthPx} × ${snapshot.heightPx} px")
         add("Density" to "${snapshot.densityDpi} dpi (${String.format(Locale.US, "%.2fx", snapshot.density)})")
         add("Active Refresh Rate" to "${snapshot.refreshRateHz.roundToInt()} Hz")
-        add("Rotation" to "${snapshot.rotationDegrees}°")
+        add("Rotation / Flags" to "${snapshot.rotationDegrees}° (flags=0x${snapshot.flags.toString(16)})")
+        add("Vsync / Deadline" to "${snapshot.appVsyncOffsetNanos} ns / ${snapshot.presentationDeadlineNanos} ns")
         add("HDR Support" to if (hdr.isHdrSupported) hdr.supportedFormats.joinToString(", ") { it.label } else "Not Supported")
         if (hdr.isHdrSupported) {
             add("Luminance (Min/Avg/Max)" to "${hdr.minLuminanceNits.roundToInt()} / ${hdr.maxAverageLuminanceNits.roundToInt()} / ${hdr.maxLuminanceNits.roundToInt()} nits")
         }
+        add("HDR/SDR Ratio" to if (snapshot.isHdrSdrRatioAvailable) String.format(Locale.US, "%.2f (max %.2f)", snapshot.hdrSdrRatio, snapshot.highestHdrSdrRatio) else "Unavailable")
+        add("Suggested FPS (Norm/High)" to "${snapshot.suggestedFrameRateNormal.roundToInt()} / ${snapshot.suggestedFrameRateHigh.roundToInt()} Hz")
+        add("Wide Gamut Space" to snapshot.preferredWideGamutSpace)
+        add("Cutout Safe Insets" to snapshot.cutoutSafeInsetsSummary)
+        add("Rounded Corners" to snapshot.roundedCornerSummary)
+        add("Display Shape" to snapshot.displayShapeSummary)
+        add("Device Product Info" to snapshot.deviceProductSummary)
+        add("Overlay Support (API 35+)" to snapshot.overlaySupportSummary)
     }
 
     LabSectionCard(
@@ -150,7 +168,15 @@ private fun DisplaySnapshotCard(snapshot: DisplayInfoSnapshot) {
         badge = { LabStatusBadge(snapshot.state.label, tone = if (snapshot.state.name == "ON") LabTone.SUCCESS else LabTone.NEUTRAL) },
     ) {
         LabKeyValueList(items = rows, monospace = true)
-        LabBooleanRow("Wide Color Gamut", snapshot.isWideColorGamut, trueLabel = "Supported", falseLabel = "No")
+        LabBooleanList(
+            "Display Valid" to snapshot.isValid,
+            "Wide Color Gamut" to snapshot.isWideColorGamut,
+            "Minimal Post-Processing (API 30+)" to snapshot.minimalPostProcessingSupported,
+            "ARR Support (API 36)" to snapshot.hasArrSupport,
+            "HDR/SDR Ratio Available (API 34+)" to snapshot.isHdrSdrRatioAvailable,
+            trueLabel = "Yes",
+            falseLabel = "No",
+        )
 
         if (snapshot.supportedRefreshRates.isNotEmpty()) {
             Text("Supported Refresh Rates", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -172,7 +198,13 @@ private fun DisplaySnapshotCard(snapshot: DisplayInfoSnapshot) {
             ) {
                 LabKeyValueList(
                     items = snapshot.supportedModes.map { mode ->
-                        "Mode #${mode.modeId}" to "${mode.physicalWidthPx} × ${mode.physicalHeightPx} @ ${String.format(Locale.US, "%.1f", mode.refreshRateHz)} Hz"
+                        val alt = if (mode.alternativeRefreshRates.isNotEmpty()) {
+                            " | alt=${mode.alternativeRefreshRates.joinToString(",") { "${it.roundToInt()}" }}"
+                        } else ""
+                        val modeHdr = if (mode.supportedHdrTypes.isNotEmpty()) {
+                            " | hdr=${mode.supportedHdrTypes.joinToString(",") { it.label }}"
+                        } else ""
+                        "Mode #${mode.modeId}" to "${mode.physicalWidthPx} × ${mode.physicalHeightPx} @ ${String.format(Locale.US, "%.1f", mode.refreshRateHz)} Hz$alt$modeHdr"
                     },
                     monospace = true,
                 )

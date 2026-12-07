@@ -168,6 +168,9 @@ fun MediaPlayerControlsSection(
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 add("VolumeShaper Fade" to { playerController.applyVolumeShaperFade(); Unit })
+                add("Get Metrics" to { paramsStatus = playerController.getMetricsSummary() })
+                add("Seek Closest 2s" to { playerController.seekToClosest(2000L, closestSync = false) })
+                add("Seek Sync 2s" to { playerController.seekToClosest(2000L, closestSync = true) })
             }
         }
         LabQuickActions(*paramActions.toTypedArray(), style = LabActionStyle.OUTLINED)

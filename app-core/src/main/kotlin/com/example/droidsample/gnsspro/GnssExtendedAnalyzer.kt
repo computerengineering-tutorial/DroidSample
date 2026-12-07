@@ -8,14 +8,18 @@ import android.location.GnssCapabilities
 import android.location.GnssMeasurement
 import android.location.GnssMeasurementsEvent
 import android.location.GnssStatus
+import android.location.Location
 import android.location.LocationManager
+import android.location.altitude.AltitudeConverter
 import android.os.Build
 import android.os.Handler
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
 
 /**
@@ -37,7 +41,7 @@ data class GnssCapabilitiesMatrix(
 )
 
 /**
- * Decoded [GnssMeasurement] signal, ADR, multipath, and inter-signal bias snapshot.
+ * Decoded [GnssMeasurement] signal, ADR, multipath, carrier-phase, and inter-signal bias snapshot.
  */
 data class GnssMeasurementDecoded(
     val svid: Int,
@@ -48,6 +52,7 @@ data class GnssMeasurementDecoded(
     val carrierFrequencyHz: Float?,
     val pseudorangeRateMps: Double,
     val accumulatedDeltaRangeMeters: Double,
+    val accumulatedDeltaRangeUncertaintyMeters: Double = 0.0,
     val accumulatedDeltaRangeState: Int,
     val accumulatedDeltaRangeStateLabel: String,
     val multipathIndicator: Int,
@@ -56,6 +61,16 @@ data class GnssMeasurementDecoded(
     val state: Int,
     val stateLabels: List<String>,
     val fullInterSignalBiasNanos: Double?,
+    val fullInterSignalBiasUncertaintyNanos: Double? = null,
+    val satelliteInterSignalBiasNanos: Double? = null,
+    val satelliteInterSignalBiasUncertaintyNanos: Double? = null,
+    val automaticGainControlLevelDb: Double? = null,
+    val carrierCycles: Long? = null,
+    val carrierPhase: Double? = null,
+    val carrierPhaseUncertainty: Double? = null,
+    val receivedSvTimeUncertaintyNanos: Long = 0L,
+    val timeOffsetNanos: Double = 0.0,
+    val codeType: String? = null,
     val isSimulated: Boolean = false
 )
 
@@ -140,6 +155,76 @@ class GnssExtendedAnalyzer(context: Context) {
     }
 
     /**
+     * Converts a WGS84 Height Above Ellipsoid (HAE) coordinate into orthometric Mean Sea Level (MSL)
+     * altitude using [AltitudeConverter] on Android 14 (API 34+).
+     */
+    suspend fun convertToMslAltitude(
+        latitudeDeg: Double,
+        longitudeDeg: Double,
+        haeAltitudeMeters: Double
+    ): Result<AltitudeConversionResult> {
+        val location = Location("gnsspro_msl_converter").apply {
+            latitude = latitudeDeg
+            longitude = longitudeDeg
+            altitude = haeAltitudeMeters
+            time = System.currentTimeMillis()
+        }
+        return convertLocationToMsl(location)
+    }
+
+    /**
+     * Populates orthometric MSL altitude on [location] using [AltitudeConverter] (API 34+),
+     * attempting the fast cached-tile path first and falling back to [Dispatchers.IO] tile loading.
+     */
+    suspend fun convertLocationToMsl(location: Location): Result<AltitudeConversionResult> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return Result.success(
+                AltitudeConversionResult(
+                    latitudeDeg = location.latitude,
+                    longitudeDeg = location.longitude,
+                    haeAltitudeMeters = location.altitude,
+                    mslAltitudeMeters = null,
+                    mslAltitudeAccuracyMeters = null,
+                    geoidUndulationMeters = null,
+                    usedCachedTiles = false,
+                    isSupported = false,
+                    sourceLabel = "AltitudeConverter requires Android 14 (API 34+)"
+                )
+            )
+        }
+
+        return runCatching {
+            convertLocationToMslApi34(location)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private suspend fun convertLocationToMslApi34(location: Location): AltitudeConversionResult {
+        val copy = Location(location)
+        val converter = AltitudeConverter()
+        val usedCache = converter.tryAddMslAltitudeToLocation(copy)
+        if (!usedCache) {
+            withContext(Dispatchers.IO) {
+                converter.addMslAltitudeToLocation(appContext, copy)
+            }
+        }
+        val msl = if (copy.hasMslAltitude()) copy.mslAltitudeMeters else null
+        val mslAcc = if (copy.hasMslAltitudeAccuracy()) copy.mslAltitudeAccuracyMeters else null
+        val undulation = msl?.let { copy.altitude - it }
+        return AltitudeConversionResult(
+            latitudeDeg = copy.latitude,
+            longitudeDeg = copy.longitude,
+            haeAltitudeMeters = copy.altitude,
+            mslAltitudeMeters = msl,
+            mslAltitudeAccuracyMeters = mslAcc,
+            geoidUndulationMeters = undulation,
+            usedCachedTiles = usedCache,
+            isSupported = true,
+            sourceLabel = if (usedCache) "AltitudeConverter (Cached Geoid)" else "AltitudeConverter (IO Geoid)"
+        )
+    }
+
+    /**
      * Populates representative decoded [GnssMeasurementDecoded] entries for indoor inspection.
      */
     fun loadSampleMeasurements() {
@@ -153,6 +238,7 @@ class GnssExtendedAnalyzer(context: Context) {
                 carrierFrequencyHz = 1_575_420_000f,
                 pseudorangeRateMps = -412.65,
                 accumulatedDeltaRangeMeters = 1842.315,
+                accumulatedDeltaRangeUncertaintyMeters = 0.008,
                 accumulatedDeltaRangeState = GnssMeasurement.ADR_STATE_VALID,
                 accumulatedDeltaRangeStateLabel = decodeAdrState(GnssMeasurement.ADR_STATE_VALID),
                 multipathIndicator = GnssMeasurement.MULTIPATH_INDICATOR_NOT_DETECTED,
@@ -163,6 +249,16 @@ class GnssExtendedAnalyzer(context: Context) {
                     GnssMeasurement.STATE_TOW_DECODED or GnssMeasurement.STATE_BIT_SYNC or GnssMeasurement.STATE_CODE_LOCK
                 ),
                 fullInterSignalBiasNanos = -3.42,
+                fullInterSignalBiasUncertaintyNanos = 0.45,
+                satelliteInterSignalBiasNanos = 0.18,
+                satelliteInterSignalBiasUncertaintyNanos = 0.12,
+                automaticGainControlLevelDb = -14.2,
+                carrierCycles = 9650L,
+                carrierPhase = 0.412,
+                carrierPhaseUncertainty = 0.004,
+                receivedSvTimeUncertaintyNanos = 18L,
+                timeOffsetNanos = 0.25,
+                codeType = "C",
                 isSimulated = true
             ),
             GnssMeasurementDecoded(
@@ -174,6 +270,7 @@ class GnssExtendedAnalyzer(context: Context) {
                 carrierFrequencyHz = 1_176_450_000f,
                 pseudorangeRateMps = 289.14,
                 accumulatedDeltaRangeMeters = -910.440,
+                accumulatedDeltaRangeUncertaintyMeters = 0.015,
                 accumulatedDeltaRangeState = GnssMeasurement.ADR_STATE_VALID or GnssMeasurement.ADR_STATE_HALF_CYCLE_RESOLVED,
                 accumulatedDeltaRangeStateLabel = decodeAdrState(
                     GnssMeasurement.ADR_STATE_VALID or GnssMeasurement.ADR_STATE_HALF_CYCLE_RESOLVED
@@ -186,6 +283,16 @@ class GnssExtendedAnalyzer(context: Context) {
                     GnssMeasurement.STATE_GAL_E1C_2ND_CODE_LOCK or GnssMeasurement.STATE_CODE_LOCK
                 ),
                 fullInterSignalBiasNanos = 1.85,
+                fullInterSignalBiasUncertaintyNanos = 0.72,
+                satelliteInterSignalBiasNanos = -0.34,
+                satelliteInterSignalBiasUncertaintyNanos = 0.19,
+                automaticGainControlLevelDb = -12.8,
+                carrierCycles = 5120L,
+                carrierPhase = 0.785,
+                carrierPhaseUncertainty = 0.009,
+                receivedSvTimeUncertaintyNanos = 32L,
+                timeOffsetNanos = -0.15,
+                codeType = "Q",
                 isSimulated = true
             )
         )
@@ -194,6 +301,7 @@ class GnssExtendedAnalyzer(context: Context) {
     /**
      * Decodes a raw [GnssMeasurement] into a [GnssMeasurementDecoded] snapshot.
      */
+    @Suppress("DEPRECATION")
     fun decodeMeasurement(m: GnssMeasurement): GnssMeasurementDecoded {
         val basebandCn0 = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && m.hasBasebandCn0DbHz()) {
             m.basebandCn0DbHz
@@ -211,6 +319,34 @@ class GnssExtendedAnalyzer(context: Context) {
         } else {
             null
         }
+        val fullIsbUnc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && m.hasFullInterSignalBiasUncertaintyNanos()) {
+            m.fullInterSignalBiasUncertaintyNanos
+        } else {
+            null
+        }
+        val satIsb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && m.hasSatelliteInterSignalBiasNanos()) {
+            m.satelliteInterSignalBiasNanos
+        } else {
+            null
+        }
+        val satIsbUnc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && m.hasSatelliteInterSignalBiasUncertaintyNanos()) {
+            m.satelliteInterSignalBiasUncertaintyNanos
+        } else {
+            null
+        }
+        val agcLevel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && m.hasAutomaticGainControlLevelDb()) {
+            m.automaticGainControlLevelDb
+        } else {
+            null
+        }
+        val carrierCycles = if (m.hasCarrierCycles()) m.carrierCycles else null
+        val carrierPhase = if (m.hasCarrierPhase()) m.carrierPhase else null
+        val carrierPhaseUnc = if (m.hasCarrierPhaseUncertainty()) m.carrierPhaseUncertainty else null
+        val codeType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && m.hasCodeType()) {
+            m.codeType
+        } else {
+            null
+        }
 
         return GnssMeasurementDecoded(
             svid = m.svid,
@@ -221,6 +357,7 @@ class GnssExtendedAnalyzer(context: Context) {
             carrierFrequencyHz = carrierFreq,
             pseudorangeRateMps = m.pseudorangeRateMetersPerSecond,
             accumulatedDeltaRangeMeters = m.accumulatedDeltaRangeMeters,
+            accumulatedDeltaRangeUncertaintyMeters = m.accumulatedDeltaRangeUncertaintyMeters,
             accumulatedDeltaRangeState = m.accumulatedDeltaRangeState,
             accumulatedDeltaRangeStateLabel = decodeAdrState(m.accumulatedDeltaRangeState),
             multipathIndicator = m.multipathIndicator,
@@ -229,6 +366,16 @@ class GnssExtendedAnalyzer(context: Context) {
             state = m.state,
             stateLabels = decodeMeasurementState(m.state),
             fullInterSignalBiasNanos = fullIsb,
+            fullInterSignalBiasUncertaintyNanos = fullIsbUnc,
+            satelliteInterSignalBiasNanos = satIsb,
+            satelliteInterSignalBiasUncertaintyNanos = satIsbUnc,
+            automaticGainControlLevelDb = agcLevel,
+            carrierCycles = carrierCycles,
+            carrierPhase = carrierPhase,
+            carrierPhaseUncertainty = carrierPhaseUnc,
+            receivedSvTimeUncertaintyNanos = m.receivedSvTimeUncertaintyNanos,
+            timeOffsetNanos = m.timeOffsetNanos,
+            codeType = codeType,
             isSimulated = false
         )
     }
@@ -277,11 +424,31 @@ class GnssExtendedAnalyzer(context: Context) {
             items += capability("Power Total", caps.hasPowerTotal(), 34)
             items += capability("Power Singleband Tracking", caps.hasPowerSinglebandTracking(), 34)
             items += capability("Power Multiband Tracking", caps.hasPowerMultibandTracking(), 34)
+            items += capability("Power Singleband Acquisition", caps.hasPowerSinglebandAcquisition(), 34)
+            items += capability("Power Multiband Acquisition", caps.hasPowerMultibandAcquisition(), 34)
+            items += capability("Power Other Modes", caps.hasPowerOtherModes(), 34)
+            items += capability("MSA (Assisted)", caps.hasMsa(), 34)
+            items += capability("MSB (Based)", caps.hasMsb(), 34)
+            items += capability("Scheduling", caps.hasScheduling(), 34)
+            items += capability("On-Demand Time", caps.hasOnDemandTime(), 34)
+            items += capability("Reflecting Plane Corrections", caps.hasMeasurementCorrectionsReflectingPlane(), 34)
+            items += capability("Driving Corrections", caps.hasMeasurementCorrectionsForDriving(), 34)
+            items += capability("Correlation Vectors", caps.hasMeasurementCorrelationVectors(), 34)
         } else {
             items += GnssCapabilityItem("Accumulated Delta Ranges", "API 34+", false, 34)
             items += GnssCapabilityItem("Power Total", "API 34+", false, 34)
             items += GnssCapabilityItem("Power Singleband Tracking", "API 34+", false, 34)
             items += GnssCapabilityItem("Power Multiband Tracking", "API 34+", false, 34)
+            items += GnssCapabilityItem("Power Singleband Acquisition", "API 34+", false, 34)
+            items += GnssCapabilityItem("Power Multiband Acquisition", "API 34+", false, 34)
+            items += GnssCapabilityItem("Power Other Modes", "API 34+", false, 34)
+            items += GnssCapabilityItem("MSA (Assisted)", "API 34+", false, 34)
+            items += GnssCapabilityItem("MSB (Based)", "API 34+", false, 34)
+            items += GnssCapabilityItem("Scheduling", "API 34+", false, 34)
+            items += GnssCapabilityItem("On-Demand Time", "API 34+", false, 34)
+            items += GnssCapabilityItem("Reflecting Plane Corrections", "API 34+", false, 34)
+            items += GnssCapabilityItem("Driving Corrections", "API 34+", false, 34)
+            items += GnssCapabilityItem("Correlation Vectors", "API 34+", false, 34)
         }
 
         return GnssCapabilitiesMatrix(isSupported = true, items = items)

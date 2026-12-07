@@ -21,6 +21,7 @@ class MicrophoneCharacteristicsManager(private val context: Context) {
         val id: Int,
         val type: Int,
         val typeName: String,
+        val description: String,
         val address: String,
         val location: Int,
         val locationName: String,
@@ -98,6 +99,7 @@ class MicrophoneCharacteristicsManager(private val context: Context) {
                 id = info.id,
                 type = info.type,
                 typeName = AudioRoutingManager.getDeviceTypeName(info.type),
+                description = info.description.ifBlank { "No description" },
                 address = info.address.ifBlank { "Internal" },
                 location = info.location,
                 locationName = getLocationName(info.location),
@@ -139,6 +141,13 @@ class MicrophoneCharacteristicsManager(private val context: Context) {
                 MicrophoneInfo.DIRECTIONALITY_UNKNOWN -> "Unknown"
                 else -> "Directionality $directionality"
             }
+        }
+
+        /** Formats [MicrophoneInfo] channel mapping constants (`DIRECT` or `PROCESSED`). */
+        fun formatChannelMapping(mapping: Int): String = when (mapping) {
+            MicrophoneInfo.CHANNEL_MAPPING_DIRECT -> "Direct"
+            MicrophoneInfo.CHANNEL_MAPPING_PROCESSED -> "Processed"
+            else -> "Mapping($mapping)"
         }
     }
 }

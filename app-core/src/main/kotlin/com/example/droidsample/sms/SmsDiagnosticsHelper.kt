@@ -4,11 +4,15 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.os.Build
 import android.os.Bundle
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
+import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
+import androidx.annotation.RequiresApi
+import java.util.concurrent.Executors
 
 /**
  * Snapshot of carrier MMS/SMS configuration values extracted from [SmsManager.getCarrierConfigValues].
@@ -51,6 +55,33 @@ data class SmsManagerDiagnostics(
 
 /**
  * Detailed PDU-level diagnostics decoded from an [SmsMessage].
+ *
+ * @property format PDU format (`3gpp` or `3gpp2`).
+ * @property tpLayerLength TPDU layer length in bytes.
+ * @property messageClass Decoded SMS message class.
+ * @property protocolIdentifier TP-PID value.
+ * @property status Status value from the message.
+ * @property statusOnIcc Status on ICC/SIM.
+ * @property indexOnIcc Index on ICC/SIM.
+ * @property statusOnSim Legacy SIM status from [SmsMessage.getStatusOnSim].
+ * @property indexOnSim Legacy SIM index from [SmsMessage.getIndexOnSim].
+ * @property isReplace Whether this is a replace-type SMS.
+ * @property isReplyPathPresent Whether TP-Reply-Path is set.
+ * @property isStatusReport Whether this is an SMS status report.
+ * @property isCphsMwi Whether this is a CPHS MWI message.
+ * @property isMwiSet Whether MWI set flag is active.
+ * @property isMwiClear Whether MWI clear flag is active.
+ * @property isMwiDontStore Whether MWI don't-store flag is active.
+ * @property isEmail Whether the message is an email-over-SMS.
+ * @property emailFrom Decoded email sender, if any.
+ * @property emailBody Decoded email body, if any.
+ * @property pseudoSubject Pseudo-subject, if any.
+ * @property originatingAddress Sender address.
+ * @property recipientAddress Recipient address.
+ * @property serviceCenterAddress SMSC address.
+ * @property messageBody Decoded message body.
+ * @property userDataSizeBytes User data byte length.
+ * @property pduSizeBytes Total raw PDU byte length.
  */
 data class SmsPduDiagnostics(
     val format: String,
@@ -60,6 +91,8 @@ data class SmsPduDiagnostics(
     val status: Int,
     val statusOnIcc: Int,
     val indexOnIcc: Int,
+    val statusOnSim: Int,
+    val indexOnSim: Int,
     val isReplace: Boolean,
     val isReplyPathPresent: Boolean,
     val isStatusReport: Boolean,
@@ -86,6 +119,74 @@ data class SubmitPduPreview(
     val encodedScAddressHex: String,
     val encodedMessageHex: String,
     val tpLayerLength: Int
+)
+
+/**
+ * Deep inspection snapshot of a single [SubscriptionInfo] (API 24–35+).
+ *
+ * @property subscriptionId Subscription ID.
+ * @property simSlotIndex Physical SIM slot index.
+ * @property displayName User-visible subscription display name.
+ * @property carrierName Carrier name.
+ * @property cardId UICC card ID (API 29+), or `null` if unavailable.
+ * @property carrierId Carrier ID (API 29+), or `null` if unavailable.
+ * @property countryIso ISO country code.
+ * @property mccString Mobile Country Code string (API 29+).
+ * @property mncString Mobile Network Code string (API 29+).
+ * @property dataRoaming Data roaming state flag.
+ * @property portIndex Physical SIM port index (API 33+).
+ * @property subscriptionType Subscription type (API 29+).
+ * @property usageSetting Subscription usage setting (API 33+).
+ * @property serviceCapabilities Set of service capabilities (API 35+).
+ * @property isEmbedded Whether this is an eSIM/embedded subscription (API 28+).
+ * @property isOpportunistic Whether this is an opportunistic subscription (API 29+).
+ * @property isOnlyNonTerrestrialNetwork Whether this subscription is NTN-only (API 35+).
+ * @property isNetworkRoaming Whether the subscription is currently roaming.
+ * @property hasIconBitmap Whether [SubscriptionInfo.createIconBitmap] produced an icon.
+ */
+data class SubscriptionDeepSnapshot(
+    val subscriptionId: Int,
+    val simSlotIndex: Int,
+    val displayName: String,
+    val carrierName: String,
+    val cardId: Int?,
+    val carrierId: Int?,
+    val countryIso: String,
+    val mccString: String?,
+    val mncString: String?,
+    val dataRoaming: Int,
+    val portIndex: Int?,
+    val subscriptionType: Int?,
+    val usageSetting: Int?,
+    val serviceCapabilities: Set<Int>,
+    val isEmbedded: Boolean,
+    val isOpportunistic: Boolean,
+    val isOnlyNonTerrestrialNetwork: Boolean,
+    val isNetworkRoaming: Boolean,
+    val hasIconBitmap: Boolean,
+)
+
+/**
+ * Overview of [SubscriptionManager] state and active [SubscriptionInfo] entries.
+ *
+ * @property activeCount Number of currently active subscriptions.
+ * @property activeCountMax Maximum supported active subscriptions.
+ * @property defaultDataSubId Default data subscription ID.
+ * @property defaultVoiceSubId Default voice subscription ID.
+ * @property activeDataSubId Active data subscription ID (API 30+).
+ * @property defaultSubValid Whether the default SMS subscription ID is valid (API 29+).
+ * @property subscriptions Detailed snapshots of active subscriptions.
+ * @property permissionDenied Whether `READ_PHONE_STATE` was denied.
+ */
+data class SubscriptionManagerOverview(
+    val activeCount: Int,
+    val activeCountMax: Int,
+    val defaultDataSubId: Int,
+    val defaultVoiceSubId: Int,
+    val activeDataSubId: Int,
+    val defaultSubValid: Boolean,
+    val subscriptions: List<SubscriptionDeepSnapshot>,
+    val permissionDenied: Boolean,
 )
 
 /**
@@ -320,6 +421,8 @@ class SmsDiagnosticsHelper(private val context: Context) {
             status = msg.status,
             statusOnIcc = msg.statusOnIcc,
             indexOnIcc = msg.indexOnIcc,
+            statusOnSim = msg.statusOnSim,
+            indexOnSim = msg.indexOnSim,
             isReplace = msg.isReplace,
             isReplyPathPresent = msg.isReplyPathPresent,
             isStatusReport = msg.isStatusReportMessage,
@@ -438,6 +541,212 @@ class SmsDiagnosticsHelper(private val context: Context) {
         SmsManager.MMS_ERROR_INVALID_SUBSCRIPTION_ID -> "MMS error: Invalid subscription ID"
         SmsManager.MMS_ERROR_MMS_DISABLED_BY_CARRIER -> "MMS error: Disabled by carrier"
         else -> "MMS result code: $errorCode"
+    }
+
+    /**
+     * Maps [SmsManager] `RESULT_ERROR_*` SMS dispatch result codes to human-readable descriptions.
+     */
+    fun describeSmsResultCode(resultCode: Int): String = when (resultCode) {
+        SmsManager.RESULT_ERROR_NONE -> "RESULT_ERROR_NONE (Success)"
+        SmsManager.RESULT_ERROR_GENERIC_FAILURE -> "RESULT_ERROR_GENERIC_FAILURE"
+        SmsManager.RESULT_ERROR_RADIO_OFF -> "RESULT_ERROR_RADIO_OFF"
+        SmsManager.RESULT_ERROR_NULL_PDU -> "RESULT_ERROR_NULL_PDU"
+        SmsManager.RESULT_ERROR_NO_SERVICE -> "RESULT_ERROR_NO_SERVICE"
+        SmsManager.RESULT_ERROR_LIMIT_EXCEEDED -> "RESULT_ERROR_LIMIT_EXCEEDED"
+        SmsManager.RESULT_ERROR_FDN_CHECK_FAILURE -> "RESULT_ERROR_FDN_CHECK_FAILURE"
+        SmsManager.RESULT_ERROR_SHORT_CODE_NOT_ALLOWED -> "RESULT_ERROR_SHORT_CODE_NOT_ALLOWED"
+        SmsManager.RESULT_ERROR_SHORT_CODE_NEVER_ALLOWED -> "RESULT_ERROR_SHORT_CODE_NEVER_ALLOWED"
+        else -> "SMS result code: $resultCode"
+    }
+
+    /**
+     * Queries [SubscriptionManager] and builds a [SubscriptionManagerOverview] with deep
+     * [SubscriptionInfo] metadata, handling missing `READ_PHONE_STATE` permission gracefully.
+     */
+    @Suppress("MissingPermission")
+    fun inspectSubscriptions(): SubscriptionManagerOverview {
+        val subMgr = context.getSystemService(SubscriptionManager::class.java)
+            ?: return SubscriptionManagerOverview(
+                activeCount = 0,
+                activeCountMax = 0,
+                defaultDataSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
+                defaultVoiceSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
+                activeDataSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID,
+                defaultSubValid = false,
+                subscriptions = emptyList(),
+                permissionDenied = false,
+            )
+
+        val defaultData = SubscriptionManager.getDefaultDataSubscriptionId()
+        val defaultVoice = SubscriptionManager.getDefaultVoiceSubscriptionId()
+        val activeData = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            SubscriptionManager.getActiveDataSubscriptionId()
+        } else {
+            SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        }
+        val defaultSmsSub = SmsManager.getDefaultSmsSubscriptionId()
+        val defaultValid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            SubscriptionManager.isValidSubscriptionId(defaultSmsSub)
+        } else {
+            defaultSmsSub != SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        }
+
+        return try {
+            val activeCount = subMgr.activeSubscriptionInfoCount
+            val activeMax = subMgr.activeSubscriptionInfoCountMax
+            val slot0Info = subMgr.getActiveSubscriptionInfoForSimSlotIndex(0)
+            val defaultInfo = subMgr.getActiveSubscriptionInfo(defaultSmsSub)
+            val list = subMgr.activeSubscriptionInfoList.orEmpty()
+                .ifEmpty { listOfNotNull(defaultInfo, slot0Info).distinctBy { it.subscriptionId } }
+
+            val snapshots = list.map { info -> buildSubscriptionSnapshot(subMgr, info) }
+            SubscriptionManagerOverview(
+                activeCount = activeCount,
+                activeCountMax = activeMax,
+                defaultDataSubId = defaultData,
+                defaultVoiceSubId = defaultVoice,
+                activeDataSubId = activeData,
+                defaultSubValid = defaultValid,
+                subscriptions = snapshots,
+                permissionDenied = false,
+            )
+        } catch (_: SecurityException) {
+            SubscriptionManagerOverview(
+                activeCount = 0,
+                activeCountMax = runCatching { subMgr.activeSubscriptionInfoCountMax }.getOrDefault(0),
+                defaultDataSubId = defaultData,
+                defaultVoiceSubId = defaultVoice,
+                activeDataSubId = activeData,
+                defaultSubValid = defaultValid,
+                subscriptions = emptyList(),
+                permissionDenied = true,
+            )
+        }
+    }
+
+    /**
+     * Registers a [SubscriptionManager.OnSubscriptionsChangedListener] and returns a handle
+     * to unregister it cleanly.
+     */
+    fun registerSubscriptionListener(
+        onChanged: () -> Unit,
+    ): SubscriptionManager.OnSubscriptionsChangedListener? {
+        val subMgr = context.getSystemService(SubscriptionManager::class.java) ?: return null
+        val listener = object : SubscriptionManager.OnSubscriptionsChangedListener() {
+            override fun onSubscriptionsChanged() {
+                onChanged()
+            }
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                subMgr.addOnSubscriptionsChangedListener(Executors.newSingleThreadExecutor(), listener)
+            } else {
+                @Suppress("DEPRECATION")
+                subMgr.addOnSubscriptionsChangedListener(listener)
+            }
+        }
+        return listener
+    }
+
+    /**
+     * Unregisters a previously registered [SubscriptionManager.OnSubscriptionsChangedListener].
+     */
+    fun unregisterSubscriptionListener(
+        listener: SubscriptionManager.OnSubscriptionsChangedListener?,
+    ) {
+        if (listener == null) return
+        val subMgr = context.getSystemService(SubscriptionManager::class.java) ?: return
+        runCatching { subMgr.removeOnSubscriptionsChangedListener(listener) }
+    }
+
+    /**
+     * Probes [SmsManager.getSmsMessagesForFinancialApp] (API 29+) and invokes [onResult]
+     * with the resulting row count or permission/API status message.
+     */
+    fun queryFinancialSmsMessages(
+        subscriptionId: Int? = null,
+        onResult: (String) -> Unit,
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            onResult("getSmsMessagesForFinancialApp requires Android 10 (API 29+).")
+            return
+        }
+        queryFinancialSmsInternal(subscriptionId, onResult)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun queryFinancialSmsInternal(
+        subscriptionId: Int?,
+        onResult: (String) -> Unit,
+    ) {
+        val smsManager = resolveSmsManager(subscriptionId)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            smsManager.getSmsMessagesForFinancialApp(
+                Bundle(),
+                executor,
+                object : SmsManager.FinancialSmsCallback() {
+                    override fun onFinancialSmsMessages(msgs: android.database.CursorWindow?) {
+                        val count = msgs?.numRows ?: 0
+                        msgs?.close()
+                        onResult("Financial SMS cursor returned $count message(s).")
+                    }
+                },
+            )
+        } catch (e: SecurityException) {
+            onResult("Restricted (SMS_FINANCIAL_TRANSACTIONS permission required): ${e.message}")
+        } catch (e: Exception) {
+            onResult("Failed: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    private fun buildSubscriptionSnapshot(
+        subMgr: SubscriptionManager,
+        info: SubscriptionInfo,
+    ): SubscriptionDeepSnapshot {
+        val isEmbedded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.isEmbedded else false
+        val isOpp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.isOpportunistic else false
+        val cardId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.cardId else null
+        val carrierId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.carrierId else null
+        val mcc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.mccString else null
+        val mnc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.mncString else null
+        val subType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.subscriptionType else null
+        val portIndex = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) info.portIndex else null
+        val usageSetting = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) info.usageSetting else null
+        val capabilities = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            info.serviceCapabilities
+        } else {
+            emptySet()
+        }
+        val ntnOnly = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            info.isOnlyNonTerrestrialNetwork
+        } else {
+            false
+        }
+        val roaming = runCatching { subMgr.isNetworkRoaming(info.subscriptionId) }.getOrDefault(false)
+        val hasIcon = runCatching { info.createIconBitmap(context) != null }.getOrDefault(false)
+
+        return SubscriptionDeepSnapshot(
+            subscriptionId = info.subscriptionId,
+            simSlotIndex = info.simSlotIndex,
+            displayName = info.displayName?.toString().orEmpty(),
+            carrierName = info.carrierName?.toString().orEmpty(),
+            cardId = cardId,
+            carrierId = carrierId,
+            countryIso = info.countryIso.orEmpty(),
+            mccString = mcc,
+            mncString = mnc,
+            dataRoaming = info.dataRoaming,
+            portIndex = portIndex,
+            subscriptionType = subType,
+            usageSetting = usageSetting,
+            serviceCapabilities = capabilities,
+            isEmbedded = isEmbedded,
+            isOpportunistic = isOpp,
+            isOnlyNonTerrestrialNetwork = ntnOnly,
+            isNetworkRoaming = roaming,
+            hasIconBitmap = hasIcon,
+        )
     }
 
     private fun ByteArray.toHexString(): String =

@@ -107,6 +107,8 @@ fun PcmRecorderView(
     var activeConfigText by remember { mutableStateOf<String?>(null) }
     var activeMicsSummary by remember { mutableStateOf<String?>(null) }
     var pcmDecodeSummary by remember { mutableStateOf<String?>(null) }
+    var recorderDiagSummary by remember { mutableStateOf<String?>(null) }
+    var recordingCallbackEnabled by remember { mutableStateOf(false) }
     var micDirection by remember { mutableIntStateOf(MicrophoneDirection.MIC_DIRECTION_UNSPECIFIED) }
     var micZoom by remember { mutableFloatStateOf(0f) }
 
@@ -208,6 +210,11 @@ fun PcmRecorderView(
             Surface(modifier = Modifier.fillMaxWidth().height(180.dp), shape = RoundedCornerShape(DroidSpacing.tileCorner), color = droid.terminalSurface, contentColor = droid.onTerminalSurface) {
                 Column(modifier = Modifier.padding(DroidSpacing.md)) {
                     Text("FFT SPECTRUM BANDS", color = droid.warning, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = AudioAnalyzer.FREQUENCY_BANDS.joinToString(" • ") { band: AudioAnalyzer.BandDef -> band.name },
+                        color = droid.terminalMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                     Spacer(modifier = Modifier.height(DroidSpacing.sm))
                     SpectrumBarsCanvas(metrics.frequencyBands, Modifier.fillMaxWidth().weight(1f))
                 }
@@ -266,6 +273,20 @@ fun PcmRecorderView(
                 LabQuickActions(
                     "Format Details" to { formatDetails = pcmRecorder.getFormatDetails() },
                     "Timestamp" to { timestamp = pcmRecorder.getCurrentTimestamp() },
+                    "Inspect AudioRecord" to { recorderDiagSummary = pcmRecorder.inspectRecorderDiagnostics() },
+                    "Attach LogSessionId" to { recorderDiagSummary = pcmRecorder.attachLogSessionId() },
+                    "Marker & Period" to {
+                        recorderDiagSummary = pcmRecorder.configurePositionNotifications { evt ->
+                            recorderDiagSummary = evt
+                        }
+                    },
+                    (if (recordingCallbackEnabled) "Unreg RecCb" else "Reg RecCb") to {
+                        val next = !recordingCallbackEnabled
+                        recordingCallbackEnabled = next
+                        recorderDiagSummary = pcmRecorder.toggleRecordingCallback(next) { count ->
+                            recorderDiagSummary = "AudioRecordingCallback: $count active config(s)"
+                        }
+                    },
                     "Inspect Active Config & Mics" to {
                         val cfg = pcmRecorder.getActiveRecordingConfiguration()
                         activeConfigText = if (cfg != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -280,6 +301,8 @@ fun PcmRecorderView(
                     },
                     style = LabActionStyle.OUTLINED,
                 )
+                LabKeyValueRow("Stats RMS / Peak", "RMS=${String.format(Locale.US, "%.3f", stats.currentRms)}, Peak=${String.format(Locale.US, "%.1f", stats.currentPeakDb)} dBFS", monospace = true)
+                recorderDiagSummary?.let { LabKeyValueRow("AudioRecord Diagnostics", it, monospace = true, maxLines = 4) }
                 activeMicsSummary?.let { LabKeyValueRow("Active Mics", it, maxLines = 3) }
                 pcmDecodeSummary?.let { LabKeyValueRow("PCM16 LE Probe", it, monospace = true) }
                 formatDetails?.let { d -> LabKeyValueRow("Format", "${d.sampleRate} Hz, ${d.channelCount}ch, frame=${d.frameSizeInBytes}B, buf=${d.bufferSizeInFrames} frames, mask=${d.channelMask}", monospace = true, maxLines = 3) }

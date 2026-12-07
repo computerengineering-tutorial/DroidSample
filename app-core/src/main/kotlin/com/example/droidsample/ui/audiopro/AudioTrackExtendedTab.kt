@@ -1,6 +1,7 @@
 package com.example.droidsample.ui.audiopro
 
 import android.media.AudioTrack
+import android.media.PlaybackParams
 import android.os.Build
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
@@ -150,6 +151,9 @@ internal fun AudioTrackExtendedTab(
                     "Attach Aux(0)" to { lab.attachAuxEffect(0); Unit },
                     "Aux Send 0.5" to { lab.setAuxEffectSendLevel(0.5f); Unit },
                     "VolumeShaper" to { lab.createAndApplyVolumeShaper(); Unit },
+                    "Replace Cubic" to { lab.replaceVolumeShaperCurve(presetIndex = 1); Unit },
+                    "Replace S-Curve" to { lab.replaceVolumeShaperCurve(presetIndex = 2, invert = true); Unit },
+                    "Replace Sine" to { lab.replaceVolumeShaperCurve(presetIndex = 3, reflect = true); Unit },
                     style = LabActionStyle.OUTLINED,
                 )
             }
@@ -160,9 +164,10 @@ internal fun AudioTrackExtendedTab(
                 LabQuickActions(
                     "Half Buffer" to { lab.setBufferSizeInFrames(state.bufferCapacityInFrames.coerceAtLeast(1024) / 2); Unit },
                     "StartThresh 512" to { lab.setStartThresholdInFrames(512); Unit },
-                    "0.75x Speed" to { lab.setPlaybackParams(0.75f, 1.0f); Unit },
-                    "1.0x Speed" to { lab.setPlaybackParams(1.0f, 1.0f); Unit },
-                    "1.5x / 1.2p" to { lab.setPlaybackParams(1.5f, 1.2f); Unit },
+                    "0.75x Speed" to { lab.setPlaybackParams(0.75f, 1.0f, PlaybackParams.AUDIO_FALLBACK_MODE_DEFAULT); Unit },
+                    "1.0x Speed" to { lab.setPlaybackParams(1.0f, 1.0f, PlaybackParams.AUDIO_FALLBACK_MODE_MUTE); Unit },
+                    "1.5x / 1.2p" to { lab.setPlaybackParams(1.5f, 1.2f, PlaybackParams.AUDIO_FALLBACK_MODE_FAIL); Unit },
+                    "Track Format" to { lab.getTrackFormatInfo(); Unit },
                     "Rate 44.1k" to { lab.setPlaybackRate(44_100); Unit },
                     "Head -> 0" to { lab.setPlaybackHeadPosition(0); Unit },
                     "Loop 2x" to { lab.setLoopPoints(0, 24_000, 2); Unit },

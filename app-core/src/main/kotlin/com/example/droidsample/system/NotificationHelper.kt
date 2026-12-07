@@ -5,17 +5,67 @@ import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person as PlatformPerson
 import android.content.Context
 import android.content.Intent
+import android.content.LocusId
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.os.Build
+import android.os.Bundle
+import android.os.VibrationEffect
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import com.example.droidsample.MainActivity
+
+/**
+ * Summary of an OS-registered [NotificationChannelGroup] and its child channels.
+ *
+ * @property id Unique group identifier.
+ * @property name Display name of the group.
+ * @property description Optional group description (API 28+).
+ * @property isBlocked Whether the user has blocked this group (API 28+).
+ * @property channelCount Number of channels assigned to this group.
+ */
+data class ChannelGroupSummary(
+    val id: String,
+    val name: String,
+    val description: String,
+    val isBlocked: Boolean,
+    val channelCount: Int,
+)
+
+/**
+ * Snapshot of [NotificationManager] policy, DND, bubble, and permission capabilities.
+ *
+ * @property policyAccessGranted Whether Notification Policy (DND) access is granted.
+ * @property interruptionFilter Human-readable current DND interruption filter.
+ * @property bubblesAllowed Whether bubbles are allowed/enabled for the app.
+ * @property bubblePreference Bubble preference label (`ALL`, `SELECTED`, `NONE`).
+ * @property canPostPromoted Whether live/promoted notifications can be posted (API 36+).
+ * @property canUseFullScreenIntent Whether full-screen intents are permitted (API 34+).
+ * @property notificationsPaused Whether notifications are currently snoozed/paused (API 29+).
+ * @property hideSilentStatusIcons Whether silent status bar icons are hidden (API 29+).
+ * @property zenRuleCount Number of registered [android.app.AutomaticZenRule] entries.
+ * @property zenRulesUserManaged Whether zen rules are user-managed (API 35+).
+ * @property notificationDelegate Active notification delegate package or `"None"`.
+ */
+data class NotificationPolicySummary(
+    val policyAccessGranted: Boolean,
+    val interruptionFilter: String,
+    val bubblesAllowed: Boolean,
+    val bubblePreference: String,
+    val canPostPromoted: Boolean,
+    val canUseFullScreenIntent: Boolean,
+    val notificationsPaused: Boolean,
+    val hideSilentStatusIcons: Boolean,
+    val zenRuleCount: Int,
+    val zenRulesUserManaged: Boolean,
+    val notificationDelegate: String,
+)
 
 /**
  * Helper class providing exhaustive notification management:
@@ -55,6 +105,9 @@ object NotificationHelper {
     const val NOTIFICATION_ID_INBOX = 1004
     const val NOTIFICATION_ID_MESSAGING = 1005
     const val NOTIFICATION_ID_PROGRESS = 1006
+    const val NOTIFICATION_ID_SERVICE_JOB = 1007
+    const val NOTIFICATION_ID_RICH_PLATFORM = 1008
+    const val NOTIFICATION_ID_CALL_STYLE = 1009
     const val NOTIFICATION_ID_GROUP_SUMMARY = 1099
 
     /**
@@ -126,6 +179,14 @@ object NotificationHelper {
                 description = "Persistent indicators for running foreground tasks"
                 group = GROUP_ID_SYSTEM
                 setShowBadge(false)
+                setBypassDnd(false)
+                setBlockable(true)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    setAllowBubbles(false)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    setVibrationEffect(VibrationEffect.createOneShot(40L, VibrationEffect.DEFAULT_AMPLITUDE))
+                }
             }
 
             // 7. Progress Channel
@@ -448,5 +509,250 @@ object NotificationHelper {
         }
         canvas.drawText(label, width / 2f, height / 2f + 10f, paint)
         return bitmap
+    }
+
+    /**
+     * Lists all registered [NotificationChannelGroup] entries with channel counts and block states.
+     */
+    fun listChannelGroups(context: Context): List<ChannelGroupSummary> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return emptyList()
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return emptyList()
+        return manager.notificationChannelGroups.map { group ->
+            ChannelGroupSummary(
+                id = group.id,
+                name = group.name?.toString().orEmpty(),
+                description = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) group.description.orEmpty() else "",
+                isBlocked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) group.isBlocked else false,
+                channelCount = group.channels.size,
+            )
+        }
+    }
+
+    /**
+     * Creates a custom [NotificationChannelGroup] with an optional description (API 28+).
+     */
+    fun createCustomChannelGroup(
+        context: Context,
+        groupId: String = "group_custom_lab",
+        name: String = "Custom Lab Group",
+        description: String = "Dynamically created channel group from Notification Lab",
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return false
+        val group = NotificationChannelGroup(groupId, name).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                setDescription(description)
+            }
+        }
+        manager.createNotificationChannelGroup(group)
+        return true
+    }
+
+    /**
+     * Deletes a [NotificationChannelGroup] by [groupId] (API 26+).
+     */
+    fun deleteChannelGroup(context: Context, groupId: String = "group_custom_lab"): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return false
+        manager.deleteNotificationChannelGroup(groupId)
+        return true
+    }
+
+    /**
+     * Queries [NotificationManager] for DND, bubble, promoted notification (API 36+),
+     * full-screen intent (API 34+), and automatic zen rule diagnostics.
+     */
+    fun getNotificationPolicySummary(context: Context): NotificationPolicySummary {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return NotificationPolicySummary(
+                policyAccessGranted = false,
+                interruptionFilter = "Unavailable",
+                bubblesAllowed = false,
+                bubblePreference = "NONE",
+                canPostPromoted = false,
+                canUseFullScreenIntent = false,
+                notificationsPaused = false,
+                hideSilentStatusIcons = false,
+                zenRuleCount = 0,
+                zenRulesUserManaged = false,
+                notificationDelegate = "None",
+            )
+
+        val filterLabel = when (manager.currentInterruptionFilter) {
+            NotificationManager.INTERRUPTION_FILTER_ALL -> "ALL"
+            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "PRIORITY"
+            NotificationManager.INTERRUPTION_FILTER_NONE -> "NONE"
+            NotificationManager.INTERRUPTION_FILTER_ALARMS -> "ALARMS"
+            else -> "UNKNOWN"
+        }
+
+        val bubblesAllowed = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> manager.areBubblesEnabled()
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> @Suppress("DEPRECATION") manager.areBubblesAllowed()
+            else -> false
+        }
+
+        val bubblePref = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            when (manager.bubblePreference) {
+                NotificationManager.BUBBLE_PREFERENCE_ALL -> "ALL"
+                NotificationManager.BUBBLE_PREFERENCE_SELECTED -> "SELECTED"
+                else -> "NONE"
+            }
+        } else {
+            "PRE_S"
+        }
+
+        val zenCount = try {
+            manager.automaticZenRules.size
+        } catch (_: Exception) {
+            0
+        }
+
+        return NotificationPolicySummary(
+            policyAccessGranted = manager.isNotificationPolicyAccessGranted,
+            interruptionFilter = filterLabel,
+            bubblesAllowed = bubblesAllowed,
+            bubblePreference = bubblePref,
+            canPostPromoted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                manager.canPostPromotedNotifications()
+            } else {
+                false
+            },
+            canUseFullScreenIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                manager.canUseFullScreenIntent()
+            } else {
+                true
+            },
+            notificationsPaused = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                manager.areNotificationsPaused()
+            } else {
+                false
+            },
+            hideSilentStatusIcons = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                manager.shouldHideSilentStatusBarIcons()
+            } else {
+                false
+            },
+            zenRuleCount = zenCount,
+            zenRulesUserManaged = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                manager.areAutomaticZenRulesUserManaged()
+            } else {
+                false
+            },
+            notificationDelegate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                manager.notificationDelegate ?: "None"
+            } else {
+                "None"
+            },
+        )
+    }
+
+    /**
+     * Posts a native `android.app.Notification.Builder` notification exercising
+     * [android.app.Person], [LocusId], `setShortcutId`, `setShortCriticalText` (API 36+),
+     * and rich metadata fields.
+     */
+    fun postRichPlatformNotification(
+        context: Context,
+        title: String = "Platform Rich Alert",
+        message: String = "Built with android.app.Notification.Builder + Person + LocusId",
+        shortCriticalText: String = "LIVE",
+        locusIdStr: String = "locus_system_ops",
+        shortcutId: String = "shortcut_system_ops",
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            postStandardNotification(context, title, message)
+            return
+        }
+        initChannels(context)
+        val builder = Notification.Builder(context, CHANNEL_ID_HIGH)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(message)
+            .setSubText("API ${Build.VERSION.SDK_INT} Builder")
+            .setSettingsText("System Lab Settings")
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setBadgeIconType(Notification.BADGE_ICON_SMALL)
+            .setColorized(false)
+            .setOnlyAlertOnce(true)
+            .setLocalOnly(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setTimeoutAfter(120_000L)
+            .setUsesChronometer(true)
+            .setShortcutId(shortcutId)
+            .setAutoCancel(true)
+            .addExtras(Bundle().apply { putString("source", "NotificationHelper") })
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val person = PlatformPerson.Builder()
+                .setName("System Monitor")
+                .setKey("sys_monitor")
+                .build()
+            builder.addPerson(person)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            builder.setLocusId(LocusId(locusIdStr))
+            builder.setAllowSystemGeneratedContextualActions(true)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            builder.setShortCriticalText(shortCriticalText)
+        }
+
+        notifySafe(context, NOTIFICATION_ID_RICH_PLATFORM, builder.build())
+    }
+
+    /**
+     * Posts a [Notification.CallStyle] incoming call notification on API 31+ (or falls back
+     * to a high-priority standard notification on older releases).
+     */
+    fun postCallStyleNotification(
+        context: Context,
+        callerName: String = "System Ops On-Call",
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            postStandardNotification(
+                context = context,
+                title = "Incoming Call: $callerName",
+                message = "CallStyle requires API 31+ (fallback notification)",
+                channelId = CHANNEL_ID_HIGH,
+            )
+            return
+        }
+        initChannels(context)
+        val caller = PlatformPerson.Builder()
+            .setName(callerName)
+            .setImportant(true)
+            .build()
+        val answerIntent = PendingIntent.getActivity(
+            context,
+            NOTIFICATION_ID_CALL_STYLE,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val declineIntent = PendingIntent.getBroadcast(
+            context,
+            NOTIFICATION_ID_CALL_STYLE + 1,
+            Intent(ACTION_DISMISS).apply {
+                setPackage(context.packageName)
+                putExtra(EXTRA_NOTIFICATION_ID, NOTIFICATION_ID_CALL_STYLE)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val notification = Notification.Builder(context, CHANNEL_ID_HIGH)
+            .setSmallIcon(android.R.drawable.sym_call_incoming)
+            .setStyle(Notification.CallStyle.forIncomingCall(caller, declineIntent, answerIntent))
+            .setAutoCancel(true)
+            .build()
+
+        notifySafe(context, NOTIFICATION_ID_CALL_STYLE, notification)
     }
 }

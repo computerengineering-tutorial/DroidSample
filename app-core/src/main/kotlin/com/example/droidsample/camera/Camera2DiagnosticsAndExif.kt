@@ -2,20 +2,29 @@ package com.example.droidsample.camera
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ImageFormat
 import android.hardware.camera2.CameraAccessException
+import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraExtensionCharacteristics
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.RecommendedStreamConfigurationMap
 import android.hardware.camera2.params.SessionConfiguration
 import android.media.ExifInterface
+import android.media.ImageReader
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.util.Range
 import android.util.Rational
+import android.util.Size
+import android.util.SizeF
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -559,7 +568,292 @@ object Camera2CharacteristicsInspector {
             null
         }
     }
+
+    /**
+     * Extracts deep sensor, lens calibration, stream, and OIS characteristics from [CameraCharacteristics].
+     */
+    fun inspectSensorAndLens(context: Context, cameraId: String): CameraSensorAndLensReport? {
+        return try {
+            val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val chars = manager.getCameraCharacteristics(cameraId)
+            val physicalSize: SizeF? = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+            val pixelArray: Size? = chars.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
+            val cfa = chars.get(CameraCharacteristics.SENSOR_INFO_COLOR_FILTER_ARRANGEMENT)
+            val whiteLevel = chars.get(CameraCharacteristics.SENSOR_INFO_WHITE_LEVEL)
+            val maxAnalogIso = chars.get(CameraCharacteristics.SENSOR_MAX_ANALOG_SENSITIVITY)
+            val blackPattern = chars.get(CameraCharacteristics.SENSOR_BLACK_LEVEL_PATTERN)
+            val calTransform1 = chars.get(CameraCharacteristics.SENSOR_CALIBRATION_TRANSFORM1)
+            val forwardMat1 = chars.get(CameraCharacteristics.SENSOR_FORWARD_MATRIX1)
+            val hyperfocal = chars.get(CameraCharacteristics.LENS_INFO_HYPERFOCAL_DISTANCE)
+            val minFocusDist = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE)
+            val intrinsic = chars.get(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION)
+            val distortion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                chars.get(CameraCharacteristics.LENS_DISTORTION)
+            } else {
+                null
+            }
+            val controlModes = chars.get(CameraCharacteristics.CONTROL_AVAILABLE_MODES)?.toList() ?: emptyList()
+            val fpsRanges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.map { "${it.lower}..${it.upper}" } ?: emptyList()
+            val croppingType = chars.get(CameraCharacteristics.SCALER_CROPPING_TYPE)
+            val mandatoryStreamsCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                chars.get(CameraCharacteristics.SCALER_MANDATORY_STREAM_COMBINATIONS)?.size ?: 0
+            } else {
+                0
+            }
+            val oisDataModes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                chars.get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_OIS_DATA_MODES)?.toList() ?: emptyList()
+            } else {
+                emptyList()
+            }
+            val syncMaxLatency = chars.get(CameraCharacteristics.SYNC_MAX_LATENCY)
+
+            CameraSensorAndLensReport(
+                cameraId = cameraId,
+                physicalSizeMm = physicalSize?.let { "${it.width} x ${it.height} mm" } ?: "N/A",
+                pixelArraySize = pixelArray?.let { "${it.width} x ${it.height}" } ?: "N/A",
+                cfaArrangement = cfa ?: -1,
+                whiteLevel = whiteLevel ?: -1,
+                maxAnalogSensitivity = maxAnalogIso ?: -1,
+                hasBlackLevelPattern = blackPattern != null,
+                hasCalibrationTransform1 = calTransform1 != null,
+                hasForwardMatrix1 = forwardMat1 != null,
+                hyperfocalDistance = hyperfocal ?: 0f,
+                minFocusDistance = minFocusDist ?: 0f,
+                hasIntrinsicCalibration = intrinsic != null,
+                hasLensDistortion = distortion != null,
+                controlModesCount = controlModes.size,
+                targetFpsRanges = fpsRanges,
+                scalerCroppingType = croppingType ?: -1,
+                mandatoryStreamCombinationsCount = mandatoryStreamsCount,
+                oisDataModesCount = oisDataModes.size,
+                syncMaxLatency = syncMaxLatency ?: -1
+            )
+        } catch (e: Exception) {
+            Log.w("Camera2CharInspector", "Failed to inspect sensor/lens for $cameraId", e)
+            null
+        }
+    }
+
+    /**
+     * Probes [OutputConfiguration] surface sharing, timestamp base (API 33+), readout timestamp
+     * (API 33+), and sensor pixel mode (API 31+) using a temporary [ImageReader] surface.
+     */
+    fun probeOutputConfiguration(width: Int = 640, height: Int = 480): OutputConfigurationProbeReport {
+        val reader1 = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 2)
+        val reader2 = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 2)
+        return try {
+            val config = OutputConfiguration(reader1.surface)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                config.enableSurfaceSharing()
+                config.addSurface(reader2.surface)
+                config.removeSurface(reader2.surface)
+            }
+            val surfaceCount = config.surfaces.size
+            var timestampBase = -1
+            var readoutEnabled = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                config.timestampBase = OutputConfiguration.TIMESTAMP_BASE_MONOTONIC
+                timestampBase = config.timestampBase
+                config.isReadoutTimestampEnabled = true
+                readoutEnabled = config.isReadoutTimestampEnabled
+                // Reference all timestamp base constants for diagnostics
+                val bases = listOf(
+                    OutputConfiguration.TIMESTAMP_BASE_DEFAULT,
+                    OutputConfiguration.TIMESTAMP_BASE_SENSOR,
+                    OutputConfiguration.TIMESTAMP_BASE_MONOTONIC,
+                    OutputConfiguration.TIMESTAMP_BASE_REALTIME,
+                    OutputConfiguration.TIMESTAMP_BASE_CHOREOGRAPHER_SYNCED
+                )
+                Log.d("Camera2CharInspector", "Supported TimestampBase enum count=${bases.size}")
+            }
+            var pixelModeAdded = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                config.addSensorPixelModeUsed(CameraMetadata.SENSOR_PIXEL_MODE_DEFAULT)
+                config.removeSensorPixelModeUsed(CameraMetadata.SENSOR_PIXEL_MODE_DEFAULT)
+                pixelModeAdded = true
+            }
+            OutputConfigurationProbeReport(
+                surfaceCount = surfaceCount,
+                timestampBase = timestampBase,
+                readoutTimestampEnabled = readoutEnabled,
+                sensorPixelModeProbed = pixelModeAdded
+            )
+        } catch (e: Exception) {
+            Log.w("Camera2CharInspector", "OutputConfiguration probe error", e)
+            OutputConfigurationProbeReport(0, -1, false, false)
+        } finally {
+            reader1.close()
+            reader2.close()
+        }
+    }
+
+    /**
+     * Inspects optional live [CaptureRequest], [CaptureResult], and [CameraCaptureSession]
+     * pipeline telemetry, returning safe defaults when no active capture session is running.
+     */
+    fun inspectCapturePipeline(
+        request: CaptureRequest? = null,
+        result: CaptureResult? = null,
+        session: CameraCaptureSession? = null
+    ): CapturePipelineInspectionReport {
+        val reqKeysCount = request?.keys?.size ?: 0
+        val reqTag = request?.tag?.toString() ?: "none"
+        val isReprocessReq = request?.isReprocess ?: false
+        val zslEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            request?.get(CaptureRequest.CONTROL_ENABLE_ZSL) ?: false
+        } else {
+            false
+        }
+        val blackLevelLock = request?.get(CaptureRequest.BLACK_LEVEL_LOCK) ?: false
+        val captureIntent = request?.get(CaptureRequest.CONTROL_CAPTURE_INTENT) ?: -1
+
+        val resCameraId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            result?.cameraId ?: "none"
+        } else {
+            "API<31"
+        }
+        val resKeysCount = result?.keys?.size ?: 0
+        val resSeqId = result?.sequenceId ?: -1
+        val resFrameNum = result?.frameNumber ?: -1L
+        val rollingSkewNs = result?.get(CaptureResult.SENSOR_ROLLING_SHUTTER_SKEW) ?: 0L
+        val frameDurationNs = result?.get(CaptureResult.SENSOR_FRAME_DURATION) ?: 0L
+        val aeState = result?.get(CaptureResult.CONTROL_AE_STATE) ?: -1
+        val afState = result?.get(CaptureResult.CONTROL_AF_STATE) ?: -1
+        val awbState = result?.get(CaptureResult.CONTROL_AWB_STATE) ?: -1
+
+        val isReprocessableSession = session?.isReprocessable ?: false
+        val supportsOffline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && session != null) {
+            try {
+                session.inputSurface?.let { session.supportsOfflineProcessing(it) } ?: false
+            } catch (_: Exception) {
+                false
+            }
+        } else {
+            false
+        }
+
+        return CapturePipelineInspectionReport(
+            requestKeysCount = reqKeysCount,
+            requestTag = reqTag,
+            isReprocessRequest = isReprocessReq,
+            zslEnabled = zslEnabled,
+            blackLevelLock = blackLevelLock,
+            captureIntent = captureIntent,
+            resultCameraId = resCameraId,
+            resultKeysCount = resKeysCount,
+            resultSequenceId = resSeqId,
+            resultFrameNumber = resFrameNum,
+            rollingShutterSkewNs = rollingSkewNs,
+            frameDurationNs = frameDurationNs,
+            aeState = aeState,
+            afState = afState,
+            awbState = awbState,
+            isReprocessableSession = isReprocessableSession,
+            supportsOfflineProcessing = supportsOffline
+        )
+    }
 }
+
+/**
+ * Deep sensor, lens calibration, stream, and OIS metadata extracted from [CameraCharacteristics].
+ *
+ * @property cameraId Camera device ID.
+ * @property physicalSizeMm Physical sensor area in millimeters.
+ * @property pixelArraySize Total photodiode pixel array dimensions.
+ * @property cfaArrangement Color filter array layout constant.
+ * @property whiteLevel Maximum raw pixel value (`SENSOR_INFO_WHITE_LEVEL`).
+ * @property maxAnalogSensitivity Maximum analog ISO sensitivity.
+ * @property hasBlackLevelPattern Whether `SENSOR_BLACK_LEVEL_PATTERN` is present.
+ * @property hasCalibrationTransform1 Whether `SENSOR_CALIBRATION_TRANSFORM1` is present.
+ * @property hasForwardMatrix1 Whether `SENSOR_FORWARD_MATRIX1` is present.
+ * @property hyperfocalDistance Lens hyperfocal distance in diopters.
+ * @property minFocusDistance Minimum focus distance in diopters.
+ * @property hasIntrinsicCalibration Whether `LENS_INTRINSIC_CALIBRATION` is present.
+ * @property hasLensDistortion Whether `LENS_DISTORTION` is present (API 28+).
+ * @property controlModesCount Number of supported `CONTROL_AVAILABLE_MODES`.
+ * @property targetFpsRanges Available AE target FPS ranges.
+ * @property scalerCroppingType Scaler cropping type constant.
+ * @property mandatoryStreamCombinationsCount Count of mandatory stream combinations (API 29+).
+ * @property oisDataModesCount Count of supported OIS data modes (API 28+).
+ * @property syncMaxLatency Hardware synchronization max latency constant.
+ */
+data class CameraSensorAndLensReport(
+    val cameraId: String,
+    val physicalSizeMm: String,
+    val pixelArraySize: String,
+    val cfaArrangement: Int,
+    val whiteLevel: Int,
+    val maxAnalogSensitivity: Int,
+    val hasBlackLevelPattern: Boolean,
+    val hasCalibrationTransform1: Boolean,
+    val hasForwardMatrix1: Boolean,
+    val hyperfocalDistance: Float,
+    val minFocusDistance: Float,
+    val hasIntrinsicCalibration: Boolean,
+    val hasLensDistortion: Boolean,
+    val controlModesCount: Int,
+    val targetFpsRanges: List<String>,
+    val scalerCroppingType: Int,
+    val mandatoryStreamCombinationsCount: Int,
+    val oisDataModesCount: Int,
+    val syncMaxLatency: Int
+)
+
+/**
+ * Probe result from inspecting [OutputConfiguration] capabilities.
+ *
+ * @property surfaceCount Number of surfaces attached after add/remove probe.
+ * @property timestampBase Configured timestamp base on API 33+, or -1.
+ * @property readoutTimestampEnabled Whether readout timestamp was enabled on API 33+.
+ * @property sensorPixelModeProbed Whether sensor pixel mode add/remove succeeded on API 31+.
+ */
+data class OutputConfigurationProbeReport(
+    val surfaceCount: Int,
+    val timestampBase: Int,
+    val readoutTimestampEnabled: Boolean,
+    val sensorPixelModeProbed: Boolean
+)
+
+/**
+ * Snapshot of [CaptureRequest], [CaptureResult], and [CameraCaptureSession] pipeline telemetry.
+ *
+ * @property requestKeysCount Number of keys in the inspected [CaptureRequest].
+ * @property requestTag Tag string on the [CaptureRequest].
+ * @property isReprocessRequest Whether the request is a reprocess request.
+ * @property zslEnabled Whether `CONTROL_ENABLE_ZSL` is enabled.
+ * @property blackLevelLock Whether `BLACK_LEVEL_LOCK` is enabled.
+ * @property captureIntent `CONTROL_CAPTURE_INTENT` constant, or -1.
+ * @property resultCameraId Camera ID from [CaptureResult.getCameraId] (API 31+).
+ * @property resultKeysCount Number of keys in [CaptureResult].
+ * @property resultSequenceId Capture sequence ID.
+ * @property resultFrameNumber Capture frame number.
+ * @property rollingShutterSkewNs `SENSOR_ROLLING_SHUTTER_SKEW` in nanoseconds.
+ * @property frameDurationNs `SENSOR_FRAME_DURATION` in nanoseconds.
+ * @property aeState `CONTROL_AE_STATE` constant, or -1.
+ * @property afState `CONTROL_AF_STATE` constant, or -1.
+ * @property awbState `CONTROL_AWB_STATE` constant, or -1.
+ * @property isReprocessableSession Whether the capture session is reprocessable.
+ * @property supportsOfflineProcessing Whether offline processing is supported (API 30+).
+ */
+data class CapturePipelineInspectionReport(
+    val requestKeysCount: Int,
+    val requestTag: String,
+    val isReprocessRequest: Boolean,
+    val zslEnabled: Boolean,
+    val blackLevelLock: Boolean,
+    val captureIntent: Int,
+    val resultCameraId: String,
+    val resultKeysCount: Int,
+    val resultSequenceId: Int,
+    val resultFrameNumber: Long,
+    val rollingShutterSkewNs: Long,
+    val frameDurationNs: Long,
+    val aeState: Int,
+    val afState: Int,
+    val awbState: Int,
+    val isReprocessableSession: Boolean,
+    val supportsOfflineProcessing: Boolean
+)
 
 // =========================================================================================
 // 3. PlatformExifInspector: android.media.ExifInterface Inspection & Editing

@@ -51,6 +51,9 @@ import com.example.droidsample.camera.VideoRecordingState
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.theme.droidColors
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabTone
 import java.io.File
 
@@ -332,6 +335,19 @@ fun Camera2View(modifier: Modifier = Modifier) {
                     }
                 }
                 if (state is Camera2State.Error) LabBanner((state as Camera2State.Error).message, title = "Camera Error", tone = LabTone.ERROR)
+                charsInfo?.let { ci ->
+                    LabCollapsibleSection("Camera2 Characteristics (${ci.cameraId})", initialExpanded = false) {
+                        LabBooleanRow("Flash Available", ci.isFlashAvailable, trueLabel = "Yes", falseLabel = "No")
+                        LabKeyValueList(
+                            "Hardware / Facing" to "${ci.hardwareLevel} / ${ci.lensFacing}",
+                            "Active Array / Focus Cal" to "${ci.activeArraySize?.toShortString() ?: "N/A"} / ${ci.focusDistanceCalibration ?: "N/A"}",
+                            "Min Zoom / Scene Modes" to "${ci.minZoomRatio}x / ${ci.supportedSceneModes.joinToString()}",
+                            "AF / AE / AWB Modes" to "${ci.supportedAfModes.size} / ${ci.supportedAeModes.size} / ${ci.supportedAwbModes.size}",
+                            "JPEG / YUV Sizes" to "${ci.supportedJpegSizes.size} / ${ci.supportedYuvSizes.size}",
+                            monospace = true,
+                        )
+                    }
+                }
             }
         },
         previewContent = {

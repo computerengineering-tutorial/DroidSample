@@ -167,6 +167,7 @@ fun MediaStoreBrowserView(modifier: Modifier = Modifier) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val rows = buildList {
+                        add("Media ID" to item.id.toString())
                         add("Type" to item.mediaType.name)
                         add("MIME" to item.mimeType)
                         add("Size" to StorageHelper.formatFileSize(item.size))

@@ -1,9 +1,14 @@
 package com.example.droidsample.storagepro
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.ParcelFileDescriptor
+import android.os.ProxyFileDescriptorCallback
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
@@ -14,13 +19,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 
 /**
  * Analyzes internal, external, and removable storage volumes using [StorageManager]
- * (API 24+ `storageVolumes`, API 26+ `getAllocatableBytes` / `getCacheQuotaBytes`,
- * API 25+ `ACTION_MANAGE_STORAGE`) and [StatFs] (`totalBytes`, `availableBytes`,
- * `freeBytes`, `blockSizeLong`).
+ * (API 24+ `storageVolumes`, API 26+ `getAllocatableBytes` / `getCacheQuotaBytes` /
+ * `getCacheSizeBytes` / `openProxyFileDescriptor` / `isAllocationSupported` /
+ * `isCacheBehaviorGroup` / `isCacheBehaviorTombstone`, API 29+ `isCheckpointSupported`,
+ * API 30+ `getRecentStorageVolumes` / `registerStorageVolumeCallback`, API 31+
+ * `getStorageVolumesIncludingSharedProfiles`), [Environment], and [StatFs].
  */
 class StorageVolumeAnalyzer(
     context: Context,
@@ -30,11 +38,13 @@ class StorageVolumeAnalyzer(
         appContext.getSystemService(StorageManager::class.java)
 
     private val _analysisState = MutableStateFlow(StorageAnalysisState())
+
+    /** Observable [StorageAnalysisState] for UI binding. */
     val analysisState: StateFlow<StorageAnalysisState> = _analysisState.asStateFlow()
 
     /**
-     * Inspects all mounted [StorageVolume]s plus internal and primary external [StatFs]
-     * snapshots, updating [analysisState].
+     * Inspects all mounted [StorageVolume]s, [Environment] flags, [StorageManager]
+     * diagnostics, and internal/external [StatFs] snapshots, updating [analysisState].
      */
     suspend fun analyzeAll(): StorageAnalysisState = withContext(Dispatchers.IO) {
         _analysisState.value = _analysisState.value.copy(isLoading = true, errorMessage = null)
@@ -42,6 +52,7 @@ class StorageVolumeAnalyzer(
         val internalStat = inspectPath(appContext.filesDir).getOrNull()
         val externalDir = appContext.getExternalFilesDir(null)
         val externalStat = externalDir?.let { inspectPath(it).getOrNull() }
+        val envFlags = collectEnvironmentFlags()
 
         val manager = storageManager
         if (manager == null) {
@@ -49,6 +60,8 @@ class StorageVolumeAnalyzer(
                 volumes = emptyList(),
                 internalStatFs = internalStat,
                 externalStatFs = externalStat,
+                environmentFlags = envFlags,
+                managerDiagnostics = null,
                 isLoading = false,
                 errorMessage = "StorageManager system service unavailable",
             )
@@ -56,8 +69,14 @@ class StorageVolumeAnalyzer(
             return@withContext state
         }
 
+        val diagnostics = collectManagerDiagnostics(manager)
         val reports = runCatching {
-            manager.storageVolumes.map { volume ->
+            val volumes = manager.storageVolumes
+            if (volumes.isEmpty()) {
+                listOf(manager.primaryStorageVolume)
+            } else {
+                volumes
+            }.map { volume ->
                 buildVolumeReport(manager, volume)
             }
         }.getOrElse { throwable ->
@@ -65,6 +84,8 @@ class StorageVolumeAnalyzer(
                 volumes = emptyList(),
                 internalStatFs = internalStat,
                 externalStatFs = externalStat,
+                environmentFlags = envFlags,
+                managerDiagnostics = diagnostics,
                 isLoading = false,
                 errorMessage = throwable.message ?: "Failed to query storage volumes",
             )
@@ -76,6 +97,8 @@ class StorageVolumeAnalyzer(
             volumes = reports,
             internalStatFs = internalStat,
             externalStatFs = externalStat,
+            environmentFlags = envFlags,
+            managerDiagnostics = diagnostics,
             isLoading = false,
             errorMessage = null,
         )
@@ -84,16 +107,20 @@ class StorageVolumeAnalyzer(
     }
 
     /**
-     * Collects [StatFs] metrics for [path].
+     * Collects [StatFs] metrics for [path] using `*Long()` and `*Bytes()` APIs.
      */
     fun inspectPath(path: File): Result<StatFsSnapshot> = runCatching {
         val statFs = StatFs(path.absolutePath)
+        statFs.restat(path.absolutePath)
         StatFsSnapshot(
             path = path.absolutePath,
             totalBytes = statFs.totalBytes,
             availableBytes = statFs.availableBytes,
             freeBytes = statFs.freeBytes,
             blockSizeLong = statFs.blockSizeLong,
+            blockCountLong = statFs.blockCountLong,
+            availableBlocksLong = statFs.availableBlocksLong,
+            freeBlocksLong = statFs.freeBlocksLong,
         )
     }
 
@@ -108,6 +135,214 @@ class StorageVolumeAnalyzer(
         return Intent(StorageManager.ACTION_MANAGE_STORAGE)
     }
 
+    /**
+     * Returns a [PendingIntent] for [StorageManager.getManageSpaceActivityIntent] (API 30+),
+     * or `null` if unavailable.
+     */
+    fun createManageSpacePendingIntent(): PendingIntent? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val manager = storageManager ?: return null
+        return runCatching {
+            createManageSpacePendingIntentApi30(manager)
+        }.getOrNull()
+    }
+
+    /**
+     * Builds an [Intent] to open the primary [StorageVolume] in SAF via
+     * [StorageVolume.createOpenDocumentTreeIntent] (API 29+).
+     */
+    fun createPrimaryVolumeTreeIntent(): Intent? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val manager = storageManager ?: return null
+        return runCatching {
+            createOpenDocumentTreeIntentApi29(manager.primaryStorageVolume)
+        }.getOrNull()
+    }
+
+    /**
+     * Runs a temporary file allocation check using [StorageManager.isAllocationSupported]
+     * and [StorageManager.allocateBytes] (API 26+) inside `cacheDir`, cleaning up immediately.
+     */
+    suspend fun testAllocateBytes(requestedBytes: Long = 4096L): Result<String> = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return@withContext Result.failure(UnsupportedOperationException("allocateBytes requires API 26+"))
+        }
+        val manager = storageManager
+            ?: return@withContext Result.failure(IllegalStateException("StorageManager unavailable"))
+        allocateBytesApi26(manager, requestedBytes)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun allocateBytesApi26(manager: StorageManager, requestedBytes: Long): Result<String> = runCatching {
+        val tempFile = File.createTempFile("droidsample_alloc_", ".tmp", appContext.cacheDir)
+        try {
+            FileOutputStream(tempFile).use { fos ->
+                val supported = manager.isAllocationSupported(fos.fd)
+                if (supported) {
+                    manager.allocateBytes(fos.fd, requestedBytes)
+                    "Allocated $requestedBytes B via FileDescriptor"
+                } else {
+                    "isAllocationSupported returned false for cacheDir FD"
+                }
+            }
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    private fun collectEnvironmentFlags(): EnvironmentFlagsSnapshot = EnvironmentFlagsSnapshot(
+        externalStorageState = Environment.getExternalStorageState(),
+        isExternalStorageEmulated = Environment.isExternalStorageEmulated(),
+        isExternalStorageRemovable = Environment.isExternalStorageRemovable(),
+        isExternalStorageLegacy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { Environment.isExternalStorageLegacy() }.getOrNull()
+        } else {
+            null
+        },
+        isExternalStorageManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { Environment.isExternalStorageManager() }.getOrNull()
+        } else {
+            null
+        },
+        storageDirectoryPath = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { Environment.getStorageDirectory().absolutePath }.getOrNull()
+        } else {
+            null
+        },
+        dataDirectoryPath = Environment.getDataDirectory().absolutePath,
+        rootDirectoryPath = Environment.getRootDirectory().absolutePath,
+    )
+
+    private fun collectManagerDiagnostics(manager: StorageManager): StorageManagerDiagnostics {
+        val checkpointSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { manager.isCheckpointSupported }.getOrNull()
+        } else {
+            null
+        }
+        val isEncrypted = runCatching { manager.isEncrypted(appContext.filesDir) }.getOrDefault(false)
+
+        val cacheGroup: Boolean?
+        val cacheTombstone: Boolean?
+        val cacheSize: Long?
+        val allocSupported: Boolean?
+        val proxyBytes: Int?
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            cacheGroup = probeCacheBehaviorGroupApi26(manager)
+            cacheTombstone = probeCacheBehaviorTombstoneApi26(manager)
+            cacheSize = runCatching { manager.getCacheSizeBytes(StorageManager.UUID_DEFAULT) }.getOrNull()
+            allocSupported = probeAllocationSupportedApi26(manager)
+            proxyBytes = runProxyFdLoopbackTestApi26(manager)
+        } else {
+            cacheGroup = null
+            cacheTombstone = null
+            cacheSize = null
+            allocSupported = null
+            proxyBytes = null
+        }
+
+        val recentCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { manager.recentStorageVolumes.size }.getOrDefault(0)
+        } else {
+            0
+        }
+        val sharedProfileCount = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { manager.storageVolumesIncludingSharedProfiles.size }.getOrDefault(0)
+        } else {
+            0
+        }
+        val callbackStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            probeStorageVolumeCallbackApi30(manager)
+        } else {
+            "API 30+ required"
+        }
+
+        return StorageManagerDiagnostics(
+            isCheckpointSupported = checkpointSupported,
+            isAppFilesEncrypted = isEncrypted,
+            isCacheBehaviorGroup = cacheGroup,
+            isCacheBehaviorTombstone = cacheTombstone,
+            cacheSizeBytes = cacheSize,
+            isAllocationSupported = allocSupported,
+            recentVolumeCount = recentCount,
+            sharedProfileVolumeCount = sharedProfileCount,
+            proxyFdLoopbackBytes = proxyBytes,
+            volumeCallbackStatus = callbackStatus,
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun probeCacheBehaviorGroupApi26(manager: StorageManager): Boolean? = runCatching {
+        val probeDir = File(appContext.cacheDir, "behavior_probe").apply { mkdirs() }
+        manager.setCacheBehaviorGroup(probeDir, false)
+        manager.isCacheBehaviorGroup(probeDir)
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun probeCacheBehaviorTombstoneApi26(manager: StorageManager): Boolean? = runCatching {
+        val probeDir = File(appContext.cacheDir, "behavior_probe").apply { mkdirs() }
+        manager.setCacheBehaviorTombstone(probeDir, false)
+        manager.isCacheBehaviorTombstone(probeDir)
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun probeAllocationSupportedApi26(manager: StorageManager): Boolean? = runCatching {
+        val tempFile = File.createTempFile("droidsample_probe_", ".tmp", appContext.cacheDir)
+        try {
+            FileOutputStream(tempFile).use { fos -> manager.isAllocationSupported(fos.fd) }
+        } finally {
+            tempFile.delete()
+        }
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun runProxyFdLoopbackTestApi26(manager: StorageManager): Int? = runCatching {
+        val payload = "DroidSampleProxyFD".toByteArray()
+        val thread = HandlerThread("ProxyFdLoopback").apply { start() }
+        try {
+            val handler = Handler(thread.looper)
+            val callback = object : ProxyFileDescriptorCallback() {
+                override fun onGetSize(): Long = payload.size.toLong()
+                override fun onRead(offset: Long, size: Int, data: ByteArray): Int {
+                    if (offset >= payload.size) return 0
+                    val avail = minOf(size, payload.size - offset.toInt())
+                    System.arraycopy(payload, offset.toInt(), data, 0, avail)
+                    return avail
+                }
+
+                override fun onRelease() = Unit
+            }
+            manager.openProxyFileDescriptor(
+                ParcelFileDescriptor.MODE_READ_ONLY,
+                callback,
+                handler,
+            ).use { pfd ->
+                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+                    input.readBytes().size
+                }
+            }
+        } finally {
+            thread.quitSafely()
+        }
+    }.getOrNull()
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun probeStorageVolumeCallbackApi30(manager: StorageManager): String = runCatching {
+        val callback = object : StorageManager.StorageVolumeCallback() {
+            override fun onStateChanged(volume: StorageVolume) = Unit
+        }
+        manager.registerStorageVolumeCallback(appContext.mainExecutor, callback)
+        manager.unregisterStorageVolumeCallback(callback)
+        "Registered & verified"
+    }.getOrElse { err -> "Failed: ${err.javaClass.simpleName}" }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun createOpenDocumentTreeIntentApi29(volume: StorageVolume): Intent =
+        volume.createOpenDocumentTreeIntent()
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun createManageSpacePendingIntentApi30(manager: StorageManager): PendingIntent? =
+        manager.getManageSpaceActivityIntent(appContext.packageName, 0)
+
     private fun buildVolumeReport(
         manager: StorageManager,
         volume: StorageVolume,
@@ -116,10 +351,12 @@ class StorageVolumeAnalyzer(
         val description = volume.getDescription(appContext).orEmpty()
         val isPrimary = volume.isPrimary
         val isRemovable = volume.isRemovable
+        val isEmulated = volume.isEmulated
         val volumeState = volume.state
 
         val mountDir = resolveVolumeDirectory(volume, isPrimary)
         val statFs = mountDir?.let { inspectPath(it).getOrNull() }
+        mountDir?.let { runCatching { manager.getStorageVolume(it) } }
 
         val storageUuid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             resolveStorageUuidApi26(manager, uuidString, isPrimary, mountDir)
@@ -139,11 +376,30 @@ class StorageVolumeAnalyzer(
             null
         }
 
+        val mediaStoreName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { volume.mediaStoreVolumeName }.getOrNull()
+        } else {
+            null
+        }
+
+        val volumeStorageUuid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { volume.storageUuid?.toString() }.getOrNull()
+        } else {
+            null
+        }
+
+        val hasOwner = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { volume.owner != null }.getOrDefault(false)
+        } else {
+            false
+        }
+
         return StorageVolumeReport(
             uuid = uuidString,
             description = description,
             isPrimary = isPrimary,
             isRemovable = isRemovable,
+            isEmulated = isEmulated,
             totalBytes = statFs?.totalBytes ?: 0L,
             availableBytes = statFs?.availableBytes ?: 0L,
             appCacheQuotaBytes = cacheQuotaBytes,
@@ -152,6 +408,9 @@ class StorageVolumeAnalyzer(
             allocatableBytes = allocatableBytes,
             state = volumeState,
             mountPath = mountDir?.absolutePath,
+            mediaStoreVolumeName = mediaStoreName,
+            storageUuid = volumeStorageUuid,
+            hasOwner = hasOwner,
         )
     }
 

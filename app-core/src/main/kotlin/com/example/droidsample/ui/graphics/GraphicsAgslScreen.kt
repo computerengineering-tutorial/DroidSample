@@ -28,6 +28,12 @@ private enum class GraphicsTab(val title: String) {
 
     /** HardwareBuffer format and usage capability probing matrix. */
     HARDWARE_BUFFER_MATRIX("HardwareBuffer Matrix"),
+
+    /** Variable fonts, LineBreaker, TextRunShaper, and Drawable Shapes lab. */
+    VARIABLE_FONTS_TEXT("Variable Fonts & Text"),
+
+    /** Property/View animations and TransitionManager playground. */
+    ANIMATION_TRANSITIONS("Animations & Transitions"),
 }
 
 /**
@@ -62,6 +68,12 @@ fun GraphicsAgslScreen(
                 modifier = Modifier.fillMaxSize(),
             )
             GraphicsTab.HARDWARE_BUFFER_MATRIX -> HardwareBufferMatrixTab(
+                modifier = Modifier.fillMaxSize(),
+            )
+            GraphicsTab.VARIABLE_FONTS_TEXT -> VariableFontsAndTextTab(
+                modifier = Modifier.fillMaxSize(),
+            )
+            GraphicsTab.ANIMATION_TRANSITIONS -> AnimationTransitionTab(
                 modifier = Modifier.fillMaxSize(),
             )
         }

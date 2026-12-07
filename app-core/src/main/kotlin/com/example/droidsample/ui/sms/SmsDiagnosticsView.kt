@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,9 +39,11 @@ import com.example.droidsample.sms.SmsDiagnosticsHelper
 import com.example.droidsample.sms.SmsManagerDiagnostics
 import com.example.droidsample.sms.SmsPduDiagnostics
 import com.example.droidsample.sms.SubmitPduPreview
+import com.example.droidsample.sms.SubscriptionManagerOverview
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
@@ -94,6 +97,20 @@ fun SmsDiagnosticsView(
     var selectedMmsErrorCode by remember { mutableIntStateOf(SmsManager.MMS_ERROR_NO_DATA_NETWORK) }
     var mmsHttpStatusInput by remember { mutableStateOf("503") }
     var mmsResultSummary by remember { mutableStateOf<String?>(null) }
+
+    var selectedSmsErrorCode by remember { mutableIntStateOf(SmsManager.RESULT_ERROR_NO_SERVICE) }
+    var smsErrorSummary by remember { mutableStateOf<String?>(null) }
+    var financialSmsStatus by remember { mutableStateOf<String?>(null) }
+    var subOverview by remember { mutableStateOf<SubscriptionManagerOverview?>(diagnosticsHelper.inspectSubscriptions()) }
+
+    DisposableEffect(diagnosticsHelper) {
+        val listener = diagnosticsHelper.registerSubscriptionListener {
+            subOverview = diagnosticsHelper.inspectSubscriptions()
+        }
+        onDispose {
+            diagnosticsHelper.unregisterSubscriptionListener(listener)
+        }
+    }
 
     val hasTelephonyHw = remember(diagnosticsHelper) { diagnosticsHelper.hasTelephonyHardware() }
     val mmsCodes = remember {
@@ -287,6 +304,7 @@ fun SmsDiagnosticsView(
                             add("TP / UserData / PDU" to "${pdu.tpLayerLength}B / ${pdu.userDataSizeBytes}B / ${pdu.pduSizeBytes}B")
                             add("PID / Status" to "${pdu.protocolIdentifier} / ${pdu.status}")
                             add("ICC Status / Index" to "${pdu.statusOnIcc} / ${pdu.indexOnIcc}")
+                            add("SIM Status / Index" to "${pdu.statusOnSim} / ${pdu.indexOnSim}")
                             add("Flags (Replace/Reply/Report)" to "${pdu.isReplace} / ${pdu.isReplyPathPresent} / ${pdu.isStatusReport}")
                             add("MWI (CPHS/Set/Clear/DontStore)" to "${pdu.isCphsMwi}/${pdu.isMwiSet}/${pdu.isMwiClear}/${pdu.isMwiDontStore}")
                             if (pdu.isEmail) add("Email From / Body" to "${pdu.emailFrom} / ${pdu.emailBody}")
@@ -315,6 +333,84 @@ fun SmsDiagnosticsView(
             }
         }
         item {
+            LabCollapsibleSection(
+                title = "SubscriptionManager & SIM Deep Inspector",
+                subtitle = "${subOverview?.activeCount ?: 0} active / ${subOverview?.activeCountMax ?: 0} max",
+                icon = Icons.Default.SimCard,
+            ) {
+                LabQuickActions(
+                    "Refresh Subscriptions" to { subOverview = diagnosticsHelper.inspectSubscriptions() },
+                    "Probe Financial SMS (API 29+)" to {
+                        diagnosticsHelper.queryFinancialSmsMessages(parsedSubId) { result ->
+                            financialSmsStatus = result
+                        }
+                    },
+                    style = LabActionStyle.OUTLINED,
+                )
+                financialSmsStatus?.let { LabBanner(it, tone = LabTone.INFO) }
+                subOverview?.let { overview ->
+                    if (overview.permissionDenied) {
+                        LabBanner("READ_PHONE_STATE required for full SubscriptionInfo list.", tone = LabTone.WARNING)
+                    }
+                    LabKeyValueList(
+                        "Active / Max Slots" to "${overview.activeCount} / ${overview.activeCountMax}",
+                        "Default Data SubId" to "${overview.defaultDataSubId}",
+                        "Default Voice SubId" to "${overview.defaultVoiceSubId}",
+                        "Active Data SubId (API 30+)" to "${overview.activeDataSubId}",
+                        "Default SMS Sub Valid" to "${overview.defaultSubValid}",
+                        monospace = true,
+                    )
+                    overview.subscriptions.forEach { sim ->
+                        HorizontalDivider()
+                        LabKeyValueList(
+                            "SubId / Slot / Port" to "${sim.subscriptionId} / ${sim.simSlotIndex} / ${sim.portIndex ?: "N/A"}",
+                            "Name / Carrier" to "${sim.displayName} (${sim.carrierName})",
+                            "CarrierId / CardId" to "${sim.carrierId ?: "N/A"} / ${sim.cardId ?: "N/A"}",
+                            "ISO / MCC-MNC" to "${sim.countryIso} / ${sim.mccString ?: "?"}-${sim.mncString ?: "?"}",
+                            "Type / Usage / DataRoam" to "${sim.subscriptionType ?: "N/A"} / ${sim.usageSetting ?: "N/A"} / ${sim.dataRoaming}",
+                            "Capabilities" to sim.serviceCapabilities.joinToString(",").ifEmpty { "None" },
+                            monospace = true,
+                        )
+                        LabBooleanList(
+                            "Embedded (eSIM)" to sim.isEmbedded,
+                            "Opportunistic" to sim.isOpportunistic,
+                            "NTN Only (API 35+)" to sim.isOnlyNonTerrestrialNetwork,
+                            "Network Roaming" to sim.isNetworkRoaming,
+                            "Has Icon Bitmap" to sim.hasIconBitmap,
+                            trueLabel = "Yes",
+                            falseLabel = "No",
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            LabCollapsibleSection("SMS Result Error Decoder", icon = Icons.Default.NetworkCheck) {
+                val smsErrorCodes = listOf(
+                    SmsManager.RESULT_ERROR_NONE to "NONE",
+                    SmsManager.RESULT_ERROR_GENERIC_FAILURE to "GENERIC",
+                    SmsManager.RESULT_ERROR_RADIO_OFF to "RADIO_OFF",
+                    SmsManager.RESULT_ERROR_NULL_PDU to "NULL_PDU",
+                    SmsManager.RESULT_ERROR_NO_SERVICE to "NO_SERVICE",
+                    SmsManager.RESULT_ERROR_LIMIT_EXCEEDED to "LIMIT",
+                    SmsManager.RESULT_ERROR_FDN_CHECK_FAILURE to "FDN_CHECK",
+                    SmsManager.RESULT_ERROR_SHORT_CODE_NOT_ALLOWED to "SHORT_CODE",
+                    SmsManager.RESULT_ERROR_SHORT_CODE_NEVER_ALLOWED to "NEVER_ALLOWED",
+                )
+                LabChipSelector(
+                    options = smsErrorCodes.map { it.first },
+                    selected = selectedSmsErrorCode,
+                    onSelect = {
+                        selectedSmsErrorCode = it
+                        smsErrorSummary = diagnosticsHelper.describeSmsResultCode(it)
+                    },
+                    labelProvider = { code -> smsErrorCodes.first { it.first == code }.second },
+                    scrollable = true,
+                )
+                smsErrorSummary?.let { LabCodeBlock(it, title = "Decoded RESULT_ERROR_*") }
+            }
+        }
+        item {
             LabCollapsibleSection("MMS Architecture & Default Role Components") {
                 LabBooleanList(
                     "MmsWapPushReceiver" to wapPushRegistered,
@@ -322,9 +418,10 @@ fun SmsDiagnosticsView(
                     trueLabel = "Registered",
                     falseLabel = "Not found",
                 )
-                LabKeyValueRow(
-                    "Sample MmsAttachmentMetadata",
-                    "${sampleAttachment.fileName} (${sampleAttachment.contentType}, ${LabFormatters.formatBytes(sampleAttachment.sizeBytes)})",
+                LabKeyValueList(
+                    "Attachment" to "${sampleAttachment.fileName} (${sampleAttachment.contentType}, ${LabFormatters.formatBytes(sampleAttachment.sizeBytes)})",
+                    "Content-ID" to (sampleAttachment.contentId ?: "N/A"),
+                    "Content-Location" to (sampleAttachment.contentLocation ?: "N/A"),
                     monospace = true,
                 )
                 LabCodeBlock(MmsArchitectureDocumentation.SPECIFICATION_OVERVIEW.trim(), title = "MMS Architecture Spec", maxHeight = 240.dp)

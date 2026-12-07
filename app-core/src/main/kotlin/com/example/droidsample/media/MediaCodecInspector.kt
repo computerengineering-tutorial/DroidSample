@@ -183,6 +183,61 @@ class MediaCodecInspector(
     }
 
     /**
+     * Inspects advanced [CodecCapabilities] methods (`createFromProfileLevel`, `getDefaultFormat`,
+     * `getEncoderCapabilities`, `isFeatureSupported`, `isFeatureRequired`, `isFormatSupported`)
+     * and HDR/LowLatency/ROI feature flags + YUVP010/YUVP210 color formats.
+     */
+    fun inspectAdvancedCodecCapabilities(mimeType: String = MediaFormat.MIMETYPE_VIDEO_AVC): String {
+        val codecList = MediaCodecList(codecListType)
+        val matchingInfo = codecList.codecInfos.firstOrNull { info ->
+            info.supportedTypes.any { it.equals(mimeType, ignoreCase = true) }
+        } ?: return "No codec found for $mimeType"
+
+        val caps = matchingInfo.getCapabilitiesForType(mimeType)
+        val defaultFmt = caps.defaultFormat
+        val formatSupported = caps.isFormatSupported(defaultFmt)
+        val encCaps = caps.encoderCapabilities
+        val synthCaps = CodecCapabilities.createFromProfileLevel(
+            mimeType,
+            caps.profileLevels.firstOrNull()?.profile ?: CodecProfileLevel.AVCProfileBaseline,
+            caps.profileLevels.firstOrNull()?.level ?: CodecProfileLevel.AVCLevel3,
+        )
+
+        val features = buildList {
+            add("Adaptive" to CodecCapabilities.FEATURE_AdaptivePlayback)
+            add("Secure" to CodecCapabilities.FEATURE_SecurePlayback)
+            add("Tunneled" to CodecCapabilities.FEATURE_TunneledPlayback)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add("LowLatency" to CodecCapabilities.FEATURE_LowLatency)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add("DynColor" to CodecCapabilities.FEATURE_DynamicColorAspects)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add("HdrEdit" to CodecCapabilities.FEATURE_HdrEditing)
+                add("EncStats" to CodecCapabilities.FEATURE_EncodingStatistics)
+                add("QpBounds" to CodecCapabilities.FEATURE_QpBounds)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                add("HlgEdit" to CodecCapabilities.FEATURE_HlgEditing)
+                add("Roi" to CodecCapabilities.FEATURE_Roi)
+            }
+        }
+        val featureSummary = features.joinToString { (label, key) ->
+            "$label=${caps.isFeatureSupported(key)}/${caps.isFeatureRequired(key)}"
+        }
+        val yuv10Supported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            CodecCapabilities.COLOR_FormatYUVP010 in caps.colorFormats
+        } else false
+        val yuvP210Supported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            CodecCapabilities.COLOR_FormatYUVP210 in caps.colorFormats
+        } else false
+
+        return "${matchingInfo.name}: fmtSupported=$formatSupported, synth=${synthCaps != null}, " +
+            "encCaps=${encCaps != null}, YUVP010=$yuv10Supported, YUVP210=$yuvP210Supported | $featureSummary"
+    }
+
+    /**
      * Finds the best matching decoder or encoder name for the given [MediaFormat] using
      * [MediaCodecList.REGULAR_CODECS]. Returns `null` if no compatible codec is available.
      */

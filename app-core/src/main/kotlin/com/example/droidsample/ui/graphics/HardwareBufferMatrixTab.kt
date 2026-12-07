@@ -31,15 +31,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.graphics.HardwareBufferAllocationReport
 import com.example.droidsample.graphics.HardwareBufferInspector
 import com.example.droidsample.graphics.HardwareBufferProbeResult
 import com.example.droidsample.graphics.HardwareBufferSupportEntry
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabTabPage
@@ -219,6 +226,63 @@ internal fun HardwareBufferMatrixTab(
                     height = selectedPreset.height,
                     layers = layers,
                 )
+            }
+        }
+
+        item {
+            LabCollapsibleSection(
+                title = "Format Codes & Usage Bitmasks",
+                subtitle = "Raw HardwareBuffer formatCode and usageFlags values",
+                initialExpanded = false,
+            ) {
+                entries.distinctBy { it.formatName }.forEach { entry ->
+                    LabKeyValueRow(
+                        label = entry.formatName,
+                        value = "formatCode=${entry.formatCode} (0x${Integer.toHexString(entry.formatCode)})",
+                        monospace = true,
+                    )
+                }
+                HorizontalDivider()
+                entries.distinctBy { it.usageName }.forEach { entry ->
+                    LabKeyValueRow(
+                        label = entry.usageName,
+                        value = "usageFlags=0x${java.lang.Long.toHexString(entry.usageFlags)}",
+                        monospace = true,
+                    )
+                }
+            }
+        }
+
+        item {
+            var allocReport by remember { mutableStateOf<HardwareBufferAllocationReport?>(null) }
+            LabSectionCard(
+                title = "HardwareBuffer Allocation Lifecycle (API 26+)",
+                subtitle = "Creates an RGBA_8888 buffer, reads layers/usage, closes, and checks isClosed",
+            ) {
+                LabQuickActions(
+                    "Probe Allocation & Close" to {
+                        allocReport = HardwareBufferInspector.probeAllocationLifecycle(
+                            width = selectedPreset.width.coerceAtMost(256),
+                            height = selectedPreset.height.coerceAtMost(256),
+                        )
+                    },
+                    style = LabActionStyle.TONAL,
+                )
+                allocReport?.let { rep ->
+                    LabBooleanList(
+                        "Created Successfully" to rep.createdSuccessfully,
+                        "Closed After close()" to rep.isClosedAfterClose,
+                        trueLabel = "Yes",
+                        falseLabel = "No",
+                    )
+                    LabKeyValueList(
+                        "Dimensions" to "${rep.width}x${rep.height}",
+                        "Format" to rep.format.toString(),
+                        "Layers" to rep.layers.toString(),
+                        "Usage" to "0x${java.lang.Long.toHexString(rep.usage)}",
+                        monospace = true,
+                    )
+                }
             }
         }
     }

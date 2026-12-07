@@ -36,14 +36,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.persistence.DeviceEventEntity
+import com.example.droidsample.persistence.DeviceEventFtsEntity
 import com.example.droidsample.persistence.Severity
 import com.example.droidsample.persistence.TelemetryPagingRepository
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
@@ -214,6 +217,13 @@ internal fun DeviceEventRowCard(
     modifier: Modifier = Modifier,
 ) {
     val formattedTime = remember(event.createdAtMs) { LabFormatters.formatTimestamp(event.createdAtMs) }
+    val ftsProjection = remember(event.domain, event.eventType, event.payloadJson) {
+        DeviceEventFtsEntity(
+            domain = event.domain,
+            eventType = event.eventType,
+            payloadJson = event.payloadJson,
+        )
+    }
     Card(modifier = modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -225,12 +235,13 @@ internal fun DeviceEventRowCard(
                         Severity.ERROR, Severity.CRITICAL -> LabTone.ERROR
                     }
                     LabStatusBadge(text = event.severity.name, tone = tone)
-                    Text(event.domain, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(ftsProjection.domain, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
                 Text("#${event.id} • $formattedTime", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            LabKeyValueRow(label = "FTS Domain / Type", value = "${ftsProjection.domain} • ${ftsProjection.eventType}")
             Text(event.eventType, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Text(event.payloadJson, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LabCodeBlock(text = ftsProjection.payloadJson, title = "FTS4 Indexed Payload", maxHeight = 100.dp)
         }
     }
 }

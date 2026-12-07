@@ -1,5 +1,7 @@
 package com.example.droidsample.ui.nfc
 
+import android.nfc.NfcAdapter
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -39,10 +41,12 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
@@ -69,6 +73,10 @@ fun NfcReaderTab(
     onOpenNfcSettings: () -> Unit,
     scannedTag: ScannedNfcTagInfo?,
     onClearTag: () -> Unit,
+    onToggleObserveMode: (Boolean) -> Unit = {},
+    onApplyDiscoveryTech: (pollTech: Int, listenTech: Int) -> Unit = { _, _ -> },
+    onResetDiscoveryTech: () -> Unit = {},
+    supportedBroadcastActions: List<String> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     LabScrollPage(modifier = modifier) {
@@ -76,6 +84,14 @@ fun NfcReaderTab(
             status = hardwareStatus,
             onRefresh = onRefreshStatus,
             onOpenSettings = onOpenNfcSettings,
+        )
+        AdvancedNfcCapabilitiesCard(
+            status = hardwareStatus,
+            hasActivity = hasActivity,
+            onToggleObserveMode = onToggleObserveMode,
+            onApplyDiscoveryTech = onApplyDiscoveryTech,
+            onResetDiscoveryTech = onResetDiscoveryTech,
+            supportedBroadcastActions = supportedBroadcastActions,
         )
         ReaderModeControlsCard(
             status = hardwareStatus,
@@ -161,12 +177,13 @@ private fun ReaderModeControlsCard(
     onDisableReader: () -> Unit,
 ) {
     val canToggle = status.supported && status.enabled && hasActivity
-    val techOptions = listOf("NFC-A", "NFC-B", "NFC-F", "NFC-V")
+    val techOptions = listOf("NFC-A", "NFC-B", "NFC-F", "NFC-V", "Barcode")
     val selectedTechs = buildSet {
         if (config.includeNfcA) add("NFC-A")
         if (config.includeNfcB) add("NFC-B")
         if (config.includeNfcF) add("NFC-F")
         if (config.includeNfcV) add("NFC-V")
+        if (config.includeNfcBarcode) add("Barcode")
     }
 
     LabSectionCard(
@@ -184,7 +201,8 @@ private fun ReaderModeControlsCard(
                         "NFC-A" -> config.copy(includeNfcA = !config.includeNfcA)
                         "NFC-B" -> config.copy(includeNfcB = !config.includeNfcB)
                         "NFC-F" -> config.copy(includeNfcF = !config.includeNfcF)
-                        else -> config.copy(includeNfcV = !config.includeNfcV)
+                        "NFC-V" -> config.copy(includeNfcV = !config.includeNfcV)
+                        else -> config.copy(includeNfcBarcode = !config.includeNfcBarcode)
                     },
                 )
             },
@@ -248,6 +266,7 @@ private fun TagInspectorCard(
                 add("Tag Type" to scannedTag.tagType)
                 add("Writable" to if (scannedTag.isWritable) "Yes" else "No")
                 scannedTag.maxSizeBytes?.let { add("Max NDEF Size" to "$it bytes") }
+                add("Scanned At" to LabFormatters.formatTimestamp(scannedTag.scannedAtMs))
             }
             LabKeyValueList(items = summaryRows, monospace = true, copyable = true)
 
@@ -301,6 +320,136 @@ internal fun ParsedNdefRecordItem(
             if (record.rawHex.isNotBlank()) {
                 Text("HEX: ${record.rawHex}", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+/**
+ * Collapsible card displaying API 34/35+ NFC capabilities: Antenna Info, Reader Option,
+ * Observe Mode, Tag Intent Preference, NFC-F Card Emulation, Discovery Technology overrides,
+ * and supported [NfcAdapter] broadcast actions.
+ */
+@Composable
+private fun AdvancedNfcCapabilitiesCard(
+    status: NfcHardwareStatus,
+    hasActivity: Boolean,
+    onToggleObserveMode: (Boolean) -> Unit,
+    onApplyDiscoveryTech: (pollTech: Int, listenTech: Int) -> Unit,
+    onResetDiscoveryTech: () -> Unit,
+    supportedBroadcastActions: List<String>,
+) {
+    LabCollapsibleSection(
+        title = "Advanced NFC & Antenna (API 34–35+)",
+        subtitle = if (status.antennaInfo != null) {
+            "${status.antennaInfo.antennas.size} antenna(s) • ${status.antennaInfo.deviceWidthMm}x${status.antennaInfo.deviceHeightMm} mm"
+        } else {
+            "Observe Mode, Discovery Tech, NFC-F"
+        },
+        icon = Icons.Default.Security,
+        initialExpanded = false,
+        badge = {
+            if (status.observeModeEnabled) {
+                LabStatusBadge("Observe ON", LabTone.INFO)
+            } else if (status.discoveryTechActive) {
+                LabStatusBadge("Tech Override", LabTone.WARNING)
+            }
+        },
+    ) {
+        LabBooleanRow("Reader Option Supported (API 34+)", status.readerOptionSupported)
+        LabBooleanRow("Reader Option Enabled", status.readerOptionEnabled, trueLabel = "Enabled", falseLabel = "Disabled")
+        LabBooleanRow("Observe Mode Supported (API 35+)", status.observeModeSupported)
+        LabSwitchRow(
+            title = "Observe Mode Enabled",
+            checked = status.observeModeEnabled,
+            onCheckedChange = onToggleObserveMode,
+            subtitle = "Listen to polling loops without auto-responding",
+            enabled = status.observeModeSupported && status.enabled,
+        )
+        LabBooleanRow("Tag Intent Pref Supported (API 35+)", status.tagIntentAppPreferenceSupported)
+        LabBooleanRow("Tag Intent Allowed", status.tagIntentAllowed, trueLabel = "Allowed", falseLabel = "Blocked")
+        LabBooleanRow("NFC-F Card Emulation", status.nfcFCardEmulationSupported)
+        LabKeyValueList(
+            "NFC-F System Code" to (status.nfcFSystemCode ?: "Not registered"),
+            "NFC-F NFCID2" to (status.nfcFNfcid2 ?: "Not registered"),
+            monospace = true,
+        )
+
+        status.antennaInfo?.let { antenna ->
+            HorizontalDivider()
+            Text(
+                "NFC Antenna Geometry (API 34+)",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LabKeyValueList(
+                "Device Size" to "${antenna.deviceWidthMm} x ${antenna.deviceHeightMm} mm",
+                "Foldable" to if (antenna.isFoldable) "Yes" else "No",
+                "Antenna Count" to "${antenna.antennas.size}",
+                monospace = true,
+            )
+            antenna.antennas.forEachIndexed { idx, point ->
+                LabKeyValueList(
+                    "Antenna #${idx + 1}" to "X=${point.locationX} mm, Y=${point.locationY} mm",
+                    monospace = true,
+                )
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            HorizontalDivider()
+            LabBooleanRow("Discovery Tech Override", status.discoveryTechActive, trueLabel = "Active", falseLabel = "Default")
+            LabActionRow(
+                listOf(
+                    LabAction(
+                        label = "Listen A+B+F Only",
+                        onClick = {
+                            onApplyDiscoveryTech(
+                                NfcAdapter.FLAG_READER_DISABLE,
+                                NfcAdapter.FLAG_LISTEN_NFC_PASSIVE_A or
+                                    NfcAdapter.FLAG_LISTEN_NFC_PASSIVE_B or
+                                    NfcAdapter.FLAG_LISTEN_NFC_PASSIVE_F,
+                            )
+                        },
+                        style = LabActionStyle.OUTLINED,
+                        enabled = hasActivity && status.enabled,
+                    ),
+                    LabAction(
+                        label = "Keep Poll / Disable Listen",
+                        onClick = {
+                            onApplyDiscoveryTech(
+                                NfcAdapter.FLAG_READER_KEEP,
+                                NfcAdapter.FLAG_LISTEN_DISABLE,
+                            )
+                        },
+                        style = LabActionStyle.OUTLINED,
+                        enabled = hasActivity && status.enabled,
+                    ),
+                    LabAction(
+                        label = "Keep Listen",
+                        onClick = {
+                            onApplyDiscoveryTech(
+                                NfcAdapter.FLAG_READER_KEEP,
+                                NfcAdapter.FLAG_LISTEN_KEEP,
+                            )
+                        },
+                        style = LabActionStyle.OUTLINED,
+                        enabled = hasActivity && status.enabled,
+                    ),
+                    LabAction(
+                        label = "Reset Tech",
+                        onClick = onResetDiscoveryTech,
+                        style = LabActionStyle.TEXT,
+                        enabled = hasActivity && status.discoveryTechActive,
+                    ),
+                ),
+            )
+        }
+
+        if (supportedBroadcastActions.isNotEmpty()) {
+            LabCodeBlock(
+                text = supportedBroadcastActions.joinToString("\n"),
+                title = "NfcAdapter Intent Actions (${supportedBroadcastActions.size})",
+            )
         }
     }
 }

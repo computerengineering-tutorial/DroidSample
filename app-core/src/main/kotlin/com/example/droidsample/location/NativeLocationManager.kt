@@ -80,6 +80,21 @@ data class ProviderStatus(
 )
 
 /**
+ * Snapshot of Android [SystemClock] monotonic, GNSS, and network time clocks.
+ *
+ * @property elapsedRealtimeMs Milliseconds since boot, including time spent in sleep.
+ * @property elapsedRealtimeNanos Nanoseconds since boot, including time spent in sleep.
+ * @property gnssTimeClockMillis Current GNSS clock time in epoch milliseconds (API 29+), or `null` if unavailable.
+ * @property networkTimeClockMillis Current network-synchronized clock time in epoch milliseconds (API 33+), or `null` if unavailable.
+ */
+data class SystemClockSnapshot(
+    val elapsedRealtimeMs: Long,
+    val elapsedRealtimeNanos: Long,
+    val gnssTimeClockMillis: Long?,
+    val networkTimeClockMillis: Long?
+)
+
+/**
  * Manages Android Native [LocationManager] interactions for GPS, Network, and Passive providers.
  */
 class NativeLocationManager(private val context: Context) {
@@ -569,5 +584,53 @@ class NativeLocationManager(private val context: Context) {
             mslAltitudeMeters = mslAlt,
             mslAltitudeAccuracyMeters = mslAltAcc
         )
+    }
+
+    /**
+     * Captures a [SystemClockSnapshot] reading [SystemClock.elapsedRealtime],
+     * [SystemClock.elapsedRealtimeNanos], [SystemClock.currentGnssTimeClock] (API 29+),
+     * and [SystemClock.currentNetworkTimeClock] (API 33+).
+     */
+    fun getSystemClockSnapshot(): SystemClockSnapshot {
+        val gnssMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { SystemClock.currentGnssTimeClock().millis() }.getOrNull()
+        } else {
+            null
+        }
+        val networkMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { SystemClock.currentNetworkTimeClock().millis() }.getOrNull()
+        } else {
+            null
+        }
+        return SystemClockSnapshot(
+            elapsedRealtimeMs = SystemClock.elapsedRealtime(),
+            elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos(),
+            gnssTimeClockMillis = gnssMs,
+            networkTimeClockMillis = networkMs
+        )
+    }
+
+    /**
+     * Formats a latitude or longitude coordinate using [Location.convert] with
+     * [Location.FORMAT_DEGREES], [Location.FORMAT_MINUTES], or [Location.FORMAT_SECONDS].
+     */
+    fun formatCoordinate(coordinate: Double, format: Int = Location.FORMAT_DEGREES): String {
+        return runCatching { Location.convert(coordinate, format) }
+            .getOrElse { coordinate.toString() }
+    }
+
+    /**
+     * Queries [LocationManager.getBestProvider] using [android.location.Criteria] accuracy.
+     */
+    @Suppress("DEPRECATION")
+    fun getBestProvider(
+        accuracy: Int = android.location.Criteria.ACCURACY_FINE,
+        enabledOnly: Boolean = true
+    ): String? {
+        val lm = locationManager ?: return null
+        return runCatching {
+            val criteria = android.location.Criteria().apply { this.accuracy = accuracy }
+            lm.getBestProvider(criteria, enabledOnly)
+        }.getOrNull()
     }
 }

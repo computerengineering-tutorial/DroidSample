@@ -128,6 +128,12 @@ fun AudioEffectsView(
 
         item(key = "equalizer") {
             LabSectionCard(title = "Equalizer Console", icon = Icons.Default.Equalizer) {
+                LabBooleanList(
+                    "Equalizer Available" to state.isEqualizerAvailable,
+                    "Equalizer Enabled" to state.isEqualizerEnabled,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
+                )
                 if (state.equalizerPresets.isNotEmpty()) {
                     LabDropdownSelector(
                         label = "EQ Preset",
@@ -137,11 +143,12 @@ fun AudioEffectsView(
                         labelProvider = { idx -> state.equalizerPresets.getOrNull(idx) ?: "Custom" },
                     )
                 }
-                state.equalizerBands.forEach { band ->
+                val eqBands: List<AudioEffectsManager.EqualizerBandInfo> = state.equalizerBands
+                eqBands.forEach { band: AudioEffectsManager.EqualizerBandInfo ->
                     val db = band.currentLevelMb / 100.0f
                     val dbText = "${if (db > 0) "+" else ""}${String.format(Locale.US, "%.1f", db)} dB"
                     LabLabeledSlider(
-                        label = "${band.centerFreqHz} Hz",
+                        label = "${band.centerFreqHz} Hz (${band.minLevelMb}..${band.maxLevelMb} mB)",
                         value = band.currentLevelMb.toFloat(),
                         onValueChange = { effectsManager.setEqualizerBandLevel(band.bandIndex, it.toInt().toShort()) },
                         valueText = dbText,
@@ -153,9 +160,25 @@ fun AudioEffectsView(
 
         item(key = "enhancements") {
             LabSectionCard(title = "Acoustic Enhancements", icon = Icons.Default.GraphicEq) {
+                LabBooleanList(
+                    "Bass Boost Enabled" to state.isBassBoostEnabled,
+                    "Virtualizer Enabled" to state.isVirtualizerEnabled,
+                    "Loudness Enhancer Enabled" to state.isLoudnessEnhancerEnabled,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
+                )
                 LabLabeledSlider("Bass Boost", state.bassBoostStrength.toFloat(), { effectsManager.setBassBoostStrength(it.toInt().toShort()) }, "${state.bassBoostStrength / 10}%", valueRange = 0f..1000f, enabled = state.isBassBoostAvailable)
                 LabLabeledSlider("Virtualizer (Spatializer)", state.virtualizerStrength.toFloat(), { effectsManager.setVirtualizerStrength(it.toInt().toShort()) }, "${state.virtualizerStrength / 10}%", valueRange = 0f..1000f, enabled = state.isVirtualizerAvailable)
                 LabLabeledSlider("Loudness Enhancer", state.loudnessGainMb.toFloat(), { effectsManager.setLoudnessGainMb(it.toInt()) }, "+${state.loudnessGainMb / 100} dB", valueRange = 0f..2000f, enabled = state.isLoudnessEnhancerAvailable)
+                LabActionRow(
+                    listOf(
+                        LabAction("Run Effect Diagnostics", { effectsManager.runEffectsDiagnostics(false); Unit }, style = LabActionStyle.OUTLINED),
+                        LabAction("Force Binaural", { effectsManager.runEffectsDiagnostics(true); Unit }, style = LabActionStyle.TONAL),
+                    ),
+                )
+                if (state.diagnosticSummary.isNotBlank()) {
+                    LabKeyValueRow("Diagnostics", state.diagnosticSummary, monospace = true, maxLines = 4)
+                }
             }
         }
 

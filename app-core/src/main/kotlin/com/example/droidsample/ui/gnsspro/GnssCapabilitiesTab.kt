@@ -250,9 +250,15 @@ private fun AntennaSummaryCard(antenna: AntennaSummary) {
         add("PCV Corrections" to if (antenna.hasPhaseCenterVariationCorrections) "Available" else "None")
         if (antenna.hasPhaseCenterVariationCorrections) {
             add("PCV Δθ / Δφ" to String.format(Locale.US, "%.1f° / %.1f°", antenna.phaseCenterVariationDeltaThetaDeg ?: 0.0, antenna.phaseCenterVariationDeltaPhiDeg ?: 0.0))
+            add("PCV Grid Size" to "${antenna.phaseCenterVariationGridRows ?: 0} × ${antenna.phaseCenterVariationGridCols ?: 0}")
             antenna.phaseCenterVariationMeanCorrectionMm?.let { add("PCV Mean Correction" to String.format(Locale.US, "%.4f mm", it)) }
         }
         add("Signal Gain Corrections" to if (antenna.hasSignalGainCorrections) "Available" else "None")
+        if (antenna.hasSignalGainCorrections) {
+            add("Gain Δθ / Δφ" to String.format(Locale.US, "%.1f° / %.1f°", antenna.signalGainDeltaThetaDeg ?: 0.0, antenna.signalGainDeltaPhiDeg ?: 0.0))
+            add("Gain Grid Size" to "${antenna.signalGainGridRows ?: 0} × ${antenna.signalGainGridCols ?: 0}")
+            antenna.signalGainMeanDb?.let { add("Gain Mean" to String.format(Locale.US, "%.4f dB", it)) }
+        }
     }
     LabSectionCard(
         title = String.format(Locale.US, "Carrier: %.3f MHz", antenna.carrierFrequencyMHz),

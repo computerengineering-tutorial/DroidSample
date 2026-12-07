@@ -1,5 +1,8 @@
 package com.example.droidsample.ui.enterprise
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -12,28 +15,35 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.droidsample.enterprise.ImsDiagnosticsLab
 import com.example.droidsample.enterprise.ImsMmTelSnapshot
 import com.example.droidsample.enterprise.ImsRcsSnapshot
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
 import com.example.droidsample.ui.common.LabTabPage
 import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
@@ -49,6 +59,7 @@ fun ImsTelephonyTab(
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var subscriptions by remember(lab) { mutableStateOf(lab.loadSubscriptions()) }
     var selectedSubId by remember(subscriptions) {
         mutableIntStateOf(subscriptions.firstOrNull()?.subscriptionId ?: 1)
@@ -56,6 +67,9 @@ fun ImsTelephonyTab(
     var customSubIdText by remember(selectedSubId) { mutableStateOf(selectedSubId.toString()) }
     var mmTelSnapshot by remember { mutableStateOf<ImsMmTelSnapshot?>(null) }
     var rcsSnapshot by remember { mutableStateOf<ImsRcsSnapshot?>(null) }
+    var liveCallbacksEnabled by remember { mutableStateOf(false) }
+    var wfcReceiverEnabled by remember { mutableStateOf(false) }
+    val imsEventLogs = remember { mutableStateListOf<String>() }
 
     val refreshIms: (Int) -> Unit = remember(lab) {
         { subId ->
@@ -65,6 +79,42 @@ fun ImsTelephonyTab(
     }
 
     LaunchedEffect(selectedSubId) { refreshIms(selectedSubId) }
+
+    DisposableEffect(liveCallbacksEnabled, selectedSubId, lab) {
+        if (!liveCallbacksEnabled) {
+            onDispose {}
+        } else {
+            val unregisterMmTel = lab.registerMmTelCallbacks(selectedSubId) { event ->
+                imsEventLogs.add(0, event)
+            }
+            val unregisterRcs = lab.registerRcsCallbacks(selectedSubId) { event ->
+                imsEventLogs.add(0, event)
+            }
+            onDispose {
+                unregisterMmTel()
+                unregisterRcs()
+            }
+        }
+    }
+
+    DisposableEffect(wfcReceiverEnabled, lab) {
+        if (!wfcReceiverEnabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            onDispose {}
+        } else {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context, intent: Intent) {
+                    imsEventLogs.add(0, "WFC Broadcast: ${intent.action} (${intent.extras?.keySet()?.joinToString().orEmpty()})")
+                }
+            }
+            val filter = lab.buildWfcErrorIntentFilter()
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            imsEventLogs.add(0, "Registered WFC Error BroadcastReceiver (${filter.getAction(0)})")
+            onDispose {
+                runCatching { context.unregisterReceiver(receiver) }
+                imsEventLogs.add(0, "Unregistered WFC Error BroadcastReceiver")
+            }
+        }
+    }
 
     LabTabPage(modifier = modifier) {
         item {
@@ -136,6 +186,10 @@ fun ImsTelephonyTab(
                 if (mmTel == null) {
                     LabBanner("Loading MMTEL state...", tone = LabTone.INFO)
                 } else {
+                    LabBooleanRow(
+                        label = "API Level Supported (30+)",
+                        enabled = mmTel.supportedApiLevel,
+                    )
                     LabKeyValueList(
                         "Transport" to mmTel.transportTypeLabel,
                         "VoWiFi Mode" to mmTel.voWiFiModeLabel,
@@ -171,6 +225,10 @@ fun ImsTelephonyTab(
                 if (rcs == null) {
                     LabBanner("Loading RCS state...", tone = LabTone.INFO)
                 } else {
+                    LabBooleanRow(
+                        label = "API Level Supported (30+)",
+                        enabled = rcs.supportedApiLevel,
+                    )
                     LabKeyValueList(
                         "Transport" to rcs.transportTypeLabel,
                         "UCE Setting Enabled (API 31+)" to rcs.uceSettingEnabled.toDisplayString(),
@@ -186,6 +244,33 @@ fun ImsTelephonyTab(
                         }
                     }
                 }
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "Live IMS Callbacks & WFC Error Receiver",
+                subtitle = "RegistrationManager, ImsMmTelManager.CapabilityCallback, ImsStateCallback & WFC IntentFilter",
+            ) {
+                LabSwitchRow(
+                    title = "Register IMS Registration / Capability / State Callbacks",
+                    subtitle = "Subscribes for subId=$selectedSubId (catches SecurityException if unprivileged)",
+                    checked = liveCallbacksEnabled,
+                    onCheckedChange = { liveCallbacksEnabled = it },
+                )
+                LabSwitchRow(
+                    title = "Register WFC Registration Error Receiver (API 30+)",
+                    subtitle = "Uses buildWfcErrorIntentFilter() broadcast receiver",
+                    checked = wfcReceiverEnabled,
+                    enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+                    onCheckedChange = { wfcReceiverEnabled = it },
+                )
+                LabLogConsole(
+                    title = "IMS Callback & Broadcast Log",
+                    logs = imsEventLogs,
+                    onClear = { imsEventLogs.clear() },
+                    emptyMessage = "Enable callbacks or WFC receiver above to observe IMS events.",
+                )
             }
         }
     }

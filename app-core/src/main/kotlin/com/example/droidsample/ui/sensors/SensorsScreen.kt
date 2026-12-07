@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.AvTimer
+import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CompassCalibration
 import androidx.compose.material.icons.filled.Sensors
@@ -67,6 +68,9 @@ enum class SensorTab(val title: String, val icon: ImageVector) {
 
     /** Foldable hinge angle, head tracker, true-north heading, and 6-DoF pose. */
     NOVEL("Novel / XR", Icons.Default.Sensors),
+
+    /** Interactive SensorDirectChannel, MemoryFile, HardwareBuffer, and dynamic sensor lab. */
+    DIRECT_CHANNEL("Direct Channel", Icons.Default.Cable),
 }
 
 /**
@@ -168,6 +172,7 @@ fun SensorsScreen(
             SensorTab.COMPASS -> Compass3DView(samplingDelay = currentSamplingDelay)
             SensorTab.PEDOMETER -> StepTrackerView(samplingDelay = currentSamplingDelay)
             SensorTab.NOVEL -> NovelSensorsView(samplingDelay = currentSamplingDelay)
+            SensorTab.DIRECT_CHANNEL -> DirectChannelTab(inventoryManager = inventoryManager)
         }
     }
 }

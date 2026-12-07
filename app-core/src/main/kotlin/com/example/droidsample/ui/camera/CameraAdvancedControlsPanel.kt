@@ -16,6 +16,7 @@ import android.hardware.camera2.CaptureRequest
 import android.media.ExifInterface
 import android.os.Build
 import android.view.Surface
+import android.view.SurfaceView
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
@@ -24,7 +25,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CameraAlt
@@ -84,8 +87,13 @@ import com.example.droidsample.camera.CameraExifHelper
 import com.example.droidsample.camera.CameraMediaStoreHelper
 import com.example.droidsample.camera.CameraXAudioStreamConfig
 import com.example.droidsample.camera.ExifMetadata
+import com.example.droidsample.camera.FboOffscreenResult
 import com.example.droidsample.camera.FrameworkExtensionSessionHelper
+import com.example.droidsample.camera.GlCapabilitiesSnapshot
+import com.example.droidsample.camera.GlPipelineLab
 import com.example.droidsample.camera.HighSpeedConfig
+import com.example.droidsample.camera.ImageWriterProbeResult
+import com.example.droidsample.camera.MatrixTransformReport
 import com.example.droidsample.camera.MlKitBarcodeScannerHook
 import com.example.droidsample.camera.MlKitFaceDetectorHook
 import com.example.droidsample.camera.MlKitTextRecognizerHook
@@ -97,6 +105,7 @@ import com.example.droidsample.camera.NdkFaceRect
 import com.example.droidsample.camera.PlatformExifInspector
 import com.example.droidsample.camera.PlatformExifReport
 import com.example.droidsample.camera.ShaderType
+import com.example.droidsample.camera.SurfaceViewConfigReport
 import com.example.droidsample.camera.WatermarkConfig
 import com.example.droidsample.camera.WatermarkPosition
 import com.example.droidsample.theme.droidColors
@@ -756,6 +765,30 @@ private fun ExifAndMediaStoreLabTab() {
                     monospace = true,
                 )
             }
+            item {
+                LabCollapsibleSection(
+                    title = "Extended EXIF Tags & Timestamps",
+                    subtitle = "Optics, image processing, and temporal metadata",
+                    icon = Icons.Default.Code,
+                    initialExpanded = false,
+                ) {
+                    LabKeyValueList(
+                        "Aperture Value (APEX)" to "${r.apertureValue ?: "N/A"}",
+                        "Exposure Bias (EV)" to "${r.exposureBiasValue ?: "N/A"}",
+                        "Exposure Mode / Program" to "${r.exposureMode ?: "N/A"} / ${r.exposureProgram ?: "N/A"}",
+                        "Focal Length (mm / 35mm)" to "${r.focalLengthMm ?: "N/A"} / ${r.focalLength35mm ?: "N/A"}",
+                        "Digital Zoom Ratio" to "${r.digitalZoomRatio ?: "N/A"}",
+                        "Flash / White Balance" to "${r.flash ?: "N/A"} / ${r.whiteBalance ?: "N/A"}",
+                        "Contrast / Sat / Sharp" to "${r.contrast ?: "N/A"} / ${r.saturation ?: "N/A"} / ${r.sharpness ?: "N/A"}",
+                        "GPS Date / Time Stamp" to "${r.gpsDateStamp ?: "N/A"} ${r.gpsTimeStamp ?: ""}".trim(),
+                        "DateTime String" to (r.dateTimeString ?: "N/A"),
+                        "Original / Digitized (ms)" to "${r.dateTimeOriginalMs ?: "N/A"} / ${r.dateTimeDigitizedMs ?: "N/A"}",
+                        "GPS DateTime (ms)" to "${r.gpsDateTimeMs ?: "N/A"}",
+                        "Thumbnail Size" to "${r.thumbnailSizeBytes} bytes",
+                        monospace = true,
+                    )
+                }
+            }
         }
     }
 }
@@ -822,6 +855,105 @@ private fun CameraXAudioAndShaderLabTab() {
                 title = "ML Kit Vision Analyzer Hooks",
                 "Hooks Available" to "${MlKitBarcodeScannerHook::class.java.simpleName}, ${MlKitTextRecognizerHook::class.java.simpleName}, ${MlKitFaceDetectorHook::class.java.simpleName}",
                 icon = Icons.Default.Memory,
+                monospace = true,
+            )
+        }
+
+        item {
+            GlPipelineLabCard()
+        }
+    }
+}
+
+/**
+ * Interactive card inside the CameraX Audio & Shader Lab tab for running [GlPipelineLab]
+ * offscreen GLES20/GLES11Ext passes, [android.graphics.Matrix] transforms, [android.media.ImageWriter]
+ * probes, and [android.view.SurfaceView] configuration checks.
+ */
+@Composable
+private fun GlPipelineLabCard() {
+    var glCaps by remember { mutableStateOf<GlCapabilitiesSnapshot?>(null) }
+    var fboResult by remember { mutableStateOf<FboOffscreenResult?>(null) }
+    var matrixReport by remember { mutableStateOf<MatrixTransformReport?>(null) }
+    var writerProbe by remember { mutableStateOf<ImageWriterProbeResult?>(null) }
+    var surfaceReport by remember { mutableStateOf<SurfaceViewConfigReport?>(null) }
+    var probeSurfaceView by remember { mutableStateOf<SurfaceView?>(null) }
+
+    LabSectionCard(
+        title = "GL, Matrix, SurfaceView & ImageWriter Lab",
+        subtitle = "Offscreen GLES20 FBO/VBO, GLES11Ext OES, Matrix & ImageWriter probes",
+        icon = Icons.Default.Science,
+    ) {
+        AndroidView(
+            factory = { ctx -> SurfaceView(ctx).also { probeSurfaceView = it } },
+            modifier = Modifier.size(1.dp),
+        )
+        LabActionRow(
+            listOf(
+                LabAction("Query GL Caps", { glCaps = GlPipelineLab.queryGlCapabilities() }),
+                LabAction("Run FBO Pass", { fboResult = GlPipelineLab.runOffscreenFboPass() }, style = LabActionStyle.OUTLINED),
+                LabAction("Matrix Lab", { matrixReport = GlPipelineLab.runMatrixTransformLab() }, style = LabActionStyle.OUTLINED),
+                LabAction("Probe ImageWriter", { writerProbe = GlPipelineLab.probeImageWriter() }, style = LabActionStyle.OUTLINED),
+                LabAction("Config SurfaceView", {
+                    probeSurfaceView?.let { sv ->
+                        surfaceReport = GlPipelineLab.configureSurfaceView(sv)
+                    }
+                }, style = LabActionStyle.OUTLINED),
+            ),
+        )
+
+        glCaps?.let { c ->
+            LabKeyValueList(
+                "Vendor / Renderer" to "${c.vendor} / ${c.renderer}",
+                "GL / GLSL Version" to "${c.version} | ${c.shadingLanguageVersion}",
+                "Max Tex / RB Size" to "${c.maxTextureSize} / ${c.maxRenderbufferSize}",
+                "Precision (High Float)" to c.precisionRange,
+                "Extensions Count" to "${c.extensionCount}",
+                monospace = true,
+            )
+            LabBooleanList(
+                "GL_OES_EGL_image_external" to c.hasExternalOes,
+                "GL_OES_framebuffer_object" to c.hasOesFbo,
+                "GL_EXT_texture_filter_anisotropic" to c.hasAnisotropicFilter,
+            )
+        }
+
+        fboResult?.let { f ->
+            LabKeyValueList(
+                "FBO Target" to "${f.width}x${f.height} (complete=${f.fboComplete}, valid=${f.programValidated})",
+                "Active Attribs / Uniforms" to "${f.activeAttributes.joinToString()} | ${f.activeUniforms.joinToString()}",
+                "Center Pixel / glError" to "${f.centerPixelRgba} (err=0x${f.glError.toString(16)})",
+                "GLES11Ext OES Probe" to f.oesProbeStatus,
+                monospace = true,
+            )
+        }
+
+        matrixReport?.let { m ->
+            LabKeyValueList(
+                "Identity / Affine / RectStaysRect" to "${m.isIdentity} / ${m.isAffine} / ${m.rectStaysRect}",
+                "Invert / PolyToPoly" to "${m.invertSucceeded} / ${m.polyToPolySucceeded}",
+                "Mapped Radius / Rect" to "${m.mappedRadius} | ${m.mappedRectSummary}",
+                "Values" to m.valuesSummary,
+                "ShortString" to m.shortString,
+                "Dump" to m.dumpText.replace('\n', ' '),
+                monospace = true,
+            )
+        }
+
+        writerProbe?.let { w ->
+            LabKeyValueList(
+                "ImageWriter Size / Max" to "${w.width}x${w.height} (max=${w.maxImages})",
+                "Format / HwBuf / DataSpace" to "${w.format} / ${w.hardwareBufferFormat} / ${w.dataSpace}",
+                "Usage Flags / Queued / Released" to "0x${w.usage.toString(16)} / ${w.imageQueued} / ${w.imageReleasedCallbackFired}",
+                monospace = true,
+            )
+        }
+
+        surfaceReport?.let { s ->
+            LabKeyValueList(
+                "Z-Order (MediaOverlay / OnTop)" to "${s.zOrderMediaOverlay} / ${s.zOrderOnTop}",
+                "Secure / Lifecycle / HDR" to "${s.isSecure} / ${s.surfaceLifecycleMode} / ${s.desiredHdrHeadroom}",
+                "CompOrder / SurfaceCtrl / HostToken" to "${s.compositionOrder} / ${s.hasSurfaceControl} / ${s.hasHostToken}",
                 monospace = true,
             )
         }

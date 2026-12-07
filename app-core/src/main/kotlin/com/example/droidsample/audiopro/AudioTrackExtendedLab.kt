@@ -527,7 +527,49 @@ class AudioTrackExtendedLab(
         val shaper = track.createVolumeShaper(config)
         volumeShaper = shaper
         shaper.apply(VolumeShaper.Operation.PLAY)
-        val msg = "VolumeShaper created & applied (${durationMs}ms -> $endGain)"
+        val currentVol = runCatching { shaper.volume }.getOrDefault(1f)
+        val maxPts = VolumeShaper.Configuration.getMaximumCurvePoints()
+        val msg = "VolumeShaper applied (vol=$currentVol, maxPts=$maxPts, ${durationMs}ms -> $endGain)"
+        setResult(msg)
+        msg
+    }
+
+    /**
+     * Replaces the active [VolumeShaper] curve with a transformed preset ([VolumeShaper.Configuration.LINEAR_RAMP],
+     * [VolumeShaper.Configuration.CUBIC_RAMP], [VolumeShaper.Configuration.SCURVE_RAMP], or
+     * [VolumeShaper.Configuration.SINE_RAMP]) using [VolumeShaper.replace] (API 26+).
+     */
+    fun replaceVolumeShaperCurve(
+        presetIndex: Int = 0,
+        invert: Boolean = false,
+        reflect: Boolean = false,
+    ): Result<String> = withTrack { track ->
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            val msg = "VolumeShaper.replace() requires API 26+"
+            setResult(msg)
+            return@withTrack msg
+        }
+        val base = when (presetIndex) {
+            1 -> VolumeShaper.Configuration.CUBIC_RAMP
+            2 -> VolumeShaper.Configuration.SCURVE_RAMP
+            3 -> VolumeShaper.Configuration.SINE_RAMP
+            else -> VolumeShaper.Configuration.LINEAR_RAMP
+        }
+        val builder = VolumeShaper.Configuration.Builder(base)
+            .setDuration(500L)
+            .scaleToStartVolume(0.2f)
+            .scaleToEndVolume(1.0f)
+        if (invert) builder.invertVolumes()
+        if (reflect) builder.reflectTimes()
+        val newConfig = builder.build()
+
+        val shaper = volumeShaper ?: track.createVolumeShaper(base).also {
+            volumeShaper = it
+            it.apply(VolumeShaper.Operation.PLAY)
+        }
+        shaper.replace(newConfig, VolumeShaper.Operation.PLAY, true)
+        val currentVol = runCatching { shaper.volume }.getOrDefault(1f)
+        val msg = "VolumeShaper.replace(preset=$presetIndex, vol=$currentVol, maxPts=${VolumeShaper.Configuration.getMaximumCurvePoints()})"
         setResult(msg)
         msg
     }
@@ -555,14 +597,33 @@ class AudioTrackExtendedLab(
         }
     }
 
-    /** Calls [AudioTrack.setPlaybackParams]. */
-    fun setPlaybackParams(speed: Float, pitch: Float): Result<String> = withTrack { track ->
+    /** Calls [AudioTrack.setPlaybackParams] with [PlaybackParams.allowDefaults] and [fallbackMode]. */
+    fun setPlaybackParams(
+        speed: Float,
+        pitch: Float,
+        fallbackMode: Int = PlaybackParams.AUDIO_FALLBACK_MODE_DEFAULT,
+    ): Result<String> = withTrack { track ->
         val params = PlaybackParams()
+            .allowDefaults()
+            .setAudioFallbackMode(fallbackMode)
             .setSpeed(speed.coerceIn(0.5f, 2.0f))
             .setPitch(pitch.coerceIn(0.5f, 2.0f))
         track.setPlaybackParams(params)
         refreshTelemetry()
-        val msg = "setPlaybackParams(speed=${params.speed}, pitch=${params.pitch})"
+        val msg = "setPlaybackParams(speed=${params.speed}, pitch=${params.pitch}, fallback=$fallbackMode)"
+        setResult(msg)
+        msg
+    }
+
+    /** Returns [AudioTrack.getFormat] summary and encapsulation mode info. */
+    fun getTrackFormatInfo(): Result<String> = withTrack { track ->
+        val fmt = track.format
+        val encapInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            "elemStreamConst=${AudioTrack.ENCAPSULATION_MODE_ELEMENTARY_STREAM}, dualLR=${AudioTrack.DUAL_MONO_MODE_LR}, dualRR=${AudioTrack.DUAL_MONO_MODE_RR}"
+        } else {
+            "API 30+ constants"
+        }
+        val msg = "Format(${fmt.sampleRate}Hz, enc=${fmt.encoding}, ch=${fmt.channelCount}) • $encapInfo"
         setResult(msg)
         msg
     }

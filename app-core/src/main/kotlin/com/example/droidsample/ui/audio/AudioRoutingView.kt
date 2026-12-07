@@ -291,6 +291,7 @@ fun AudioRoutingView(
         }
 
         item(key = "native_aaudio") {
+            val streamConfig = remember { NativeAudioBridge.StreamConfig() }
             val streamStats = remember(nativeStreamStatus) { NativeAudioBridge.getStreamStats() }
             fun runNative(name: String, op: () -> Boolean) {
                 val ok = op()
@@ -307,13 +308,18 @@ fun AudioRoutingView(
                 LabKeyValueList(items = nativeDiagnostics.toList() + ("Stream Action" to nativeStreamStatus), monospace = true)
                 LabKeyValueRow("Callback Status", nativeCallbackStatus, maxLines = 3)
                 LabKeyValueRow(
-                    "AAudio Stats",
-                    "state=${streamStats.state} | xRuns=${streamStats.xRunCount} | buf=${streamStats.bufferSizeInFrames}/${streamStats.bufferCapacityInFrames} | latency=${String.format(Locale.US, "%.2f", streamStats.estimatedLatencyMs)} ms",
+                    "Stream Config",
+                    "${streamConfig.sampleRate} Hz | ${streamConfig.channelCount}ch | burst=${streamConfig.framesPerBurst} frames",
                     monospace = true,
-                    maxLines = 3,
+                )
+                LabKeyValueRow(
+                    "AAudio Stats",
+                    "state=${streamStats.state} | xRuns=${streamStats.xRunCount} | buf=${streamStats.bufferSizeInFrames}/${streamStats.bufferCapacityInFrames} | read=${streamStats.framesRead} | written=${streamStats.framesWritten} | mmap=${streamStats.isMMapUsed} | latency=${String.format(Locale.US, "%.2f", streamStats.estimatedLatencyMs)} ms",
+                    monospace = true,
+                    maxLines = 4,
                 )
                 LabQuickActions(
-                    "Open" to { runNative("openStream") { NativeAudioBridge.openStream(NativeAudioBridge.StreamConfig()) } },
+                    "Open" to { runNative("openStream") { NativeAudioBridge.openStream(streamConfig) } },
                     "Start" to { runNative("startStream") { NativeAudioBridge.startStream() } },
                     "Stop" to { runNative("stopStream") { NativeAudioBridge.stopStream() } },
                     "Close" to { runNative("closeStream") { NativeAudioBridge.closeStream() } },
@@ -417,8 +423,15 @@ private fun AudioDeviceCard(
             val rows = buildList {
                 add("ID" to device.id.toString())
                 add("Type" to device.typeName)
+                add("Address" to device.address)
                 if (device.sampleRates.isNotEmpty()) add("Sample Rates" to "${device.sampleRates.joinToString()} Hz")
                 if (includeChannels && device.channelCounts.isNotEmpty()) add("Channels" to device.channelCounts.joinToString())
+                if (device.channelMasks.isNotEmpty()) add("Channel Masks" to device.channelMasks.joinToString { "0x${it.toString(16)}" })
+                if (device.channelIndexMasks.isNotEmpty()) add("Index Masks" to device.channelIndexMasks.joinToString { "0x${it.toString(16)}" })
+                if (device.encapsulationModes.isNotEmpty()) add("Encap Modes" to device.encapsulationModes.joinToString())
+                if (device.encapsulationMetadataTypes.isNotEmpty()) add("Encap Meta" to device.encapsulationMetadataTypes.joinToString())
+                add("Profiles (${device.descriptorsCount} desc)" to device.profilesSummary)
+                add("Speaker Layout" to device.speakerLayoutMask)
             }
             LabKeyValueList(items = rows, monospace = true)
             if (onRouteVoice != null) LabQuickActions("Route Voice Here" to onRouteVoice, style = LabActionStyle.TONAL)
