@@ -30,8 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import com.example.droidsample.media.MediaPlayerController
 import com.example.droidsample.theme.DroidSpacing
-import com.example.droidsample.ui.common.LabAction
-import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabChipSelector
@@ -39,6 +37,7 @@ import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabLogConsole
+import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSwitchRow
 import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
@@ -71,12 +70,8 @@ fun MediaPlayerControlsSection(
     var drmPropertyValue by remember { mutableStateOf("widevine") }
     var drmStatus by remember { mutableStateOf<String?>(null) }
 
-    val subtitlePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            playerController.addTimedTextSource(uri)
-        }
+    val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) playerController.addTimedTextSource(uri)
     }
 
     LabCollapsibleSection(
@@ -86,51 +81,20 @@ fun MediaPlayerControlsSection(
         initialExpanded = false,
         modifier = modifier,
     ) {
-        // Lifecycle, Surface & Power
-        Text("Lifecycle, Surface & Scaling", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        LabActionRow(
-            actions = listOf(
-                LabAction(
-                    label = "MediaPlayer.create",
-                    style = LabActionStyle.TONAL,
-                    enabled = selectedUri != null,
-                    onClick = { selectedUri?.let { playerController.createFromUri(it) } },
-                ),
-                LabAction(
-                    label = "Detach Surface",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.setSurface(null) },
-                ),
-                LabAction(
-                    label = "WakeMode",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.setWakeMode(PowerManager.PARTIAL_WAKE_LOCK) },
-                ),
-                LabAction(
-                    label = "Stream Music",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.setAudioStreamType(AudioManager.STREAM_MUSIC) },
-                ),
-                LabAction(
-                    label = "Queue Next",
-                    style = LabActionStyle.OUTLINED,
-                    enabled = selectedUri != null,
-                    onClick = { playerController.setNextMediaPlayer(selectedUri) },
-                ),
-                LabAction(
-                    label = "Clear Next",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.setNextMediaPlayer(null) },
-                ),
-                LabAction(
-                    label = "Toggle Loop",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = {
-                        val looping = playerController.isLooping()
-                        playerController.setLooping(!looping)
-                    },
-                ),
-            ),
+        SectionLabel("Lifecycle, Surface & Scaling")
+        LabQuickActions(
+            "MediaPlayer.create" to { selectedUri?.let { playerController.createFromUri(it); Unit } },
+            "Queue Next" to { playerController.setNextMediaPlayer(selectedUri) },
+            style = LabActionStyle.TONAL,
+            enabled = selectedUri != null,
+        )
+        LabQuickActions(
+            "Detach Surface" to { playerController.setSurface(null) },
+            "WakeMode" to { playerController.setWakeMode(PowerManager.PARTIAL_WAKE_LOCK) },
+            "Stream Music" to { playerController.setAudioStreamType(AudioManager.STREAM_MUSIC) },
+            "Clear Next" to { playerController.setNextMediaPlayer(null) },
+            "Toggle Loop" to { playerController.setLooping(!playerController.isLooping()) },
+            style = LabActionStyle.OUTLINED,
         )
 
         LabSwitchRow(
@@ -164,20 +128,12 @@ fun MediaPlayerControlsSection(
                 modifier = Modifier.weight(1f),
             )
             OutlinedButton(
-                onClick = {
-                    val w = playerController.getVideoWidth()
-                    val h = playerController.getVideoHeight()
-                    paramsStatus = "Video dimensions: ${w}x${h}"
-                },
-            ) {
-                Text("Read Size")
-            }
+                onClick = { paramsStatus = "Video dimensions: ${playerController.getVideoWidth()}x${playerController.getVideoHeight()}" },
+            ) { Text("Read Size") }
         }
 
         HorizontalDivider()
-
-        // PlaybackParams, SyncParams, VolumeShaper & Aux Effects
-        Text("Playback, Sync & Audio Effects", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        SectionLabel("Playback, Sync & Audio Effects")
         LabLabeledSlider(
             label = "Playback Speed",
             value = playbackSpeed,
@@ -193,63 +149,35 @@ fun MediaPlayerControlsSection(
             valueRange = 0.5f..2.0f,
         )
 
-        LabActionRow(
-            actions = buildList {
-                add(
-                    LabAction(
-                        label = "Apply Speed/Pitch",
-                        onClick = { playerController.setPlaybackParams(playbackSpeed, playbackPitch) },
-                    ),
-                )
-                add(
-                    LabAction(
-                        label = "Get PlaybackParams",
-                        style = LabActionStyle.OUTLINED,
-                        onClick = {
-                            val p = playerController.getPlaybackParams()
-                            paramsStatus = p?.let { "PlaybackParams(speed=${it.speed}, pitch=${it.pitch})" }
-                                ?: "PlaybackParams unavailable"
-                        },
-                    ),
-                )
-                add(
-                    LabAction(
-                        label = "Set SyncParams",
-                        style = LabActionStyle.OUTLINED,
-                        onClick = { playerController.setSyncParams() },
-                    ),
-                )
-                add(
-                    LabAction(
-                        label = "Get SyncParams",
-                        style = LabActionStyle.OUTLINED,
-                        onClick = {
-                            val s = playerController.getSyncParams()
-                            paramsStatus = s?.let { "SyncParams(src=${it.syncSource}, tol=${it.tolerance})" }
-                                ?: "SyncParams unavailable"
-                        },
-                    ),
-                )
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    add(
-                        LabAction(
-                            label = "VolumeShaper Fade",
-                            style = LabActionStyle.TONAL,
-                            onClick = { playerController.applyVolumeShaperFade() },
-                        ),
-                    )
-                }
-            },
-        )
+        val paramActions = buildList<Pair<String, () -> Unit>> {
+            add("Apply Speed/Pitch" to { playerController.setPlaybackParams(playbackSpeed, playbackPitch) })
+            add(
+                "Get PlaybackParams" to {
+                    paramsStatus = playerController.getPlaybackParams()
+                        ?.let { "PlaybackParams(speed=${it.speed}, pitch=${it.pitch})" }
+                        ?: "PlaybackParams unavailable"
+                },
+            )
+            add("Set SyncParams" to { playerController.setSyncParams() })
+            add(
+                "Get SyncParams" to {
+                    paramsStatus = playerController.getSyncParams()
+                        ?.let { "SyncParams(src=${it.syncSource}, tol=${it.tolerance})" }
+                        ?: "SyncParams unavailable"
+                },
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                add("VolumeShaper Fade" to { playerController.applyVolumeShaperFade(); Unit })
+            }
+        }
+        LabQuickActions(*paramActions.toTypedArray(), style = LabActionStyle.OUTLINED)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
         ) {
-            OutlinedButton(onClick = { playerController.attachAuxEffect(0) }) {
-                Text("Attach Aux 0")
-            }
+            OutlinedButton(onClick = { playerController.attachAuxEffect(0) }) { Text("Attach Aux 0") }
             Slider(
                 value = auxSendLevel,
                 onValueChange = {
@@ -259,180 +187,75 @@ fun MediaPlayerControlsSection(
                 modifier = Modifier.weight(1f),
             )
         }
-
-        paramsStatus?.let { status ->
-            LabBanner(message = status, tone = LabTone.INFO)
-        }
+        paramsStatus?.let { LabBanner(message = it, tone = LabTone.INFO) }
 
         HorizontalDivider()
-
-        // Tracks & Timed Text
-        Text("Tracks & Timed Text", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        LabActionRow(
-            actions = listOf(
-                LabAction(
-                    label = "Get TrackInfo",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.refreshTrackInfo() },
-                ),
-                LabAction(
-                    label = "Selected Audio Track",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = {
-                        val idx = playerController.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO)
-                        paramsStatus = "Selected audio track: $idx"
-                    },
-                ),
-                LabAction(
-                    label = "Add TimedText (.srt)",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { subtitlePicker.launch(arrayOf("text/*", "application/x-subrip")) },
-                ),
-            ),
+        SectionLabel("Tracks & Timed Text")
+        LabQuickActions(
+            "Get TrackInfo" to { playerController.refreshTrackInfo(); Unit },
+            "Selected Audio Track" to {
+                val idx = playerController.getSelectedTrack(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO)
+                paramsStatus = "Selected audio track: $idx"
+            },
+            "Add TimedText (.srt)" to { subtitlePicker.launch(arrayOf("text/*", "application/x-subrip")) },
+            style = LabActionStyle.OUTLINED,
         )
-
         tracks.forEach { track ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "#${track.index} ${track.typeLabel} (${track.language})",
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.weight(1f),
-                )
+                Text("#${track.index} ${track.typeLabel} (${track.language})", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
-                    OutlinedButton(onClick = { playerController.selectTrack(track.index) }) {
-                        Text("Select")
-                    }
-                    OutlinedButton(onClick = { playerController.deselectTrack(track.index) }) {
-                        Text("Deselect")
-                    }
+                    OutlinedButton(onClick = { playerController.selectTrack(track.index) }) { Text("Select") }
+                    OutlinedButton(onClick = { playerController.deselectTrack(track.index) }) { Text("Deselect") }
                 }
             }
         }
 
         HorizontalDivider()
-
-        // Audio Routing & Diagnostic Listeners
-        Text("Routing & Listeners", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        LabActionRow(
-            actions = listOf(
-                LabAction(
-                    label = "Get RoutedDevices",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.refreshRoutedDevices() },
-                ),
-                LabAction(
-                    label = "Add Routing Listener",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.addOnRoutingChangedListener() },
-                ),
-                LabAction(
-                    label = "Remove Routing",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.removeOnRoutingChangedListener() },
-                ),
-                LabAction(
-                    label = "Attach Listeners",
-                    style = LabActionStyle.TONAL,
-                    onClick = { playerController.attachDiagnosticListeners() },
-                ),
-                LabAction(
-                    label = "Clear Listeners",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.clearExtendedListeners() },
-                ),
-            ),
+        SectionLabel("Routing & Listeners")
+        LabQuickActions(
+            "Get RoutedDevices" to { playerController.refreshRoutedDevices(); Unit },
+            "Add Routing Listener" to { playerController.addOnRoutingChangedListener() },
+            "Remove Routing" to { playerController.removeOnRoutingChangedListener() },
+            "Attach Listeners" to { playerController.attachDiagnosticListeners() },
+            "Clear Listeners" to { playerController.clearExtendedListeners() },
+            style = LabActionStyle.OUTLINED,
         )
         if (routedDevices.isNotEmpty()) {
-            LabKeyValueRow(
-                label = "Routed Devices",
-                value = routedDevices.joinToString(),
-                monospace = true,
-            )
+            LabKeyValueRow("Routed Devices", routedDevices.joinToString(), monospace = true)
         }
 
         HorizontalDivider()
-
-        // DRM Diagnostics (API 26+)
-        Text("DRM Lifecycle (API 26+)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        SectionLabel("DRM Lifecycle (API 26+)")
         Row(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
-            LabTextField(
-                value = drmPropertyName,
-                onValueChange = { drmPropertyName = it },
-                label = "Property",
-                monospace = true,
-                modifier = Modifier.weight(1f),
-            )
-            LabTextField(
-                value = drmPropertyValue,
-                onValueChange = { drmPropertyValue = it },
-                label = "Value",
-                monospace = true,
-                modifier = Modifier.weight(1f),
-            )
+            LabTextField(drmPropertyName, { drmPropertyName = it }, "Property", monospace = true, modifier = Modifier.weight(1f))
+            LabTextField(drmPropertyValue, { drmPropertyValue = it }, "Value", monospace = true, modifier = Modifier.weight(1f))
         }
-        LabActionRow(
-            actions = listOf(
-                LabAction(
-                    label = "DRM Listeners",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.attachDrmListeners() },
-                ),
-                LabAction(
-                    label = "Get DrmInfo",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { drmStatus = playerController.getDrmInfoSummary() },
-                ),
-                LabAction(
-                    label = "Prepare DRM",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.prepareDrm() },
-                ),
-                LabAction(
-                    label = "Release DRM",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.releaseDrm() },
-                ),
-                LabAction(
-                    label = "Get Prop",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { drmStatus = playerController.getDrmPropertyString(drmPropertyName) },
-                ),
-                LabAction(
-                    label = "Set Prop",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.setDrmPropertyString(drmPropertyName, drmPropertyValue) },
-                ),
-                LabAction(
-                    label = "KeyRequest",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { drmStatus = playerController.getKeyRequest() },
-                ),
-                LabAction(
-                    label = "KeyResponse",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { drmStatus = playerController.provideKeyResponse() },
-                ),
-                LabAction(
-                    label = "Restore Keys",
-                    style = LabActionStyle.OUTLINED,
-                    onClick = { playerController.restoreKeys() },
-                ),
-            ),
+        LabQuickActions(
+            "DRM Listeners" to { playerController.attachDrmListeners() },
+            "Get DrmInfo" to { drmStatus = playerController.getDrmInfoSummary() },
+            "Prepare DRM" to { playerController.prepareDrm() },
+            "Release DRM" to { playerController.releaseDrm() },
+            "Get Prop" to { drmStatus = playerController.getDrmPropertyString(drmPropertyName) },
+            "Set Prop" to { playerController.setDrmPropertyString(drmPropertyName, drmPropertyValue) },
+            "KeyRequest" to { drmStatus = playerController.getKeyRequest() },
+            "KeyResponse" to { drmStatus = playerController.provideKeyResponse() },
+            "Restore Keys" to { playerController.restoreKeys() },
+            style = LabActionStyle.OUTLINED,
         )
-        drmStatus?.let { status ->
-            LabBanner(message = status, tone = LabTone.INFO)
-        }
+        drmStatus?.let { LabBanner(message = it, tone = LabTone.INFO) }
 
         if (eventLog.isNotEmpty()) {
-            LabLogConsole(
-                title = "MediaPlayer Event Log",
-                logs = eventLog,
-                onClear = { playerController.clearEventLog() },
-            )
+            LabLogConsole("MediaPlayer Event Log", eventLog, onClear = { playerController.clearEventLog() })
         }
     }
+}
+
+/** Bold compact subsection header inside [MediaPlayerControlsSection]. */
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
 }

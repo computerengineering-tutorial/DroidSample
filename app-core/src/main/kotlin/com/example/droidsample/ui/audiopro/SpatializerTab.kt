@@ -33,8 +33,10 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabScrollPage
@@ -107,12 +109,7 @@ internal fun SpatializerTab(
             LabSectionCard(
                 title = "Live State Listener",
                 icon = Icons.Filled.SurroundSound,
-                badge = {
-                    LabStatusBadge(
-                        text = if (isListening) "Listening" else "Idle",
-                        tone = if (isListening) LabTone.SUCCESS else LabTone.NEUTRAL,
-                    )
-                },
+                badge = { LabStatusBadge(if (isListening) "Listening" else "Idle", if (isListening) LabTone.SUCCESS else LabTone.NEUTRAL) },
             ) {
                 LabSwitchRow(
                     title = "Callback Listener",
@@ -125,104 +122,43 @@ internal fun SpatializerTab(
                     enabled = isControllerSupported,
                     onCheckedChange = onToggleListening,
                 )
-
-                LabBooleanRow(
-                    label = "Spatializer API (32+)",
-                    enabled = isControllerSupported,
-                )
-
+                LabBooleanRow("Spatializer API (32+)", isControllerSupported)
                 LabActionRow(
-                    actions = listOf(
-                        LabAction(
-                            label = "Refresh Spatializer Status",
-                            icon = Icons.Filled.Refresh,
-                            style = LabActionStyle.OUTLINED,
-                            enabled = isControllerSupported,
-                            onClick = { controller.refreshStatus() },
-                        ),
+                    listOf(
+                        LabAction("Refresh Spatializer Status", { controller.refreshStatus(); Unit }, Icons.Filled.Refresh, LabActionStyle.OUTLINED, isControllerSupported),
                     ),
                 )
             }
         }
 
         when (spatializerState) {
-            is SpatializerState.Unsupported -> {
-                item {
-                    LabBanner(
-                        title = "Unsupported",
-                        message = spatializerState.reason,
-                        tone = LabTone.ERROR,
-                    )
-                }
-            }
-
-            is SpatializerState.Error -> {
-                item {
-                    LabBanner(
-                        title = "Spatializer Error",
-                        message = spatializerState.message,
-                        tone = LabTone.ERROR,
-                    )
-                }
-            }
-
+            is SpatializerState.Unsupported -> item { LabBanner(title = "Unsupported", message = spatializerState.reason, tone = LabTone.ERROR) }
+            is SpatializerState.Error -> item { LabBanner(title = "Spatializer Error", message = spatializerState.message, tone = LabTone.ERROR) }
             is SpatializerState.Ready -> {
                 val status = spatializerState.status
-
                 item {
-                    LabSectionCard(title = "Spatializer Capabilities") {
-                        LabBooleanRow(
-                            label = "Available",
-                            enabled = status.available,
-                            trueLabel = "Yes",
-                            falseLabel = "No",
-                        )
-                        LabBooleanRow(
-                            label = "Enabled",
-                            enabled = status.enabled,
-                            trueLabel = "Yes",
-                            falseLabel = "No",
-                        )
-                        LabBooleanRow(
-                            label = "Head Tracker",
-                            enabled = status.headTrackerAvailable,
-                            trueLabel = "Available",
-                            falseLabel = "Unavailable",
-                        )
-                        LabKeyValueRow(
-                            label = "Immersive Level",
-                            value = status.immersiveLevel.label,
-                            tone = LabTone.PRIMARY,
-                        )
+                    LabSectionCard("Spatializer Capabilities") {
+                        LabBooleanList("Available" to status.available, "Enabled" to status.enabled, trueLabel = "Yes", falseLabel = "No")
+                        LabBooleanRow("Head Tracker", status.headTrackerAvailable, trueLabel = "Available", falseLabel = "Unavailable")
+                        LabKeyValueRow("Immersive Level", status.immersiveLevel.label, tone = LabTone.PRIMARY)
                     }
                 }
-
                 item {
-                    LabSectionCard(
+                    LabCollapsibleSection(
                         title = "Probed Formats",
-                        badge = {
-                            LabStatusBadge(
-                                text = status.compatibleFormats.size.toString(),
-                                tone = LabTone.NEUTRAL,
-                            )
-                        },
+                        initialExpanded = true,
+                        badge = { LabStatusBadge(status.compatibleFormats.size.toString(), LabTone.NEUTRAL) },
                     ) {
                         status.compatibleFormats.forEachIndexed { idx, cap ->
                             if (idx > 0) HorizontalDivider()
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = DroidSpacing.xs),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = DroidSpacing.xs),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(cap.label, style = MaterialTheme.typography.bodyMedium)
-                                    Text(
-                                        text = "${cap.sampleRateHz} Hz",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    Text("${cap.sampleRateHz} Hz", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 LabStatusBadge(
                                     text = if (cap.canBeSpatialized) "Spatializable" else "No",
@@ -237,82 +173,38 @@ internal fun SpatializerTab(
         }
 
         item {
-            LabSectionCard(
-                title = "Custom Format Probe (canBeSpatialized)",
-                icon = Icons.Filled.Tune,
-            ) {
+            LabSectionCard("Custom Format Probe (canBeSpatialized)", icon = Icons.Filled.Tune) {
                 Text("Sample Rate", style = MaterialTheme.typography.labelMedium)
-                LabChipSelector(
-                    options = SAMPLE_RATES,
-                    selected = selectedSampleRate,
-                    onSelect = { rate ->
-                        selectedSampleRate = rate
-                        customProbeResult = null
-                    },
-                    labelProvider = { "${it / 1000.0} kHz" },
-                )
+                LabChipSelector(SAMPLE_RATES, selectedSampleRate, { selectedSampleRate = it; customProbeResult = null }, { "${it / 1000.0} kHz" })
 
                 Text("Channel Mask", style = MaterialTheme.typography.labelMedium)
-                LabChipSelector(
-                    options = CHANNEL_OPTIONS,
-                    selected = CHANNEL_OPTIONS[selectedChannelIndex],
-                    onSelect = { option ->
-                        selectedChannelIndex = CHANNEL_OPTIONS.indexOf(option)
-                        customProbeResult = null
-                    },
-                    labelProvider = { it.label },
-                )
+                LabChipSelector(CHANNEL_OPTIONS, CHANNEL_OPTIONS[selectedChannelIndex], { selectedChannelIndex = CHANNEL_OPTIONS.indexOf(it); customProbeResult = null }, { it.label })
 
                 Text("Encoding", style = MaterialTheme.typography.labelMedium)
-                LabChipSelector(
-                    options = ENCODING_OPTIONS,
-                    selected = ENCODING_OPTIONS[selectedEncodingIndex],
-                    onSelect = { option ->
-                        selectedEncodingIndex = ENCODING_OPTIONS.indexOf(option)
-                        customProbeResult = null
-                    },
-                    labelProvider = { it.label },
-                )
+                LabChipSelector(ENCODING_OPTIONS, ENCODING_OPTIONS[selectedEncodingIndex], { selectedEncodingIndex = ENCODING_OPTIONS.indexOf(it); customProbeResult = null }, { it.label })
 
                 Text("AudioAttributes Usage", style = MaterialTheme.typography.labelMedium)
-                LabChipSelector(
-                    options = USAGE_OPTIONS,
-                    selected = USAGE_OPTIONS[selectedUsageIndex],
-                    onSelect = { option ->
-                        selectedUsageIndex = USAGE_OPTIONS.indexOf(option)
-                        customProbeResult = null
-                    },
-                    labelProvider = { it.label },
-                )
+                LabChipSelector(USAGE_OPTIONS, USAGE_OPTIONS[selectedUsageIndex], { selectedUsageIndex = USAGE_OPTIONS.indexOf(it); customProbeResult = null }, { it.label })
 
                 LabActionRow(
-                    actions = listOf(
-                        LabAction(
-                            label = "Probe Format",
-                            style = LabActionStyle.FILLED,
-                            onClick = {
-                                val attrs = AudioAttributes.Builder()
-                                    .setUsage(USAGE_OPTIONS[selectedUsageIndex].usage)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                                    .build()
-                                val format = AudioFormat.Builder()
-                                    .setSampleRate(selectedSampleRate)
-                                    .setChannelMask(CHANNEL_OPTIONS[selectedChannelIndex].mask)
-                                    .setEncoding(ENCODING_OPTIONS[selectedEncodingIndex].encoding)
-                                    .build()
-                                customProbeResult = controller.canBeSpatialized(attrs, format)
-                            },
-                        ),
+                    listOf(
+                        LabAction("Probe Format", {
+                            val attrs = AudioAttributes.Builder()
+                                .setUsage(USAGE_OPTIONS[selectedUsageIndex].usage)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                                .build()
+                            val format = AudioFormat.Builder()
+                                .setSampleRate(selectedSampleRate)
+                                .setChannelMask(CHANNEL_OPTIONS[selectedChannelIndex].mask)
+                                .setEncoding(ENCODING_OPTIONS[selectedEncodingIndex].encoding)
+                                .build()
+                            customProbeResult = controller.canBeSpatialized(attrs, format)
+                        }, style = LabActionStyle.FILLED),
                     ),
                 )
-
                 customProbeResult?.let { supported ->
                     LabBanner(
-                        message = if (supported) {
-                            "Result: Format CAN be spatialized"
-                        } else {
-                            "Result: Format CANNOT be spatialized on this output"
-                        },
+                        message = if (supported) "Result: Format CAN be spatialized" else "Result: Format CANNOT be spatialized on this output",
                         tone = if (supported) LabTone.SUCCESS else LabTone.ERROR,
                     )
                 }

@@ -42,10 +42,7 @@ private enum class AudioProTab(val title: String, val icon: ImageVector) {
     TRACK_LAB("AudioTrack Lab", Icons.Default.Audiotrack),
 }
 
-/**
- * Top-level Audio Pro screen hosting PCM synthesis, dynamics DSP, spatializer, MIDI,
- * and extended AudioTrack lab tabs.
- */
+/** Top-level Audio Pro screen hosting PCM synthesis, dynamics DSP, spatializer, MIDI, and AudioTrack labs. */
 @Composable
 fun AudioProScreen(
     onBack: () -> Unit = {},
@@ -62,15 +59,12 @@ fun AudioProScreen(
     }
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
-
     val synth = remember { PcmSynthGenerator() }
     val synthState by synth.state.collectAsStateWithLifecycle()
-
     val midiLab = remember(context) { MidiDeviceLab(context) }
     val midiState by midiLab.state.collectAsStateWithLifecycle()
     val midiPacketLogs by midiLab.packetLogs.collectAsStateWithLifecycle()
     var isMidiDiscovering by remember { mutableStateOf(false) }
-
     val trackLab = remember(context) { AudioTrackExtendedLab(context) }
     val trackLabState by trackLab.state.collectAsStateWithLifecycle()
 
@@ -103,53 +97,29 @@ fun AudioProScreen(
         snackbarHostState = snackbarHostState,
     ) {
         when (AudioProTab.entries[selectedTabIndex]) {
-            AudioProTab.PCM_SYNTH -> PcmSynthTab(
-                synth = synth,
-                synthState = synthState,
-                onActionFeedback = showFeedback,
-            )
-
-            AudioProTab.DYNAMICS_DSP -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    DynamicsProcessingTabHost(
-                        synthSessionId = synthState.audioSessionId,
-                        onPrepareSynthSession = { synth.prepare().getOrNull() },
-                        onActionFeedback = showFeedback,
-                    )
-                } else {
-                    DynamicsUnsupportedTab()
-                }
+            AudioProTab.PCM_SYNTH -> PcmSynthTab(synth, synthState, showFeedback)
+            AudioProTab.DYNAMICS_DSP -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                DynamicsProcessingTabHost(synthState.audioSessionId, { synth.prepare().getOrNull() }, showFeedback)
+            } else {
+                DynamicsUnsupportedTab()
             }
-
-            AudioProTab.SPATIALIZER -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
-                    SpatializerTabHost(context = context)
-                } else {
-                    SpatializerUnsupportedTab()
-                }
+            AudioProTab.SPATIALIZER -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+                SpatializerTabHost(context)
+            } else {
+                SpatializerUnsupportedTab()
             }
-
             AudioProTab.MIDI_LAB -> MidiDeviceLabTab(
                 lab = midiLab,
                 midiState = midiState,
                 packetLogs = midiPacketLogs,
                 isDiscovering = isMidiDiscovering,
                 onToggleDiscovery = { enable ->
-                    if (enable) {
-                        midiLab.startDiscovery()
-                    } else {
-                        midiLab.stopDiscovery()
-                    }
+                    if (enable) midiLab.startDiscovery() else midiLab.stopDiscovery()
                     isMidiDiscovering = enable
                 },
                 onActionFeedback = showFeedback,
             )
-
-            AudioProTab.TRACK_LAB -> AudioTrackExtendedTab(
-                lab = trackLab,
-                state = trackLabState,
-                onActionFeedback = showFeedback,
-            )
+            AudioProTab.TRACK_LAB -> AudioTrackExtendedTab(trackLab, trackLabState, showFeedback)
         }
     }
 }
@@ -165,49 +135,24 @@ private fun DynamicsProcessingTabHost(
     val engine = remember { DynamicsProcessingEngine() }
     val engineState by engine.state.collectAsStateWithLifecycle()
     val stageConfig by engine.config.collectAsStateWithLifecycle()
-
-    DisposableEffect(engine) {
-        onDispose {
-            engine.release()
-        }
-    }
-
-    DynamicsProcessingTab(
-        engine = engine,
-        engineState = engineState,
-        stageConfig = stageConfig,
-        synthSessionId = synthSessionId,
-        onPrepareSynthSession = onPrepareSynthSession,
-        onActionFeedback = onActionFeedback,
-    )
+    DisposableEffect(engine) { onDispose { engine.release() } }
+    DynamicsProcessingTab(engine, engineState, stageConfig, synthSessionId, onPrepareSynthSession, onActionFeedback)
 }
 
 /** Stateful host that manages a [SpatialAudioController] lifecycle for [SpatializerTab]. */
 @RequiresApi(Build.VERSION_CODES.S_V2)
 @Composable
-private fun SpatializerTabHost(
-    context: Context,
-) {
+private fun SpatializerTabHost(context: Context) {
     val controller = remember(context) { SpatialAudioController(context) }
     val spatializerState by controller.state.collectAsStateWithLifecycle()
     var isListening by remember { mutableStateOf(false) }
-
-    DisposableEffect(controller) {
-        onDispose {
-            controller.stopListening()
-        }
-    }
-
+    DisposableEffect(controller) { onDispose { controller.stopListening() } }
     SpatializerTab(
         controller = controller,
         spatializerState = spatializerState,
         isListening = isListening,
         onToggleListening = { enable ->
-            if (enable) {
-                controller.startListening()
-            } else {
-                controller.stopListening()
-            }
+            if (enable) controller.startListening() else controller.stopListening()
             isListening = enable
         },
     )

@@ -1,12 +1,10 @@
 package com.example.droidsample.ui.camerapro
 
-import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.os.Build
-import android.view.Surface
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,11 +22,10 @@ import com.example.droidsample.camerapro.CameraProResult
 import com.example.droidsample.camerapro.CameraStreamUseCasePlanner
 import com.example.droidsample.camerapro.StreamUseCaseInfo
 import com.example.droidsample.camerapro.StreamUseCaseSource
-import com.example.droidsample.ui.common.LabAction
-import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabChipSelector
-import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabSwitchRow
@@ -62,22 +59,14 @@ internal fun StreamUseCasesTab(
     var selectedStreamUseCase by remember { mutableStateOf<Long?>(null) }
     var selectedMirrorMode by remember { mutableStateOf<Int?>(null) }
     var selectedSessionType by remember {
-        mutableIntStateOf(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                SessionConfiguration.SESSION_REGULAR
-            } else {
-                0
-            },
-        )
+        mutableIntStateOf(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) SessionConfiguration.SESSION_REGULAR else 0)
     }
 
     val filteredUseCases = remember(streamUseCases, sourceFilter) {
         when (sourceFilter) {
             StreamSourceFilter.ALL -> streamUseCases
-            StreamSourceFilter.RECOMMENDED ->
-                streamUseCases.filter { it.source == StreamUseCaseSource.RECOMMENDED_MAP }
-            StreamSourceFilter.SCALER ->
-                streamUseCases.filter { it.source == StreamUseCaseSource.SCALER_AVAILABLE_STREAM_USE_CASES }
+            StreamSourceFilter.RECOMMENDED -> streamUseCases.filter { it.source == StreamUseCaseSource.RECOMMENDED_MAP }
+            StreamSourceFilter.SCALER -> streamUseCases.filter { it.source == StreamUseCaseSource.SCALER_AVAILABLE_STREAM_USE_CASES }
         }
     }
 
@@ -85,18 +74,16 @@ internal fun StreamUseCasesTab(
         val discoveredScaler = streamUseCases
             .filter { it.source == StreamUseCaseSource.SCALER_AVAILABLE_STREAM_USE_CASES }
             .map { it.useCaseId to it.useCaseName }
-        if (discoveredScaler.isNotEmpty()) {
-            listOf<Pair<Long?, String>>(null to "Unset") + discoveredScaler
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            listOf(
+        when {
+            discoveredScaler.isNotEmpty() -> listOf<Pair<Long?, String>>(null to "Unset") + discoveredScaler
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> listOf(
                 null to "Unset",
                 CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_DEFAULT.toLong() to "DEFAULT",
                 CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_PREVIEW.toLong() to "PREVIEW",
                 CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_STILL_CAPTURE.toLong() to "STILL_CAPTURE",
                 CameraMetadata.SCALER_AVAILABLE_STREAM_USE_CASES_VIDEO_RECORD.toLong() to "VIDEO_RECORD",
             )
-        } else {
-            listOf(null to "Unset (API 33+)")
+            else -> listOf(null to "Unset (API 33+)")
         }
     }
 
@@ -120,71 +107,43 @@ internal fun StreamUseCasesTab(
                 title = "Stream Use Cases & Recommended Maps",
                 subtitle = "Queries RecommendedStreamConfigurationMap (API 29+) & SCALER_AVAILABLE_STREAM_USE_CASES (API 33+)",
             ) {
-                LabActionRow(
-                    actions = listOf(
-                        LabAction(
-                            label = "Inspect Stream Use Cases",
-                            enabled = cameraId != null,
-                            onClick = {
-                                if (cameraId != null) {
-                                    inspectResult = planner.inspectStreamUseCases(cameraId)
-                                }
-                            },
-                        ),
-                    ),
+                LabQuickActions(
+                    "Inspect Stream Use Cases" to { cameraId?.let { inspectResult = planner.inspectStreamUseCases(it) } },
+                    style = LabActionStyle.FILLED,
+                    enabled = cameraId != null,
                 )
-
-                LabChipSelector(
-                    options = StreamSourceFilter.entries,
-                    selected = sourceFilter,
-                    onSelect = { sourceFilter = it },
-                    labelProvider = { it.label },
-                )
-
+                LabChipSelector(StreamSourceFilter.entries, sourceFilter, { sourceFilter = it }, { it.label })
                 CameraProResultBanner(
                     result = inspectResult,
-                    successSummary = { list -> "Discovered ${list.size} stream use case entry/entries" },
+                    successSummary = { "Discovered ${it.size} stream use case entry/entries" },
                     onRequestPermission = onRequestCameraPermission,
                 )
             }
         }
 
         if (filteredUseCases.isNotEmpty()) {
-            items(
-                filteredUseCases,
-                key = { "${it.source.name}_${it.useCaseId}_${it.useCaseName}" },
-            ) { info ->
+            items(filteredUseCases, key = { "${it.source.name}_${it.useCaseId}_${it.useCaseName}" }) { info ->
+                val rows = buildList {
+                    add("Use Case ID" to info.useCaseId.toString())
+                    if (info.supportedFormats.isNotEmpty()) {
+                        add("Formats" to info.supportedFormats.joinToString(", ", transform = ::imageFormatLabel))
+                    }
+                    if (info.availableSizes.isNotEmpty()) {
+                        val preview = info.availableSizes.take(4).joinToString(", ") { "${it.width}x${it.height}" }
+                        val suffix = if (info.availableSizes.size > 4) " (+${info.availableSizes.size - 4} more)" else ""
+                        add("Sizes" to "$preview$suffix")
+                    }
+                }
                 LabSectionCard(
                     title = info.useCaseName,
                     badge = {
                         LabStatusBadge(
                             text = info.source.name,
-                            tone = if (info.source == StreamUseCaseSource.SCALER_AVAILABLE_STREAM_USE_CASES) {
-                                LabTone.PRIMARY
-                            } else {
-                                LabTone.NEUTRAL
-                            },
+                            tone = if (info.source == StreamUseCaseSource.SCALER_AVAILABLE_STREAM_USE_CASES) LabTone.PRIMARY else LabTone.NEUTRAL,
                         )
                     },
                 ) {
-                    LabKeyValueRow("Use Case ID", info.useCaseId.toString(), monospace = true)
-                    if (info.supportedFormats.isNotEmpty()) {
-                        LabKeyValueRow(
-                            "Formats",
-                            info.supportedFormats.joinToString(", ") { imageFormatLabel(it) },
-                            monospace = true,
-                        )
-                    }
-                    if (info.availableSizes.isNotEmpty()) {
-                        val previewSizes = info.availableSizes.take(4)
-                            .joinToString(", ") { "${it.width}x${it.height}" }
-                        val suffix = if (info.availableSizes.size > 4) {
-                            " (+${info.availableSizes.size - 4} more)"
-                        } else {
-                            ""
-                        }
-                        LabKeyValueRow("Sizes", "$previewSizes$suffix", monospace = true)
-                    }
+                    LabKeyValueList(items = rows, monospace = true)
                 }
             }
         }
@@ -194,113 +153,71 @@ internal fun StreamUseCasesTab(
                 title = "OutputConfiguration & SessionConfiguration Builder",
                 subtitle = "Configure surface sharing (API 26+), stream use case & mirror mode (API 33+), and SessionConfiguration (API 28+)",
             ) {
-                LabSwitchRow(
-                    title = "Enable Surface Sharing (API 26+)",
-                    checked = enableSurfaceSharing,
-                    onCheckedChange = { enableSurfaceSharing = it },
-                )
+                LabSwitchRow("Enable Surface Sharing (API 26+)", enableSurfaceSharing, { enableSurfaceSharing = it })
 
-                Text(
-                    text = "Stream Use Case (API 33+)",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                val selectedUseCaseChoice = streamUseCaseChoices.firstOrNull { it.first == selectedStreamUseCase }
-                    ?: streamUseCaseChoices.first()
+                Text("Stream Use Case (API 33+)", style = MaterialTheme.typography.labelLarge)
                 LabChipSelector(
                     options = streamUseCaseChoices,
-                    selected = selectedUseCaseChoice,
+                    selected = streamUseCaseChoices.firstOrNull { it.first == selectedStreamUseCase } ?: streamUseCaseChoices.first(),
                     onSelect = { selectedStreamUseCase = it.first },
                     labelProvider = { it.second },
                 )
 
-                Text(
-                    text = "Mirror Mode (API 33+)",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                val selectedMirrorChoice = mirrorModeChoices.firstOrNull { it.first == selectedMirrorMode }
-                    ?: mirrorModeChoices.first()
+                Text("Mirror Mode (API 33+)", style = MaterialTheme.typography.labelLarge)
                 LabChipSelector(
                     options = mirrorModeChoices,
-                    selected = selectedMirrorChoice,
+                    selected = mirrorModeChoices.firstOrNull { it.first == selectedMirrorMode } ?: mirrorModeChoices.first(),
                     onSelect = { selectedMirrorMode = it.first },
                     labelProvider = { it.second },
                 )
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    Text(
-                        text = "Session Type (API 28+)",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                    Text("Session Type (API 28+)", style = MaterialTheme.typography.labelLarge)
                     val sessionTypes = remember {
-                        listOf(
-                            SessionConfiguration.SESSION_REGULAR to "SESSION_REGULAR",
-                            SessionConfiguration.SESSION_HIGH_SPEED to "SESSION_HIGH_SPEED",
-                        )
+                        listOf(SessionConfiguration.SESSION_REGULAR to "SESSION_REGULAR", SessionConfiguration.SESSION_HIGH_SPEED to "SESSION_HIGH_SPEED")
                     }
-                    val selectedSessionPair = sessionTypes.firstOrNull { it.first == selectedSessionType }
-                        ?: sessionTypes.first()
                     LabChipSelector(
                         options = sessionTypes,
-                        selected = selectedSessionPair,
+                        selected = sessionTypes.firstOrNull { it.first == selectedSessionType } ?: sessionTypes.first(),
                         onSelect = { selectedSessionType = it.first },
                         labelProvider = { it.second },
                     )
                 }
 
-                LabActionRow(
-                    actions = listOf(
-                        LabAction(
-                            label = "Build OutputConfig",
-                            style = LabActionStyle.OUTLINED,
-                            onClick = {
-                                val texture = SurfaceTexture(0)
-                                texture.setDefaultBufferSize(1280, 720)
-                                val surface = Surface(texture)
-                                try {
-                                    outputConfigResult = planner.buildOutputConfiguration(
-                                        surface = surface,
-                                        streamUseCase = selectedStreamUseCase,
-                                        mirrorMode = selectedMirrorMode,
-                                        enableSurfaceSharing = enableSurfaceSharing,
-                                    )
-                                } finally {
-                                    surface.release()
-                                    texture.release()
-                                }
-                            },
-                        ),
-                        LabAction(
-                            label = "Build SessionConfig",
-                            onClick = {
-                                val texture = SurfaceTexture(0)
-                                texture.setDefaultBufferSize(1280, 720)
-                                val surface = Surface(texture)
-                                try {
-                                    val outRes = planner.buildOutputConfiguration(
-                                        surface = surface,
-                                        streamUseCase = selectedStreamUseCase,
-                                        mirrorMode = selectedMirrorMode,
-                                        enableSurfaceSharing = enableSurfaceSharing,
-                                    )
-                                    outputConfigResult = outRes
-                                    if (outRes is CameraProResult.Success) {
-                                        sessionConfigResult = planner.buildSessionConfiguration(
-                                            sessionType = selectedSessionType,
-                                            outputConfigurations = listOf(outRes.data),
-                                            executor = ContextCompat.getMainExecutor(context),
-                                            stateCallback = object : CameraCaptureSession.StateCallback() {
-                                                override fun onConfigured(session: CameraCaptureSession) {}
-                                                override fun onConfigureFailed(session: CameraCaptureSession) {}
-                                            },
-                                        )
-                                    }
-                                } finally {
-                                    surface.release()
-                                    texture.release()
-                                }
-                            },
-                        ),
-                    ),
+                LabQuickActions(
+                    "Build OutputConfig" to {
+                        withTempSurface { surface ->
+                            outputConfigResult = planner.buildOutputConfiguration(
+                                surface = surface,
+                                streamUseCase = selectedStreamUseCase,
+                                mirrorMode = selectedMirrorMode,
+                                enableSurfaceSharing = enableSurfaceSharing,
+                            )
+                        }
+                    },
+                    "Build SessionConfig" to {
+                        withTempSurface { surface ->
+                            val outRes = planner.buildOutputConfiguration(
+                                surface = surface,
+                                streamUseCase = selectedStreamUseCase,
+                                mirrorMode = selectedMirrorMode,
+                                enableSurfaceSharing = enableSurfaceSharing,
+                            )
+                            outputConfigResult = outRes
+                            if (outRes is CameraProResult.Success) {
+                                sessionConfigResult = planner.buildSessionConfiguration(
+                                    sessionType = selectedSessionType,
+                                    outputConfigurations = listOf(outRes.data),
+                                    executor = ContextCompat.getMainExecutor(context),
+                                    stateCallback = object : CameraCaptureSession.StateCallback() {
+                                        override fun onConfigured(session: CameraCaptureSession) {}
+                                        override fun onConfigureFailed(session: CameraCaptureSession) {}
+                                    },
+                                )
+                            }
+                        }
+                    },
+                    style = LabActionStyle.TONAL,
                 )
 
                 CameraProResultBanner(
@@ -313,7 +230,6 @@ internal fun StreamUseCasesTab(
                         }
                     },
                 )
-
                 CameraProResultBanner(
                     result = sessionConfigResult,
                     successSummary = { sessionCfg ->

@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -68,15 +67,15 @@ import com.example.droidsample.media.MediaPlayerController
 import com.example.droidsample.media.MediaPlayerController.PlayerState
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.theme.droidColors
-import com.example.droidsample.ui.common.LabAction
-import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
-import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabFormatters
-import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabSwitchRow
@@ -86,13 +85,9 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
-/**
- * Media file inspector supporting file picking, metadata inspection, playback, thumbnail extraction, and audio demuxing.
- */
+/** Media file inspector supporting file picking, metadata inspection, playback, thumbnail extraction, and audio demuxing. */
 @Composable
-fun MediaInspectorView(
-    modifier: Modifier = Modifier,
-) {
+fun MediaInspectorView(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val processor = remember { MediaPipelineProcessor(context) }
@@ -109,7 +104,6 @@ fun MediaInspectorView(
 
     var demuxResultPath by remember { mutableStateOf<String?>(null) }
     var isDemuxing by remember { mutableStateOf(false) }
-
     var selectedOrientationHint by remember { mutableIntStateOf(0) }
     var includeGeoLocation by remember { mutableStateOf(false) }
     var geoLatInput by remember { mutableStateOf("37.7749") }
@@ -126,307 +120,56 @@ fun MediaInspectorView(
     val isLooping by playerController.isLooping.collectAsState()
     val volume by playerController.volume.collectAsState()
 
-    val filePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            selectedUri = uri
-            isLoading = true
-            errorMessage = null
-            extractedThumbnail = null
-            demuxResultPath = null
-
+            selectedUri = uri; isLoading = true; errorMessage = null; extractedThumbnail = null; demuxResultPath = null
             playerController.loadMedia(uri)
-
             scope.launch {
                 val res = processor.inspectMediaFile(uri)
                 isLoading = false
                 res.onSuccess { info ->
                     mediaInfo = info
-                    if (info.hasVideo && info.durationMs > 0) {
-                        processor.extractThumbnailAtTime(uri, 0L).onSuccess {
-                            extractedThumbnail = it
-                        }
-                    }
-                }.onFailure { err ->
-                    errorMessage = "Failed to inspect file: ${err.message}"
-                }
+                    if (info.hasVideo && info.durationMs > 0) processor.extractThumbnailAtTime(uri, 0L).onSuccess { extractedThumbnail = it }
+                }.onFailure { errorMessage = "Failed to inspect file: ${it.message}" }
             }
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            playerController.release()
-        }
-    }
+    DisposableEffect(Unit) { onDispose { playerController.release() } }
 
-    val droidColors = MaterialTheme.droidColors
-
-    LabScrollPage(
-        modifier = modifier,
-        verticalSpacing = DroidSpacing.lg,
-    ) {
-        // Picker / Action Card
+    LabScrollPage(modifier = modifier, verticalSpacing = DroidSpacing.lg) {
         LabSectionCard(
             title = "Media Inspector & Demuxer",
             subtitle = selectedUri?.lastPathSegment ?: "No file loaded",
             icon = Icons.Default.Movie,
             headerAction = {
                 Button(onClick = { filePicker.launch(arrayOf("video/*", "audio/*")) }) {
-                    Icon(Icons.Default.FileOpen, contentDescription = null)
-                    Spacer(modifier = Modifier.width(DroidSpacing.sm))
-                    Text("Select Media")
+                    Icon(Icons.Default.FileOpen, null); Spacer(Modifier.width(DroidSpacing.sm)); Text("Select Media")
                 }
             },
         ) {}
 
-        if (isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(100.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator()
-            }
-        }
+        if (isLoading) Box(Modifier.fillMaxWidth().height(100.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        errorMessage?.let { LabBanner(message = it, tone = LabTone.ERROR) }
 
-        errorMessage?.let { err ->
-            LabBanner(message = err, tone = LabTone.ERROR)
-        }
-
-        // Integrated Player & Video Preview
         if (selectedUri != null && mediaInfo?.hasVideo == true) {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(240.dp),
-                shape = RoundedCornerShape(DroidSpacing.tileCorner),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.scrim),
-                ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            SurfaceView(ctx).apply {
-                                holder.addCallback(
-                                    object : SurfaceHolder.Callback {
-                                        override fun surfaceCreated(holder: SurfaceHolder) {
-                                            playerController.attachSurface(holder)
-                                        }
-                                        override fun surfaceChanged(
-                                            holder: SurfaceHolder,
-                                            format: Int,
-                                            width: Int,
-                                            height: Int,
-                                        ) {}
-                                        override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                            playerController.attachSurface(null)
-                                        }
-                                    },
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-
-                    // Play / Pause Overlay Controls
-                    Surface(
-                        color = droidColors.overlaySurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .align(Alignment.BottomCenter),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = DroidSpacing.sm, vertical = DroidSpacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val isPlaying = playerState is PlayerState.Playing
-                            IconButton(
-                                onClick = {
-                                    if (isPlaying) playerController.pause() else playerController.play()
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = null,
-                                    tint = droidColors.onOverlaySurface,
-                                )
-                            }
-
-                            val posSec = currentPositionMs / 1000
-                            val durSec = totalDurationMs / 1000
-                            Text(
-                                text = String.format(
-                                    Locale.US,
-                                    "%02d:%02d / %02d:%02d",
-                                    posSec / 60,
-                                    posSec % 60,
-                                    durSec / 60,
-                                    durSec % 60,
-                                ),
-                                color = droidColors.onOverlaySurface,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                            )
-
-                            Slider(
-                                value = if (totalDurationMs > 0) currentPositionMs.toFloat() / totalDurationMs else 0f,
-                                onValueChange = { fraction ->
-                                    playerController.seekTo((fraction * totalDurationMs).toInt())
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = DroidSpacing.sm),
-                            )
-
-                            IconButton(onClick = { playerController.setLooping(!isLooping) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Loop,
-                                    contentDescription = "Toggle Loop",
-                                    tint = if (isLooping) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        droidColors.onOverlaySurface.copy(alpha = 0.6f)
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
-                Text("Volume", style = MaterialTheme.typography.labelMedium)
-                Slider(
-                    value = volume,
-                    onValueChange = { playerController.setVolume(it) },
-                    valueRange = 0f..1f,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "${(volume * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                )
-            }
+            InspectorVideoPlayerCard(playerController, playerState, currentPositionMs, totalDurationMs, isLooping, volume)
         }
 
-        // Advanced MediaPlayer Controls (all MediaPlayer APIs)
-        MediaPlayerControlsSection(
-            playerController = playerController,
-            selectedUri = selectedUri,
-        )
+        MediaPlayerControlsSection(playerController = playerController, selectedUri = selectedUri)
 
-        // Detailed Metadata Table
         mediaInfo?.let { info ->
-            LabSectionCard(
-                title = "Container Metadata",
-                icon = Icons.Default.Info,
-            ) {
-                LabKeyValueRow("MIME Type", info.mimeType ?: "Unknown", monospace = true)
-                LabKeyValueRow("Duration", "${info.durationMs} ms (${info.durationMs / 1000}s)", monospace = true)
-                if (info.hasVideo) {
-                    LabKeyValueRow("Resolution", "${info.width} x ${info.height}", monospace = true)
-                    LabKeyValueRow("Rotation", "${info.rotation}°", monospace = true)
-                }
-                if (info.bitrate > 0) {
-                    LabKeyValueRow(
-                        "Bitrate",
-                        "${info.bitrate / 1000} Kbps (${info.bitrate / 1_000_000f} Mbps)",
-                        monospace = true,
-                    )
-                }
-                if (info.fileSizeBytes > 0) {
-                    LabKeyValueRow(
-                        "File Size",
-                        LabFormatters.formatBytes(info.fileSizeBytes),
-                        monospace = true,
-                    )
-                }
-                info.date?.let { LabKeyValueRow("Encoded Date", it, monospace = true) }
-                info.location?.let { LabKeyValueRow("Geo Location", it, monospace = true) }
+            ContainerMetadataSection(info)
 
-                Spacer(modifier = Modifier.height(DroidSpacing.xs))
-                Text(
-                    text = "Tracks (${info.tracks.size})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-
-                info.tracks.forEach { track ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        ),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
-                        ) {
-                            Icon(
-                                imageVector = if (track.isVideo) Icons.Default.Movie else Icons.Default.Audiotrack,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Column {
-                                Text(
-                                    text = "Track #${track.trackIndex}: ${track.mimeType ?: "Unknown"}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                if (track.isVideo) {
-                                    Text(
-                                        text = "${track.width}x${track.height} @ ${track.frameRate} fps",
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
-                                }
-                                if (track.isAudio) {
-                                    Text(
-                                        text = "${track.channelCount} channels, ${track.sampleRate} Hz",
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Frame Thumbnail Scrubber (MediaMetadataRetriever)
             if (info.hasVideo && info.durationMs > 0) {
                 LabSectionCard(title = "Frame Extraction (MediaMetadataRetriever)") {
                     extractedThumbnail?.let { bmp ->
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Extracted Frame",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp)
-                                .clip(RoundedCornerShape(DroidSpacing.badgeCorner)),
-                        )
+                        Image(bmp.asImageBitmap(), "Extracted Frame", Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(DroidSpacing.badgeCorner)))
                     }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Timestamp", style = MaterialTheme.typography.labelMedium)
                         Text("${thumbnailTimeMs.toLong()} ms", fontWeight = FontWeight.Bold)
                     }
-
                     Slider(
                         value = thumbnailTimeMs,
                         onValueChange = { thumbnailTimeMs = it },
@@ -434,225 +177,180 @@ fun MediaInspectorView(
                             selectedUri?.let { u ->
                                 isExtractingThumbnail = true
                                 scope.launch {
-                                    processor.extractThumbnailAtTime(u, (thumbnailTimeMs * 1000).toLong())
-                                        .onSuccess { extractedThumbnail = it }
+                                    processor.extractThumbnailAtTime(u, (thumbnailTimeMs * 1000).toLong()).onSuccess { extractedThumbnail = it }
                                     isExtractingThumbnail = false
                                 }
                             }
                         },
                         valueRange = 0f..info.durationMs.toFloat(),
                     )
-
-                    if (isExtractingThumbnail) {
-                        Text("Extracting frame...", style = MaterialTheme.typography.labelSmall)
-                    }
+                    if (isExtractingThumbnail) Text("Extracting frame...", style = MaterialTheme.typography.labelSmall)
                 }
             }
 
-            // Sample Timeline Inspector (MediaExtractor.seekTo)
-            LabSectionCard(title = "Sample Timeline Inspector") {
+            LabCollapsibleSection(title = "Sample Timeline Inspector", initialExpanded = true) {
                 if (info.durationMs > 0) {
-                    LabLabeledSlider(
-                        label = "Seek Time",
-                        value = timelineSeekMs,
-                        onValueChange = { timelineSeekMs = it },
-                        valueText = "${timelineSeekMs.toLong()} ms",
-                        valueRange = 0f..info.durationMs.toFloat(),
-                    )
+                    LabLabeledSlider("Seek Time", timelineSeekMs, { timelineSeekMs = it }, "${timelineSeekMs.toLong()} ms", valueRange = 0f..info.durationMs.toFloat())
                 }
-
-                val seekModes = remember {
-                    listOf(
-                        MediaExtractor.SEEK_TO_CLOSEST_SYNC to "Closest",
-                        MediaExtractor.SEEK_TO_NEXT_SYNC to "Next",
-                        MediaExtractor.SEEK_TO_PREVIOUS_SYNC to "Prev",
-                    )
-                }
-                val selectedSeekPair = seekModes.firstOrNull { it.first == timelineSeekMode }
-                    ?: seekModes.first()
-                LabChipSelector(
-                    options = seekModes,
-                    selected = selectedSeekPair,
-                    onSelect = { timelineSeekMode = it.first },
-                    labelProvider = { it.second },
+                val seekModes = remember { listOf(MediaExtractor.SEEK_TO_CLOSEST_SYNC to "Closest", MediaExtractor.SEEK_TO_NEXT_SYNC to "Next", MediaExtractor.SEEK_TO_PREVIOUS_SYNC to "Prev") }
+                LabChipSelector(seekModes, seekModes.firstOrNull { it.first == timelineSeekMode } ?: seekModes.first(), { timelineSeekMode = it.first }, { it.second })
+                LabQuickActions(
+                    "Inspect Sample at Seek Position" to {
+                        selectedUri?.let { u ->
+                            scope.launch {
+                                processor.inspectSampleTimeline(inputUri = u, seekTimeUs = (timelineSeekMs * 1000).toLong(), seekMode = timelineSeekMode)
+                                    .onSuccess { timelineReport = it; timelineError = null }
+                                    .onFailure { timelineReport = null; timelineError = it.message }
+                            }
+                        }; Unit
+                    },
+                    style = LabActionStyle.FILLED,
                 )
-
-                LabActionRow(
-                    actions = listOf(
-                        LabAction(
-                            label = "Inspect Sample at Seek Position",
-                            onClick = {
-                                selectedUri?.let { u ->
-                                    scope.launch {
-                                        processor.inspectSampleTimeline(
-                                            inputUri = u,
-                                            seekTimeUs = (timelineSeekMs * 1000).toLong(),
-                                            seekMode = timelineSeekMode,
-                                        ).onSuccess {
-                                            timelineReport = it
-                                            timelineError = null
-                                        }.onFailure {
-                                            timelineReport = null
-                                            timelineError = it.message
-                                        }
-                                    }
-                                }
-                            },
-                        ),
-                    ),
-                )
-
-                timelineError?.let { err ->
-                    LabBanner(message = "Timeline error: $err", tone = LabTone.ERROR)
-                }
-
-                timelineReport?.let { report ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(DroidSpacing.tileCorner),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
-                        ) {
-                            LabKeyValueRow("Track Index", "#${report.trackIndex}", monospace = true)
-                            LabKeyValueRow("Sample Time", "${report.sampleTimeUs} µs", monospace = true)
-                            LabKeyValueRow("Sample Size", "${report.sampleSizeBytes} bytes", monospace = true)
-                            LabBooleanRow("Sync Frame", report.isSyncFrame, trueLabel = "Yes", falseLabel = "No")
-                            LabKeyValueRow(
-                                "Encrypted / CryptoInfo",
-                                "${report.isEncrypted} / ${report.hasCryptoInfo}",
-                                monospace = true,
-                            )
-                            LabBooleanRow("Partial Frame", report.isPartialFrame, trueLabel = "Yes", falseLabel = "No")
+                timelineError?.let { LabBanner(message = "Timeline error: $it", tone = LabTone.ERROR) }
+                timelineReport?.let { r ->
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(DroidSpacing.tileCorner), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+                            LabKeyValueList("Track Index" to "#${r.trackIndex}", "Sample Time" to "${r.sampleTimeUs} µs", "Sample Size" to "${r.sampleSizeBytes} bytes", "Encrypted / CryptoInfo" to "${r.isEncrypted} / ${r.hasCryptoInfo}", monospace = true)
+                            LabBooleanList("Sync Frame" to r.isSyncFrame, "Partial Frame" to r.isPartialFrame, trueLabel = "Yes", falseLabel = "No")
                         }
                     }
                 }
             }
 
-            // MediaMuxer Actions: Strip Audio / Demux Tracks
             LabSectionCard(
                 title = "Pipeline Actions (MediaExtractor + MediaMuxer)",
                 subtitle = "Perform container remuxing, extract elementary streams or strip audio tracks without re-encoding.",
             ) {
                 if (info.hasVideo && info.hasAudio) {
                     Text("Muxer Orientation Hint", style = MaterialTheme.typography.labelMedium)
-                    LabChipSelector(
-                        options = listOf(0, 90, 180, 270),
-                        selected = selectedOrientationHint,
-                        onSelect = { selectedOrientationHint = it },
-                        labelProvider = { "${it}°" },
-                    )
-
-                    LabSwitchRow(
-                        title = "Embed GPS Location Metadata",
-                        checked = includeGeoLocation,
-                        onCheckedChange = { includeGeoLocation = it },
-                    )
-
+                    LabChipSelector(listOf(0, 90, 180, 270), selectedOrientationHint, { selectedOrientationHint = it }, { "${it}°" })
+                    LabSwitchRow("Embed GPS Location Metadata", includeGeoLocation, { includeGeoLocation = it })
                     if (includeGeoLocation) {
                         Row(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
-                            LabTextField(
-                                value = geoLatInput,
-                                onValueChange = { geoLatInput = it },
-                                label = "Latitude",
-                                keyboardType = KeyboardType.Decimal,
-                                modifier = Modifier.weight(1f),
-                            )
-                            LabTextField(
-                                value = geoLonInput,
-                                onValueChange = { geoLonInput = it },
-                                label = "Longitude",
-                                keyboardType = KeyboardType.Decimal,
-                                modifier = Modifier.weight(1f),
-                            )
+                            LabTextField(geoLatInput, { geoLatInput = it }, "Latitude", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
+                            LabTextField(geoLonInput, { geoLonInput = it }, "Longitude", keyboardType = KeyboardType.Decimal, modifier = Modifier.weight(1f))
                         }
                     }
                 }
 
-                val muxActions = buildList {
+                val muxActions = buildList<Pair<String, () -> Unit>> {
                     if (info.hasVideo && info.hasAudio) {
-                        add(
-                            LabAction(
-                                label = "Mute (Strip Audio)",
-                                icon = Icons.Default.Transform,
-                                style = LabActionStyle.TONAL,
-                                enabled = !isDemuxing,
-                                onClick = {
-                                    selectedUri?.let { u ->
-                                        isDemuxing = true
-                                        val out = File(context.cacheDir, "VIDEO_MUTED_${System.currentTimeMillis()}.mp4")
-                                        val loc = if (includeGeoLocation) {
-                                            val lat = geoLatInput.toFloatOrNull()
-                                            val lon = geoLonInput.toFloatOrNull()
-                                            if (lat != null && lon != null) Pair(lat, lon) else null
-                                        } else {
-                                            null
-                                        }
-                                        scope.launch {
-                                            processor.extractVideoTrackOnly(
-                                                inputUri = u,
-                                                outputFile = out,
-                                                orientationHint = selectedOrientationHint,
-                                                location = loc,
-                                            ).onSuccess { f ->
-                                                demuxResultPath = "Video only (${selectedOrientationHint}°${if (loc != null) ", GPS" else ""}) saved to: ${f.name} (${LabFormatters.formatBytes(f.length())})"
-                                            }.onFailure { err ->
-                                                demuxResultPath = "Error: ${err.message}"
-                                            }
-                                            isDemuxing = false
-                                        }
-                                    }
-                                },
-                            ),
-                        )
+                        add("Mute (Strip Audio)" to {
+                            selectedUri?.let { u ->
+                                isDemuxing = true
+                                val out = File(context.cacheDir, "VIDEO_MUTED_${System.currentTimeMillis()}.mp4")
+                                val loc = if (includeGeoLocation) geoLatInput.toFloatOrNull()?.let { lat -> geoLonInput.toFloatOrNull()?.let { lat to it } } else null
+                                scope.launch {
+                                    processor.extractVideoTrackOnly(inputUri = u, outputFile = out, orientationHint = selectedOrientationHint, location = loc)
+                                        .onSuccess { demuxResultPath = "Video only (${selectedOrientationHint}°${if (loc != null) ", GPS" else ""}) saved to: ${it.name} (${LabFormatters.formatBytes(it.length())})" }
+                                        .onFailure { demuxResultPath = "Error: ${it.message}" }
+                                    isDemuxing = false
+                                }
+                            }; Unit
+                        })
                     }
                     if (info.hasAudio) {
-                        add(
-                            LabAction(
-                                label = "Extract Audio Track",
-                                icon = Icons.Default.Audiotrack,
-                                style = LabActionStyle.TONAL,
-                                enabled = !isDemuxing,
-                                onClick = {
-                                    selectedUri?.let { u ->
-                                        isDemuxing = true
-                                        val out = File(context.cacheDir, "AUDIO_EXTRACT_${System.currentTimeMillis()}.m4a")
-                                        scope.launch {
-                                            processor.extractAudioTrackOnly(u, out).onSuccess { f ->
-                                                demuxResultPath = "Audio saved to: ${f.name} (${LabFormatters.formatBytes(f.length())})"
-                                            }.onFailure { err ->
-                                                demuxResultPath = "Error: ${err.message}"
-                                            }
-                                            isDemuxing = false
-                                        }
-                                    }
-                                },
-                            ),
-                        )
+                        add("Extract Audio Track" to {
+                            selectedUri?.let { u ->
+                                isDemuxing = true
+                                val out = File(context.cacheDir, "AUDIO_EXTRACT_${System.currentTimeMillis()}.m4a")
+                                scope.launch {
+                                    processor.extractAudioTrackOnly(u, out)
+                                        .onSuccess { demuxResultPath = "Audio saved to: ${it.name} (${LabFormatters.formatBytes(it.length())})" }
+                                        .onFailure { demuxResultPath = "Error: ${it.message}" }
+                                    isDemuxing = false
+                                }
+                            }; Unit
+                        })
                     }
                 }
-                LabActionRow(actions = muxActions)
-
+                LabQuickActions(*muxActions.toTypedArray(), style = LabActionStyle.TONAL, enabled = !isDemuxing)
                 if (isDemuxing) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                        Text(
-                            text = "Processing media tracks with MediaMuxer...",
-                            style = MaterialTheme.typography.labelSmall,
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
+                        CircularProgressIndicator(Modifier.size(20.dp))
+                        Text("Processing media tracks with MediaMuxer...", style = MaterialTheme.typography.labelSmall)
                     }
                 }
+                demuxResultPath?.let { LabBanner(message = it, tone = if (it.startsWith("Error:")) LabTone.ERROR else LabTone.SUCCESS) }
+            }
+        }
+    }
+}
 
-                demuxResultPath?.let { res ->
-                    LabBanner(
-                        message = res,
-                        tone = if (res.startsWith("Error:")) LabTone.ERROR else LabTone.SUCCESS,
-                    )
+/** Embedded `SurfaceView` video preview with transport overlay and volume slider. */
+@Composable
+private fun InspectorVideoPlayerCard(
+    playerController: MediaPlayerController,
+    playerState: PlayerState,
+    currentPositionMs: Long,
+    totalDurationMs: Long,
+    isLooping: Boolean,
+    volume: Float,
+) {
+    val droidColors = MaterialTheme.droidColors
+    Card(Modifier.fillMaxWidth().height(240.dp), shape = RoundedCornerShape(DroidSpacing.tileCorner)) {
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim)) {
+            AndroidView(
+                factory = { ctx ->
+                    SurfaceView(ctx).apply {
+                        holder.addCallback(object : SurfaceHolder.Callback {
+                            override fun surfaceCreated(holder: SurfaceHolder) = playerController.attachSurface(holder)
+                            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+                            override fun surfaceDestroyed(holder: SurfaceHolder) = playerController.attachSurface(null)
+                        })
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            Surface(color = droidColors.overlaySurface, modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = DroidSpacing.sm, vertical = DroidSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                    val isPlaying = playerState is PlayerState.Playing
+                    IconButton(onClick = { if (isPlaying) playerController.pause() else playerController.play() }) {
+                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = droidColors.onOverlaySurface)
+                    }
+                    val posSec = currentPositionMs / 1000; val durSec = totalDurationMs / 1000
+                    Text(String.format(Locale.US, "%02d:%02d / %02d:%02d", posSec / 60, posSec % 60, durSec / 60, durSec % 60), color = droidColors.onOverlaySurface, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                    Slider(value = if (totalDurationMs > 0) currentPositionMs.toFloat() / totalDurationMs else 0f, onValueChange = { playerController.seekTo((it * totalDurationMs).toInt()) }, modifier = Modifier.weight(1f).padding(horizontal = DroidSpacing.sm))
+                    IconButton(onClick = { playerController.setLooping(!isLooping) }) {
+                        Icon(Icons.Default.Loop, "Toggle Loop", tint = if (isLooping) MaterialTheme.colorScheme.primary else droidColors.onOverlaySurface.copy(alpha = 0.6f))
+                    }
+                }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
+        Icon(Icons.AutoMirrored.Filled.VolumeUp, null)
+        Text("Volume", style = MaterialTheme.typography.labelMedium)
+        Slider(value = volume, onValueChange = { playerController.setVolume(it) }, valueRange = 0f..1f, modifier = Modifier.weight(1f))
+        Text("${(volume * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+    }
+}
+
+/** Container metadata key-value summary and elementary track cards for [info]. */
+@Composable
+private fun ContainerMetadataSection(info: MediaFileInfo) {
+    val rows = buildList {
+        add("MIME Type" to (info.mimeType ?: "Unknown"))
+        add("Duration" to "${info.durationMs} ms (${info.durationMs / 1000}s)")
+        if (info.hasVideo) { add("Resolution" to "${info.width} x ${info.height}"); add("Rotation" to "${info.rotation}°") }
+        if (info.bitrate > 0) add("Bitrate" to "${info.bitrate / 1000} Kbps (${info.bitrate / 1_000_000f} Mbps)")
+        if (info.fileSizeBytes > 0) add("File Size" to LabFormatters.formatBytes(info.fileSizeBytes))
+        info.date?.let { add("Encoded Date" to it) }
+        info.location?.let { add("Geo Location" to it) }
+    }
+    LabSectionCard(title = "Container Metadata", icon = Icons.Default.Info) {
+        LabKeyValueList(items = rows, monospace = true)
+        Spacer(Modifier.height(DroidSpacing.xs))
+        Text("Tracks (${info.tracks.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        info.tracks.forEach { track ->
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
+                    Icon(if (track.isVideo) Icons.Default.Movie else Icons.Default.Audiotrack, null, tint = MaterialTheme.colorScheme.primary)
+                    Column {
+                        Text("Track #${track.trackIndex}: ${track.mimeType ?: "Unknown"}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                        if (track.isVideo) Text("${track.width}x${track.height} @ ${track.frameRate} fps", style = MaterialTheme.typography.labelSmall)
+                        if (track.isAudio) Text("${track.channelCount} channels, ${track.sampleRate} Hz", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }

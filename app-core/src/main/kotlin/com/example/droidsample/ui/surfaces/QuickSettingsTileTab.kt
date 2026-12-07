@@ -5,29 +5,16 @@ import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,13 +23,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.surfaces.QuickSettingsLabTileService
 import com.example.droidsample.surfaces.QuickSettingsTileSnapshot
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 
 /**
  * Interactive tab for previewing and controlling the Quick Settings tile service.
@@ -50,232 +47,115 @@ import java.util.Locale
 @Composable
 internal fun QuickSettingsTileTab(
     onShowMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val tileSnapshot by QuickSettingsLabTileService.tileState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) {
-        QuickSettingsLabTileService.refreshSnapshot(context)
-    }
+    LaunchedEffect(Unit) { QuickSettingsLabTileService.refreshSnapshot(context) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        TilePreviewCard(snapshot = tileSnapshot)
-
-        TileControlsCard(
-            snapshot = tileSnapshot,
-            onToggleActive = { active ->
-                QuickSettingsLabTileService.setLabActive(context, active)
-                onShowMessage("Lab tile set to ${if (active) "Active" else "Standby"}.")
-            },
-            onRefreshSnapshot = {
-                val refreshed = QuickSettingsLabTileService.refreshSnapshot(context)
-                onShowMessage("Snapshot refreshed (${refreshed.subtitle}).")
-            },
-            onRequestListening = {
-                QuickSettingsLabTileService.requestListening(context)
-                onShowMessage("Requested Quick Settings tile listening update.")
-            },
-            onRequestAddTile = {
-                QuickSettingsLabTileService.requestAddTile(
-                    context = context,
-                    onResult = { resultCode ->
-                        onShowMessage(describeAddTileResult(resultCode))
-                    },
-                ).onSuccess { supported ->
-                    if (!supported) {
-                        onShowMessage(
-                            "System add-tile prompt requires Android 13+ (API 33+).",
-                        )
-                    }
-                }.onFailure { error ->
-                    onShowMessage("Add tile request failed: ${error.message ?: "Unknown error"}")
-                }
-            },
-        )
-    }
-}
-
-/**
- * Elevated card rendering a visual preview of the Quick Settings tile from [snapshot].
- */
-@Composable
-private fun TilePreviewCard(snapshot: QuickSettingsTileSnapshot) {
-    val tileContainerColor = if (snapshot.isActive) {
-        MaterialTheme.colorScheme.primaryContainer
+    val updatedText = if (tileSnapshot.lastUpdatedEpochMs > 0L) {
+        LabFormatters.formatTimestamp(tileSnapshot.lastUpdatedEpochMs)
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val tileContentColor = if (snapshot.isActive) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
+        "Never"
     }
 
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Quick Settings Tile Preview",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = if (snapshot.isTileAdded) {
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant
-                    },
-                ) {
-                    Text(
-                        text = if (snapshot.isTileAdded) "Added to QS" else "Not Added",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (snapshot.isTileAdded) {
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-            }
-
-            Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = tileContainerColor,
-                contentColor = tileContentColor,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Tune,
-                        contentDescription = null,
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = snapshot.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = snapshot.subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
-
-            val updatedLabel = if (snapshot.lastUpdatedEpochMs > 0L) {
-                SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-                    .format(Date(snapshot.lastUpdatedEpochMs))
-            } else {
-                "Never"
-            }
-            Text(
-                text = "Last updated: $updatedLabel",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    LabTabPage(modifier = modifier) {
+        item {
+            LabMetricCard(
+                title = "Quick Settings Tile Status",
+                columns = 3,
+                metrics = listOf(
+                    LabMetric("State", if (tileSnapshot.isActive) "Active" else "Standby", Icons.Default.Tune, if (tileSnapshot.isActive) LabTone.SUCCESS else LabTone.NEUTRAL),
+                    LabMetric("Placement", if (tileSnapshot.isTileAdded) "Added" else "Not Added", Icons.AutoMirrored.Filled.AddToHomeScreen, if (tileSnapshot.isTileAdded) LabTone.PRIMARY else LabTone.NEUTRAL),
+                    LabMetric("Updated", updatedText, Icons.Default.Refresh, LabTone.INFO),
+                ),
             )
         }
+
+        item { TilePreviewCard(snapshot = tileSnapshot, updatedLabel = updatedText) }
+
+        item {
+            LabSectionCard(title = "Tile Controls", icon = Icons.Default.Tune) {
+                LabSwitchRow(
+                    title = "Lab Tile Active State",
+                    subtitle = "Syncs persisted preference and requests TileService refresh",
+                    checked = tileSnapshot.isActive,
+                    onCheckedChange = { active ->
+                        QuickSettingsLabTileService.setLabActive(context, active)
+                        onShowMessage("Lab tile set to ${if (active) "Active" else "Standby"}.")
+                    },
+                )
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    LabBanner(
+                        message = "System add-tile prompt requires Android 13 (API 33+). Older versions can add the tile manually from the Quick Settings editor.",
+                        tone = LabTone.INFO,
+                    )
+                }
+                LabActionRow(
+                    listOf(
+                        LabAction("Request Add Tile", {
+                            QuickSettingsLabTileService.requestAddTile(
+                                context = context,
+                                onResult = { onShowMessage(describeAddTileResult(it)) },
+                            ).onSuccess { supported ->
+                                if (!supported) onShowMessage("System add-tile prompt requires Android 13+ (API 33+).")
+                            }.onFailure { onShowMessage("Add tile request failed: ${it.message ?: "Unknown error"}") }
+                        }, Icons.AutoMirrored.Filled.AddToHomeScreen),
+                        LabAction("Request Listening State", {
+                            QuickSettingsLabTileService.requestListening(context)
+                            onShowMessage("Requested Quick Settings tile listening update.")
+                        }, Icons.Default.NotificationsActive, LabActionStyle.TONAL),
+                        LabAction("Refresh Snapshot", {
+                            val refreshed = QuickSettingsLabTileService.refreshSnapshot(context)
+                            onShowMessage("Snapshot refreshed (${refreshed.subtitle}).")
+                        }, Icons.Default.Refresh, LabActionStyle.OUTLINED),
+                    ),
+                )
+            }
+        }
     }
 }
 
 /**
- * Card providing controls to toggle tile state, refresh its snapshot, request listening, or add the tile.
+ * Card rendering a visual preview of the Quick Settings tile from [snapshot].
  */
 @Composable
-private fun TileControlsCard(
+private fun TilePreviewCard(
     snapshot: QuickSettingsTileSnapshot,
-    onToggleActive: (Boolean) -> Unit,
-    onRefreshSnapshot: () -> Unit,
-    onRequestListening: () -> Unit,
-    onRequestAddTile: () -> Unit,
+    updatedLabel: String,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+    val containerColor = if (snapshot.isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+    val contentColor = if (snapshot.isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+
+    LabSectionCard(
+        title = "Quick Settings Tile Preview",
+        badge = {
+            LabStatusBadge(
+                text = if (snapshot.isTileAdded) "Added to QS" else "Not Added",
+                tone = if (snapshot.isTileAdded) LabTone.SUCCESS else LabTone.NEUTRAL,
+            )
+        },
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            color = containerColor,
+            contentColor = contentColor,
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.padding(horizontal = DroidSpacing.lg, vertical = DroidSpacing.md),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DroidSpacing.md),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Lab Tile Active State",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(
-                        text = "Syncs persisted preference and requests TileService refresh",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Icon(imageVector = Icons.Default.Tune, contentDescription = null)
+                Column(verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs / 2)) {
+                    Text(text = snapshot.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(text = snapshot.subtitle, style = MaterialTheme.typography.bodySmall)
                 }
-                Switch(
-                    checked = snapshot.isActive,
-                    onCheckedChange = onToggleActive,
-                )
-            }
-
-            HorizontalDivider()
-
-            Button(
-                onClick = onRequestAddTile,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.AutoMirrored.Filled.AddToHomeScreen, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Request Add Tile to Quick Settings")
-            }
-
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                Text(
-                    text = "System add-tile prompt requires Android 13 (API 33+). Older versions can add the tile manually from the Quick Settings editor.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            FilledTonalButton(
-                onClick = onRequestListening,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Filled.NotificationsActive, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Request Listening State")
-            }
-
-            OutlinedButton(
-                onClick = onRefreshSnapshot,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Filled.Refresh, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Refresh Snapshot from Prefs")
             }
         }
+        LabKeyValueRow("Last Updated", updatedLabel, monospace = true)
     }
 }
 
@@ -283,16 +163,11 @@ private fun TileControlsCard(
  * Maps a `StatusBarManager` add-tile [resultCode] to a human-readable status message.
  */
 private fun describeAddTileResult(resultCode: Int): String {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-        return "Add-tile result code: $resultCode"
-    }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return "Add-tile result code: $resultCode"
     return when (resultCode) {
-        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
-            "Tile added to Quick Settings."
-        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-            "Tile is already in Quick Settings."
-        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED ->
-            "User declined or tile was not added."
+        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> "Tile added to Quick Settings."
+        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "Tile is already in Quick Settings."
+        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> "User declined or tile was not added."
         else -> "Quick Settings add-tile result code: $resultCode"
     }
 }

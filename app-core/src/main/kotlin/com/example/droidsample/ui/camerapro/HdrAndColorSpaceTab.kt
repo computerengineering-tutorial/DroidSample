@@ -2,16 +2,12 @@ package com.example.droidsample.ui.camerapro
 
 import android.graphics.ColorSpace
 import android.graphics.ImageFormat
-import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.params.DynamicRangeProfiles
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.os.Build
-import android.view.Surface
 import androidx.annotation.RequiresApi
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -23,7 +19,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,13 +26,12 @@ import com.example.droidsample.camerapro.Camera10BitHdrEngine
 import com.example.droidsample.camerapro.CameraProResult
 import com.example.droidsample.camerapro.ColorSpaceProfileInfo
 import com.example.droidsample.camerapro.HdrProfileInfo
-import com.example.droidsample.theme.DroidSpacing
-import com.example.droidsample.ui.common.LabAction
-import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabInfoSection
 import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
@@ -64,13 +58,7 @@ internal fun HdrAndColorSpaceTab(
         }
         return
     }
-
-    HdrAndColorSpaceTabApi33(
-        cameraId = cameraId,
-        hdrEngine = hdrEngine,
-        onRequestCameraPermission = onRequestCameraPermission,
-        modifier = modifier,
-    )
+    HdrAndColorSpaceTabApi33(cameraId, hdrEngine, onRequestCameraPermission, modifier)
 }
 
 /** API 33+ implementation of [HdrAndColorSpaceTab] using [Camera10BitHdrEngine]. */
@@ -94,15 +82,8 @@ private fun HdrAndColorSpaceTabApi33(
     var selectedColorSpaceName by remember { mutableStateOf("BT2020_HLG") }
 
     val availableFormats = remember {
-        listOf(
-            ImageFormat.PRIVATE,
-            ImageFormat.YUV_420_888,
-            ImageFormat.JPEG,
-            ImageFormat.YCBCR_P010,
-            ImageFormat.RAW_SENSOR,
-        )
+        listOf(ImageFormat.PRIVATE, ImageFormat.YUV_420_888, ImageFormat.JPEG, ImageFormat.YCBCR_P010, ImageFormat.RAW_SENSOR)
     }
-
     val profileOptions = remember(hdrProfiles) {
         if (hdrProfiles.isNotEmpty()) {
             hdrProfiles.map { it.profileId to it.profileName }
@@ -122,25 +103,14 @@ private fun HdrAndColorSpaceTabApi33(
                 title = "10-Bit Dynamic Range Profiles (API 33+)",
                 subtitle = "Inspect CameraCharacteristics.REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES",
             ) {
-                LabActionRow(
-                    actions = listOf(
-                        LabAction(
-                            label = "Inspect HDR Profiles",
-                            enabled = cameraId != null,
-                            onClick = {
-                                if (cameraId != null) {
-                                    hdrInspectResult = hdrEngine.inspectDynamicRangeProfiles(cameraId)
-                                }
-                            },
-                        ),
-                    ),
+                LabQuickActions(
+                    "Inspect HDR Profiles" to { cameraId?.let { hdrInspectResult = hdrEngine.inspectDynamicRangeProfiles(it) } },
+                    style = LabActionStyle.FILLED,
+                    enabled = cameraId != null,
                 )
-
                 CameraProResultBanner(
                     result = hdrInspectResult,
-                    successSummary = { list ->
-                        "Found ${list.size} dynamic range profile(s) (${list.count { it.is10Bit }} 10-bit)"
-                    },
+                    successSummary = { list -> "Found ${list.size} dynamic range profile(s) (${list.count { it.is10Bit }} 10-bit)" },
                     onRequestPermission = onRequestCameraPermission,
                 )
             }
@@ -148,35 +118,14 @@ private fun HdrAndColorSpaceTabApi33(
 
         if (hdrProfiles.isNotEmpty()) {
             items(hdrProfiles, key = { it.profileId }) { profile ->
-                LabSectionCard(
-                    title = profile.profileName,
-                    badge = {
-                        LabStatusBadge(
-                            text = if (profile.is10Bit) "10-BIT" else "8-BIT",
-                            tone = if (profile.is10Bit) LabTone.SUCCESS else LabTone.NEUTRAL,
-                        )
-                    },
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        LabStatusBadge(
-                            text = if (profile.hasExtraLatency) "Extra Latency" else "Low Latency",
-                            tone = if (!profile.hasExtraLatency) LabTone.PRIMARY else LabTone.WARNING,
-                        )
-                    }
-                    LabKeyValueRow("Profile ID", profile.profileId.toString(), monospace = true)
-                    LabKeyValueRow(
-                        "Concurrent Profiles",
-                        if (profile.supportedConcurrentProfiles.isEmpty()) {
-                            "None"
-                        } else {
-                            profile.supportedConcurrentProfiles.joinToString(", ")
-                        },
-                        monospace = true,
-                    )
-                }
+                LabInfoSection(
+                    profile.profileName,
+                    "Profile ID" to profile.profileId.toString(),
+                    "Latency" to if (profile.hasExtraLatency) "Extra Latency" else "Low Latency",
+                    "Concurrent Profiles" to (profile.supportedConcurrentProfiles.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "None"),
+                    monospace = true,
+                    badge = { LabStatusBadge(if (profile.is10Bit) "10-BIT" else "8-BIT", if (profile.is10Bit) LabTone.SUCCESS else LabTone.NEUTRAL) },
+                )
             }
         }
 
@@ -185,43 +134,23 @@ private fun HdrAndColorSpaceTabApi33(
                 title = "HDR OutputConfiguration Builder",
                 subtitle = "Creates OutputConfiguration(surface) with setDynamicRangeProfile()",
             ) {
-                val selectedOption = profileOptions.firstOrNull { it.first == selectedProfileId }
-                    ?: profileOptions.first()
                 LabChipSelector(
                     options = profileOptions,
-                    selected = selectedOption,
+                    selected = profileOptions.firstOrNull { it.first == selectedProfileId } ?: profileOptions.first(),
                     onSelect = { selectedProfileId = it.first },
                     labelProvider = { it.second },
                 )
-
-                LabActionRow(
-                    actions = listOf(
-                        LabAction(
-                            label = "Build HDR OutputConfiguration",
-                            style = LabActionStyle.OUTLINED,
-                            onClick = {
-                                val texture = SurfaceTexture(0)
-                                texture.setDefaultBufferSize(1280, 720)
-                                val surface = Surface(texture)
-                                try {
-                                    outputConfigResult = hdrEngine.buildHdrOutputConfiguration(
-                                        surface = surface,
-                                        dynamicRangeProfile = selectedProfileId,
-                                    )
-                                } finally {
-                                    surface.release()
-                                    texture.release()
-                                }
-                            },
-                        ),
-                    ),
+                LabQuickActions(
+                    "Build HDR OutputConfiguration" to {
+                        withTempSurface { surface ->
+                            outputConfigResult = hdrEngine.buildHdrOutputConfiguration(surface = surface, dynamicRangeProfile = selectedProfileId)
+                        }
+                    },
+                    style = LabActionStyle.OUTLINED,
                 )
-
                 CameraProResultBanner(
                     result = outputConfigResult,
-                    successSummary = { config ->
-                        "Built OutputConfiguration (profile=${config.dynamicRangeProfile}, maxShared=${config.maxSharedSurfaceCount})"
-                    },
+                    successSummary = { "Built OutputConfiguration (profile=${it.dynamicRangeProfile}, maxShared=${it.maxSharedSurfaceCount})" },
                 )
             }
         }
@@ -231,133 +160,76 @@ private fun HdrAndColorSpaceTabApi33(
                 title = "ColorSpace Profiles (API 34+)",
                 subtitle = "Inspect REQUEST_AVAILABLE_COLOR_SPACE_PROFILES per ImageFormat",
             ) {
-                LabChipSelector(
-                    options = availableFormats,
-                    selected = selectedImageFormat,
-                    onSelect = { selectedImageFormat = it },
-                    labelProvider = { imageFormatLabel(it) },
+                LabChipSelector(availableFormats, selectedImageFormat, { selectedImageFormat = it }, ::imageFormatLabel)
+                LabQuickActions(
+                    "Inspect ColorSpace Profiles" to {
+                        cameraId?.let { colorSpaceResult = hdrEngine.inspectColorSpaceProfiles(cameraId = it, imageFormat = selectedImageFormat) }
+                    },
+                    style = LabActionStyle.FILLED,
+                    enabled = cameraId != null,
                 )
-
-                LabActionRow(
-                    actions = listOf(
-                        LabAction(
-                            label = "Inspect ColorSpace Profiles",
-                            enabled = cameraId != null,
-                            onClick = {
-                                if (cameraId != null) {
-                                    colorSpaceResult = hdrEngine.inspectColorSpaceProfiles(
-                                        cameraId = cameraId,
-                                        imageFormat = selectedImageFormat,
-                                    )
-                                }
-                            },
-                        ),
-                    ),
-                )
-
                 CameraProResultBanner(
                     result = colorSpaceResult,
-                    successSummary = { list ->
-                        "Found ${list.size} color space profile(s) for ${imageFormatLabel(selectedImageFormat)}"
-                    },
+                    successSummary = { "Found ${it.size} color space profile(s) for ${imageFormatLabel(selectedImageFormat)}" },
                     onRequestPermission = onRequestCameraPermission,
                 )
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     HorizontalDivider()
-                    Text(
-                        text = "Session ColorSpace Target (applyColorSpaceApi34)",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                    )
+                    Text("Session ColorSpace Target (applyColorSpaceApi34)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
                     val colorSpaceChoices = remember {
-                        listOf(
-                            ColorSpace.Named.SRGB,
-                            ColorSpace.Named.DISPLAY_P3,
-                            ColorSpace.Named.BT2020_HLG,
-                            ColorSpace.Named.BT2020_PQ,
-                        )
+                        listOf(ColorSpace.Named.SRGB, ColorSpace.Named.DISPLAY_P3, ColorSpace.Named.BT2020_HLG, ColorSpace.Named.BT2020_PQ)
                     }
-                    val selectedNamed = colorSpaceChoices.firstOrNull { it.name == selectedColorSpaceName }
-                        ?: colorSpaceChoices.first()
                     LabChipSelector(
                         options = colorSpaceChoices,
-                        selected = selectedNamed,
+                        selected = colorSpaceChoices.firstOrNull { it.name == selectedColorSpaceName } ?: colorSpaceChoices.first(),
                         onSelect = { selectedColorSpaceName = it.name },
                         labelProvider = { it.name },
                     )
                     val matching = colorSpaceProfiles.find { it.colorSpaceName == selectedColorSpaceName }
                     LabKeyValueRow(
                         label = "Selected ColorSpace",
-                        value = if (matching != null) {
-                            "${matching.colorSpaceName} (id=${matching.colorSpaceId})"
-                        } else {
-                            "$selectedColorSpaceName (not inspected/reported)"
-                        },
+                        value = if (matching != null) "${matching.colorSpaceName} (id=${matching.colorSpaceId})" else "$selectedColorSpaceName (not inspected/reported)",
                         monospace = true,
                     )
                     var applyColorSpaceStatus by remember { mutableStateOf<String?>(null) }
-                    LabActionRow(
-                        actions = listOf(
-                            LabAction(
-                                label = "Apply ColorSpace to SessionConfig",
-                                style = LabActionStyle.OUTLINED,
-                                onClick = {
-                                    val chosen = colorSpaceChoices.first { it.name == selectedColorSpaceName }
-                                    val texture = SurfaceTexture(0)
-                                    texture.setDefaultBufferSize(1280, 720)
-                                    val surface = Surface(texture)
-                                    try {
-                                        val outConfig = OutputConfiguration(surface)
-                                        val sessionConfig = SessionConfiguration(
-                                            SessionConfiguration.SESSION_REGULAR,
-                                            listOf(outConfig),
-                                            Runnable::run,
-                                            object : CameraCaptureSession.StateCallback() {
-                                                override fun onConfigured(session: CameraCaptureSession) {}
-                                                override fun onConfigureFailed(session: CameraCaptureSession) {}
-                                            },
-                                        )
-                                        hdrEngine.applyColorSpaceApi34(sessionConfig, chosen)
-                                        applyColorSpaceStatus = "Applied ${chosen.name} to SessionConfiguration"
-                                    } catch (t: Throwable) {
-                                        applyColorSpaceStatus = "Apply failed: ${t.message}"
-                                    } finally {
-                                        surface.release()
-                                        texture.release()
-                                    }
-                                },
-                            ),
-                        ),
+                    LabQuickActions(
+                        "Apply ColorSpace to SessionConfig" to {
+                            val chosen = colorSpaceChoices.first { it.name == selectedColorSpaceName }
+                            withTempSurface { surface ->
+                                try {
+                                    val sessionConfig = SessionConfiguration(
+                                        SessionConfiguration.SESSION_REGULAR,
+                                        listOf(OutputConfiguration(surface)),
+                                        Runnable::run,
+                                        object : CameraCaptureSession.StateCallback() {
+                                            override fun onConfigured(session: CameraCaptureSession) {}
+                                            override fun onConfigureFailed(session: CameraCaptureSession) {}
+                                        },
+                                    )
+                                    hdrEngine.applyColorSpaceApi34(sessionConfig, chosen)
+                                    applyColorSpaceStatus = "Applied ${chosen.name} to SessionConfiguration"
+                                } catch (t: Throwable) {
+                                    applyColorSpaceStatus = "Apply failed: ${t.message}"
+                                }
+                            }
+                        },
+                        style = LabActionStyle.OUTLINED,
                     )
-                    applyColorSpaceStatus?.let { status ->
-                        LabBanner(
-                            message = status,
-                            tone = if (status.startsWith("Apply failed")) LabTone.ERROR else LabTone.INFO,
-                        )
-                    }
+                    applyColorSpaceStatus?.let { LabBanner(message = it, tone = if (it.startsWith("Apply failed")) LabTone.ERROR else LabTone.INFO) }
                 }
             }
         }
 
         if (colorSpaceProfiles.isNotEmpty()) {
-            items(
-                colorSpaceProfiles,
-                key = { "${it.colorSpaceId}_${it.imageFormat}" },
-            ) { cs ->
-                LabSectionCard(title = cs.colorSpaceName) {
-                    LabKeyValueRow("ColorSpace ID", cs.colorSpaceId.toString(), monospace = true)
-                    LabKeyValueRow("ImageFormat", imageFormatLabel(cs.imageFormat), monospace = true)
-                    LabKeyValueRow(
-                        "Supported DR Profiles",
-                        if (cs.supportedDynamicRangeProfiles.isEmpty()) {
-                            "None"
-                        } else {
-                            cs.supportedDynamicRangeProfiles.joinToString(", ")
-                        },
-                        monospace = true,
-                    )
-                }
+            items(colorSpaceProfiles, key = { "${it.colorSpaceId}_${it.imageFormat}" }) { cs ->
+                LabInfoSection(
+                    cs.colorSpaceName,
+                    "ColorSpace ID" to cs.colorSpaceId.toString(),
+                    "ImageFormat" to imageFormatLabel(cs.imageFormat),
+                    "Supported DR Profiles" to (cs.supportedDynamicRangeProfiles.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "None"),
+                    monospace = true,
+                )
             }
         }
     }

@@ -32,7 +32,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,8 +57,11 @@ import com.example.droidsample.media.ScreenRecorderManager.ScreenConfig
 import com.example.droidsample.media.ScreenRecorderManager.ScreenRecordState
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricGrid
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabSwitchRow
@@ -89,11 +91,7 @@ fun ScreenCaptureView(
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
             val recConfig = manager.getRecommendedConfig()
-            val (w, h) = if (selectedResolution == "720p") {
-                Pair(720, 1280)
-            } else {
-                Pair(1080, 1920)
-            }
+            val (w, h) = if (selectedResolution == "720p") 720 to 1280 else 1080 to 1920
             val config = ScreenConfig(
                 width = w,
                 height = h,
@@ -106,62 +104,31 @@ fun ScreenCaptureView(
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            manager.release()
-        }
-    }
+    DisposableEffect(Unit) { onDispose { manager.release() } }
 
-    LabScrollPage(
-        modifier = modifier,
-        verticalSpacing = DroidSpacing.lg,
-    ) {
-        // Hero Status Card
+    LabScrollPage(modifier = modifier, verticalSpacing = DroidSpacing.lg) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(DroidSpacing.cardCorner),
             colors = CardDefaults.cardColors(
-                containerColor = if (isRecording) {
-                    MaterialTheme.colorScheme.errorContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
+                containerColor = if (isRecording) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerLow,
             ),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (isRecording) {
-                    val recording = recordState as ScreenRecordState.Recording
-                    val mins = recording.durationSeconds / 60
-                    val secs = recording.durationSeconds % 60
-                    val timeString = String.format(Locale.US, "%02d:%02d", mins, secs)
-
-                    val infiniteTransition = rememberInfiniteTransition(label = "screen_pulse")
-                    val scale by infiniteTransition.animateFloat(
+                val recording = recordState as? ScreenRecordState.Recording
+                if (recording != null) {
+                    val timeString = String.format(Locale.US, "%02d:%02d", recording.durationSeconds / 60, recording.durationSeconds % 60)
+                    val scale by rememberInfiniteTransition(label = "screen_pulse").animateFloat(
                         initialValue = 1f,
                         targetValue = 1.3f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(600),
-                            repeatMode = RepeatMode.Reverse,
-                        ),
+                        animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
                         label = "scale",
                     )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(DroidSpacing.md),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(16.dp)
-                                .scale(scale)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.error),
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DroidSpacing.md)) {
+                        Box(Modifier.size(16.dp).scale(scale).clip(CircleShape).background(MaterialTheme.colorScheme.error))
                         Text(
                             text = "RECORDING: $timeString",
                             style = MaterialTheme.typography.headlineSmall,
@@ -170,84 +137,64 @@ fun ScreenCaptureView(
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(DroidSpacing.sm))
-                    Text(
-                        text = "Output: ${recording.outputFile.name}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                    Spacer(modifier = Modifier.height(DroidSpacing.lg))
-
+                    Spacer(Modifier.height(DroidSpacing.sm))
+                    Text("Output: ${recording.outputFile.name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                    Spacer(Modifier.height(DroidSpacing.lg))
                     Button(
                         onClick = { manager.stopRecording() },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.StopScreenShare, contentDescription = null)
-                        Spacer(modifier = Modifier.width(DroidSpacing.sm))
+                        Spacer(Modifier.width(DroidSpacing.sm))
                         Text("Stop Screen Recording")
                     }
                 } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ScreenShare,
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(modifier = Modifier.height(DroidSpacing.sm))
-                    Text(
-                        text = "Screen Recording Studio",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Icon(Icons.AutoMirrored.Filled.ScreenShare, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(DroidSpacing.sm))
+                    Text("Screen Recording Studio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
                         text = "Hardware-accelerated VirtualDisplay capture with MediaProjection",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(modifier = Modifier.height(DroidSpacing.lg))
-
+                    Spacer(Modifier.height(DroidSpacing.lg))
                     Button(
                         onClick = { captureLauncher.launch(manager.createScreenCaptureIntent()) },
                         modifier = Modifier.fillMaxWidth(0.8f),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ScreenShare, contentDescription = null)
-                        Spacer(modifier = Modifier.width(DroidSpacing.sm))
+                        Spacer(Modifier.width(DroidSpacing.sm))
                         Text("Start Screen Capture")
                     }
                 }
             }
         }
 
-        // Configuration Panel
-        LabSectionCard(
-            title = "Recording Configuration",
-            icon = Icons.Default.Tune,
-        ) {
+        LabMetricGrid(
+            columns = 4,
+            metrics = listOf(
+                LabMetric("Resolution", selectedResolution, tone = LabTone.PRIMARY),
+                LabMetric("FPS", "$selectedFps", tone = LabTone.INFO),
+                LabMetric("Bitrate", "${selectedBitrateMbps.toInt()}M", tone = LabTone.INFO),
+                LabMetric("Audio", if (enableAudio) "MIC" else "MUTE", tone = if (enableAudio) LabTone.SUCCESS else LabTone.NEUTRAL),
+            ),
+        )
+
+        LabSectionCard(title = "Recording Configuration", icon = Icons.Default.Tune) {
             Text("Target Resolution", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
-                listOf("720p", "1080p").forEach { res ->
-                    FilterChip(
-                        selected = selectedResolution == res,
-                        onClick = { selectedResolution = res },
-                        label = { Text(res) },
-                        enabled = !isRecording,
-                    )
-                }
-            }
-
+            LabChipSelector(
+                options = listOf("720p", "1080p"),
+                selected = selectedResolution,
+                onSelect = { if (!isRecording) selectedResolution = it },
+                labelProvider = { it },
+            )
             Text("Target Frame Rate", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
-                listOf(30, 60).forEach { fps ->
-                    FilterChip(
-                        selected = selectedFps == fps,
-                        onClick = { selectedFps = fps },
-                        label = { Text("$fps FPS") },
-                        enabled = !isRecording,
-                    )
-                }
-            }
-
+            LabChipSelector(
+                options = listOf(30, 60),
+                selected = selectedFps,
+                onSelect = { if (!isRecording) selectedFps = it },
+                labelProvider = { "$it FPS" },
+            )
             LabLabeledSlider(
                 label = "Video Bitrate",
                 value = selectedBitrateMbps,
@@ -257,7 +204,6 @@ fun ScreenCaptureView(
                 steps = 8,
                 enabled = !isRecording,
             )
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -280,8 +226,7 @@ fun ScreenCaptureView(
         }
 
         AnimatedVisibility(visible = recordState is ScreenRecordState.Completed) {
-            val completed = recordState as? ScreenRecordState.Completed
-            if (completed != null) {
+            (recordState as? ScreenRecordState.Completed)?.let { completed ->
                 LabBanner(
                     title = "Screen Recording Saved",
                     message = "Path: ${completed.outputFile.absolutePath}\nDuration: ${completed.durationSeconds}s | Size: ${LabFormatters.formatBytes(completed.outputFile.length())}",
@@ -289,14 +234,9 @@ fun ScreenCaptureView(
                 )
             }
         }
-
         AnimatedVisibility(visible = recordState is ScreenRecordState.Error) {
-            val err = recordState as? ScreenRecordState.Error
-            if (err != null) {
-                LabBanner(
-                    message = err.message,
-                    tone = LabTone.ERROR,
-                )
+            (recordState as? ScreenRecordState.Error)?.let { err ->
+                LabBanner(message = err.message, tone = LabTone.ERROR)
             }
         }
     }

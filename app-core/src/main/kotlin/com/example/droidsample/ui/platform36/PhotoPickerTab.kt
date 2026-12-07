@@ -4,54 +4,51 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.platform36.EmbeddedPhotoPickerBridge
 import com.example.droidsample.platform36.PhotoAccessGranularity
 import com.example.droidsample.platform36.VisualMediaFilter
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabScrollPage
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 
 /**
  * Interactive tab for configuring and launching the Photo Picker and inspecting media access granularity.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PhotoPickerTab(
     bridge: EmbeddedPhotoPickerBridge,
     onShowMessage: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val capabilities by bridge.capabilities.collectAsStateWithLifecycle()
     var includeVideo by rememberSaveable { mutableStateOf(true) }
@@ -65,17 +62,16 @@ internal fun PhotoPickerTab(
     }
 
     val permissionsLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) { results ->
         val updated = bridge.refreshCapabilities()
-        val grantedCount = results.values.count { it }
-        val summary = "Granted $grantedCount/${results.size} • Granularity: ${updated.accessGranularity.name}"
+        val summary = "Granted ${results.values.count { it }}/${results.size} • Granularity: ${updated.accessGranularity.name}"
         lastPermissionSummary = summary
         onShowMessage(summary)
     }
 
     val singlePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
             selectedUris = listOf(uri)
@@ -89,7 +85,7 @@ internal fun PhotoPickerTab(
         capabilities.maxPickImagesLimit.coerceIn(2, 10)
     }
     val multiPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = maxMultiItems)
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = maxMultiItems),
     ) { uris ->
         if (uris.isNotEmpty()) {
             selectedUris = uris
@@ -99,311 +95,79 @@ internal fun PhotoPickerTab(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Capabilities & Partial Access Card
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Media Access & Capabilities",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    GranularityBadge(capabilities.accessGranularity)
-                }
-
-                Text(
-                    text = "System Photo Picker available: ${capabilities.isSystemPhotoPickerAvailable}",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "Max pick limit: ${capabilities.maxPickImagesLimit} (API ${Build.VERSION.SDK_INT})",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "Partial access (API 34+): ${if (capabilities.supportsPartialAccess) "Supported" else "Not supported on API < 34"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                if (!capabilities.isSystemPhotoPickerAvailable) {
-                    Text(
-                        text = "System Photo Picker is unavailable on this device; requests may fall back to standard document/gallery intents.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        val updated = bridge.refreshCapabilities()
-                        onShowMessage("Access: ${updated.accessGranularity.name}, Max: ${updated.maxPickImagesLimit}")
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Refresh Capabilities")
-                }
-            }
-        }
-
-        // Runtime Media Permissions Card
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Granular Media Permissions",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Include video permissions",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Switch(
-                        checked = includeVideo,
-                        onCheckedChange = { includeVideo = it }
-                    )
-                }
-
-                Text(
-                    text = "Required for API ${Build.VERSION.SDK_INT}:",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                requiredPermissions.forEach { perm ->
-                    Text(
-                        text = "• ${perm.substringAfterLast('.')}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-
-                lastPermissionSummary?.let { summary ->
-                    Text(
-                        text = summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                FilledTonalButton(
-                    onClick = {
-                        runCatching {
-                            permissionsLauncher.launch(requiredPermissions)
-                        }.onFailure { err ->
-                            onShowMessage("Permission request failed: ${err.message}")
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Request Media Permissions")
-                }
-            }
-        }
-
-        // System Photo Picker Launcher Card
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "System Photo Picker",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Text(
-                    text = "VisualMediaFilter",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    VisualMediaFilter.entries.forEach { filter ->
-                        FilterChip(
-                            selected = selectedFilter == filter,
-                            onClick = { selectedFilter = filter },
-                            label = { Text(filter.name.replace('_', ' ')) }
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            runCatching {
-                                singlePickerLauncher.launch(
-                                    bridge.buildPickVisualMediaRequest(selectedFilter)
-                                )
-                            }.onFailure { err ->
-                                onShowMessage("Photo Picker launch failed: ${err.message}")
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Pick Single")
-                    }
-
-                    FilledTonalButton(
-                        onClick = {
-                            runCatching {
-                                multiPickerLauncher.launch(
-                                    bridge.buildPickVisualMediaRequest(selectedFilter)
-                                )
-                            }.onFailure { err ->
-                                onShowMessage("Multi Photo Picker failed: ${err.message}")
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Pick Multiple (≤$maxMultiItems)")
-                    }
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                Text(
-                    text = "Single MIME Type Request",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    listOf("image/gif", "image/png", "video/mp4").forEach { preset ->
-                        AssistChip(
-                            onClick = { mimeTypeInput = preset },
-                            label = { Text(preset) }
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = mimeTypeInput,
-                    onValueChange = { mimeTypeInput = it },
-                    label = { Text("MIME type") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedButton(
-                    onClick = {
-                        val trimmed = mimeTypeInput.trim()
-                        if (trimmed.isEmpty()) {
-                            onShowMessage("Enter a valid MIME type (e.g. image/gif)")
-                        } else {
-                            runCatching {
-                                singlePickerLauncher.launch(
-                                    bridge.buildSingleMimeTypeRequest(trimmed)
-                                )
-                            }.onFailure { err ->
-                                onShowMessage("MIME picker failed: ${err.message}")
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Pick by MIME Type")
-                }
-            }
-        }
-
-        // Selected Media Results
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Selected Media (${selectedUris.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (selectedUris.isNotEmpty()) {
-                        OutlinedButton(onClick = { selectedUris = emptyList() }) {
-                            Text("Clear")
-                        }
-                    }
-                }
-
-                if (selectedUris.isEmpty()) {
-                    Text(
-                        text = "No media URIs selected yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    selectedUris.forEachIndexed { index, uri ->
-                        Text(
-                            text = "${index + 1}. $uri",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
+    val granularityTone = when (capabilities.accessGranularity) {
+        PhotoAccessGranularity.FULL -> LabTone.SUCCESS
+        PhotoAccessGranularity.PARTIAL_USER_SELECTED -> LabTone.WARNING
+        PhotoAccessGranularity.DENIED -> LabTone.ERROR
     }
-}
 
-/**
- * Renders a badge displaying the current [PhotoAccessGranularity].
- */
-@Composable
-private fun GranularityBadge(granularity: PhotoAccessGranularity) {
-    val (containerColor, contentColor) = when (granularity) {
-        PhotoAccessGranularity.FULL ->
-            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-        PhotoAccessGranularity.PARTIAL_USER_SELECTED ->
-            MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
-        PhotoAccessGranularity.DENIED ->
-            MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    fun launchRequest(errorPrefix: String, action: () -> Unit) {
+        runCatching(action).onFailure { onShowMessage("$errorPrefix: ${it.message}") }
     }
-    Surface(
-        color = containerColor,
-        shape = MaterialTheme.shapes.small
-    ) {
-        Text(
-            text = granularity.name,
-            style = MaterialTheme.typography.labelSmall,
-            color = contentColor,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+
+    LabScrollPage(modifier = modifier) {
+        LabMetricCard(
+            title = "Media Access & Capabilities",
+            icon = Icons.Default.PhotoLibrary,
+            badge = { LabStatusBadge(text = capabilities.accessGranularity.name, tone = granularityTone) },
+            metrics = listOf(
+                LabMetric("System Picker", if (capabilities.isSystemPhotoPickerAvailable) "Available" else "Fallback", Icons.Default.PhotoLibrary, if (capabilities.isSystemPhotoPickerAvailable) LabTone.SUCCESS else LabTone.WARNING),
+                LabMetric("Max Pick Limit", "${capabilities.maxPickImagesLimit} (API ${Build.VERSION.SDK_INT})", Icons.Default.Collections, LabTone.PRIMARY),
+                LabMetric("Partial Access", if (capabilities.supportsPartialAccess) "Supported" else "API < 34", Icons.Default.Lock, if (capabilities.supportsPartialAccess) LabTone.SUCCESS else LabTone.NEUTRAL),
+                LabMetric("Selected URIs", "${selectedUris.size}", Icons.Default.CheckCircle, LabTone.INFO),
+            ),
         )
+
+        if (!capabilities.isSystemPhotoPickerAvailable) {
+            LabBanner("System Photo Picker is unavailable on this device; requests may fall back to standard document/gallery intents.", tone = LabTone.ERROR)
+        }
+
+        LabQuickActions(
+            "Refresh Capabilities" to {
+                val updated = bridge.refreshCapabilities()
+                onShowMessage("Access: ${updated.accessGranularity.name}, Max: ${updated.maxPickImagesLimit}")
+            },
+            style = LabActionStyle.OUTLINED,
+        )
+
+        LabSectionCard(title = "Granular Media Permissions", icon = Icons.Default.Lock) {
+            LabSwitchRow("Include video permissions", checked = includeVideo, onCheckedChange = { includeVideo = it })
+            LabKeyValueList("Required (API ${Build.VERSION.SDK_INT})" to requiredPermissions.joinToString(", ") { it.substringAfterLast('.') }, monospace = true)
+            lastPermissionSummary?.let { LabBanner(it, tone = LabTone.INFO) }
+            LabQuickActions(
+                "Request Media Permissions" to {
+                    launchRequest("Permission request failed") { permissionsLauncher.launch(requiredPermissions) }
+                },
+            )
+        }
+
+        LabSectionCard(title = "System Photo Picker", icon = Icons.Default.Collections) {
+            LabChipSelector(VisualMediaFilter.entries, selectedFilter, { selectedFilter = it }, { it.name.replace('_', ' ') })
+            LabActionRow(
+                listOf(
+                    LabAction("Pick Single", { launchRequest("Photo Picker launch failed") { singlePickerLauncher.launch(bridge.buildPickVisualMediaRequest(selectedFilter)) } }, style = LabActionStyle.FILLED),
+                    LabAction("Pick Multiple (≤$maxMultiItems)", { launchRequest("Multi Photo Picker failed") { multiPickerLauncher.launch(bridge.buildPickVisualMediaRequest(selectedFilter)) } }, style = LabActionStyle.TONAL),
+                ),
+            )
+            HorizontalDivider()
+            LabChipSelector(listOf("image/gif", "image/png", "video/mp4"), mimeTypeInput, { mimeTypeInput = it }, { it })
+            LabTextField(value = mimeTypeInput, onValueChange = { mimeTypeInput = it }, label = "MIME type", monospace = true)
+            LabQuickActions(
+                "Pick by MIME Type" to {
+                    val trimmed = mimeTypeInput.trim()
+                    if (trimmed.isEmpty()) onShowMessage("Enter a valid MIME type (e.g. image/gif)")
+                    else launchRequest("MIME picker failed") { singlePickerLauncher.launch(bridge.buildSingleMimeTypeRequest(trimmed)) }
+                },
+                style = LabActionStyle.OUTLINED,
+            )
+        }
+
+        if (selectedUris.isEmpty()) {
+            LabEmptyState(Icons.Default.PhotoLibrary, "No media URIs selected yet", "Use Pick Single, Pick Multiple, or MIME-filtered requests above.")
+        } else {
+            LabSectionCard("Selected Media (${selectedUris.size})", headerAction = { TextButton(onClick = { selectedUris = emptyList() }) { Text("Clear") } }) {
+                LabCodeBlock(selectedUris.mapIndexed { index, uri -> "${index + 1}. $uri" }.joinToString("\n"), title = "Selected URIs")
+            }
+        }
     }
 }

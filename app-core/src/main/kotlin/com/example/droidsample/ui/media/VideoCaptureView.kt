@@ -29,16 +29,13 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -75,7 +72,6 @@ import java.util.Locale
 /**
  * CameraX video recording studio with permission handling, quality/lens selection, audio toggle, and live preview.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VideoCaptureView(
     modifier: Modifier = Modifier,
@@ -90,37 +86,19 @@ fun VideoCaptureView(
     val selectedQuality by recorder.selectedQuality.collectAsState()
     val lensFacing by recorder.lensFacing.collectAsState()
     val camera2Id = remember(lensFacing) {
-        runCatching {
-            camera2Recorder.getCameraId(
-                facingFront = lensFacing == CameraSelector.LENS_FACING_FRONT,
-            )
-        }.getOrNull()
+        runCatching { camera2Recorder.getCameraId(facingFront = lensFacing == CameraSelector.LENS_FACING_FRONT) }.getOrNull()
     }
 
-    val permissionState = rememberLabPermissionState(
-        listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO),
-    )
+    val permissionState = rememberLabPermissionState(listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
     val hasCameraPermission = Manifest.permission.CAMERA !in permissionState.missingPermissions
 
     LaunchedEffect(Unit) {
-        if (!permissionState.allGranted) {
-            permissionState.launchRequest()
-        }
+        if (!permissionState.allGranted) permissionState.launchRequest()
     }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            recorder.release()
-        }
-    }
+    DisposableEffect(Unit) { onDispose { recorder.release() } }
 
     if (!hasCameraPermission) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(DroidSpacing.xl),
-            contentAlignment = Alignment.Center,
-        ) {
+        Box(modifier = modifier.fillMaxSize().padding(DroidSpacing.xl), contentAlignment = Alignment.Center) {
             LabEmptyState(
                 icon = Icons.Default.Videocam,
                 title = "Camera Permission Required",
@@ -135,53 +113,25 @@ fun VideoCaptureView(
     val droidColors = MaterialTheme.droidColors
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Video Preview View
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .background(MaterialTheme.colorScheme.scrim),
-        ) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f).background(MaterialTheme.colorScheme.scrim)) {
             AndroidView(
-                factory = { ctx ->
-                    PreviewView(ctx).apply {
-                        recorder.bindToLifecycle(lifecycleOwner, this)
-                    }
-                },
-                update = { previewView ->
-                    recorder.bindToLifecycle(lifecycleOwner, previewView)
-                },
+                factory = { ctx -> PreviewView(ctx).apply { recorder.bindToLifecycle(lifecycleOwner, this) } },
+                update = { previewView -> recorder.bindToLifecycle(lifecycleOwner, previewView) },
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // Top Bar Overlay: Quality Selector & Audio Toggle & Switch Camera
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(DroidSpacing.lg)
-                    .align(Alignment.TopCenter),
+                modifier = Modifier.fillMaxWidth().padding(DroidSpacing.lg).align(Alignment.TopCenter),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
                     var expanded by remember { mutableStateOf(false) }
-                    ExposedDropdownMenuBox(
-                        expanded = expanded,
-                        onExpandedChange = { expanded = !expanded },
-                        modifier = Modifier.width(150.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = selectedQuality.name,
-                            onValueChange = {},
-                            readOnly = true,
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                            textStyle = MaterialTheme.typography.labelMedium,
-                        )
-                        ExposedDropdownMenu(
-                            expanded = expanded,
-                            onDismissRequest = { expanded = false },
-                        ) {
+                    Box {
+                        FilledTonalButton(onClick = { expanded = true }, modifier = Modifier.width(150.dp)) {
+                            Text(selectedQuality.name, style = MaterialTheme.typography.labelMedium)
+                        }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                             TargetQuality.entries.forEach { quality ->
                                 DropdownMenuItem(
                                     text = { Text(quality.label) },
@@ -193,11 +143,7 @@ fun VideoCaptureView(
                             }
                         }
                     }
-
-                    Surface(
-                        color = droidColors.overlaySurface,
-                        shape = RoundedCornerShape(DroidSpacing.badgeCorner),
-                    ) {
+                    Surface(color = droidColors.overlaySurface, shape = RoundedCornerShape(DroidSpacing.badgeCorner)) {
                         Text(
                             text = "Camera2 ID: ${camera2Id ?: "N/A"}",
                             color = droidColors.onOverlaySurface,
@@ -209,65 +155,44 @@ fun VideoCaptureView(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
-                    FilledTonalIconButton(
-                        onClick = { recorder.setAudioEnabled(!isAudioEnabled) },
-                    ) {
+                    FilledTonalIconButton(onClick = { recorder.setAudioEnabled(!isAudioEnabled) }) {
                         Icon(
                             imageVector = if (isAudioEnabled) Icons.Default.Mic else Icons.Default.MicOff,
                             contentDescription = if (isAudioEnabled) "Audio Enabled" else "Audio Muted",
                             tint = if (isAudioEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                         )
                     }
-
-                    FilledTonalIconButton(
-                        onClick = { recorder.toggleCameraLens() },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Cameraswitch,
-                            contentDescription = "Switch Camera",
-                        )
+                    FilledTonalIconButton(onClick = { recorder.toggleCameraLens() }) {
+                        Icon(Icons.Default.Cameraswitch, contentDescription = "Switch Camera")
                     }
                 }
             }
 
-            // Duration and State Badge Overlay
             val isRecordingActive = recordingState is RecordingStatus.Recording
             val isPaused = recordingState is RecordingStatus.Paused
-
             if (isRecordingActive || isPaused) {
                 val durationSec = when (val s = recordingState) {
                     is RecordingStatus.Recording -> s.durationSeconds
                     is RecordingStatus.Paused -> s.durationSeconds
                     else -> 0L
                 }
-
-                val mins = durationSec / 60
-                val secs = durationSec % 60
-                val timeString = String.format(Locale.US, "%02d:%02d", mins, secs)
-
+                val timeString = String.format(Locale.US, "%02d:%02d", durationSec / 60, durationSec % 60)
+                val scale by rememberInfiniteTransition(label = "pulse").animateFloat(
+                    initialValue = 1f,
+                    targetValue = 1.3f,
+                    animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse),
+                    label = "scale",
+                )
                 Surface(
                     color = droidColors.overlaySurface,
                     shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = DroidSpacing.xl),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = DroidSpacing.xl),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = DroidSpacing.lg, vertical = DroidSpacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
                     ) {
-                        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-                        val scale by infiniteTransition.animateFloat(
-                            initialValue = 1f,
-                            targetValue = 1.3f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(600),
-                                repeatMode = RepeatMode.Reverse,
-                            ),
-                            label = "scale",
-                        )
-
                         Box(
                             modifier = Modifier
                                 .size(12.dp)
@@ -275,7 +200,6 @@ fun VideoCaptureView(
                                 .clip(CircleShape)
                                 .background(if (isPaused) droidColors.warning else MaterialTheme.colorScheme.error),
                         )
-
                         Text(
                             text = if (isPaused) "PAUSED $timeString" else "REC $timeString",
                             color = droidColors.onOverlaySurface,
@@ -288,15 +212,9 @@ fun VideoCaptureView(
             }
         }
 
-        // Bottom Controls Deck
-        Surface(
-            tonalElevation = 6.dp,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        Surface(tonalElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(
@@ -308,77 +226,35 @@ fun VideoCaptureView(
                         RecordingStatus.Idle, is RecordingStatus.Completed, is RecordingStatus.Error -> {
                             IconButton(
                                 onClick = { recorder.startRecording(saveToMediaStore = true) },
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .border(4.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                                    .padding(6.dp),
+                                modifier = Modifier.size(72.dp).border(4.dp, MaterialTheme.colorScheme.primary, CircleShape).padding(6.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.error),
-                                )
+                                Box(Modifier.fillMaxSize().clip(CircleShape).background(MaterialTheme.colorScheme.error))
                             }
                         }
-
-                        is RecordingStatus.Starting -> {
-                            Text("Initializing recorder...")
-                        }
-
-                        is RecordingStatus.Recording -> {
+                        is RecordingStatus.Starting -> Text("Initializing recorder...")
+                        is RecordingStatus.Recording, is RecordingStatus.Paused -> {
+                            val isPaused = recordingState is RecordingStatus.Paused
                             FilledTonalIconButton(
-                                onClick = { recorder.pauseRecording() },
+                                onClick = { if (isPaused) recorder.resumeRecording() else recorder.pauseRecording() },
                                 modifier = Modifier.size(56.dp),
                             ) {
-                                Icon(Icons.Default.Pause, contentDescription = "Pause")
-                            }
-
-                            IconButton(
-                                onClick = { recorder.stopRecording() },
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .border(4.dp, MaterialTheme.colorScheme.error, CircleShape)
-                                    .padding(6.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(RoundedCornerShape(DroidSpacing.xs))
-                                        .background(MaterialTheme.colorScheme.error),
+                                Icon(
+                                    imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                    contentDescription = if (isPaused) "Resume" else "Pause",
                                 )
                             }
-                        }
-
-                        is RecordingStatus.Paused -> {
-                            FilledTonalIconButton(
-                                onClick = { recorder.resumeRecording() },
-                                modifier = Modifier.size(56.dp),
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "Resume")
-                            }
-
                             IconButton(
                                 onClick = { recorder.stopRecording() },
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .border(4.dp, MaterialTheme.colorScheme.error, CircleShape)
-                                    .padding(6.dp),
+                                modifier = Modifier.size(72.dp).border(4.dp, MaterialTheme.colorScheme.error, CircleShape).padding(6.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(RoundedCornerShape(DroidSpacing.xs))
-                                        .background(MaterialTheme.colorScheme.error),
-                                )
+                                Box(Modifier.size(28.dp).clip(RoundedCornerShape(DroidSpacing.xs)).background(MaterialTheme.colorScheme.error))
                             }
                         }
                     }
                 }
 
                 AnimatedVisibility(visible = recordingState is RecordingStatus.Completed) {
-                    val completed = recordingState as? RecordingStatus.Completed
-                    if (completed != null) {
+                    (recordingState as? RecordingStatus.Completed)?.let { completed ->
                         val details = buildString {
                             append("Duration: ${completed.durationSeconds}s | Size: ${LabFormatters.formatBytes(completed.bytesRecorded)}")
                             completed.outputUri?.let { append("\nURI: $it") }
@@ -391,10 +267,8 @@ fun VideoCaptureView(
                         )
                     }
                 }
-
                 AnimatedVisibility(visible = recordingState is RecordingStatus.Error) {
-                    val err = recordingState as? RecordingStatus.Error
-                    if (err != null) {
+                    (recordingState as? RecordingStatus.Error)?.let { err ->
                         LabBanner(
                             message = err.message,
                             tone = LabTone.ERROR,

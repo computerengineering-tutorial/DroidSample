@@ -48,6 +48,15 @@ private enum class DspStageTab(val label: String) {
     LIMITER("Limiter"),
 }
 
+/** Slider configuration descriptor for compact DSP parameter rendering. */
+private data class DspSliderSpec(
+    val label: String,
+    val value: Float,
+    val range: ClosedFloatingPointRange<Float>,
+    val valueText: String,
+    val onChange: (Float) -> Unit,
+)
+
 /** Fallback tab displayed on devices below Android 9 where DynamicsProcessing is unsupported. */
 @Composable
 internal fun DynamicsUnsupportedTab(modifier: Modifier = Modifier) {
@@ -97,110 +106,66 @@ internal fun DynamicsProcessingTab(
                 title = statusTitle,
                 icon = Icons.Filled.Tune,
                 tone = statusBadge.second,
-                badge = {
-                    LabStatusBadge(text = statusBadge.first, tone = statusBadge.second)
-                },
+                badge = { LabStatusBadge(statusBadge.first, statusBadge.second) },
             ) {
-                LabBooleanRow(
-                    label = "API 28+ Support",
-                    enabled = isEngineSupported,
-                )
-                LabKeyValueRow(
-                    label = "Synth Session ID",
-                    value = if (synthSessionId > 0) synthSessionId.toString() else "Not prepared",
-                    monospace = true,
-                )
+                LabBooleanRow("API 28+ Support", isEngineSupported)
+                LabKeyValueRow("Synth Session ID", if (synthSessionId > 0) synthSessionId.toString() else "Not prepared", monospace = true)
                 LabSwitchRow(
                     title = "Enable DSP (Bypass/On)",
                     checked = isEnabled,
                     enabled = isActive,
                     onCheckedChange = { checked ->
-                        engine.setEnabled(checked).onFailure {
-                            onActionFeedback(it.message ?: "Failed to toggle DSP")
-                        }
+                        engine.setEnabled(checked).onFailure { onActionFeedback(it.message ?: "Failed to toggle DSP") }
                     },
                 )
-
                 when (engineState) {
-                    is DynamicsEngineState.Unsupported -> LabBanner(
-                        message = engineState.reason,
-                        tone = LabTone.ERROR,
-                    )
-                    is DynamicsEngineState.Error -> LabBanner(
-                        message = engineState.message,
-                        tone = LabTone.ERROR,
-                    )
+                    is DynamicsEngineState.Unsupported -> LabBanner(message = engineState.reason, tone = LabTone.ERROR)
+                    is DynamicsEngineState.Error -> LabBanner(message = engineState.message, tone = LabTone.ERROR)
                     else -> Unit
                 }
-
-                val attachLabel = if (isActive) "Re-attach to Synth" else "Attach to Synth Session"
                 val actions = buildList {
                     add(
                         LabAction(
-                            label = attachLabel,
+                            label = if (isActive) "Re-attach to Synth" else "Attach to Synth Session",
                             style = LabActionStyle.FILLED,
                             enabled = isEngineSupported,
                             onClick = {
-                                val targetSession = if (synthSessionId > 0) {
-                                    synthSessionId
-                                } else {
-                                    onPrepareSynthSession() ?: 0
-                                }
+                                val targetSession = if (synthSessionId > 0) synthSessionId else (onPrepareSynthSession() ?: 0)
                                 if (targetSession > 0) {
                                     engine.attachToSession(targetSession)
-                                        .onSuccess {
-                                            onActionFeedback("DynamicsProcessing attached to session $targetSession")
-                                        }
-                                        .onFailure {
-                                            onActionFeedback(it.message ?: "Failed to attach DSP")
-                                        }
+                                        .onSuccess { onActionFeedback("DynamicsProcessing attached to session $targetSession") }
+                                        .onFailure { onActionFeedback(it.message ?: "Failed to attach DSP") }
                                 } else {
                                     onActionFeedback("Could not obtain a valid AudioTrack session ID")
                                 }
                             },
                         ),
                     )
-                    if (isActive) {
-                        add(
-                            LabAction(
-                                label = "Release",
-                                style = LabActionStyle.OUTLINED,
-                                onClick = { engine.release() },
-                            ),
-                        )
-                    }
+                    if (isActive) add(LabAction("Release", { engine.release() }, style = LabActionStyle.OUTLINED))
                 }
-                LabActionRow(actions = actions)
+                LabActionRow(actions)
             }
         }
 
         item {
-            LabSectionCard(
-                title = "Presets & Input Gain",
-                icon = Icons.Filled.Equalizer,
-            ) {
+            LabSectionCard("Presets & Input Gain", icon = Icons.Filled.Equalizer) {
                 LabChipSelector<DynamicsPreset?>(
                     options = DynamicsPreset.entries,
                     selected = activePreset,
                     onSelect = { preset ->
-                        preset?.let { selectedPreset ->
-                            engine.applyPreset(selectedPreset)
-                                .onSuccess { onActionFeedback("Applied ${selectedPreset.label} preset") }
-                                .onFailure { err -> onActionFeedback(err.message ?: "Preset failed") }
+                        preset?.let { sel ->
+                            engine.applyPreset(sel)
+                                .onSuccess { onActionFeedback("Applied ${sel.label} preset") }
+                                .onFailure { onActionFeedback(it.message ?: "Preset failed") }
                         }
                     },
                     labelProvider = { it?.label.orEmpty() },
                 )
-
                 LabLabeledSlider(
                     label = "Input Gain",
                     value = stageConfig.inGainDb.coerceIn(-12f, 12f),
                     enabled = isActive,
-                    onValueChange = { gain ->
-                        engine.setInputGainDb(gain).onFailure {
-                            onActionFeedback(it.message ?: "Failed to set input gain")
-                        }
-                    },
+                    onValueChange = { gain -> engine.setInputGainDb(gain).onFailure { onActionFeedback(it.message ?: "Failed to set input gain") } },
                     valueText = "${"%.1f".format(stageConfig.inGainDb)} dB",
                     valueRange = -12f..12f,
                 )
@@ -208,63 +173,25 @@ internal fun DynamicsProcessingTab(
         }
 
         item {
-            LabChipSelector(
-                options = DspStageTab.entries,
-                selected = selectedStage,
-                onSelect = { selectedStage = it },
-                labelProvider = { it.label },
-            )
+            LabChipSelector(DspStageTab.entries, selectedStage, { selectedStage = it }, { it.label })
         }
 
         item {
             when (selectedStage) {
-                DspStageTab.PRE_EQ -> EqStageSection(
-                    title = "PreEQ (5-Band Parametric)",
-                    bands = stageConfig.preEqBands,
-                    isActive = isActive,
-                    onBandChanged = { index, gain, enabled ->
-                        engine.setPreEqBand(bandIndex = index, gainDb = gain, enabled = enabled)
-                            .onFailure { onActionFeedback(it.message ?: "PreEQ update failed") }
-                    },
-                )
-
-                DspStageTab.MBC -> MbcStageSection(
-                    bands = stageConfig.mbcBands,
-                    isActive = isActive,
-                    onBandChanged = { index, ratio, threshold, preGain, postGain, enabled ->
-                        engine.setMbcBand(
-                            bandIndex = index,
-                            ratio = ratio,
-                            thresholdDb = threshold,
-                            preGainDb = preGain,
-                            postGainDb = postGain,
-                            enabled = enabled,
-                        ).onFailure { onActionFeedback(it.message ?: "MBC update failed") }
-                    },
-                )
-
-                DspStageTab.POST_EQ -> EqStageSection(
-                    title = "PostEQ (5-Band Parametric)",
-                    bands = stageConfig.postEqBands,
-                    isActive = isActive,
-                    onBandChanged = { index, gain, enabled ->
-                        engine.setPostEqBand(bandIndex = index, gainDb = gain, enabled = enabled)
-                            .onFailure { onActionFeedback(it.message ?: "PostEQ update failed") }
-                    },
-                )
-
-                DspStageTab.LIMITER -> LimiterStageSection(
-                    limiter = stageConfig.limiterConfig,
-                    isActive = isActive,
-                    onLimiterChanged = { threshold, ratio, postGain, enabled ->
-                        engine.setLimiter(
-                            thresholdDb = threshold,
-                            ratio = ratio,
-                            postGainDb = postGain,
-                            enabled = enabled,
-                        ).onFailure { onActionFeedback(it.message ?: "Limiter update failed") }
-                    },
-                )
+                DspStageTab.PRE_EQ -> EqStageSection("PreEQ (5-Band Parametric)", stageConfig.preEqBands, isActive) { i, g, en ->
+                    engine.setPreEqBand(bandIndex = i, gainDb = g, enabled = en).onFailure { onActionFeedback(it.message ?: "PreEQ update failed") }
+                }
+                DspStageTab.MBC -> MbcStageSection(stageConfig.mbcBands, isActive) { i, r, t, pre, post, en ->
+                    engine.setMbcBand(bandIndex = i, ratio = r, thresholdDb = t, preGainDb = pre, postGainDb = post, enabled = en)
+                        .onFailure { onActionFeedback(it.message ?: "MBC update failed") }
+                }
+                DspStageTab.POST_EQ -> EqStageSection("PostEQ (5-Band Parametric)", stageConfig.postEqBands, isActive) { i, g, en ->
+                    engine.setPostEqBand(bandIndex = i, gainDb = g, enabled = en).onFailure { onActionFeedback(it.message ?: "PostEQ update failed") }
+                }
+                DspStageTab.LIMITER -> LimiterStageSection(stageConfig.limiterConfig, isActive) { t, r, post, en ->
+                    engine.setLimiter(thresholdDb = t, ratio = r, postGainDb = post, enabled = en)
+                        .onFailure { onActionFeedback(it.message ?: "Limiter update failed") }
+                }
             }
         }
     }
@@ -285,17 +212,13 @@ private fun EqStageSection(
                 title = "Band ${band.index + 1} (${band.cutoffFrequencyHz.roundToInt()} Hz)",
                 checked = band.enabled,
                 enabled = isActive,
-                onCheckedChange = { enabled ->
-                    onBandChanged(band.index, band.gainDb, enabled)
-                },
+                onCheckedChange = { onBandChanged(band.index, band.gainDb, it) },
             )
             LabLabeledSlider(
                 label = "Gain",
                 value = band.gainDb.coerceIn(-12f, 12f),
                 enabled = isActive && band.enabled,
-                onValueChange = { gain ->
-                    onBandChanged(band.index, gain, null)
-                },
+                onValueChange = { onBandChanged(band.index, it, null) },
                 valueText = "${"%.1f".format(band.gainDb)} dB",
                 valueRange = -12f..12f,
             )
@@ -308,75 +231,25 @@ private fun EqStageSection(
 private fun MbcStageSection(
     bands: List<MbcBandConfig>,
     isActive: Boolean,
-    onBandChanged: (
-        index: Int,
-        ratio: Float?,
-        thresholdDb: Float?,
-        preGainDb: Float?,
-        postGainDb: Float?,
-        enabled: Boolean?,
-    ) -> Unit,
+    onBandChanged: (Int, Float?, Float?, Float?, Float?, Boolean?) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(DroidSpacing.md)) {
         bands.forEach { band ->
+            val specs = listOf(
+                DspSliderSpec("Ratio", band.ratio, 1f..10f, "${"%.1f".format(band.ratio)}:1") { onBandChanged(band.index, it, null, null, null, null) },
+                DspSliderSpec("Threshold", band.thresholdDb, -60f..0f, "${"%.1f".format(band.thresholdDb)} dB") { onBandChanged(band.index, null, it, null, null, null) },
+                DspSliderSpec("Pre-Gain", band.preGainDb, -12f..12f, "${"%.1f".format(band.preGainDb)} dB") { onBandChanged(band.index, null, null, it, null, null) },
+                DspSliderSpec("Post-Gain", band.postGainDb, -12f..12f, "${"%.1f".format(band.postGainDb)} dB") { onBandChanged(band.index, null, null, null, it, null) },
+            )
             LabCollapsibleSection(
                 title = "MBC Band ${band.index + 1} (≤ ${band.cutoffFrequencyHz.roundToInt()} Hz)",
                 initialExpanded = band.index == 0,
-                badge = {
-                    LabStatusBadge(
-                        text = if (band.enabled) "ON" else "OFF",
-                        tone = if (band.enabled) LabTone.SUCCESS else LabTone.NEUTRAL,
-                    )
-                },
+                badge = { LabStatusBadge(if (band.enabled) "ON" else "OFF", if (band.enabled) LabTone.SUCCESS else LabTone.NEUTRAL) },
             ) {
-                LabSwitchRow(
-                    title = "Band Enabled",
-                    checked = band.enabled,
-                    enabled = isActive,
-                    onCheckedChange = { enabled ->
-                        onBandChanged(band.index, null, null, null, null, enabled)
-                    },
-                )
-                LabLabeledSlider(
-                    label = "Ratio",
-                    value = band.ratio.coerceIn(1f, 10f),
-                    enabled = isActive && band.enabled,
-                    onValueChange = { ratio ->
-                        onBandChanged(band.index, ratio, null, null, null, null)
-                    },
-                    valueText = "${"%.1f".format(band.ratio)}:1",
-                    valueRange = 1f..10f,
-                )
-                LabLabeledSlider(
-                    label = "Threshold",
-                    value = band.thresholdDb.coerceIn(-60f, 0f),
-                    enabled = isActive && band.enabled,
-                    onValueChange = { threshold ->
-                        onBandChanged(band.index, null, threshold, null, null, null)
-                    },
-                    valueText = "${"%.1f".format(band.thresholdDb)} dB",
-                    valueRange = -60f..0f,
-                )
-                LabLabeledSlider(
-                    label = "Pre-Gain",
-                    value = band.preGainDb.coerceIn(-12f, 12f),
-                    enabled = isActive && band.enabled,
-                    onValueChange = { preGain ->
-                        onBandChanged(band.index, null, null, preGain, null, null)
-                    },
-                    valueText = "${"%.1f".format(band.preGainDb)} dB",
-                    valueRange = -12f..12f,
-                )
-                LabLabeledSlider(
-                    label = "Post-Gain",
-                    value = band.postGainDb.coerceIn(-12f, 12f),
-                    enabled = isActive && band.enabled,
-                    onValueChange = { postGain ->
-                        onBandChanged(band.index, null, null, null, postGain, null)
-                    },
-                    valueText = "${"%.1f".format(band.postGainDb)} dB",
-                    valueRange = -12f..12f,
-                )
+                LabSwitchRow("Band Enabled", band.enabled, { onBandChanged(band.index, null, null, null, null, it) }, enabled = isActive)
+                specs.forEach { s ->
+                    LabLabeledSlider(s.label, s.value.coerceIn(s.range), s.onChange, s.valueText, valueRange = s.range, enabled = isActive && band.enabled)
+                }
             }
         }
     }
@@ -387,59 +260,20 @@ private fun MbcStageSection(
 private fun LimiterStageSection(
     limiter: LimiterConfig,
     isActive: Boolean,
-    onLimiterChanged: (
-        thresholdDb: Float?,
-        ratio: Float?,
-        postGainDb: Float?,
-        enabled: Boolean?,
-    ) -> Unit,
+    onLimiterChanged: (Float?, Float?, Float?, Boolean?) -> Unit,
 ) {
+    val specs = listOf(
+        DspSliderSpec("Threshold", limiter.thresholdDb, -24f..0f, "${"%.1f".format(limiter.thresholdDb)} dB") { onLimiterChanged(it, null, null, null) },
+        DspSliderSpec("Ratio", limiter.ratio, 1f..20f, "${"%.1f".format(limiter.ratio)}:1") { onLimiterChanged(null, it, null, null) },
+        DspSliderSpec("Post-Gain", limiter.postGainDb, -12f..12f, "${"%.1f".format(limiter.postGainDb)} dB") { onLimiterChanged(null, null, it, null) },
+    )
     LabSectionCard(
         title = "Output Limiter",
-        badge = {
-            LabStatusBadge(
-                text = if (limiter.enabled) "ON" else "OFF",
-                tone = if (limiter.enabled) LabTone.SUCCESS else LabTone.NEUTRAL,
-            )
-        },
+        badge = { LabStatusBadge(if (limiter.enabled) "ON" else "OFF", if (limiter.enabled) LabTone.SUCCESS else LabTone.NEUTRAL) },
     ) {
-        LabSwitchRow(
-            title = "Limiter Enabled",
-            checked = limiter.enabled,
-            enabled = isActive,
-            onCheckedChange = { enabled ->
-                onLimiterChanged(null, null, null, enabled)
-            },
-        )
-        LabLabeledSlider(
-            label = "Threshold",
-            value = limiter.thresholdDb.coerceIn(-24f, 0f),
-            enabled = isActive && limiter.enabled,
-            onValueChange = { threshold ->
-                onLimiterChanged(threshold, null, null, null)
-            },
-            valueText = "${"%.1f".format(limiter.thresholdDb)} dB",
-            valueRange = -24f..0f,
-        )
-        LabLabeledSlider(
-            label = "Ratio",
-            value = limiter.ratio.coerceIn(1f, 20f),
-            enabled = isActive && limiter.enabled,
-            onValueChange = { ratio ->
-                onLimiterChanged(null, ratio, null, null)
-            },
-            valueText = "${"%.1f".format(limiter.ratio)}:1",
-            valueRange = 1f..20f,
-        )
-        LabLabeledSlider(
-            label = "Post-Gain",
-            value = limiter.postGainDb.coerceIn(-12f, 12f),
-            enabled = isActive && limiter.enabled,
-            onValueChange = { postGain ->
-                onLimiterChanged(null, null, postGain, null)
-            },
-            valueText = "${"%.1f".format(limiter.postGainDb)} dB",
-            valueRange = -12f..12f,
-        )
+        LabSwitchRow("Limiter Enabled", limiter.enabled, { onLimiterChanged(null, null, null, it) }, enabled = isActive)
+        specs.forEach { s ->
+            LabLabeledSlider(s.label, s.value.coerceIn(s.range), s.onChange, s.valueText, valueRange = s.range, enabled = isActive && limiter.enabled)
+        }
     }
 }

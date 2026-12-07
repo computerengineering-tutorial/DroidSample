@@ -7,7 +7,6 @@ import android.hardware.camera2.CameraManager
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -20,7 +19,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.example.droidsample.camerapro.Camera10BitHdrEngine
@@ -46,10 +44,7 @@ private enum class CameraProTab(val title: String) {
 }
 
 /** Camera selector entry pairing a camera ID with its lens facing label. */
-private data class CameraEntry(
-    val id: String,
-    val facingLabel: String,
-)
+private data class CameraEntry(val id: String, val facingLabel: String)
 
 /** Top-level screen for the Camera Pro showcase covering HDR, stream use cases, ISP, and EGL14. */
 @Composable
@@ -58,16 +53,9 @@ fun CameraProScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val cameraManager = remember(context) {
-        context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-    }
-
+    val cameraManager = remember(context) { context.getSystemService(Context.CAMERA_SERVICE) as CameraManager }
     val hdrEngine = remember(cameraManager) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Camera10BitHdrEngine(cameraManager)
-        } else {
-            null
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Camera10BitHdrEngine(cameraManager) else null
     }
     val streamPlanner = remember(cameraManager) { CameraStreamUseCasePlanner(cameraManager) }
     val ispLab = remember(cameraManager) { CameraIspPipelineLab(cameraManager) }
@@ -80,24 +68,19 @@ fun CameraProScreen(
         runCatching {
             cameraManager.cameraIdList.map { id ->
                 val facing = runCatching {
-                    when (
-                        cameraManager.getCameraCharacteristics(id)
-                            .get(CameraCharacteristics.LENS_FACING)
-                    ) {
+                    when (cameraManager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING)) {
                         CameraCharacteristics.LENS_FACING_BACK -> "Back"
                         CameraCharacteristics.LENS_FACING_FRONT -> "Front"
                         CameraCharacteristics.LENS_FACING_EXTERNAL -> "External"
                         else -> "Unknown"
                     }
                 }.getOrDefault("Camera")
-                CameraEntry(id = id, facingLabel = facing)
+                CameraEntry(id, facing)
             }
         }.getOrDefault(emptyList())
     }
 
-    var selectedCameraId by remember(cameraEntries) {
-        mutableStateOf(cameraEntries.firstOrNull()?.id)
-    }
+    var selectedCameraId by remember(cameraEntries) { mutableStateOf(cameraEntries.firstOrNull()?.id) }
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
     val tabs = CameraProTab.entries
 
@@ -106,7 +89,7 @@ fun CameraProScreen(
         subtitle = "10-bit HDR • Stream Use Cases • ISP • EGL14",
         onBack = onBack,
         modifier = modifier,
-        tabs = tabs.map { LabTab(title = it.title) },
+        tabs = tabs.map { LabTab(it.title) },
         selectedTabIndex = selectedTabIndex,
         onSelectTab = { selectedTabIndex = it },
         actions = {
@@ -117,41 +100,23 @@ fun CameraProScreen(
             )
         },
         topBanner = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth()) {
                 LabPermissionBanner(
                     state = permissionState,
                     title = "Camera Permission Required",
                     description = "Grant CAMERA permission to inspect Camera2 characteristics and run live ISP captures.",
                     actionLabel = "Grant CAMERA",
                 )
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                ) {
+                Surface(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = DroidSpacing.lg, vertical = DroidSpacing.sm),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = DroidSpacing.lg, vertical = DroidSpacing.sm),
                         verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
                     ) {
                         if (cameraEntries.isEmpty()) {
-                            LabBanner(
-                                message = "No Camera2 devices detected",
-                                tone = LabTone.WARNING,
-                            )
+                            LabBanner(message = "No Camera2 devices detected", tone = LabTone.WARNING)
                         } else {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Target Camera ID",
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            }
-                            val selectedEntry = cameraEntries.firstOrNull { it.id == selectedCameraId }
-                                ?: cameraEntries.first()
+                            Text("Target Camera ID", style = MaterialTheme.typography.labelLarge)
+                            val selectedEntry = cameraEntries.firstOrNull { it.id == selectedCameraId } ?: cameraEntries.first()
                             LabChipSelector(
                                 options = cameraEntries,
                                 selected = selectedEntry,
@@ -166,25 +131,10 @@ fun CameraProScreen(
         },
     ) {
         when (tabs[selectedTabIndex]) {
-            CameraProTab.HDR_AND_COLOR -> HdrAndColorSpaceTab(
-                cameraId = selectedCameraId,
-                hdrEngine = hdrEngine,
-                onRequestCameraPermission = { permissionState.launchRequest() },
-            )
-            CameraProTab.STREAM_USE_CASES -> StreamUseCasesTab(
-                cameraId = selectedCameraId,
-                planner = streamPlanner,
-                onRequestCameraPermission = { permissionState.launchRequest() },
-            )
-            CameraProTab.ISP_PIPELINE -> IspPipelineLabTab(
-                cameraId = selectedCameraId,
-                cameraManager = cameraManager,
-                ispLab = ispLab,
-                onRequestCameraPermission = { permissionState.launchRequest() },
-            )
-            CameraProTab.EGL_OFFSCREEN -> EglOffscreenTab(
-                renderer = eglRenderer,
-            )
+            CameraProTab.HDR_AND_COLOR -> HdrAndColorSpaceTab(selectedCameraId, hdrEngine, { permissionState.launchRequest() })
+            CameraProTab.STREAM_USE_CASES -> StreamUseCasesTab(selectedCameraId, streamPlanner, { permissionState.launchRequest() })
+            CameraProTab.ISP_PIPELINE -> IspPipelineLabTab(selectedCameraId, cameraManager, ispLab, { permissionState.launchRequest() })
+            CameraProTab.EGL_OFFSCREEN -> EglOffscreenTab(eglRenderer)
         }
     }
 }

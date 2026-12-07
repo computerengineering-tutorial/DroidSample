@@ -50,20 +50,21 @@ import com.example.droidsample.media.MediaFormatAndCodecHelper.CodecProbeReport
 import com.example.droidsample.media.MediaFormatAndCodecHelper.FormatInspectionSummary
 import com.example.droidsample.media.MediaFormatAndCodecHelper.VideoFormatConfig
 import com.example.droidsample.theme.DroidSpacing
-import com.example.droidsample.ui.common.LabAction
-import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
-import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabMetric
-import com.example.droidsample.ui.common.LabMetricGrid
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
-import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabSwitchList
 import com.example.droidsample.ui.common.LabTab
 import com.example.droidsample.ui.common.LabTabBar
 import com.example.droidsample.ui.common.LabTabPage
@@ -72,16 +73,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Filter categories for narrowing down device media codecs in [CodecCapabilityBrowserView].
- */
-enum class CodecFilter {
-    ALL, ENCODERS, DECODERS, HARDWARE, SOFTWARE, VIDEO, AUDIO
-}
+/** Filter categories for narrowing down device media codecs in [CodecCapabilityBrowserView]. */
+enum class CodecFilter { ALL, ENCODERS, DECODERS, HARDWARE, SOFTWARE, VIDEO, AUDIO }
 
-/**
- * Format presets available in the Format & Probe Lab of [CodecCapabilityBrowserView].
- */
+/** Format presets available in the Format & Probe Lab of [CodecCapabilityBrowserView]. */
 enum class FormatPreset(val label: String) {
     VIDEO_SDR("Video SDR (AVC)"),
     VIDEO_HDR_HLG("Video HDR HLG"),
@@ -89,15 +84,9 @@ enum class FormatPreset(val label: String) {
     SUBTITLE_VTT("Subtitle (WebVTT)"),
 }
 
-/**
- * Browser for inspecting device `MediaCodec` capabilities, overview statistics, search,
- * category filters, and an interactive `MediaFormat` & codec probing lab.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** Browser for inspecting device `MediaCodec` capabilities, filters, and an interactive `MediaFormat` probing lab. */
 @Composable
-fun CodecCapabilityBrowserView(
-    modifier: Modifier = Modifier,
-) {
+fun CodecCapabilityBrowserView(modifier: Modifier = Modifier) {
     val inspector = remember { MediaCodecInspector() }
     var selectedSubTab by remember { mutableIntStateOf(0) }
     var allCodecs by remember { mutableStateOf<List<CodecSummary>>(emptyList()) }
@@ -109,9 +98,8 @@ fun CodecCapabilityBrowserView(
     LaunchedEffect(Unit) {
         withContext(Dispatchers.Default) {
             val codecs = inspector.getSupportedCodecs()
-            val computedStats = inspector.computeOverviewStats(codecs)
             allCodecs = codecs
-            stats = computedStats
+            stats = inspector.computeOverviewStats(codecs)
         }
     }
 
@@ -121,7 +109,6 @@ fun CodecCapabilityBrowserView(
                 codec.name.contains(searchQuery, ignoreCase = true) ||
                 codec.canonicalName.contains(searchQuery, ignoreCase = true) ||
                 codec.supportedTypes.any { it.mimeType.contains(searchQuery, ignoreCase = true) }
-
             val matchesFilter = when (activeFilter) {
                 CodecFilter.ALL -> true
                 CodecFilter.ENCODERS -> codec.isEncoder
@@ -131,50 +118,34 @@ fun CodecCapabilityBrowserView(
                 CodecFilter.VIDEO -> codec.supportedTypes.any { it.isVideo }
                 CodecFilter.AUDIO -> codec.supportedTypes.any { it.isAudio }
             }
-
             matchesSearch && matchesFilter
         }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        LabTabBar(
-            tabs = listOf(
-                LabTab("Codec List"),
-                LabTab("Format & Probe Lab"),
-            ),
-            selectedTabIndex = selectedSubTab,
-            onSelectTab = { selectedSubTab = it },
-        )
-
+        LabTabBar(listOf(LabTab("Codec List"), LabTab("Format & Probe Lab")), selectedSubTab, { selectedSubTab = it })
         if (selectedSubTab == 1) {
-            FormatAndProbeLabSection(inspector = inspector)
+            FormatAndProbeLabSection(inspector)
             return@Column
         }
 
-        LabTabPage(
-            contentPadding = PaddingValues(DroidSpacing.lg),
-            verticalSpacing = DroidSpacing.md,
-        ) {
+        LabTabPage(contentPadding = PaddingValues(DroidSpacing.lg), verticalSpacing = DroidSpacing.md) {
             stats?.let { s ->
                 item {
-                    LabSectionCard(
+                    LabMetricCard(
                         title = "Device Codec Engine",
                         icon = Icons.Default.Memory,
-                    ) {
-                        LabMetricGrid(
-                            columns = 3,
-                            metrics = listOf(
-                                LabMetric("Total", s.totalCodecs.toString(), tone = LabTone.PRIMARY),
-                                LabMetric("HW Encoders", s.totalEncoders.toString(), tone = LabTone.INFO),
-                                LabMetric("HW Decoders", s.totalDecoders.toString(), tone = LabTone.INFO),
-                                LabMetric("HW Accel", s.hardwareAcceleratedCount.toString(), tone = LabTone.SUCCESS),
-                                LabMetric("SW Only", s.softwareOnlyCount.toString(), tone = LabTone.NEUTRAL),
-                            ),
-                        )
-                    }
+                        columns = 3,
+                        metrics = listOf(
+                            LabMetric("Total", s.totalCodecs.toString(), tone = LabTone.PRIMARY),
+                            LabMetric("HW Encoders", s.totalEncoders.toString(), tone = LabTone.INFO),
+                            LabMetric("HW Decoders", s.totalDecoders.toString(), tone = LabTone.INFO),
+                            LabMetric("HW Accel", s.hardwareAcceleratedCount.toString(), tone = LabTone.SUCCESS),
+                            LabMetric("SW Only", s.softwareOnlyCount.toString(), tone = LabTone.NEUTRAL),
+                        ),
+                    )
                 }
             }
-
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
                     OutlinedTextField(
@@ -186,7 +157,6 @@ fun CodecCapabilityBrowserView(
                         shape = RoundedCornerShape(DroidSpacing.tileCorner),
                         singleLine = true,
                     )
-
                     LabChipSelector(
                         options = CodecFilter.entries,
                         selected = activeFilter,
@@ -194,204 +164,73 @@ fun CodecCapabilityBrowserView(
                         labelProvider = { it.name.lowercase().replaceFirstChar { ch -> ch.uppercase() } },
                         scrollable = true,
                     )
-
-                    Text(
-                        text = "Showing ${filteredCodecs.size} codecs",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Text("Showing ${filteredCodecs.size} codecs", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-
             items(filteredCodecs, key = { it.name }) { codec ->
-                val isExpanded = expandedCodecName == codec.name
+                CodecListItemCard(codec, expandedCodecName == codec.name) {
+                    expandedCodecName = if (expandedCodecName == codec.name) null else codec.name
+                }
+            }
+        }
+    }
+}
 
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            expandedCodecName = if (isExpanded) null else codec.name
-                        },
-                    shape = RoundedCornerShape(DroidSpacing.cardCorner),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isExpanded) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                    ),
-                ) {
-                    Column(modifier = Modifier.padding(DroidSpacing.md)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = codec.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                if (codec.canonicalName != codec.name) {
-                                    Text(
-                                        text = "Alias of: ${codec.canonicalName}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                LabStatusBadge(
-                                    text = if (codec.isHardwareAccelerated) "HW" else "SW",
-                                    tone = if (codec.isHardwareAccelerated) LabTone.PRIMARY else LabTone.INFO,
-                                )
-                                LabStatusBadge(
-                                    text = if (codec.isEncoder) "ENC" else "DEC",
-                                    tone = if (codec.isEncoder) LabTone.WARNING else LabTone.NEUTRAL,
-                                )
-                                Icon(
-                                    imageVector = if (isExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
-                                    contentDescription = null,
-                                )
-                            }
-                        }
-
-                        FlowRow(
-                            modifier = Modifier.padding(top = DroidSpacing.xs),
-                            horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
-                        ) {
-                            codec.supportedTypes.forEach { type ->
-                                LabStatusBadge(text = type.mimeType, tone = LabTone.NEUTRAL)
-                            }
-                        }
-
-                        AnimatedVisibility(visible = isExpanded) {
+/** Expandable card displaying summary badges and MIME capability details for a single [CodecSummary]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CodecListItemCard(codec: CodecSummary, isExpanded: Boolean, onToggle: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle),
+        shape = RoundedCornerShape(DroidSpacing.cardCorner),
+        colors = CardDefaults.cardColors(containerColor = if (isExpanded) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(DroidSpacing.md)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text(codec.name, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                    if (codec.canonicalName != codec.name) {
+                        Text("Alias of: ${codec.canonicalName}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+                    LabStatusBadge(if (codec.isHardwareAccelerated) "HW" else "SW", if (codec.isHardwareAccelerated) LabTone.PRIMARY else LabTone.INFO)
+                    LabStatusBadge(if (codec.isEncoder) "ENC" else "DEC", if (codec.isEncoder) LabTone.WARNING else LabTone.NEUTRAL)
+                    Icon(if (isExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight, null)
+                }
+            }
+            FlowRow(Modifier.padding(top = DroidSpacing.xs), horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+                codec.supportedTypes.forEach { LabStatusBadge(it.mimeType, LabTone.NEUTRAL) }
+            }
+            AnimatedVisibility(visible = isExpanded) {
+                Column(Modifier.fillMaxWidth().padding(top = DroidSpacing.md), verticalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
+                    HorizontalDivider()
+                    codec.supportedTypes.forEach { type ->
+                        Text("MIME: ${type.mimeType}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        LabKeyValueRow("Max Supported Instances", type.maxInstances.toString(), monospace = true)
+                        type.videoCapabilities?.let { vc ->
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = DroidSpacing.md),
-                                verticalArrangement = Arrangement.spacedBy(DroidSpacing.sm),
+                                modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(DroidSpacing.badgeCorner)).padding(DroidSpacing.sm),
+                                verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
                             ) {
-                                HorizontalDivider()
-
-                                codec.supportedTypes.forEach { type ->
-                                    Text(
-                                        text = "MIME: ${type.mimeType}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-
-                                    LabKeyValueRow(
-                                        label = "Max Supported Instances",
-                                        value = type.maxInstances.toString(),
-                                        monospace = true,
-                                    )
-
-                                    type.videoCapabilities?.let { vc ->
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .background(
-                                                    MaterialTheme.colorScheme.surface,
-                                                    RoundedCornerShape(DroidSpacing.badgeCorner),
-                                                )
-                                                .padding(DroidSpacing.sm),
-                                            verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
-                                        ) {
-                                            Text(
-                                                text = "Video Capabilities",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                            LabKeyValueRow(
-                                                label = "Width Range",
-                                                value = "[${vc.widthRange.lower} - ${vc.widthRange.upper}]",
-                                                monospace = true,
-                                            )
-                                            LabKeyValueRow(
-                                                label = "Height Range",
-                                                value = "[${vc.heightRange.lower} - ${vc.heightRange.upper}]",
-                                                monospace = true,
-                                            )
-                                            LabKeyValueRow(
-                                                label = "Bitrate Range",
-                                                value = "[${vc.bitrateRange.lower / 1000} - ${vc.bitrateRange.upper / 1000}] Kbps",
-                                                monospace = true,
-                                            )
-                                            LabKeyValueRow(
-                                                label = "Frame Rate Range",
-                                                value = "[${vc.frameRateRange.lower.toInt()} - ${vc.frameRateRange.upper.toInt()}] FPS",
-                                                monospace = true,
-                                            )
-                                            LabBooleanRow(
-                                                label = "1080p Support",
-                                                enabled = vc.isSizeSupported1080p,
-                                                trueLabel = "YES",
-                                                falseLabel = "NO",
-                                            )
-                                            LabBooleanRow(
-                                                label = "4K Support",
-                                                enabled = vc.isSizeSupported4K,
-                                                trueLabel = "YES",
-                                                falseLabel = "NO",
-                                            )
-                                        }
-                                    }
-
-                                    if (type.colorFormats.isNotEmpty()) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
-                                            Text(
-                                                text = "Supported Color Formats (${type.colorFormats.size})",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
-                                                verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
-                                            ) {
-                                                type.colorFormats.forEach { cf ->
-                                                    LabStatusBadge(text = cf.formatName, tone = LabTone.NEUTRAL)
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    if (type.profileLevels.isNotEmpty()) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
-                                            Text(
-                                                text = "Profiles & Levels (${type.profileLevels.size})",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
-                                                verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
-                                            ) {
-                                                type.profileLevels.take(10).forEach { pl ->
-                                                    LabStatusBadge(
-                                                        text = "${pl.profileName} [${pl.levelName}]",
-                                                        tone = LabTone.INFO,
-                                                    )
-                                                }
-                                                if (type.profileLevels.size > 10) {
-                                                    LabStatusBadge(
-                                                        text = "+${type.profileLevels.size - 10} more",
-                                                        tone = LabTone.NEUTRAL,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                Text("Video Capabilities", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                LabKeyValueList(
+                                    "Width Range" to "[${vc.widthRange.lower} - ${vc.widthRange.upper}]",
+                                    "Height Range" to "[${vc.heightRange.lower} - ${vc.heightRange.upper}]",
+                                    "Bitrate Range" to "[${vc.bitrateRange.lower / 1000} - ${vc.bitrateRange.upper / 1000}] Kbps",
+                                    "Frame Rate Range" to "[${vc.frameRateRange.lower.toInt()} - ${vc.frameRateRange.upper.toInt()}] FPS",
+                                    monospace = true,
+                                )
+                                LabBooleanList("1080p Support" to vc.isSizeSupported1080p, "4K Support" to vc.isSizeSupported4K, trueLabel = "YES", falseLabel = "NO")
                             }
+                        }
+                        if (type.colorFormats.isNotEmpty()) {
+                            BadgeFlowSection("Supported Color Formats (${type.colorFormats.size})", type.colorFormats.map { it.formatName }, LabTone.NEUTRAL)
+                        }
+                        if (type.profileLevels.isNotEmpty()) {
+                            val labels = type.profileLevels.take(10).map { "${it.profileName} [${it.levelName}]" } +
+                                if (type.profileLevels.size > 10) listOf("+${type.profileLevels.size - 10} more") else emptyList()
+                            BadgeFlowSection("Profiles & Levels (${type.profileLevels.size})", labels, LabTone.INFO)
                         }
                     }
                 }
@@ -400,10 +239,19 @@ fun CodecCapabilityBrowserView(
     }
 }
 
-/**
- * Interactive lab section wiring [MediaFormatAndCodecHelper] and [MediaCodecInspector]
- * format-matching and legacy codec enumeration methods.
- */
+/** Titled wrapping strip of [LabStatusBadge] pills for color formats or profile levels. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BadgeFlowSection(title: String, labels: List<String>, tone: LabTone) {
+    Column(verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+        Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.xs), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+            labels.forEach { LabStatusBadge(it, if (it.startsWith("+")) LabTone.NEUTRAL else tone) }
+        }
+    }
+}
+
+/** Interactive lab section wiring [MediaFormatAndCodecHelper] and [MediaCodecInspector] format-matching and probing methods. */
 @Composable
 private fun FormatAndProbeLabSection(inspector: MediaCodecInspector) {
     val scope = rememberCoroutineScope()
@@ -419,187 +267,82 @@ private fun FormatAndProbeLabSection(inspector: MediaCodecInspector) {
     var bufferTestStatus by remember { mutableStateOf<String?>(null) }
     var indexedCodecNames by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    fun buildCurrentFormat(): MediaFormat {
-        val format = when (selectedPreset) {
-            FormatPreset.VIDEO_SDR -> MediaFormatAndCodecHelper.buildVideoFormat(VideoFormatConfig())
-            FormatPreset.VIDEO_HDR_HLG -> MediaFormatAndCodecHelper.buildHdrHlgVideoFormat()
-            FormatPreset.AUDIO_AAC -> MediaFormatAndCodecHelper.buildAudioFormat()
-            FormatPreset.SUBTITLE_VTT -> MediaFormatAndCodecHelper.buildSubtitleFormat()
-        }
+    fun buildCurrentFormat(): MediaFormat = when (selectedPreset) {
+        FormatPreset.VIDEO_SDR -> MediaFormatAndCodecHelper.buildVideoFormat(VideoFormatConfig())
+        FormatPreset.VIDEO_HDR_HLG -> MediaFormatAndCodecHelper.buildHdrHlgVideoFormat()
+        FormatPreset.AUDIO_AAC -> MediaFormatAndCodecHelper.buildAudioFormat()
+        FormatPreset.SUBTITLE_VTT -> MediaFormatAndCodecHelper.buildSubtitleFormat()
+    }.also { fmt ->
         MediaFormatAndCodecHelper.configureFormatFeature(
-            format = format,
+            format = fmt,
             feature = MediaCodecInfo.CodecCapabilities.FEATURE_AdaptivePlayback,
             enabled = enableAdaptivePlayback,
             removeKeyIfPresent = if (!enableAdaptivePlayback) "unused-legacy-key" else null,
         )
-        return format
     }
 
     LabScrollPage {
         LabSectionCard(title = "MediaFormat Builder & Codec Prober") {
-            LabChipSelector(
-                options = FormatPreset.entries,
-                selected = selectedPreset,
-                onSelect = { selectedPreset = it },
-                labelProvider = { it.label },
-                scrollable = true,
+            LabChipSelector(FormatPreset.entries, selectedPreset, { selectedPreset = it }, { it.label }, scrollable = true)
+            val switchItems = buildList {
+                add(Triple("Adaptive Playback Feature", enableAdaptivePlayback) { v: Boolean -> enableAdaptivePlayback = v })
+                add(Triple("Probe as Encoder", probeAsEncoder) { v: Boolean -> probeAsEncoder = v })
+                if (probeAsEncoder) add(Triple("Use Surface Input", useSurfaceInput) { v: Boolean -> useSurfaceInput = v })
+            }
+            LabSwitchList(*switchItems.toTypedArray())
+
+            LabQuickActions(
+                "Inspect & Match" to {
+                    val fmt = buildCurrentFormat()
+                    formatSummary = MediaFormatAndCodecHelper.inspectFormatSummary(fmt)
+                    matchedCodecName = inspector.findCodecForFormat(fmt, isEncoder = probeAsEncoder)
+                },
+                "Probe Codec" to {
+                    val fmt = buildCurrentFormat()
+                    val mime = fmt.getString(MediaFormat.KEY_MIME) ?: MediaFormat.MIMETYPE_VIDEO_AVC
+                    formatSummary = MediaFormatAndCodecHelper.inspectFormatSummary(fmt)
+                    matchedCodecName = inspector.findCodecForFormat(fmt, isEncoder = probeAsEncoder)
+                    scope.launch(Dispatchers.Default) {
+                        MediaFormatAndCodecHelper.probeCodecConfiguration(mime, fmt, isEncoder = probeAsEncoder, useSurfaceInput = useSurfaceInput)
+                            .onSuccess { probeReport = it; probeStatus = "Probe succeeded: ${it.codecName}" }
+                            .onFailure { probeReport = null; probeStatus = "Probe failed: ${it.message}" }
+                    }; Unit
+                },
+                "Run Audio Buffer Feed/Drain Test" to {
+                    val fmt = MediaFormatAndCodecHelper.buildAudioFormat()
+                    scope.launch(Dispatchers.Default) {
+                        var codec: MediaCodec? = null
+                        bufferTestStatus = try {
+                            val name = inspector.findCodecForFormat(fmt, isEncoder = false)
+                            codec = if (name != null) MediaCodec.createByCodecName(name) else MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+                            codec.configure(fmt, null, null, 0); codec.start()
+                            val fed = MediaFormatAndCodecHelper.feedInputBuffer(codec, ByteArray(16), 0L, 0)
+                            val eosFed = MediaFormatAndCodecHelper.feedInputBuffer(codec, null, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            "Buffer test: fed=$fed, eos=$eosFed, drained=${MediaFormatAndCodecHelper.drainCodecBuffers(codec).size} buffers"
+                        } catch (e: Exception) { "Buffer test error: ${e.message}" } finally {
+                            runCatching { codec?.stop() }; runCatching { codec?.release() }
+                        }
+                    }; Unit
+                },
+                style = LabActionStyle.TONAL,
             )
 
-            LabSwitchRow(
-                title = "Adaptive Playback Feature",
-                checked = enableAdaptivePlayback,
-                onCheckedChange = { enableAdaptivePlayback = it },
-            )
-
-            LabSwitchRow(
-                title = "Probe as Encoder",
-                checked = probeAsEncoder,
-                onCheckedChange = { probeAsEncoder = it },
-            )
-
-            if (probeAsEncoder) {
-                LabSwitchRow(
-                    title = "Use Surface Input",
-                    checked = useSurfaceInput,
-                    onCheckedChange = { useSurfaceInput = it },
-                )
-            }
-
-            LabActionRow(
-                actions = listOf(
-                    LabAction(
-                        label = "Inspect & Match",
-                        style = LabActionStyle.OUTLINED,
-                        onClick = {
-                            val fmt = buildCurrentFormat()
-                            formatSummary = MediaFormatAndCodecHelper.inspectFormatSummary(fmt)
-                            matchedCodecName = inspector.findCodecForFormat(fmt, isEncoder = probeAsEncoder)
-                        },
-                    ),
-                    LabAction(
-                        label = "Probe Codec",
-                        onClick = {
-                            val fmt = buildCurrentFormat()
-                            val mime = fmt.getString(MediaFormat.KEY_MIME) ?: MediaFormat.MIMETYPE_VIDEO_AVC
-                            formatSummary = MediaFormatAndCodecHelper.inspectFormatSummary(fmt)
-                            matchedCodecName = inspector.findCodecForFormat(fmt, isEncoder = probeAsEncoder)
-                            scope.launch(Dispatchers.Default) {
-                                val res = MediaFormatAndCodecHelper.probeCodecConfiguration(
-                                    mimeType = mime,
-                                    format = fmt,
-                                    isEncoder = probeAsEncoder,
-                                    useSurfaceInput = useSurfaceInput,
-                                )
-                                res.onSuccess { report ->
-                                    probeReport = report
-                                    probeStatus = "Probe succeeded: ${report.codecName}"
-                                }.onFailure { err ->
-                                    probeReport = null
-                                    probeStatus = "Probe failed: ${err.message}"
-                                }
-                            }
-                        },
-                    ),
-                    LabAction(
-                        label = "Run Audio Buffer Feed/Drain Test",
-                        style = LabActionStyle.TONAL,
-                        onClick = {
-                            val fmt = MediaFormatAndCodecHelper.buildAudioFormat()
-                            scope.launch(Dispatchers.Default) {
-                                var codec: MediaCodec? = null
-                                bufferTestStatus = try {
-                                    val name = inspector.findCodecForFormat(fmt, isEncoder = false)
-                                    codec = if (name != null) {
-                                        MediaCodec.createByCodecName(name)
-                                    } else {
-                                        MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
-                                    }
-                                    codec.configure(fmt, null, null, 0)
-                                    codec.start()
-                                    val fed = MediaFormatAndCodecHelper.feedInputBuffer(
-                                        codec = codec,
-                                        data = ByteArray(16),
-                                        presentationTimeUs = 0L,
-                                        flags = 0,
-                                    )
-                                    val eosFed = MediaFormatAndCodecHelper.feedInputBuffer(
-                                        codec = codec,
-                                        data = null,
-                                        presentationTimeUs = 0L,
-                                        flags = MediaCodec.BUFFER_FLAG_END_OF_STREAM,
-                                    )
-                                    val drainedFlags = MediaFormatAndCodecHelper.drainCodecBuffers(codec)
-                                    "Buffer test: fed=$fed, eos=$eosFed, drained=${drainedFlags.size} buffers"
-                                } catch (e: Exception) {
-                                    "Buffer test error: ${e.message}"
-                                } finally {
-                                    runCatching { codec?.stop() }
-                                    runCatching { codec?.release() }
-                                }
-                            }
-                        },
-                    ),
-                ),
-            )
-
-            matchedCodecName?.let {
-                LabKeyValueRow(
-                    label = "findCodecForFormat",
-                    value = it,
-                    monospace = true,
-                    tone = LabTone.PRIMARY,
-                )
-            }
-
-            probeStatus?.let {
-                LabBanner(
-                    message = it,
-                    tone = if (it.startsWith("Probe succeeded")) LabTone.SUCCESS else LabTone.ERROR,
-                )
-            }
-
-            bufferTestStatus?.let {
-                LabBanner(
-                    message = it,
-                    tone = if (it.contains("error", ignoreCase = true)) LabTone.ERROR else LabTone.INFO,
-                )
-            }
-
-            formatSummary?.let { summary ->
-                LabCodeBlock(
-                    title = "Format Summary (${summary.mimeType ?: "unknown"}) • Keys: ${summary.keyCount} | Features: ${summary.features}",
-                    text = summary.formattedString,
-                )
-            }
-
+            matchedCodecName?.let { LabKeyValueRow("findCodecForFormat", it, monospace = true, tone = LabTone.PRIMARY) }
+            probeStatus?.let { LabBanner(message = it, tone = if (it.startsWith("Probe succeeded")) LabTone.SUCCESS else LabTone.ERROR) }
+            bufferTestStatus?.let { LabBanner(message = it, tone = if (it.contains("error", ignoreCase = true)) LabTone.ERROR else LabTone.INFO) }
+            formatSummary?.let { s -> LabCodeBlock(title = "Format Summary (${s.mimeType ?: "unknown"}) • Keys: ${s.keyCount} | Features: ${s.features}", text = s.formattedString) }
             probeReport?.let { r ->
-                LabSectionCard(
-                    title = "CodecProbeReport: ${r.codecName}",
-                    tone = LabTone.SUCCESS,
-                ) {
-                    LabKeyValueRow("Canonical Name", r.canonicalName, monospace = true)
-                    LabBooleanRow("Encoder", r.isEncoder, trueLabel = "YES", falseLabel = "NO")
-                    LabBooleanRow("Input Surface", r.hasInputSurface, trueLabel = "YES", falseLabel = "NO")
-                    LabKeyValueRow("Input MIME", r.inputMime ?: "N/A", monospace = true)
-                    LabKeyValueRow("Output MIME", r.outputMime ?: "N/A", monospace = true)
-                    LabKeyValueRow("Metrics Count", r.metricsCount.toString(), monospace = true)
+                LabSectionCard(title = "CodecProbeReport: ${r.codecName}", tone = LabTone.SUCCESS) {
+                    LabKeyValueList("Canonical Name" to r.canonicalName, "Input MIME" to (r.inputMime ?: "N/A"), "Output MIME" to (r.outputMime ?: "N/A"), "Metrics Count" to r.metricsCount.toString(), monospace = true)
+                    LabBooleanList("Encoder" to r.isEncoder, "Input Surface" to r.hasInputSurface, trueLabel = "YES", falseLabel = "NO")
                 }
             }
         }
 
-        LabSectionCard(
-            title = "Legacy Indexed Codec Names",
-            badge = { LabStatusBadge(text = "${indexedCodecNames.size}", tone = LabTone.NEUTRAL) },
-            headerAction = {
-                OutlinedButton(onClick = { indexedCodecNames = inspector.getIndexedCodecNames() }) {
-                    Text("Load (${indexedCodecNames.size})")
-                }
-            },
-        ) {
+        LabCollapsibleSection("Legacy Indexed Codec Names", badge = { LabStatusBadge("${indexedCodecNames.size}", LabTone.NEUTRAL) }, initialExpanded = true) {
+            OutlinedButton(onClick = { indexedCodecNames = inspector.getIndexedCodecNames() }) { Text("Load (${indexedCodecNames.size})") }
             if (indexedCodecNames.isNotEmpty()) {
-                val preview = indexedCodecNames.take(12).joinToString(", ") +
-                    if (indexedCodecNames.size > 12) " (+${indexedCodecNames.size - 12} more)" else ""
-                LabCodeBlock(text = preview)
+                LabCodeBlock(indexedCodecNames.take(12).joinToString(", ") + if (indexedCodecNames.size > 12) " (+${indexedCodecNames.size - 12} more)" else "")
             }
         }
     }

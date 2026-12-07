@@ -21,15 +21,16 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
-import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCollapsibleSection
-import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricGrid
 import com.example.droidsample.ui.common.LabMultiChipSelector
+import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabTabPage
@@ -44,10 +45,7 @@ private enum class TrackCallbackOption(val label: String) {
     STREAM("Stream Callback"),
 }
 
-/**
- * Tab exposing all extended [AudioTrack] inspection, volume shaping, routing, offload,
- * static buffer, and callback APIs via [AudioTrackExtendedLab].
- */
+/** Tab exposing extended [AudioTrack] inspection, volume shaping, routing, offload, static buffer, and callback APIs. */
 @Composable
 internal fun AudioTrackExtendedTab(
     lab: AudioTrackExtendedLab,
@@ -59,67 +57,41 @@ internal fun AudioTrackExtendedTab(
     var volumeGain by remember { mutableFloatStateOf(1.0f) }
 
     val selectedCallbacks = remember(
-        state.positionListenerRegistered,
-        state.routingListenerRegistered,
-        state.codecListenerRegistered,
-        state.streamCallbackRegistered,
+        state.positionListenerRegistered, state.routingListenerRegistered,
+        state.codecListenerRegistered, state.streamCallbackRegistered,
     ) {
-        buildSet {
-            if (state.positionListenerRegistered) add(TrackCallbackOption.POSITION)
-            if (state.routingListenerRegistered) add(TrackCallbackOption.ROUTING)
-            if (state.codecListenerRegistered) add(TrackCallbackOption.CODEC)
-            if (state.streamCallbackRegistered) add(TrackCallbackOption.STREAM)
-        }
+        setOfNotNull(
+            TrackCallbackOption.POSITION.takeIf { state.positionListenerRegistered },
+            TrackCallbackOption.ROUTING.takeIf { state.routingListenerRegistered },
+            TrackCallbackOption.CODEC.takeIf { state.codecListenerRegistered },
+            TrackCallbackOption.STREAM.takeIf { state.streamCallbackRegistered },
+        )
     }
+
+    val dualMonoOff = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) AudioTrack.DUAL_MONO_MODE_OFF else 0
+    val dualMonoLl = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) AudioTrack.DUAL_MONO_MODE_LL else 1
 
     LabTabPage(modifier = modifier) {
         item {
+            val tone = if (state.isInitialized) LabTone.SUCCESS else LabTone.NEUTRAL
             LabSectionCard(
                 title = "AudioTrack Extended Lab",
                 subtitle = "${if (state.isStaticMode) "STATIC" else "STREAM"} • PlayState: ${state.playState}",
                 icon = Icons.Filled.Audiotrack,
-                tone = if (state.isInitialized) LabTone.SUCCESS else LabTone.NEUTRAL,
-                badge = {
-                    LabStatusBadge(
-                        text = if (state.isInitialized) "State ${state.trackState}" else "Uninitialized",
-                        tone = if (state.isInitialized) LabTone.SUCCESS else LabTone.NEUTRAL,
-                    )
-                },
+                tone = tone,
+                badge = { LabStatusBadge(if (state.isInitialized) "State ${state.trackState}" else "Uninitialized", tone) },
             ) {
-                if (state.lastResult.isNotBlank()) {
-                    LabBanner(message = state.lastResult, tone = LabTone.INFO)
-                }
-
+                if (state.lastResult.isNotBlank()) LabBanner(message = state.lastResult, tone = LabTone.INFO)
                 LabMetricGrid(
                     columns = 2,
                     metrics = listOf(
                         LabMetric("Sample Rate", "${state.sampleRateHz} Hz", tone = LabTone.PRIMARY),
                         LabMetric("Native Rate", "${state.nativeOutputSampleRate} Hz", tone = LabTone.INFO),
                         LabMetric("Head Pos", "${state.playbackHeadPosition}"),
-                        LabMetric(
-                            "Underruns",
-                            "${state.underrunCount}",
-                            tone = if (state.underrunCount > 0) LabTone.WARNING else LabTone.NEUTRAL,
-                        ),
+                        LabMetric("Underruns", "${state.underrunCount}", tone = if (state.underrunCount > 0) LabTone.WARNING else LabTone.NEUTRAL),
                     ),
                 )
-
-                LabBooleanRow(
-                    label = "Initialized",
-                    enabled = state.isInitialized,
-                    trueLabel = "Yes",
-                    falseLabel = "No",
-                )
-                LabBooleanRow(
-                    label = "Direct Playback Supported",
-                    enabled = state.isDirectPlaybackSupported,
-                )
-                LabBooleanRow(
-                    label = "Offloaded Playback",
-                    enabled = state.isOffloadedPlayback,
-                    trueLabel = "Active",
-                    falseLabel = "Inactive",
-                )
+                LabBooleanList("Initialized" to state.isInitialized, "Direct Playback Supported" to state.isDirectPlaybackSupported, "Offloaded Playback" to state.isOffloadedPlayback, trueLabel = "Yes", falseLabel = "No")
             }
         }
 
@@ -128,194 +100,116 @@ internal fun AudioTrackExtendedTab(
                 title = "Extended Track Telemetry",
                 subtitle = "Format, buffer, offload, dual-mono, and routing properties",
             ) {
-                LabKeyValueRow("Channel Config", "${state.channelCount} ch (mask ${state.channelConfiguration})")
-                LabKeyValueRow("Audio Format", "${state.audioFormat}", monospace = true)
-                LabKeyValueRow("Buffer (Size / Cap)", "${state.bufferSizeInFrames} / ${state.bufferCapacityInFrames} frames")
-                LabKeyValueRow("PerfMode / StreamType", "${state.performanceMode} / ${state.streamType}")
-                LabKeyValueRow("Volume Range", "${state.minVolume}..${state.maxVolume}")
-                LabKeyValueRow("Offload Delay / Pad", "delay=${state.offloadDelay}, pad=${state.offloadPadding}")
-                LabKeyValueRow(
-                    "StartThresh / Marker / Period",
-                    "${state.startThresholdInFrames} / ${state.notificationMarkerPosition} / ${state.positionNotificationPeriod}",
+                LabKeyValueList(
+                    "Channel Config" to "${state.channelCount} ch (mask ${state.channelConfiguration})",
+                    "Buffer (Size / Cap)" to "${state.bufferSizeInFrames} / ${state.bufferCapacityInFrames} frames",
+                    "PerfMode / StreamType" to "${state.performanceMode} / ${state.streamType}",
+                    "Volume Range" to "${state.minVolume}..${state.maxVolume}",
+                    "Offload Delay / Pad" to "delay=${state.offloadDelay}, pad=${state.offloadPadding}",
+                    "StartThresh / Marker / Period" to "${state.startThresholdInFrames} / ${state.notificationMarkerPosition} / ${state.positionNotificationPeriod}",
+                    "DualMono / AD Mix" to "${state.dualMonoMode} / ${state.audioDescriptionMixLeveldB} dB",
+                    "AudioAttributes" to state.audioAttributesSummary,
+                    "Speed / Pitch / Rate" to "${state.playbackSpeed}x / ${state.playbackPitch}x (${state.playbackRate} Hz)",
+                    "Preferred Device" to state.preferredDeviceName,
+                    "Routed Device" to state.routedDeviceName,
+                    "Routed Devices" to state.routedDevicesSummary,
                 )
-                LabKeyValueRow(
-                    "DualMono / AD Mix",
-                    "${state.dualMonoMode} / ${state.audioDescriptionMixLeveldB} dB",
-                )
-                LabKeyValueRow("LogSessionId", state.logSessionId, monospace = true)
-                LabKeyValueRow("AudioAttributes", state.audioAttributesSummary)
-                LabKeyValueRow(
-                    "Speed / Pitch / Rate",
-                    "${state.playbackSpeed}x / ${state.playbackPitch}x (${state.playbackRate} Hz)",
-                )
-                LabKeyValueRow("Preferred Device", state.preferredDeviceName)
-                LabKeyValueRow("Routed Device", state.routedDeviceName)
-                LabKeyValueRow("Routed Devices", state.routedDevicesSummary)
+                LabKeyValueList("Audio Format" to "${state.audioFormat}", "LogSessionId" to state.logSessionId, monospace = true)
             }
         }
 
         item {
-            LabSectionCard(
-                title = "Lifecycle & Transfer Mode",
-                icon = Icons.Filled.Audiotrack,
-            ) {
-                LabChipSelector(
-                    options = listOf(false, true),
-                    selected = staticModeSelected,
-                    onSelect = { staticModeSelected = it },
-                    labelProvider = { if (it) "MODE_STATIC" else "MODE_STREAM" },
-                )
-
+            LabSectionCard("Lifecycle & Transfer Mode", icon = Icons.Filled.Audiotrack) {
+                LabChipSelector(listOf(false, true), staticModeSelected, { staticModeSelected = it }, { if (it) "MODE_STATIC" else "MODE_STREAM" })
                 LabActionRow(
-                    actions = listOf(
-                        LabAction(
-                            label = "Initialize",
-                            style = LabActionStyle.FILLED,
-                            onClick = {
-                                lab.initializeTrack(staticMode = staticModeSelected)
-                                    .onFailure { onActionFeedback(it.message ?: "Init failed") }
-                            },
-                        ),
-                        LabAction("Play", style = LabActionStyle.TONAL, onClick = { lab.play() }),
-                        LabAction("Pause", style = LabActionStyle.OUTLINED, onClick = { lab.pause() }),
-                        LabAction("Stop", style = LabActionStyle.DESTRUCTIVE, onClick = { lab.stop() }),
-                        LabAction("Reload Static", style = LabActionStyle.OUTLINED, onClick = { lab.reloadStaticData() }),
-                        LabAction("Refresh", style = LabActionStyle.OUTLINED, onClick = { lab.refreshTelemetry() }),
+                    listOf(
+                        LabAction("Initialize", { lab.initializeTrack(staticMode = staticModeSelected).onFailure { onActionFeedback(it.message ?: "Init failed") } }, style = LabActionStyle.FILLED),
+                        LabAction("Play", { lab.play(); Unit }, style = LabActionStyle.TONAL),
+                        LabAction("Pause", { lab.pause(); Unit }, style = LabActionStyle.OUTLINED),
+                        LabAction("Stop", { lab.stop(); Unit }, style = LabActionStyle.DESTRUCTIVE),
+                        LabAction("Reload Static", { lab.reloadStaticData(); Unit }, style = LabActionStyle.OUTLINED),
+                        LabAction("Refresh", { lab.refreshTelemetry(); Unit }, style = LabActionStyle.OUTLINED),
                     ),
                 )
             }
         }
 
         item {
-            LabSectionCard(
-                title = "Volume, Aux Effects & VolumeShaper",
-                icon = Icons.Filled.VolumeUp,
-            ) {
+            LabSectionCard("Volume, Aux Effects & VolumeShaper", icon = Icons.Filled.VolumeUp) {
                 LabLabeledSlider(
                     label = "Gain",
                     value = volumeGain,
-                    onValueChange = {
-                        volumeGain = it
-                        lab.setVolume(it)
-                    },
+                    onValueChange = { volumeGain = it; lab.setVolume(it) },
                     valueText = "${(volumeGain * 100).roundToInt()}%",
                     valueRange = 0f..1f,
                 )
-                LabActionRow(
-                    actions = listOf(
-                        LabAction("Left Only", style = LabActionStyle.OUTLINED, onClick = { lab.setStereoVolume(1f, 0f) }),
-                        LabAction("Center", style = LabActionStyle.OUTLINED, onClick = { lab.setStereoVolume(1f, 1f) }),
-                        LabAction("Right Only", style = LabActionStyle.OUTLINED, onClick = { lab.setStereoVolume(0f, 1f) }),
-                        LabAction("Attach Aux(0)", style = LabActionStyle.OUTLINED, onClick = { lab.attachAuxEffect(0) }),
-                        LabAction("Aux Send 0.5", style = LabActionStyle.OUTLINED, onClick = { lab.setAuxEffectSendLevel(0.5f) }),
-                        LabAction("VolumeShaper", style = LabActionStyle.TONAL, onClick = { lab.createAndApplyVolumeShaper() }),
-                    ),
+                LabQuickActions(
+                    "Left Only" to { lab.setStereoVolume(1f, 0f); Unit },
+                    "Center" to { lab.setStereoVolume(1f, 1f); Unit },
+                    "Right Only" to { lab.setStereoVolume(0f, 1f); Unit },
+                    "Attach Aux(0)" to { lab.attachAuxEffect(0); Unit },
+                    "Aux Send 0.5" to { lab.setAuxEffectSendLevel(0.5f); Unit },
+                    "VolumeShaper" to { lab.createAndApplyVolumeShaper(); Unit },
+                    style = LabActionStyle.OUTLINED,
                 )
             }
         }
 
         item {
-            LabSectionCard(
-                title = "Buffer, PlaybackParams & Position",
-                icon = Icons.Filled.Speed,
-            ) {
-                LabActionRow(
-                    actions = listOf(
-                        LabAction(
-                            label = "Half Buffer",
-                            style = LabActionStyle.OUTLINED,
-                            onClick = {
-                                val cap = state.bufferCapacityInFrames.coerceAtLeast(1024)
-                                lab.setBufferSizeInFrames(cap / 2)
-                            },
-                        ),
-                        LabAction("StartThresh 512", style = LabActionStyle.OUTLINED, onClick = { lab.setStartThresholdInFrames(512) }),
-                        LabAction("0.75x Speed", style = LabActionStyle.OUTLINED, onClick = { lab.setPlaybackParams(0.75f, 1.0f) }),
-                        LabAction("1.0x Speed", style = LabActionStyle.OUTLINED, onClick = { lab.setPlaybackParams(1.0f, 1.0f) }),
-                        LabAction("1.5x / 1.2p", style = LabActionStyle.OUTLINED, onClick = { lab.setPlaybackParams(1.5f, 1.2f) }),
-                        LabAction("Rate 44.1k", style = LabActionStyle.OUTLINED, onClick = { lab.setPlaybackRate(44_100) }),
-                        LabAction("Head -> 0", style = LabActionStyle.OUTLINED, onClick = { lab.setPlaybackHeadPosition(0) }),
-                        LabAction("Loop 2x", style = LabActionStyle.OUTLINED, onClick = { lab.setLoopPoints(0, 24_000, 2) }),
-                        LabAction("Marker 12k", style = LabActionStyle.OUTLINED, onClick = { lab.setNotificationMarkerPosition(12_000) }),
-                        LabAction("Period 4.8k", style = LabActionStyle.OUTLINED, onClick = { lab.setPositionNotificationPeriod(4_800) }),
-                    ),
+            LabSectionCard("Buffer, PlaybackParams & Position", icon = Icons.Filled.Speed) {
+                LabQuickActions(
+                    "Half Buffer" to { lab.setBufferSizeInFrames(state.bufferCapacityInFrames.coerceAtLeast(1024) / 2); Unit },
+                    "StartThresh 512" to { lab.setStartThresholdInFrames(512); Unit },
+                    "0.75x Speed" to { lab.setPlaybackParams(0.75f, 1.0f); Unit },
+                    "1.0x Speed" to { lab.setPlaybackParams(1.0f, 1.0f); Unit },
+                    "1.5x / 1.2p" to { lab.setPlaybackParams(1.5f, 1.2f); Unit },
+                    "Rate 44.1k" to { lab.setPlaybackRate(44_100); Unit },
+                    "Head -> 0" to { lab.setPlaybackHeadPosition(0); Unit },
+                    "Loop 2x" to { lab.setLoopPoints(0, 24_000, 2); Unit },
+                    "Marker 12k" to { lab.setNotificationMarkerPosition(12_000); Unit },
+                    "Period 4.8k" to { lab.setPositionNotificationPeriod(4_800); Unit },
+                    style = LabActionStyle.OUTLINED,
                 )
             }
         }
 
         item {
-            LabSectionCard(
-                title = "Routing, Offload, DualMono & Session",
-                icon = Icons.Filled.Router,
-            ) {
-                LabActionRow(
-                    actions = listOf(
-                        LabAction("First Output Dev", style = LabActionStyle.OUTLINED, onClick = { lab.setPreferredDevice(true) }),
-                        LabAction("Default Dev", style = LabActionStyle.OUTLINED, onClick = { lab.setPreferredDevice(false) }),
-                        LabAction(
-                            label = "DualMono Off",
-                            style = LabActionStyle.OUTLINED,
-                            onClick = {
-                                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                    AudioTrack.DUAL_MONO_MODE_OFF
-                                } else {
-                                    0
-                                }
-                                lab.setDualMonoMode(mode)
-                            },
-                        ),
-                        LabAction(
-                            label = "DualMono LL",
-                            style = LabActionStyle.OUTLINED,
-                            onClick = {
-                                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                    AudioTrack.DUAL_MONO_MODE_LL
-                                } else {
-                                    1
-                                }
-                                lab.setDualMonoMode(mode)
-                            },
-                        ),
-                        LabAction("AD Mix -6dB", style = LabActionStyle.OUTLINED, onClick = { lab.setAudioDescriptionMixLeveldB(-6f) }),
-                        LabAction("Offload Pad", style = LabActionStyle.OUTLINED, onClick = { lab.setOffloadDelayPadding(64, 64) }),
-                        LabAction("Offload EOS", style = LabActionStyle.OUTLINED, onClick = { lab.setOffloadEndOfStream() }),
-                        LabAction("Presentation(0)", style = LabActionStyle.OUTLINED, onClick = { lab.setPresentation(0) }),
-                        LabAction("LogSessionId", style = LabActionStyle.OUTLINED, onClick = { lab.setLogSessionId() }),
-                    ),
+            LabSectionCard("Routing, Offload, DualMono & Session", icon = Icons.Filled.Router) {
+                LabQuickActions(
+                    "First Output Dev" to { lab.setPreferredDevice(true); Unit },
+                    "Default Dev" to { lab.setPreferredDevice(false); Unit },
+                    "DualMono Off" to { lab.setDualMonoMode(dualMonoOff); Unit },
+                    "DualMono LL" to { lab.setDualMonoMode(dualMonoLl); Unit },
+                    "AD Mix -6dB" to { lab.setAudioDescriptionMixLeveldB(-6f); Unit },
+                    "Offload Pad" to { lab.setOffloadDelayPadding(64, 64); Unit },
+                    "Offload EOS" to { lab.setOffloadEndOfStream(); Unit },
+                    "Presentation(0)" to { lab.setPresentation(0); Unit },
+                    "LogSessionId" to { lab.setLogSessionId(); Unit },
+                    style = LabActionStyle.OUTLINED,
                 )
             }
         }
 
         item {
-            LabSectionCard(
-                title = "Diagnostics & Callbacks",
-                icon = Icons.Filled.BugReport,
-            ) {
-                val diagActions = buildList {
-                    add(LabAction("Get Timestamp", style = LabActionStyle.OUTLINED, onClick = { lab.getTimestamp() }))
-                    add(LabAction("Get Metrics", style = LabActionStyle.OUTLINED, onClick = { lab.getMetrics() }))
+            LabSectionCard("Diagnostics & Callbacks", icon = Icons.Filled.BugReport) {
+                val diagActions = buildList<Pair<String, () -> Unit>> {
+                    add("Get Timestamp" to { lab.getTimestamp(); Unit })
+                    add("Get Metrics" to { lab.getMetrics(); Unit })
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        add(LabAction("LogSessionId", style = LabActionStyle.OUTLINED, onClick = { lab.getLogSessionId() }))
+                        add("LogSessionId" to { lab.getLogSessionId(); Unit })
                     }
                 }
-                LabActionRow(actions = diagActions)
-
-                LabKeyValueRow("Timestamp", state.timestampSummary, monospace = true)
-                LabKeyValueRow("Metrics", state.metricsSummary, monospace = true)
-
+                LabQuickActions(*diagActions.toTypedArray(), style = LabActionStyle.OUTLINED)
+                LabKeyValueList("Timestamp" to state.timestampSummary, "Metrics" to state.metricsSummary, monospace = true)
                 LabMultiChipSelector(
                     options = TrackCallbackOption.entries,
                     selected = selectedCallbacks,
                     onToggle = { option ->
                         when (option) {
-                            TrackCallbackOption.POSITION ->
-                                lab.togglePositionUpdateListener(!state.positionListenerRegistered)
-                            TrackCallbackOption.ROUTING ->
-                                lab.toggleRoutingChangedListener(!state.routingListenerRegistered)
-                            TrackCallbackOption.CODEC ->
-                                lab.toggleCodecFormatChangedListener(!state.codecListenerRegistered)
-                            TrackCallbackOption.STREAM ->
-                                lab.toggleStreamEventCallback(!state.streamCallbackRegistered)
+                            TrackCallbackOption.POSITION -> lab.togglePositionUpdateListener(!state.positionListenerRegistered)
+                            TrackCallbackOption.ROUTING -> lab.toggleRoutingChangedListener(!state.routingListenerRegistered)
+                            TrackCallbackOption.CODEC -> lab.toggleCodecFormatChangedListener(!state.codecListenerRegistered)
+                            TrackCallbackOption.STREAM -> lab.toggleStreamEventCallback(!state.streamCallbackRegistered)
                         }
                     },
                     labelProvider = { it.label },
@@ -324,11 +218,7 @@ internal fun AudioTrackExtendedTab(
         }
 
         item {
-            LabLogConsole(
-                title = "Callback Logs",
-                logs = state.eventLogs,
-                emptyMessage = "No AudioTrack callback events recorded yet.",
-            )
+            LabLogConsole("Callback Logs", state.eventLogs, emptyMessage = "No AudioTrack callback events recorded yet.")
         }
     }
 }

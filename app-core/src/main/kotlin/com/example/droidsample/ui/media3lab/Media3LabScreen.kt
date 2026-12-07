@@ -40,7 +40,6 @@ fun Media3LabScreen(
 ) {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext }
-
     val playbackEngine = remember(appContext) { Media3PlaybackEngine(appContext) }
     val transformerEngine = remember(appContext) { Media3TransformerEngine(appContext) }
     val drmInspector = remember(appContext) { MediaDrmInspector(appContext) }
@@ -70,22 +69,9 @@ fun Media3LabScreen(
         onSelectTab = { selectedTabIndex = it },
     ) {
         when (tabs[selectedTabIndex]) {
-            Media3LabTab.EXO_PLAYER -> ExoPlayerTab(
-                engine = playbackEngine,
-                snapshot = playbackState,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            Media3LabTab.TRANSFORMER -> TransformerTab(
-                engine = transformerEngine,
-                defaultCacheDir = appContext.cacheDir.absolutePath,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            Media3LabTab.DRM_METRICS -> DrmMetricsTab(
-                inspector = drmInspector,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Media3LabTab.EXO_PLAYER -> ExoPlayerTab(playbackEngine, playbackState, Modifier.fillMaxSize())
+            Media3LabTab.TRANSFORMER -> TransformerTab(transformerEngine, appContext.cacheDir.absolutePath, Modifier.fillMaxSize())
+            Media3LabTab.DRM_METRICS -> DrmMetricsTab(drmInspector, Modifier.fillMaxSize())
         }
     }
 }

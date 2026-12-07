@@ -5,33 +5,18 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ClearAll
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Javascript
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,11 +27,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,9 +35,22 @@ import com.example.droidsample.documents.BridgeDirection
 import com.example.droidsample.documents.WebViewBridgeEngine
 import com.example.droidsample.documents.WebViewBridgeEvent
 import com.example.droidsample.documents.WebViewTelemetryState
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabCommandCard
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabLogConsole
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricGrid
+import com.example.droidsample.ui.common.LabScrollPage
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTone
 
 private val DEMO_BRIDGE_HTML = """<!DOCTYPE html>
 <html>
@@ -128,6 +122,12 @@ private val DEMO_BRIDGE_HTML = """<!DOCTYPE html>
 </body>
 </html>"""
 
+private val JS_PRESETS = listOf(
+    "onNativeMessage()" to "window.onNativeMessage('Ping from Kotlin')",
+    "document.title" to "document.title",
+    "Roundtrip postMessage" to "DroidSampleBridge.postMessage('Echo via evalJS')",
+)
+
 /**
  * Interactive tab hosting an instrumented [WebView] via [WebViewBridgeEngine] with
  * Kotlin -> JS evaluation, JS -> Kotlin bridge callbacks, and a live event log.
@@ -150,9 +150,7 @@ internal fun WebViewBridgeTab(
     LaunchedEffect(bridgeEngine) {
         bridgeEngine.bridgeEvents.collect { event ->
             eventLog.add(0, event)
-            if (eventLog.size > 100) {
-                eventLog.removeAt(eventLog.lastIndex)
-            }
+            if (eventLog.size > 100) eventLog.removeAt(eventLog.lastIndex)
         }
     }
 
@@ -163,241 +161,113 @@ internal fun WebViewBridgeTab(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    val filterOptions = remember { listOf<BridgeDirection?>(null) + BridgeDirection.entries }
+    val filteredLogs = remember(eventLog.toList(), selectedDirectionFilter) {
+        val filter = selectedDirectionFilter
+        val events = if (filter == null) eventLog else eventLog.filter { it.direction == filter }
+        events.take(30).map { "${LabFormatters.formatTimestamp(it.timestampMs)} [${it.direction.name}] ${it.payload}" }
+    }
+
+    LabScrollPage(modifier = modifier) {
         WebViewTelemetryCard(telemetry = telemetry)
 
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Embedded WebView",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            webViewRef?.let { bridgeEngine.loadHtml(it, DEMO_BRIDGE_HTML) }
-                        },
-                        enabled = webViewRef != null,
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Reload HTML")
-                    }
-                }
-
-                if (webViewInitError != null) {
-                    Text(
-                        text = "WebView unavailable: ${webViewInitError.orEmpty()}",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                } else {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(230.dp),
-                    ) {
-                        AndroidView(
-                            factory = { ctx ->
-                                try {
-                                    WebView(ctx).apply {
-                                        layoutParams = ViewGroup.LayoutParams(
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
-                                        )
-                                        bridgeEngine.configureWebView(this)
-                                        bridgeEngine.loadHtml(this, DEMO_BRIDGE_HTML)
-                                        webViewRef = this
-                                    }
-                                } catch (t: Throwable) {
-                                    webViewInitError = t.message ?: "Unable to initialize WebView."
-                                    android.widget.TextView(ctx).apply {
-                                        text = webViewInitError
-                                    }
-                                }
+        LabSectionCard(
+            title = "Embedded WebView",
+            headerAction = {
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Reload HTML",
+                            icon = Icons.Filled.Refresh,
+                            style = LabActionStyle.OUTLINED,
+                            enabled = webViewRef != null,
+                            onClick = {
+                                val wv = webViewRef
+                                if (wv != null) bridgeEngine.loadHtml(wv, DEMO_BRIDGE_HTML)
                             },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-            }
-        }
-
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-            modifier = Modifier.fillMaxWidth(),
+                        ),
+                    ),
+                )
+            },
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Kotlin → JS Bridge",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            if (webViewInitError != null) {
+                LabBanner(message = "WebView unavailable: ${webViewInitError.orEmpty()}", tone = LabTone.ERROR)
+            } else {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth().height(230.dp),
                 ) {
-                    AssistChip(
-                        onClick = { jsScriptInput = "window.onNativeMessage('Ping from Kotlin')" },
-                        label = { Text("onNativeMessage()") },
-                    )
-                    AssistChip(
-                        onClick = { jsScriptInput = "document.title" },
-                        label = { Text("document.title") },
-                    )
-                    AssistChip(
-                        onClick = { jsScriptInput = "DroidSampleBridge.postMessage('Echo via evalJS')" },
-                        label = { Text("Roundtrip postMessage") },
-                    )
-                }
-
-                OutlinedTextField(
-                    value = jsScriptInput,
-                    onValueChange = { jsScriptInput = it },
-                    label = { Text("JavaScript Expression") },
-                    minLines = 2,
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = {
-                            val wv = webViewRef ?: return@Button
-                            bridgeEngine.evaluateJavascript(wv, jsScriptInput) { result ->
-                                lastEvalResult = result
+                    AndroidView(
+                        factory = { ctx ->
+                            try {
+                                WebView(ctx).apply {
+                                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                    bridgeEngine.configureWebView(this)
+                                    bridgeEngine.loadHtml(this, DEMO_BRIDGE_HTML)
+                                    webViewRef = this
+                                }
+                            } catch (t: Throwable) {
+                                webViewInitError = t.message ?: "Unable to initialize WebView."
+                                android.widget.TextView(ctx).apply { text = webViewInitError }
                             }
                         },
-                        enabled = webViewRef != null && jsScriptInput.isNotBlank(),
-                    ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Evaluate JS")
-                    }
-
-                    lastEvalResult?.let { result ->
-                        Text(
-                            text = "Result: $result",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
         }
 
-        WebViewExtendedControlsSection(
-            webView = webViewRef,
-            controller = bridgeEngine.extended,
+        LabCommandCard(
+            title = "Kotlin → JS Bridge",
+            value = jsScriptInput,
+            onValueChange = { jsScriptInput = it },
+            fieldLabel = "JavaScript Expression",
+            buttonLabel = "Evaluate JS",
+            monospace = true,
+            enabled = webViewRef != null && jsScriptInput.isNotBlank(),
+            icon = Icons.Filled.Javascript,
+            onExecute = {
+                val wv = webViewRef
+                if (wv != null) bridgeEngine.evaluateJavascript(wv, jsScriptInput) { lastEvalResult = it }
+            },
+            extraContent = {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    JS_PRESETS.forEach { (label, expr) ->
+                        AssistChip(onClick = { jsScriptInput = expr }, label = { Text(label) })
+                    }
+                }
+                if (lastEvalResult != null) {
+                    LabCodeBlock(text = "Result: $lastEvalResult", title = "Eval Output", maxHeight = 96.dp)
+                }
+            },
         )
 
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-            modifier = Modifier.fillMaxWidth(),
+        WebViewExtendedControlsSection(webView = webViewRef, controller = bridgeEngine.extended)
+
+        LabSectionCard(
+            title = "Bridge Event Filter",
+            badge = { LabStatusBadge("${eventLog.size} total", tone = LabTone.NEUTRAL) },
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Bridge & Telemetry Log (${eventLog.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    OutlinedButton(
-                        onClick = { eventLog.clear() },
-                        enabled = eventLog.isNotEmpty(),
-                    ) {
-                        Icon(Icons.Filled.ClearAll, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Clear")
-                    }
-                }
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    FilterChip(
-                        selected = selectedDirectionFilter == null,
-                        onClick = { selectedDirectionFilter = null },
-                        label = { Text("All") },
-                    )
-                    BridgeDirection.entries.forEach { direction ->
-                        FilterChip(
-                            selected = selectedDirectionFilter == direction,
-                            onClick = {
-                                selectedDirectionFilter =
-                                    if (selectedDirectionFilter == direction) null else direction
-                            },
-                            label = { Text(direction.name) },
-                        )
-                    }
-                }
-
-                val filteredEvents = remember(eventLog.toList(), selectedDirectionFilter) {
-                    val filter = selectedDirectionFilter
-                    if (filter == null) eventLog.toList() else eventLog.filter { it.direction == filter }
-                }
-
-                if (filteredEvents.isEmpty()) {
-                    Text(
-                        text = "No bridge events recorded yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                } else {
-                    filteredEvents.take(30).forEach { event ->
-                        BridgeEventRow(event = event)
-                    }
-                }
-            }
+            LabChipSelector(
+                options = filterOptions,
+                selected = selectedDirectionFilter,
+                onSelect = { selectedDirectionFilter = it },
+                labelProvider = { it?.name ?: "All" },
+                scrollable = true,
+            )
         }
+
+        LabLogConsole(
+            title = "Bridge & Telemetry Log",
+            logs = filteredLogs,
+            onClear = { eventLog.clear() },
+            emptyMessage = "No bridge events recorded yet.",
+        )
     }
 }
 
-/** Displays current WebView telemetry including Safe Browsing status. */
+/** Displays current WebView telemetry including Safe Browsing status and SSL error metrics. */
 @Composable
 private fun WebViewTelemetryCard(telemetry: WebViewTelemetryState) {
     val safeBrowsingLabel = when {
@@ -406,103 +276,32 @@ private fun WebViewTelemetryCard(telemetry: WebViewTelemetryState) {
         else -> "Disabled"
     }
 
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        ),
-        modifier = Modifier.fillMaxWidth(),
+    LabSectionCard(
+        title = "WebView Telemetry",
+        icon = Icons.Filled.Security,
+        badge = { LabStatusBadge(safeBrowsingLabel, tone = if (telemetry.safeBrowsingEnabled) LabTone.SUCCESS else LabTone.WARNING) },
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Filled.Security, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(
-                    text = "WebView Telemetry",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-
-            if (telemetry.isLoading) {
-                LinearProgressIndicator(
-                    progress = { (telemetry.loadProgress / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            Text(
-                text = "Title: ${telemetry.pageTitle ?: "—"} • Progress: ${telemetry.loadProgress}%",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                text = "URL: ${telemetry.currentUrl ?: "—"}",
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "Safe Browsing: $safeBrowsingLabel • SSL Errors: ${telemetry.sslErrorCount}",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            telemetry.lastError?.let { err ->
-                Text(
-                    text = "Last Error: $err",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-    }
-}
-
-/** Renders a single [WebViewBridgeEvent] entry with a timestamp and direction badge. */
-@Composable
-private fun BridgeEventRow(event: WebViewBridgeEvent) {
-    val formatter = remember { SimpleDateFormat("HH:mm:ss.SSS", Locale.US) }
-    val timeLabel = remember(event.timestampMs) { formatter.format(Date(event.timestampMs)) }
-
-    val badgeContainer = when (event.direction) {
-        BridgeDirection.JS_TO_NATIVE -> MaterialTheme.colorScheme.primaryContainer
-        BridgeDirection.NATIVE_TO_JS -> MaterialTheme.colorScheme.secondaryContainer
-        BridgeDirection.CONSOLE -> MaterialTheme.colorScheme.tertiaryContainer
-        BridgeDirection.LIFECYCLE -> MaterialTheme.colorScheme.surfaceContainerHighest
-        BridgeDirection.ERROR -> MaterialTheme.colorScheme.errorContainer
-    }
-
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = badgeContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Row(
+        if (telemetry.isLoading) {
+            LinearProgressIndicator(
+                progress = { (telemetry.loadProgress / 100f).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = event.direction.name,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = timeLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                )
-            }
-            Text(
-                text = event.payload,
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
             )
+        }
+        LabMetricGrid(
+            metrics = listOf(
+                LabMetric("Load Progress", "${telemetry.loadProgress}%", tone = LabTone.PRIMARY),
+                LabMetric("SSL Errors", "${telemetry.sslErrorCount}", tone = if (telemetry.sslErrorCount > 0) LabTone.ERROR else LabTone.SUCCESS),
+            ),
+            columns = 2,
+        )
+        LabKeyValueList(
+            "Title" to (telemetry.pageTitle ?: "—"),
+            "URL" to (telemetry.currentUrl ?: "—"),
+            "Safe Browsing" to safeBrowsingLabel,
+            monospace = true,
+        )
+        if (telemetry.lastError != null) {
+            LabBanner(message = telemetry.lastError.orEmpty(), title = "Last Error", tone = LabTone.ERROR)
         }
     }
 }

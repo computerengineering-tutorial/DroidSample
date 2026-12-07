@@ -5,38 +5,27 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,10 +47,29 @@ import com.example.droidsample.input.HapticPlaybackResult
 import com.example.droidsample.input.HapticPredefinedEffect
 import com.example.droidsample.input.HapticPresets
 import com.example.droidsample.input.HapticPrimitive
-import com.example.droidsample.input.VibratorCapabilityReport
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import kotlin.math.roundToInt
 
-/** Interactive haptics tab for inspecting vibrator capabilities and playing preset, predefined, one-shot, waveform, and composed effects. */
+/**
+ * Interactive haptics tab for inspecting vibrator capabilities and playing preset,
+ * predefined, one-shot, waveform, and composed effects.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AdvancedHapticsTab(
@@ -70,21 +78,13 @@ internal fun AdvancedHapticsTab(
 ) {
     val capabilities by engine.capabilities.collectAsStateWithLifecycle()
     var lastResult by remember { mutableStateOf<HapticPlaybackResult?>(null) }
-
-    // One-shot controls
     var oneShotDurationMs by remember { mutableFloatStateOf(80f) }
     var oneShotAmplitude by remember { mutableFloatStateOf(180f) }
     var useDefaultAmplitude by remember { mutableStateOf(false) }
-
-    // Predefined controls
     var predefinedFallback by remember { mutableStateOf(true) }
-
-    // Waveform controls
     var waveformTimingsInput by remember { mutableStateOf("0, 50, 80, 120, 60, 160") }
     var waveformAmplitudesInput by remember { mutableStateOf("0, 200, 0, 255, 0, 120") }
     var waveformRepeatInput by remember { mutableStateOf("-1") }
-
-    // Composition controls
     var selectedPrimitive by remember { mutableStateOf(HapticPrimitive.CLICK) }
     var stepScale by remember { mutableFloatStateOf(0.85f) }
     var stepDelayMs by remember { mutableIntStateOf(20) }
@@ -96,640 +96,207 @@ internal fun AdvancedHapticsTab(
         )
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    LabTabPage(modifier = modifier) {
         item {
-            CapabilitiesCard(
-                capabilities = capabilities,
-                onRefresh = { engine.refreshCapabilities() },
-                onStop = {
-                    engine.cancel()
-                    lastResult = HapticPlaybackResult.Played("Cancelled active vibration")
+            LabMetricCard(
+                title = "Vibrator Hardware Capabilities",
+                icon = Icons.Filled.Vibration,
+                headerAction = {
+                    Row {
+                        IconButton(onClick = { engine.refreshCapabilities() }) { Icon(Icons.Filled.Refresh, contentDescription = "Refresh capabilities") }
+                        IconButton(onClick = { engine.cancel(); lastResult = HapticPlaybackResult.Played("Cancelled active vibration") }) {
+                            Icon(Icons.Filled.Stop, contentDescription = "Stop vibration")
+                        }
+                    }
                 },
+                metrics = listOf(
+                    LabMetric("Vibrator", if (capabilities.hasVibrator) "Present" else "None", Icons.Filled.Vibration, if (capabilities.hasVibrator) LabTone.SUCCESS else LabTone.ERROR),
+                    LabMetric("Amplitude", if (capabilities.hasAmplitudeControl) "Supported" else "Fixed", Icons.Filled.Tune, if (capabilities.hasAmplitudeControl) LabTone.SUCCESS else LabTone.NEUTRAL),
+                    LabMetric("Manager", if (capabilities.usesVibratorManager) "API 31+" else "Legacy", Icons.Filled.Memory, if (capabilities.usesVibratorManager) LabTone.INFO else LabTone.NEUTRAL),
+                    LabMetric("Primitives", "${capabilities.supportedPrimitives.size}/${HapticPrimitive.entries.size}", Icons.Filled.AutoAwesome, if (capabilities.supportedPrimitives.isNotEmpty()) LabTone.PRIMARY else LabTone.NEUTRAL),
+                ),
             )
         }
 
-        if (lastResult != null) {
+        if (!capabilities.hasVibrator) {
             item {
-                PlaybackResultBanner(result = lastResult!!)
-            }
-        }
-
-        item {
-            InputSectionHeader(
-                title = "Curated Haptic Presets",
-                subtitle = "Play predefined, one-shot, waveform, and composed presets",
-            )
-        }
-
-        items(HapticPresets.all, key = { it.label }) { preset ->
-            PresetRowCard(
-                preset = preset,
-                onPlay = { lastResult = engine.playPreset(preset) },
-            )
-        }
-
-        item {
-            PredefinedEffectsCard(
-                fallbackToOneShot = predefinedFallback,
-                onFallbackChange = { predefinedFallback = it },
-                onPlayEffect = { effect ->
-                    lastResult = engine.playPredefined(effect, fallbackToOneShot = predefinedFallback)
-                },
-            )
-        }
-
-        item {
-            OneShotBuilderCard(
-                durationMs = oneShotDurationMs,
-                onDurationChange = { oneShotDurationMs = it },
-                amplitude = oneShotAmplitude,
-                onAmplitudeChange = { oneShotAmplitude = it },
-                useDefaultAmplitude = useDefaultAmplitude,
-                onUseDefaultAmplitudeChange = { useDefaultAmplitude = it },
-                hasAmplitudeControl = capabilities.hasAmplitudeControl,
-                onPlay = {
-                    val amp = if (useDefaultAmplitude) {
-                        HapticPatternPreset.OneShot.DEFAULT_AMPLITUDE
-                    } else {
-                        oneShotAmplitude.roundToInt()
-                    }
-                    lastResult = engine.playOneShot(
-                        durationMs = oneShotDurationMs.roundToInt().toLong(),
-                        amplitude = amp,
-                    )
-                },
-            )
-        }
-
-        item {
-            WaveformBuilderCard(
-                timingsInput = waveformTimingsInput,
-                onTimingsChange = { waveformTimingsInput = it },
-                amplitudesInput = waveformAmplitudesInput,
-                onAmplitudesChange = { waveformAmplitudesInput = it },
-                repeatInput = waveformRepeatInput,
-                onRepeatChange = { waveformRepeatInput = it },
-                onPlay = {
-                    val timings = parseLongCsv(waveformTimingsInput)
-                    val amplitudes = parseIntCsv(waveformAmplitudesInput)
-                    val repeatIndex = waveformRepeatInput.trim().toIntOrNull() ?: -99
-                    lastResult = engine.playWaveform(
-                        timingsMs = timings,
-                        amplitudes = amplitudes,
-                        repeatIndex = repeatIndex,
-                    )
-                },
-                onStop = { engine.cancel() },
-            )
-        }
-
-        item {
-            CompositionBuilderCard(
-                engine = engine,
-                capabilities = capabilities,
-                selectedPrimitive = selectedPrimitive,
-                onSelectPrimitive = { selectedPrimitive = it },
-                stepScale = stepScale,
-                onStepScaleChange = { stepScale = it },
-                stepDelayMs = stepDelayMs,
-                onStepDelayChange = { stepDelayMs = it },
-                steps = compositionSteps,
-                fallbackToOneShot = compositionFallback,
-                onFallbackChange = { compositionFallback = it },
-                onAddStep = {
-                    compositionSteps.add(
-                        HapticCompositionStep(
-                            primitive = selectedPrimitive,
-                            scale = stepScale,
-                            delayMs = stepDelayMs,
-                        ),
-                    )
-                },
-                onRemoveStep = { index ->
-                    if (index in compositionSteps.indices) {
-                        compositionSteps.removeAt(index)
-                    }
-                },
-                onClearSteps = { compositionSteps.clear() },
-                onPlay = {
-                    lastResult = engine.playComposition(
-                        steps = compositionSteps.toList(),
-                        fallbackToOneShot = compositionFallback,
-                    )
-                },
-            )
-        }
-    }
-}
-
-/** Card displaying hardware vibrator capabilities from [VibratorCapabilityReport] with refresh and stop actions. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CapabilitiesCard(
-    capabilities: VibratorCapabilityReport,
-    onRefresh: () -> Unit,
-    onStop: () -> Unit,
-) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Vibrator Hardware Capabilities",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Row {
-                    IconButton(onClick = onRefresh) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh capabilities")
-                    }
-                    IconButton(onClick = onStop) {
-                        Icon(Icons.Filled.Stop, contentDescription = "Stop vibration")
-                    }
-                }
-            }
-
-            if (!capabilities.hasVibrator) {
-                Text(
-                    text = "No vibrator hardware detected on this device/emulator. Playback actions will report Unavailable gracefully.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                LabBanner(
+                    message = "No vibrator hardware detected on this device/emulator. Playback actions will report Unavailable.",
+                    title = "Vibrator Unavailable",
+                    tone = LabTone.ERROR,
                 )
             }
+        }
 
-            InputKeyValueRow("Has Vibrator", if (capabilities.hasVibrator) "Yes" else "No")
-            InputKeyValueRow(
-                "Uses VibratorManager (API 31+)",
-                if (capabilities.usesVibratorManager) "Yes" else "No (Legacy Vibrator)",
-            )
-            InputKeyValueRow(
-                "Amplitude Control",
-                if (capabilities.hasAmplitudeControl) "Supported" else "Not Supported",
-            )
-            InputKeyValueRow(
-                "External Control",
-                if (capabilities.hasExternalControl) "Supported" else "Not Supported",
-            )
-            InputKeyValueRow(
-                "Vibrator IDs",
-                if (capabilities.vibratorIds.isEmpty()) "Default" else capabilities.vibratorIds.joinToString(),
-            )
+        lastResult?.let { result ->
+            item { PlaybackResultBanner(result = result) }
+        }
 
-            Text(
-                text = "Supported Primitives (${capabilities.supportedPrimitives.size}/${HapticPrimitive.entries.size})",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+        item {
+            LabCollapsibleSection(
+                title = "Capabilities & Supported Primitives",
+                subtitle = "${capabilities.supportedPrimitives.size}/${HapticPrimitive.entries.size} primitives supported",
+                icon = Icons.Filled.Memory,
             ) {
-                HapticPrimitive.entries.forEach { primitive ->
-                    val supported = primitive in capabilities.supportedPrimitives
-                    val apiOk = Build.VERSION.SDK_INT >= primitive.minApiLevel
-                    InputStatusPill(
-                        text = "${primitive.name} (API ${primitive.minApiLevel}+)",
-                        active = supported && apiOk,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Banner displaying the outcome of a [HapticPlaybackResult]. */
-@Composable
-private fun PlaybackResultBanner(result: HapticPlaybackResult) {
-    val (title, detail, containerColor, contentColor) = when (result) {
-        is HapticPlaybackResult.Played -> Quad(
-            "Played",
-            result.method,
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.onPrimaryContainer,
-        )
-        is HapticPlaybackResult.Unavailable -> Quad(
-            "Unavailable",
-            result.reason,
-            MaterialTheme.colorScheme.secondaryContainer,
-            MaterialTheme.colorScheme.onSecondaryContainer,
-        )
-        is HapticPlaybackResult.Failed -> Quad(
-            "Failed",
-            listOfNotNull(result.reason, result.throwable?.message).joinToString(" — "),
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.onErrorContainer,
-        )
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = containerColor,
-            contentColor = contentColor,
-        ),
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = "Last Playback: $title",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-/** Card displaying a [HapticPatternPreset] summary and a trigger to play it. */
-@Composable
-private fun PresetRowCard(
-    preset: HapticPatternPreset,
-    onPlay: () -> Unit,
-) {
-    val summary = when (preset) {
-        is HapticPatternPreset.OneShot ->
-            "OneShot • ${preset.durationMs} ms • amp=${preset.amplitude}"
-        is HapticPatternPreset.Waveform ->
-            "Waveform • ${preset.timingsMs.size} segments • repeat=${preset.repeatIndex}"
-        is HapticPatternPreset.Predefined ->
-            "Predefined • ${preset.effect.name} (API 29+)"
-        is HapticPatternPreset.Composed ->
-            "Composition • ${preset.steps.joinToString(" → ") { it.primitive.name }}"
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = preset.label,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
+                LabBooleanList(
+                    "Has Vibrator" to capabilities.hasVibrator,
+                    "VibratorManager (API 31+)" to capabilities.usesVibratorManager,
+                    "Amplitude Control" to capabilities.hasAmplitudeControl,
+                    "External Control" to capabilities.hasExternalControl,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
                 )
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = onPlay) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(4.dp))
-                Text("Play")
-            }
-        }
-    }
-}
-
-/** Card for triggering predefined system haptic effects with an optional one-shot fallback toggle. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PredefinedEffectsCard(
-    fallbackToOneShot: Boolean,
-    onFallbackChange: (Boolean) -> Unit,
-    onPlayEffect: (HapticPredefinedEffect) -> Unit,
-) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            InputSectionHeader(
-                title = "Predefined System Effects (API 29+)",
-                subtitle = "VibrationEffect.createPredefined",
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Fallback to One-Shot on API < 29", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = fallbackToOneShot, onCheckedChange = onFallbackChange)
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                HapticPredefinedEffect.entries.forEach { effect ->
-                    OutlinedButton(onClick = { onPlayEffect(effect) }) {
-                        Text(effect.name)
+                LabKeyValueRow("Vibrator IDs", if (capabilities.vibratorIds.isEmpty()) "Default" else capabilities.vibratorIds.joinToString(), monospace = true)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HapticPrimitive.entries.forEach { primitive ->
+                        val active = primitive in capabilities.supportedPrimitives && Build.VERSION.SDK_INT >= primitive.minApiLevel
+                        LabStatusBadge("${primitive.name} (${primitive.minApiLevel}+)", tone = if (active) LabTone.SUCCESS else LabTone.NEUTRAL)
                     }
                 }
             }
         }
-    }
-}
 
-/** Card for configuring duration and amplitude of a one-shot vibration effect and playing it. */
-@Composable
-private fun OneShotBuilderCard(
-    durationMs: Float,
-    onDurationChange: (Float) -> Unit,
-    amplitude: Float,
-    onAmplitudeChange: (Float) -> Unit,
-    useDefaultAmplitude: Boolean,
-    onUseDefaultAmplitudeChange: (Boolean) -> Unit,
-    hasAmplitudeControl: Boolean,
-    onPlay: () -> Unit,
-) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            InputSectionHeader(
-                title = "One-Shot Vibration Builder",
-                subtitle = "VibrationEffect.createOneShot on API 26+",
-            )
-            Text(
-                text = "Duration: ${durationMs.roundToInt()} ms",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = durationMs,
-                onValueChange = onDurationChange,
-                valueRange = 10f..1000f,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Use DEFAULT_AMPLITUDE (-1)", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = useDefaultAmplitude, onCheckedChange = onUseDefaultAmplitudeChange)
+        item {
+            LabSectionCard(title = "Curated Haptic Presets", subtitle = "Predefined, one-shot, waveform, and composed presets", icon = Icons.Filled.PlayArrow) {
+                HapticPresets.all.forEachIndexed { index, preset ->
+                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    PresetRow(preset = preset, onPlay = { lastResult = engine.playPreset(preset) })
+                }
             }
-            if (!useDefaultAmplitude) {
-                Text(
-                    text = if (hasAmplitudeControl) {
-                        "Amplitude: ${amplitude.roundToInt()} / 255"
-                    } else {
-                        "Amplitude: ${amplitude.roundToInt()} (device lacks amplitude control, will normalize)"
+        }
+
+        item {
+            LabSectionCard(title = "Predefined System Effects (API 29+)", subtitle = "VibrationEffect.createPredefined") {
+                LabSwitchRow("Fallback to One-Shot on API < 29", predefinedFallback, { predefinedFallback = it })
+                LabActionRow(
+                    HapticPredefinedEffect.entries.map { effect ->
+                        LabAction(effect.name, { lastResult = engine.playPredefined(effect, fallbackToOneShot = predefinedFallback) }, style = LabActionStyle.OUTLINED)
                     },
-                    style = MaterialTheme.typography.bodyMedium,
                 )
-                Slider(
-                    value = amplitude,
-                    onValueChange = onAmplitudeChange,
-                    valueRange = 1f..255f,
-                )
-            }
-            Button(
-                onClick = onPlay,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Play One-Shot")
             }
         }
-    }
-}
 
-/** Card for building and playing or stopping custom waveform vibration patterns from CSV timings, amplitudes, and repeat index. */
-@Composable
-private fun WaveformBuilderCard(
-    timingsInput: String,
-    onTimingsChange: (String) -> Unit,
-    amplitudesInput: String,
-    onAmplitudesChange: (String) -> Unit,
-    repeatInput: String,
-    onRepeatChange: (String) -> Unit,
-    onPlay: () -> Unit,
-    onStop: () -> Unit,
-) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            InputSectionHeader(
-                title = "Waveform Builder",
-                subtitle = "Comma-separated timings (ms) and amplitudes (0-255)",
-            )
-            OutlinedTextField(
-                value = timingsInput,
-                onValueChange = onTimingsChange,
-                label = { Text("Timings (ms)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = amplitudesInput,
-                onValueChange = onAmplitudesChange,
-                label = { Text("Amplitudes (0..255, or empty)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = repeatInput,
-                onValueChange = onRepeatChange,
-                label = { Text("Repeat Index (-1 for no repeat)") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+        item {
+            LabSectionCard(title = "One-Shot Vibration Builder", subtitle = "VibrationEffect.createOneShot on API 26+") {
+                LabLabeledSlider("Duration", oneShotDurationMs, { oneShotDurationMs = it }, "${oneShotDurationMs.roundToInt()} ms", valueRange = 10f..1000f)
+                LabSwitchRow("Use DEFAULT_AMPLITUDE (-1)", useDefaultAmplitude, { useDefaultAmplitude = it })
+                if (!useDefaultAmplitude) {
+                    val ampLabel = if (capabilities.hasAmplitudeControl) "Amplitude" else "Amplitude (normalized)"
+                    LabLabeledSlider(ampLabel, oneShotAmplitude, { oneShotAmplitude = it }, "${oneShotAmplitude.roundToInt()} / 255", valueRange = 1f..255f)
+                }
                 Button(
-                    onClick = onPlay,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val amp = if (useDefaultAmplitude) HapticPatternPreset.OneShot.DEFAULT_AMPLITUDE else oneShotAmplitude.roundToInt()
+                        lastResult = engine.playOneShot(durationMs = oneShotDurationMs.roundToInt().toLong(), amplitude = amp)
+                    },
                 ) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Play Waveform")
+                    Text("Play One-Shot")
                 }
-                OutlinedButton(
-                    onClick = onStop,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
+            }
+        }
+
+        item {
+            LabCollapsibleSection(title = "Waveform Builder", subtitle = "Comma-separated timings (ms) and amplitudes (0-255)", initialExpanded = true) {
+                LabTextField(waveformTimingsInput, { waveformTimingsInput = it }, "Timings (ms)", monospace = true)
+                LabTextField(waveformAmplitudesInput, { waveformAmplitudesInput = it }, "Amplitudes (0..255, or empty)", monospace = true)
+                LabTextField(waveformRepeatInput, { waveformRepeatInput = it }, "Repeat Index (-1 for no repeat)", keyboardType = KeyboardType.Number, monospace = true)
+                LabActionRow(
+                    listOf(
+                        LabAction("Play Waveform", {
+                            lastResult = engine.playWaveform(
+                                timingsMs = parseLongCsv(waveformTimingsInput),
+                                amplitudes = parseIntCsv(waveformAmplitudesInput),
+                                repeatIndex = waveformRepeatInput.trim().toIntOrNull() ?: -99,
+                            )
+                        }, Icons.Filled.PlayArrow),
+                        LabAction("Stop", { engine.cancel() }, Icons.Filled.Stop, LabActionStyle.DESTRUCTIVE),
                     ),
+                )
+            }
+        }
+
+        item {
+            val allRequiredSupported = remember(compositionSteps.toList(), capabilities) {
+                compositionSteps.isEmpty() || engine.areAllPrimitivesSupported(*compositionSteps.map { it.primitive }.distinct().toTypedArray())
+            }
+            LabCollapsibleSection(title = "Composition Builder (API 30+)", subtitle = "VibrationEffect.startComposition() • ${compositionSteps.size} steps", initialExpanded = true) {
+                LabChipSelector(HapticPrimitive.entries, selectedPrimitive, { selectedPrimitive = it }, { if (engine.areAllPrimitivesSupported(it)) it.name else "${it.name}*" })
+                LabLabeledSlider("Scale", stepScale, { stepScale = it }, "%.2f".format(stepScale), valueRange = 0f..1f)
+                LabLabeledSlider("Delay", stepDelayMs.toFloat(), { stepDelayMs = it.roundToInt() }, "$stepDelayMs ms", valueRange = 0f..500f)
+                LabActionRow(
+                    listOf(
+                        LabAction("Add ${selectedPrimitive.name}", { compositionSteps.add(HapticCompositionStep(selectedPrimitive, stepScale, stepDelayMs)); Unit }, Icons.Filled.Add, LabActionStyle.OUTLINED),
+                        LabAction("Clear", { compositionSteps.clear() }, style = LabActionStyle.TEXT, enabled = compositionSteps.isNotEmpty()),
+                    ),
+                )
+                if (compositionSteps.isNotEmpty()) {
+                    HorizontalDivider()
+                    compositionSteps.forEachIndexed { index, step ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${index + 1}. ${step.primitive.name} (scale=${"%.2f".format(step.scale)}, delay=${step.delayMs}ms)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { if (index in compositionSteps.indices) compositionSteps.removeAt(index) }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Remove step")
+                            }
+                        }
+                    }
+                }
+                LabStatusBadge(
+                    text = if (allRequiredSupported) "All composition primitives supported" else "Some primitives unsupported (*)",
+                    tone = if (allRequiredSupported) LabTone.SUCCESS else LabTone.WARNING,
+                )
+                LabSwitchRow("Fallback to One-Shot if unsupported", compositionFallback, { compositionFallback = it })
+                Button(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { lastResult = engine.playComposition(steps = compositionSteps.toList(), fallbackToOneShot = compositionFallback) },
                 ) {
-                    Icon(Icons.Filled.Stop, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Stop")
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Play Composition (${compositionSteps.size} steps)")
                 }
             }
         }
     }
 }
 
-/** Card for assembling and playing primitive haptic composition steps with configurable scale, delay, and fallback. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Semantic banner displaying the outcome of a [HapticPlaybackResult]. */
 @Composable
-private fun CompositionBuilderCard(
-    engine: AdvancedHapticsEngine,
-    capabilities: VibratorCapabilityReport,
-    selectedPrimitive: HapticPrimitive,
-    onSelectPrimitive: (HapticPrimitive) -> Unit,
-    stepScale: Float,
-    onStepScaleChange: (Float) -> Unit,
-    stepDelayMs: Int,
-    onStepDelayChange: (Int) -> Unit,
-    steps: List<HapticCompositionStep>,
-    fallbackToOneShot: Boolean,
-    onFallbackChange: (Boolean) -> Unit,
-    onAddStep: () -> Unit,
-    onRemoveStep: (Int) -> Unit,
-    onClearSteps: () -> Unit,
-    onPlay: () -> Unit,
-) {
-    val allRequiredSupported = remember(steps.toList(), capabilities) {
-        if (steps.isEmpty()) {
-            true
-        } else {
-            val distinct = steps.map { it.primitive }.distinct().toTypedArray()
-            engine.areAllPrimitivesSupported(*distinct)
-        }
+private fun PlaybackResultBanner(result: HapticPlaybackResult) {
+    val (title, detail, tone) = when (result) {
+        is HapticPlaybackResult.Played -> Triple("Played", result.method, LabTone.SUCCESS)
+        is HapticPlaybackResult.Unavailable -> Triple("Unavailable", result.reason, LabTone.WARNING)
+        is HapticPlaybackResult.Failed -> Triple("Failed", listOfNotNull(result.reason, result.throwable?.message).joinToString(" — "), LabTone.ERROR)
     }
+    LabBanner(message = detail, title = "Last Playback: $title", tone = tone)
+}
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            InputSectionHeader(
-                title = "Composition Builder (API 30+)",
-                subtitle = "VibrationEffect.startComposition() with HapticPrimitive steps",
-            )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                HapticPrimitive.entries.forEach { primitive ->
-                    val supported = engine.areAllPrimitivesSupported(primitive)
-                    FilterChip(
-                        selected = selectedPrimitive == primitive,
-                        onClick = { onSelectPrimitive(primitive) },
-                        label = {
-                            Text(
-                                text = if (supported) primitive.name else "${primitive.name}*",
-                            )
-                        },
-                    )
-                }
-            }
-
-            Text(
-                text = "Scale: ${"%.2f".format(stepScale)} • Delay: $stepDelayMs ms",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Slider(
-                value = stepScale,
-                onValueChange = onStepScaleChange,
-                valueRange = 0.0f..1.0f,
-            )
-            Slider(
-                value = stepDelayMs.toFloat(),
-                onValueChange = { onStepDelayChange(it.roundToInt()) },
-                valueRange = 0f..500f,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onAddStep,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add ${selectedPrimitive.name}")
-                }
-                TextButton(
-                    onClick = onClearSteps,
-                    enabled = steps.isNotEmpty(),
-                ) {
-                    Text("Clear")
-                }
-            }
-
-            if (steps.isNotEmpty()) {
-                HorizontalDivider()
-                steps.forEachIndexed { index, step ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "${index + 1}. ${step.primitive.name} (scale=${"%.2f".format(step.scale)}, delay=${step.delayMs}ms)",
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = { onRemoveStep(index) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Remove step")
-                        }
-                    }
-                }
-            }
-
-            InputStatusPill(
-                text = if (allRequiredSupported) {
-                    "All composition primitives supported"
-                } else {
-                    "Some primitives unsupported on this device (*)"
-                },
-                active = allRequiredSupported,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Fallback to One-Shot if unsupported", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = fallbackToOneShot, onCheckedChange = onFallbackChange)
-            }
-
-            Button(
-                onClick = onPlay,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Play Composition (${steps.size} steps)")
-            }
+/** Compact row displaying a [HapticPatternPreset] summary and play button. */
+@Composable
+private fun PresetRow(preset: HapticPatternPreset, onPlay: () -> Unit) {
+    val summary = when (preset) {
+        is HapticPatternPreset.OneShot -> "OneShot • ${preset.durationMs} ms • amp=${preset.amplitude}"
+        is HapticPatternPreset.Waveform -> "Waveform • ${preset.timingsMs.size} segments • repeat=${preset.repeatIndex}"
+        is HapticPatternPreset.Predefined -> "Predefined • ${preset.effect.name} (API 29+)"
+        is HapticPatternPreset.Composed -> "Composition • ${preset.steps.joinToString(" → ") { it.primitive.name }}"
+    }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(preset.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(8.dp))
+        FilledTonalButton(onClick = onPlay) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+            Spacer(Modifier.width(4.dp))
+            Text("Play")
         }
     }
 }
 
 /** Parses a comma-separated string into a list of [Long] values, ignoring non-numeric entries. */
-private fun parseLongCsv(input: String): List<Long> =
-    input.split(',')
-        .mapNotNull { it.trim().toLongOrNull() }
+private fun parseLongCsv(input: String): List<Long> = input.split(',').mapNotNull { it.trim().toLongOrNull() }
 
 /** Parses a comma-separated string into a list of [Int] values, ignoring non-numeric entries. */
-private fun parseIntCsv(input: String): List<Int> =
-    input.split(',')
-        .mapNotNull { it.trim().toIntOrNull() }
-
-/** Simple four-element tuple used to group banner UI state values. */
-private data class Quad<A, B, C, D>(
-    val first: A,
-    val second: B,
-    val third: C,
-    val fourth: D,
-)
+private fun parseIntCsv(input: String): List<Int> = input.split(',').mapNotNull { it.trim().toIntOrNull() }

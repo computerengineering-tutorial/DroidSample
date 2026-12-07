@@ -4,20 +4,10 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
@@ -25,16 +15,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,17 +30,29 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.documents.PdfDocumentMetadata
 import com.example.droidsample.documents.PdfEngine
 import com.example.droidsample.documents.PdfGenerationResult
 import com.example.droidsample.documents.PdfRenderResult
 import com.example.droidsample.documents.PdfSection
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,7 +98,6 @@ internal fun defaultPdfSections(): List<PdfSection> = listOf(
  * Interactive tab for generating multi-page PDFs with [PdfEngine] and previewing pages
  * via [android.graphics.pdf.PdfRenderer].
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PdfEngineTab(
     pdfEngine: PdfEngine,
@@ -115,15 +108,12 @@ internal fun PdfEngineTab(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
     var pdfTitle by remember { mutableStateOf("DroidSample Diagnostic Report") }
     val sections = remember { mutableStateListOf<PdfSection>().apply { addAll(defaultPdfSections()) } }
     var newHeading by remember { mutableStateOf("") }
     var newBody by remember { mutableStateOf("") }
-
     var isBusy by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-
     var currentPageIndex by remember { mutableIntStateOf(0) }
     var targetWidthPx by remember { mutableIntStateOf(900) }
     var metadata by remember { mutableStateOf<PdfDocumentMetadata?>(null) }
@@ -135,32 +125,19 @@ internal fun PdfEngineTab(
         try {
             val (metaResult, pageResult) = withContext(Dispatchers.IO) {
                 ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                    val meta = pdfEngine.inspectPdfMetadata(
-                        parcelFileDescriptor = pfd,
-                        fileName = file.name,
-                        currentPageIndex = pageIndex,
-                    )
-                    val rendered = if (meta.getOrNull()?.pageCount ?: 0 > 0) {
-                        val safeIdx = pageIndex.coerceIn(0, (meta.getOrNull()?.pageCount ?: 1) - 1)
-                        pdfEngine.renderPdfPage(
-                            parcelFileDescriptor = pfd,
-                            pageIndex = safeIdx,
-                            targetWidthPx = widthPx,
-                        )
+                    val meta = pdfEngine.inspectPdfMetadata(parcelFileDescriptor = pfd, fileName = file.name, currentPageIndex = pageIndex)
+                    val total = meta.getOrNull()?.pageCount ?: 0
+                    val rendered = if (total > 0) {
+                        pdfEngine.renderPdfPage(parcelFileDescriptor = pfd, pageIndex = pageIndex.coerceIn(0, total - 1), targetWidthPx = widthPx)
                     } else {
                         null
                     }
                     meta to rendered
                 }
             }
-            metaResult.onSuccess { metadata = it }
-                .onFailure { errorMessage = it.message ?: "Failed to inspect PDF metadata." }
-            pageResult?.onSuccess {
-                renderResult = it
-                currentPageIndex = it.pageIndex
-            }?.onFailure {
-                errorMessage = it.message ?: "Failed to render PDF page."
-            }
+            metaResult.onSuccess { metadata = it }.onFailure { errorMessage = it.message ?: "Failed to inspect PDF metadata." }
+            pageResult?.onSuccess { renderResult = it; currentPageIndex = it.pageIndex }
+                ?.onFailure { errorMessage = it.message ?: "Failed to render PDF page." }
         } catch (t: Throwable) {
             errorMessage = t.message ?: "Unable to open PDF file."
         } finally {
@@ -169,270 +146,115 @@ internal fun PdfEngineTab(
     }
 
     LaunchedEffect(generatedPdfFile, targetWidthPx) {
-        val file = generatedPdfFile ?: return@LaunchedEffect
-        if (file.exists()) {
-            loadPage(file, currentPageIndex, targetWidthPx)
-        }
+        val file = generatedPdfFile
+        if (file != null && file.exists()) loadPage(file, currentPageIndex, targetWidthPx)
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Card(
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+    LabTabPage(modifier = modifier) {
+        if (lastGenerationResult != null || metadata != null) {
+            item {
+                val metrics = buildList {
+                    lastGenerationResult?.let { gen ->
+                        add(LabMetric("Pages", "${gen.pageCount}", Icons.Filled.Description, LabTone.PRIMARY))
+                        add(LabMetric("File Size", LabFormatters.formatBytes(gen.fileSizeBytes), tone = LabTone.INFO))
+                    }
+                    metadata?.let { meta ->
+                        add(LabMetric("Page Box", "${meta.pageWidth}×${meta.pageHeight} pt", tone = LabTone.NEUTRAL))
+                    }
+                    renderResult?.let { rendered ->
+                        add(LabMetric("Render Time", LabFormatters.formatDurationMs(rendered.renderTimeMs), tone = LabTone.SUCCESS))
+                    }
+                }
+                LabMetricCard(title = "Document Telemetry", metrics = metrics, columns = 2)
+                lastGenerationResult?.let { gen ->
+                    LabKeyValueList("File" to gen.file.name, monospace = true, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "PDF Generator",
+                subtitle = "Sections (${sections.size})",
+                icon = Icons.Filled.PictureAsPdf,
+                badge = { LabStatusBadge("${sections.size} sections", tone = LabTone.PRIMARY) },
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.PictureAsPdf,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = "PDF Generator",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-
-                OutlinedTextField(
-                    value = pdfTitle,
-                    onValueChange = { pdfTitle = it },
-                    label = { Text("Report Title") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Text(
-                    text = "Sections (${sections.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = newHeading,
-                        onValueChange = { newHeading = it },
-                        label = { Text("New Section Heading") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    FilledTonalButton(
-                        onClick = {
-                            if (newHeading.isNotBlank() && newBody.isNotBlank()) {
-                                sections.add(PdfSection(newHeading.trim(), newBody.trim()))
-                                newHeading = ""
-                                newBody = ""
-                            }
-                        },
-                        enabled = newHeading.isNotBlank() && newBody.isNotBlank(),
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Add")
-                    }
-                }
-
-                OutlinedTextField(
-                    value = newBody,
-                    onValueChange = { newBody = it },
-                    label = { Text("New Section Body") },
-                    minLines = 2,
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                isBusy = true
-                                errorMessage = null
-                                val outputFile = File(
-                                    File(context.cacheDir, "documents"),
-                                    "droidsample_report.pdf",
-                                )
-                                val result = pdfEngine.generateSamplePdf(
-                                    outputFile = outputFile,
-                                    title = pdfTitle,
-                                    sections = sections.toList(),
-                                )
-                                result.onSuccess { genResult ->
-                                    currentPageIndex = 0
-                                    onPdfGenerated(genResult)
-                                    loadPage(genResult.file, 0, targetWidthPx)
-                                }.onFailure { err ->
-                                    errorMessage = err.message ?: "PDF generation failed."
-                                    isBusy = false
+                LabTextField(value = pdfTitle, onValueChange = { pdfTitle = it }, label = "Report Title")
+                LabTextField(value = newHeading, onValueChange = { newHeading = it }, label = "New Section Heading")
+                LabTextField(value = newBody, onValueChange = { newBody = it }, label = "New Section Body", singleLine = false)
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Add",
+                            icon = Icons.Filled.Add,
+                            style = LabActionStyle.TONAL,
+                            enabled = newHeading.isNotBlank() && newBody.isNotBlank(),
+                            onClick = {
+                                if (newHeading.isNotBlank() && newBody.isNotBlank()) {
+                                    sections.add(PdfSection(newHeading.trim(), newBody.trim()))
+                                    newHeading = ""
+                                    newBody = ""
                                 }
-                            }
-                        },
-                        enabled = !isBusy && pdfTitle.isNotBlank(),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text("Generate Sample PDF")
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            sections.clear()
-                            sections.addAll(defaultPdfSections())
-                        },
-                        enabled = !isBusy,
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(4.dp))
-                        Text("Reset")
-                    }
-                }
+                            },
+                        ),
+                        LabAction(
+                            label = "Generate Sample PDF",
+                            icon = Icons.Filled.Description,
+                            style = LabActionStyle.FILLED,
+                            enabled = !isBusy && pdfTitle.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    isBusy = true
+                                    errorMessage = null
+                                    val outputFile = File(File(context.cacheDir, "documents"), "droidsample_report.pdf")
+                                    pdfEngine.generateSamplePdf(outputFile = outputFile, title = pdfTitle, sections = sections.toList())
+                                        .onSuccess { genResult ->
+                                            currentPageIndex = 0
+                                            onPdfGenerated(genResult)
+                                            loadPage(genResult.file, 0, targetWidthPx)
+                                        }.onFailure { err ->
+                                            errorMessage = err.message ?: "PDF generation failed."
+                                            isBusy = false
+                                        }
+                                }
+                            },
+                        ),
+                        LabAction(
+                            label = "Reset",
+                            icon = Icons.Filled.Refresh,
+                            style = LabActionStyle.OUTLINED,
+                            enabled = !isBusy,
+                            onClick = { sections.clear(); sections.addAll(defaultPdfSections()) },
+                        ),
+                    ),
+                )
             }
         }
 
         if (errorMessage != null) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = errorMessage.orEmpty(),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(12.dp),
-                )
-            }
-        }
-
-        if (lastGenerationResult != null || metadata != null) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = "Document Telemetry",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    lastGenerationResult?.let { gen ->
-                        Text(
-                            text = "File: ${gen.file.name} • ${gen.fileSizeBytes} bytes • ${gen.pageCount} page(s)",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    metadata?.let { meta ->
-                        val renderMs = renderResult?.renderTimeMs?.let { " • Rendered in ${it}ms" } ?: ""
-                        Text(
-                            text = "Page ${meta.currentPageIndex + 1} of ${meta.pageCount} " +
-                                "(${meta.pageWidth}×${meta.pageHeight} pt)$renderMs",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                }
-            }
+            item { LabBanner(message = errorMessage.orEmpty(), title = "PDF Error", tone = LabTone.ERROR) }
         }
 
         if (generatedPdfFile != null) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+            item {
+                val totalPages = metadata?.pageCount ?: renderResult?.totalPages ?: 0
+                LabSectionCard(
+                    title = "PdfRenderer Preview",
+                    subtitle = if (totalPages > 0) "Page ${currentPageIndex + 1} / $totalPages" else "No pages",
+                    badge = { LabStatusBadge("${targetWidthPx}px", tone = LabTone.INFO) },
                 ) {
-                    Text(
-                        text = "PdfRenderer Preview",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                    LabChipSelector(
+                        options = RENDER_WIDTH_OPTIONS,
+                        selected = targetWidthPx,
+                        onSelect = { targetWidthPx = it },
+                        labelProvider = { "${it}px" },
                     )
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = "Render Width:",
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.align(Alignment.CenterVertically),
-                        )
-                        RENDER_WIDTH_OPTIONS.forEach { widthOption ->
-                            FilterChip(
-                                selected = targetWidthPx == widthOption,
-                                onClick = { targetWidthPx = widthOption },
-                                label = { Text("${widthOption}px") },
-                            )
-                        }
-                    }
-
-                    val totalPages = metadata?.pageCount ?: renderResult?.totalPages ?: 0
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                val prev = (currentPageIndex - 1).coerceAtLeast(0)
-                                scope.launch { loadPage(generatedPdfFile, prev, targetWidthPx) }
-                            },
-                            enabled = !isBusy && currentPageIndex > 0,
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = "Previous page")
-                            Text("Prev")
-                        }
-
-                        Text(
-                            text = if (totalPages > 0) {
-                                "Page ${currentPageIndex + 1} / $totalPages"
-                            } else {
-                                "No pages"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-
-                        OutlinedButton(
-                            onClick = {
-                                val next = (currentPageIndex + 1).coerceAtMost((totalPages - 1).coerceAtLeast(0))
-                                scope.launch { loadPage(generatedPdfFile, next, targetWidthPx) }
-                            },
-                            enabled = !isBusy && currentPageIndex < totalPages - 1,
-                        ) {
-                            Text("Next")
-                            Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = "Next page")
-                        }
-                    }
-
+                    LabActionRow(
+                        listOf(
+                            LabAction("Prev", { val prev = (currentPageIndex - 1).coerceAtLeast(0); scope.launch { loadPage(generatedPdfFile, prev, targetWidthPx) } }, Icons.AutoMirrored.Filled.NavigateBefore, LabActionStyle.OUTLINED, !isBusy && currentPageIndex > 0),
+                            LabAction("Next", { val next = (currentPageIndex + 1).coerceAtMost((totalPages - 1).coerceAtLeast(0)); scope.launch { loadPage(generatedPdfFile, next, targetWidthPx) } }, Icons.AutoMirrored.Filled.NavigateNext, LabActionStyle.OUTLINED, !isBusy && currentPageIndex < totalPages - 1),
+                        ),
+                    )
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -440,35 +262,16 @@ internal fun PdfEngineTab(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color.White)
-                                .padding(8.dp),
+                            modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest).padding(8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             val rendered = renderResult
                             if (rendered != null) {
-                                Image(
-                                    bitmap = rendered.bitmap.asImageBitmap(),
-                                    contentDescription = "PDF Page ${rendered.pageIndex + 1}",
-                                    contentScale = ContentScale.FillWidth,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                Image(bitmap = rendered.bitmap.asImageBitmap(), contentDescription = "PDF Page ${rendered.pageIndex + 1}", contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())
                             } else if (!isBusy) {
-                                Text(
-                                    text = "Tap Generate Sample PDF to render preview",
-                                    color = Color.DarkGray,
-                                    modifier = Modifier.padding(24.dp),
-                                )
+                                Text("Tap Generate Sample PDF to render preview", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
                             }
-
-                            if (isBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .padding(24.dp)
-                                        .size(36.dp),
-                                )
-                            }
+                            if (isBusy) CircularProgressIndicator(modifier = Modifier.padding(24.dp).size(36.dp))
                         }
                     }
                 }

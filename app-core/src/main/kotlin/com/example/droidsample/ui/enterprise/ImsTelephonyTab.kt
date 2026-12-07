@@ -1,5 +1,6 @@
 package com.example.droidsample.ui.enterprise
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -146,6 +147,7 @@ fun ImsTelephonyTab(
                         "TTY over VoLTE" to mmTel.ttyOverVolteEnabled.toDisplayString(),
                         "ProvisioningManager (API 33+)" to if (mmTel.provisioningManagerAvailable) "Available" else "Unavailable",
                         "WFC Error Action" to mmTel.wfcErrorAction,
+                        "WFC Error Filter" to if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) lab.buildWfcErrorIntentFilter().getAction(0) else "API 30+",
                         monospace = true,
                     )
                     if (mmTel.diagnostics.isNotEmpty()) {

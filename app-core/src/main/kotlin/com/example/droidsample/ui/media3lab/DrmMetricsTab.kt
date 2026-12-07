@@ -18,6 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,8 +35,10 @@ import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabLogConsole
+import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabTabPage
@@ -48,13 +51,9 @@ internal fun DrmMetricsTab(
     inspector: MediaDrmInspector,
     modifier: Modifier = Modifier,
 ) {
-    var metricsInfo by remember {
-        mutableStateOf<PlaybackSessionMetricsInfo>(inspector.inspectPlaybackSessionMetrics())
-    }
+    var metricsInfo by remember { mutableStateOf<PlaybackSessionMetricsInfo>(inspector.inspectPlaybackSessionMetrics()) }
     var generatedLogSessionId by remember { mutableStateOf<String?>(null) }
-    var drmSchemes by remember {
-        mutableStateOf<List<DrmSchemeCapability>>(inspector.inspectAllSchemes())
-    }
+    var drmSchemes by remember { mutableStateOf<List<DrmSchemeCapability>>(inspector.inspectAllSchemes()) }
 
     LabTabPage(modifier = modifier) {
         item {
@@ -64,62 +63,29 @@ internal fun DrmMetricsTab(
                 icon = Icons.Default.Analytics,
                 headerAction = {
                     LabActionRow(
-                        actions = listOf(
-                            LabAction(
-                                label = "Re-inspect All",
-                                icon = Icons.Default.Refresh,
-                                style = LabActionStyle.OUTLINED,
-                                onClick = {
-                                    metricsInfo = inspector.inspectPlaybackSessionMetrics()
-                                    drmSchemes = inspector.inspectAllSchemes()
-                                },
-                            ),
+                        listOf(
+                            LabAction("Re-inspect All", {
+                                metricsInfo = inspector.inspectPlaybackSessionMetrics()
+                                drmSchemes = inspector.inspectAllSchemes()
+                            }, Icons.Default.Refresh, LabActionStyle.OUTLINED),
                         ),
                     )
                 },
             ) {
-                LabBooleanRow(
-                    label = "Supported",
-                    enabled = metricsInfo.isSupported,
-                    trueLabel = "Yes (API ${Build.VERSION.SDK_INT})",
-                    falseLabel = "No",
-                )
-                LabKeyValueRow(
-                    label = "Session LogSessionId",
-                    value = metricsInfo.logSessionId ?: "—",
-                    monospace = true,
-                    copyable = metricsInfo.logSessionId != null,
-                )
-                metricsInfo.note?.takeIf { it.isNotBlank() }?.let { note ->
-                    LabBanner(message = note, tone = LabTone.INFO)
-                }
-
+                LabBooleanRow("Supported", metricsInfo.isSupported, trueLabel = "Yes (API ${Build.VERSION.SDK_INT})", falseLabel = "No")
+                LabKeyValueRow("Session LogSessionId", metricsInfo.logSessionId ?: "—", monospace = true, copyable = metricsInfo.logSessionId != null)
+                metricsInfo.note?.takeIf { it.isNotBlank() }?.let { LabBanner(message = it, tone = LabTone.INFO) }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     LabActionRow(
-                        actions = listOf(
-                            LabAction(
-                                label = "Create New LogSessionId",
-                                style = LabActionStyle.FILLED,
-                                onClick = {
-                                    generatedLogSessionId = inspector.createLogSessionId()?.stringId
-                                        ?: "Unavailable"
-                                },
-                            ),
+                        listOf(
+                            LabAction("Create New LogSessionId", {
+                                generatedLogSessionId = inspector.createLogSessionId()?.stringId ?: "Unavailable"
+                            }, style = LabActionStyle.FILLED),
                         ),
                     )
-                    generatedLogSessionId?.let { generated ->
-                        LabKeyValueRow(
-                            label = "Generated ID",
-                            value = generated,
-                            monospace = true,
-                            copyable = true,
-                        )
-                    }
+                    generatedLogSessionId?.let { LabKeyValueRow("Generated ID", it, monospace = true, copyable = true) }
                 } else {
-                    LabBanner(
-                        message = "LogSessionId generation requires Android 12+ (API 31).",
-                        tone = LabTone.WARNING,
-                    )
+                    LabBanner(message = "LogSessionId generation requires Android 12+ (API 31).", tone = LabTone.WARNING)
                 }
             }
         }
@@ -129,21 +95,14 @@ internal fun DrmMetricsTab(
                 DrmSchemeCard(
                     capability = scheme,
                     onReinspect = {
-                        val refreshed = inspector.inspectScheme(
-                            schemeName = scheme.schemeName,
-                            schemeUuid = UUID.fromString(scheme.schemeUuid),
-                        )
-                        drmSchemes = drmSchemes.toMutableList().also { list ->
-                            list[index] = refreshed
-                        }
+                        val refreshed = inspector.inspectScheme(schemeName = scheme.schemeName, schemeUuid = UUID.fromString(scheme.schemeUuid))
+                        drmSchemes = drmSchemes.toMutableList().also { it[index] = refreshed }
                     },
                 )
             }
         }
 
-        item {
-            MediaDrmApiLabCard(inspector = inspector)
-        }
+        item { MediaDrmApiLabCard(inspector) }
     }
 }
 
@@ -157,7 +116,7 @@ private fun MediaDrmApiLabCard(inspector: MediaDrmInspector) {
             "PlayReady" to MediaDrmInspector.PLAYREADY_UUID,
         )
     }
-    var selectedSchemeIndex by remember { mutableStateOf(0) }
+    var selectedSchemeIndex by remember { mutableIntStateOf(0) }
     val selectedUuid = schemes[selectedSchemeIndex].second
     var activeSessionHex by remember { mutableStateOf(inspector.getActiveSessionHex()) }
     var lastResult by remember { mutableStateOf<DrmOperationResult?>(null) }
@@ -172,30 +131,61 @@ private fun MediaDrmApiLabCard(inspector: MediaDrmInspector) {
         listenerEvents = (listOf(event) + listenerEvents).take(10)
     }
 
-    fun drmAction(label: String, block: () -> DrmOperationResult): LabAction =
-        LabAction(
-            label = label,
-            style = LabActionStyle.OUTLINED,
-            onClick = { execute(block) },
-        )
+    val operationGroups: List<Pair<String, List<Pair<String, () -> DrmOperationResult>>>> = listOf(
+        "Platform & Capabilities" to listOf(
+            "getSupportedCryptoSchemes" to { inspector.getSupportedCryptoSchemes() },
+            "getMaxSecurityLevel" to { inspector.getMaxSecurityLevel() },
+            "requiresSecureDecoder" to { inspector.requiresSecureDecoder(selectedUuid) },
+        ),
+        "Session & Crypto" to listOf(
+            "openSession" to { inspector.openSession(selectedUuid) },
+            "closeSession" to { inspector.closeSession() },
+            "getCryptoSession" to { inspector.getCryptoSession(selectedUuid) },
+            "getPlaybackComponent" to { inspector.getPlaybackComponent(selectedUuid) },
+        ),
+        "Keys & Provisioning" to listOf(
+            "getKeyRequest" to { inspector.getKeyRequest(selectedUuid) },
+            "provideKeyResponse" to { inspector.provideKeyResponse(selectedUuid) },
+            "queryKeyStatus" to { inspector.queryKeyStatus(selectedUuid) },
+            "removeKeys" to { inspector.removeKeys(selectedUuid) },
+            "restoreKeys" to { inspector.restoreKeys(selectedUuid) },
+            "getProvisionRequest" to { inspector.getProvisionRequest(selectedUuid) },
+            "provideProvisionResponse" to { inspector.provideProvisionResponse(selectedUuid) },
+        ),
+        "Properties, Metrics & Logs" to listOf(
+            "getPropertyByteArray" to { inspector.getPropertyByteArray(selectedUuid) },
+            "setPropertyByteArray" to { inspector.setPropertyByteArray(selectedUuid) },
+            "setPropertyString" to { inspector.setPropertyString(selectedUuid) },
+            "getMetrics" to { inspector.getMetrics(selectedUuid) },
+            "getLogMessages" to { inspector.getLogMessages(selectedUuid) },
+        ),
+        "Offline Licenses & Secure Stops" to listOf(
+            "getOfflineLicenseKeySetIds" to { inspector.getOfflineLicenseKeySetIds(selectedUuid) },
+            "getOfflineLicenseState" to { inspector.getOfflineLicenseState(selectedUuid) },
+            "removeOfflineLicense" to { inspector.removeOfflineLicense(selectedUuid) },
+            "getSecureStopIds" to { inspector.getSecureStopIds(selectedUuid) },
+            "getSecureStops" to { inspector.getSecureStops(selectedUuid) },
+            "getSecureStop" to { inspector.getSecureStop(selectedUuid) },
+            "removeSecureStop" to { inspector.removeSecureStop(selectedUuid) },
+            "removeAllSecureStops" to { inspector.removeAllSecureStops(selectedUuid) },
+            "releaseSecureStops" to { inspector.releaseSecureStops(selectedUuid) },
+            "releaseAllSecureStops" to { inspector.releaseAllSecureStops(selectedUuid) },
+        ),
+        "Listeners" to listOf(
+            "setOnEventListener" to { inspector.setOnEventListener(selectedUuid, ::appendEvent) },
+            "clearOnEventListener" to { inspector.clearOnEventListener() },
+            "setOnExpirationUpdateListener" to { inspector.setOnExpirationUpdateListener(selectedUuid, ::appendEvent) },
+            "clearOnExpirationUpdateListener" to { inspector.clearOnExpirationUpdateListener() },
+            "setOnKeyStatusChangeListener" to { inspector.setOnKeyStatusChangeListener(selectedUuid, ::appendEvent) },
+            "clearOnKeyStatusChangeListener" to { inspector.clearOnKeyStatusChangeListener() },
+            "setOnSessionLostStateListener" to { inspector.setOnSessionLostStateListener(selectedUuid, ::appendEvent) },
+            "clearOnSessionLostStateListener" to { inspector.clearOnSessionLostStateListener() },
+        ),
+    )
 
-    LabSectionCard(
-        title = "MediaDrm API Lab",
-        icon = Icons.Default.Key,
-    ) {
-        LabChipSelector(
-            options = schemes,
-            selected = schemes[selectedSchemeIndex],
-            onSelect = { selectedSchemeIndex = schemes.indexOf(it) },
-            labelProvider = { it.first },
-        )
-
-        LabKeyValueRow(
-            label = "Active Session",
-            value = activeSessionHex ?: "None",
-            monospace = true,
-            copyable = activeSessionHex != null,
-        )
+    LabSectionCard("MediaDrm API Lab", icon = Icons.Default.Key) {
+        LabChipSelector(schemes, schemes[selectedSchemeIndex], { selectedSchemeIndex = schemes.indexOf(it) }, { it.first })
+        LabKeyValueRow("Active Session", activeSessionHex ?: "None", monospace = true, copyable = activeSessionHex != null)
 
         lastResult?.let { result ->
             Surface(
@@ -203,107 +193,21 @@ private fun MediaDrmApiLabCard(inspector: MediaDrmInspector) {
                 shape = RoundedCornerShape(DroidSpacing.tileCorner),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs),
-                ) {
-                    LabStatusBadge(
-                        text = "${result.operation}: ${if (result.success) "OK" else "Error/Info"}",
-                        tone = if (result.success) LabTone.SUCCESS else LabTone.ERROR,
-                    )
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
+                    LabStatusBadge("${result.operation}: ${if (result.success) "OK" else "Error/Info"}", if (result.success) LabTone.SUCCESS else LabTone.ERROR)
                     Text(result.summary, style = MaterialTheme.typography.bodySmall)
-                    result.details.forEach { (k, v) ->
-                        LabKeyValueRow(label = k, value = v, monospace = true)
-                    }
+                    if (result.details.isNotEmpty()) LabKeyValueList(result.details.toList(), monospace = true)
                 }
             }
         }
 
-        Text("Platform & Capabilities", style = MaterialTheme.typography.labelLarge)
-        LabActionRow(
-            actions = listOf(
-                drmAction("getSupportedCryptoSchemes") { inspector.getSupportedCryptoSchemes() },
-                drmAction("getMaxSecurityLevel") { inspector.getMaxSecurityLevel() },
-                drmAction("requiresSecureDecoder") { inspector.requiresSecureDecoder(selectedUuid) },
-            ),
-        )
-
-        Text("Session & Crypto", style = MaterialTheme.typography.labelLarge)
-        LabActionRow(
-            actions = listOf(
-                drmAction("openSession") { inspector.openSession(selectedUuid) },
-                drmAction("closeSession") { inspector.closeSession() },
-                drmAction("getCryptoSession") { inspector.getCryptoSession(selectedUuid) },
-                drmAction("getPlaybackComponent") { inspector.getPlaybackComponent(selectedUuid) },
-            ),
-        )
-
-        Text("Keys & Provisioning", style = MaterialTheme.typography.labelLarge)
-        LabActionRow(
-            actions = listOf(
-                drmAction("getKeyRequest") { inspector.getKeyRequest(selectedUuid) },
-                drmAction("provideKeyResponse") { inspector.provideKeyResponse(selectedUuid) },
-                drmAction("queryKeyStatus") { inspector.queryKeyStatus(selectedUuid) },
-                drmAction("removeKeys") { inspector.removeKeys(selectedUuid) },
-                drmAction("restoreKeys") { inspector.restoreKeys(selectedUuid) },
-                drmAction("getProvisionRequest") { inspector.getProvisionRequest(selectedUuid) },
-                drmAction("provideProvisionResponse") { inspector.provideProvisionResponse(selectedUuid) },
-            ),
-        )
-
-        Text("Properties, Metrics & Logs", style = MaterialTheme.typography.labelLarge)
-        LabActionRow(
-            actions = listOf(
-                drmAction("getPropertyByteArray") { inspector.getPropertyByteArray(selectedUuid) },
-                drmAction("setPropertyByteArray") { inspector.setPropertyByteArray(selectedUuid) },
-                drmAction("setPropertyString") { inspector.setPropertyString(selectedUuid) },
-                drmAction("getMetrics") { inspector.getMetrics(selectedUuid) },
-                drmAction("getLogMessages") { inspector.getLogMessages(selectedUuid) },
-            ),
-        )
-
-        Text("Offline Licenses & Secure Stops", style = MaterialTheme.typography.labelLarge)
-        LabActionRow(
-            actions = listOf(
-                drmAction("getOfflineLicenseKeySetIds") { inspector.getOfflineLicenseKeySetIds(selectedUuid) },
-                drmAction("getOfflineLicenseState") { inspector.getOfflineLicenseState(selectedUuid) },
-                drmAction("removeOfflineLicense") { inspector.removeOfflineLicense(selectedUuid) },
-                drmAction("getSecureStopIds") { inspector.getSecureStopIds(selectedUuid) },
-                drmAction("getSecureStops") { inspector.getSecureStops(selectedUuid) },
-                drmAction("getSecureStop") { inspector.getSecureStop(selectedUuid) },
-                drmAction("removeSecureStop") { inspector.removeSecureStop(selectedUuid) },
-                drmAction("removeAllSecureStops") { inspector.removeAllSecureStops(selectedUuid) },
-                drmAction("releaseSecureStops") { inspector.releaseSecureStops(selectedUuid) },
-                drmAction("releaseAllSecureStops") { inspector.releaseAllSecureStops(selectedUuid) },
-            ),
-        )
-
-        Text("Listeners", style = MaterialTheme.typography.labelLarge)
-        LabActionRow(
-            actions = listOf(
-                drmAction("setOnEventListener") { inspector.setOnEventListener(selectedUuid, ::appendEvent) },
-                drmAction("clearOnEventListener") { inspector.clearOnEventListener() },
-                drmAction("setOnExpirationUpdateListener") {
-                    inspector.setOnExpirationUpdateListener(selectedUuid, ::appendEvent)
-                },
-                drmAction("clearOnExpirationUpdateListener") { inspector.clearOnExpirationUpdateListener() },
-                drmAction("setOnKeyStatusChangeListener") {
-                    inspector.setOnKeyStatusChangeListener(selectedUuid, ::appendEvent)
-                },
-                drmAction("clearOnKeyStatusChangeListener") { inspector.clearOnKeyStatusChangeListener() },
-                drmAction("setOnSessionLostStateListener") {
-                    inspector.setOnSessionLostStateListener(selectedUuid, ::appendEvent)
-                },
-                drmAction("clearOnSessionLostStateListener") { inspector.clearOnSessionLostStateListener() },
-            ),
-        )
+        operationGroups.forEach { (heading, ops) ->
+            Text(heading, style = MaterialTheme.typography.labelLarge)
+            LabQuickActions(*ops.map { (label, op) -> label to { execute(op); Unit } }.toTypedArray(), style = LabActionStyle.OUTLINED)
+        }
 
         if (listenerEvents.isNotEmpty()) {
-            LabLogConsole(
-                title = "Listener Events",
-                logs = listenerEvents,
-                onClear = { listenerEvents = emptyList() },
-            )
+            LabLogConsole("Listener Events", listenerEvents, onClear = { listenerEvents = emptyList() })
         }
     }
 }
@@ -314,17 +218,13 @@ private fun DrmSchemeCard(
     capability: DrmSchemeCapability,
     onReinspect: () -> Unit,
 ) {
+    val tone = if (capability.isSupported) LabTone.SUCCESS else LabTone.ERROR
     LabSectionCard(
         title = capability.schemeName,
         subtitle = capability.schemeUuid,
         icon = Icons.Default.Security,
-        tone = if (capability.isSupported) LabTone.SUCCESS else LabTone.ERROR,
-        badge = {
-            LabStatusBadge(
-                text = if (capability.isSupported) "Supported" else "Unsupported",
-                tone = if (capability.isSupported) LabTone.SUCCESS else LabTone.ERROR,
-            )
-        },
+        tone = tone,
+        badge = { LabStatusBadge(if (capability.isSupported) "Supported" else "Unsupported", tone) },
         headerAction = {
             IconButton(onClick = onReinspect) {
                 Icon(Icons.Default.Refresh, contentDescription = "Re-inspect ${capability.schemeName}")
@@ -332,22 +232,17 @@ private fun DrmSchemeCard(
         },
     ) {
         if (capability.isSupported) {
-            LabKeyValueRow("Security Level", capability.securityLevel ?: "—")
-            LabKeyValueRow("Max HDCP Level", capability.maxHdcpLevel ?: "—")
-            LabKeyValueRow("Connected HDCP", capability.connectedHdcpLevel ?: "—")
-            LabKeyValueRow(
-                "Sessions (Open / Max)",
-                "${capability.openSessionCount ?: "—"} / ${capability.maxSessionCount ?: "—"}",
+            LabKeyValueList(
+                "Security Level" to (capability.securityLevel ?: "—"),
+                "Max HDCP Level" to (capability.maxHdcpLevel ?: "—"),
+                "Connected HDCP" to (capability.connectedHdcpLevel ?: "—"),
+                "Sessions (Open / Max)" to "${capability.openSessionCount ?: "—"} / ${capability.maxSessionCount ?: "—"}",
+                "Vendor" to (capability.vendor ?: "—"),
+                "Version" to (capability.version ?: "—"),
             )
-            LabKeyValueRow("Vendor", capability.vendor ?: "—")
-            LabKeyValueRow("Version", capability.version ?: "—")
         }
-
         if (!capability.errorMessage.isNullOrBlank()) {
-            LabBanner(
-                message = "Note: ${capability.errorMessage}",
-                tone = LabTone.ERROR,
-            )
+            LabBanner(message = "Note: ${capability.errorMessage}", tone = LabTone.ERROR)
         }
     }
 }

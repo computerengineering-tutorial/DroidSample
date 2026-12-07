@@ -50,7 +50,10 @@ import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricGrid
 import com.example.droidsample.ui.common.LabScrollPage
@@ -70,32 +73,13 @@ private data class SampleStreamPreset(
 )
 
 private val SAMPLE_PRESETS = listOf(
-    SampleStreamPreset(
-        label = "MP4 (Big Buck Bunny)",
-        title = "Big Buck Bunny MP4",
-        uri = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
-        sourceType = StreamSourceType.PROGRESSIVE,
-    ),
-    SampleStreamPreset(
-        label = "HLS (Bipbop)",
-        title = "Apple Bipbop HLS",
-        uri = "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8",
-        sourceType = StreamSourceType.HLS,
-    ),
-    SampleStreamPreset(
-        label = "DASH (Tears of Steel)",
-        title = "Tears of Steel DASH",
-        uri = "https://storage.googleapis.com/wvmedia/clear/h264/tears/tears.mpd",
-        sourceType = StreamSourceType.DASH,
-    ),
+    SampleStreamPreset("MP4 (Big Buck Bunny)", "Big Buck Bunny MP4", "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4", StreamSourceType.PROGRESSIVE),
+    SampleStreamPreset("HLS (Bipbop)", "Apple Bipbop HLS", "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8", StreamSourceType.HLS),
+    SampleStreamPreset("DASH (Tears of Steel)", "Tears of Steel DASH", "https://storage.googleapis.com/wvmedia/clear/h264/tears/tears.mpd", StreamSourceType.DASH),
 )
 
 /** Maximum video resolution preset for track selection constraints. */
-private data class ResolutionPreset(
-    val label: String,
-    val maxWidth: Int,
-    val maxHeight: Int,
-)
+private data class ResolutionPreset(val label: String, val maxWidth: Int, val maxHeight: Int)
 
 private val RESOLUTION_PRESETS = listOf(
     ResolutionPreset("Unlimited", Int.MAX_VALUE, Int.MAX_VALUE),
@@ -115,17 +99,13 @@ internal fun ExoPlayerTab(
     var titleInput by rememberSaveable { mutableStateOf(SAMPLE_PRESETS.first().title) }
     var selectedSourceType by rememberSaveable { mutableStateOf(StreamSourceType.AUTO) }
     var autoPlay by rememberSaveable { mutableStateOf(true) }
-
     var isSeeking by remember { mutableStateOf(false) }
     var seekSliderPositionMs by remember { mutableFloatStateOf(0f) }
-
     var speedSlider by remember(snapshot.playbackSpeed) { mutableFloatStateOf(snapshot.playbackSpeed) }
     var pitchSlider by remember(snapshot.playbackPitch) { mutableFloatStateOf(snapshot.playbackPitch) }
-
     var selectedResIndex by rememberSaveable { mutableStateOf(0) }
     var preferredAudioLang by rememberSaveable { mutableStateOf("") }
     var subtitlesDisabled by rememberSaveable { mutableStateOf(false) }
-
     val droidColors = MaterialTheme.droidColors
 
     LabScrollPage(modifier = modifier) {
@@ -135,21 +115,12 @@ internal fun ExoPlayerTab(
             color = droidColors.terminalSurface,
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(droidColors.terminalSurface),
+                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(droidColors.terminalSurface),
                 contentAlignment = Alignment.Center,
             ) {
                 AndroidView(
-                    factory = { ctx ->
-                        TextureView(ctx).also { textureView ->
-                            engine.player.setVideoTextureView(textureView)
-                        }
-                    },
-                    onRelease = { textureView ->
-                        engine.player.clearVideoTextureView(textureView)
-                    },
+                    factory = { ctx -> TextureView(ctx).also { engine.player.setVideoTextureView(it) } },
+                    onRelease = { engine.player.clearVideoTextureView(it) },
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (snapshot.playbackState == Player.STATE_IDLE) {
@@ -162,10 +133,7 @@ internal fun ExoPlayerTab(
             }
         }
 
-        LabSectionCard(
-            title = "Stream Source",
-            icon = Icons.Default.VideoLibrary,
-        ) {
+        LabSectionCard("Stream Source", icon = Icons.Default.VideoLibrary) {
             LabChipSelector<SampleStreamPreset?>(
                 options = SAMPLE_PRESETS,
                 selected = SAMPLE_PRESETS.firstOrNull { it.uri == uriInput },
@@ -179,126 +147,55 @@ internal fun ExoPlayerTab(
                 labelProvider = { it?.label.orEmpty() },
                 scrollable = true,
             )
-
-            LabTextField(
-                value = uriInput,
-                onValueChange = { uriInput = it },
-                label = "Media URI",
-                monospace = true,
-            )
-
-            LabTextField(
-                value = titleInput,
-                onValueChange = { titleInput = it },
-                label = "Media Title (optional)",
-            )
-
-            LabChipSelector(
-                options = StreamSourceType.entries,
-                selected = selectedSourceType,
-                onSelect = { selectedSourceType = it },
-                labelProvider = { it.name },
-                scrollable = true,
-            )
-
-            LabSwitchRow(
-                title = "Auto-play",
-                checked = autoPlay,
-                onCheckedChange = { autoPlay = it },
-            )
-
+            LabTextField(uriInput, { uriInput = it }, "Media URI", monospace = true)
+            LabTextField(titleInput, { titleInput = it }, "Media Title (optional)")
+            LabChipSelector(StreamSourceType.entries, selectedSourceType, { selectedSourceType = it }, { it.name }, scrollable = true)
+            LabSwitchRow("Auto-play", autoPlay, { autoPlay = it })
             LabActionRow(
-                actions = listOf(
-                    LabAction(
-                        label = "Load Media",
-                        icon = Icons.Default.PlayArrow,
-                        style = LabActionStyle.FILLED,
-                        enabled = uriInput.isNotBlank(),
-                        onClick = {
-                            if (uriInput.isNotBlank()) {
-                                engine.loadMedia(
-                                    uri = uriInput.trim(),
-                                    sourceType = selectedSourceType,
-                                    title = titleInput.trim().takeIf { it.isNotEmpty() },
-                                    autoPlay = autoPlay,
-                                )
-                            }
-                        },
-                    ),
+                listOf(
+                    LabAction("Load Media", {
+                        if (uriInput.isNotBlank()) {
+                            engine.loadMedia(
+                                uri = uriInput.trim(),
+                                sourceType = selectedSourceType,
+                                title = titleInput.trim().takeIf { it.isNotEmpty() },
+                                autoPlay = autoPlay,
+                            )
+                        }
+                    }, Icons.Default.PlayArrow, LabActionStyle.FILLED, uriInput.isNotBlank()),
                 ),
             )
         }
 
         LabSectionCard(
             title = "Transport & Seek",
-            badge = {
-                LabStatusBadge(
-                    text = playbackStateLabel(snapshot.playbackState),
-                    tone = if (snapshot.isPlaying) LabTone.SUCCESS else LabTone.NEUTRAL,
-                )
-            },
+            badge = { LabStatusBadge(playbackStateLabel(snapshot.playbackState), if (snapshot.isPlaying) LabTone.SUCCESS else LabTone.NEUTRAL) },
         ) {
             val durationMs = snapshot.durationMs.coerceAtLeast(0L)
-            val sliderValue = if (isSeeking) {
-                seekSliderPositionMs
-            } else {
-                snapshot.currentPositionMs.toFloat().coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f))
-            }
-
+            val sliderValue = if (isSeeking) seekSliderPositionMs else snapshot.currentPositionMs.toFloat().coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f))
             Slider(
                 value = sliderValue,
-                onValueChange = {
-                    isSeeking = true
-                    seekSliderPositionMs = it
-                },
-                onValueChangeFinished = {
-                    engine.seekTo(seekSliderPositionMs.toLong())
-                    isSeeking = false
-                },
+                onValueChange = { isSeeking = true; seekSliderPositionMs = it },
+                onValueChangeFinished = { engine.seekTo(seekSliderPositionMs.toLong()); isSeeking = false },
                 valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
                 enabled = durationMs > 0L,
                 modifier = Modifier.fillMaxWidth(),
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = formatMediaDurationMs(if (isSeeking) seekSliderPositionMs.toLong() else snapshot.currentPositionMs),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                Text(
-                    text = "Buffered: ${snapshot.bufferedPercentage}%",
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                Text(
-                    text = formatMediaDurationMs(durationMs),
-                    style = MaterialTheme.typography.labelMedium,
-                )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(formatMediaDurationMs(if (isSeeking) seekSliderPositionMs.toLong() else snapshot.currentPositionMs), style = MaterialTheme.typography.labelMedium)
+                Text("Buffered: ${snapshot.bufferedPercentage}%", style = MaterialTheme.typography.labelMedium)
+                Text(formatMediaDurationMs(durationMs), style = MaterialTheme.typography.labelMedium)
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { engine.seekTo((snapshot.currentPositionMs - 10_000L).coerceAtLeast(0L)) }) {
                     Icon(Icons.Default.FastRewind, contentDescription = "Rewind 10s")
                 }
-                FilledTonalButton(onClick = {
-                    if (snapshot.isPlaying) engine.pause() else engine.play()
-                }) {
-                    Icon(
-                        imageVector = if (snapshot.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (snapshot.isPlaying) "Pause" else "Play",
-                    )
+                FilledTonalButton(onClick = { if (snapshot.isPlaying) engine.pause() else engine.play() }) {
+                    Icon(if (snapshot.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = if (snapshot.isPlaying) "Pause" else "Play")
                     Spacer(modifier = Modifier.padding(horizontal = 4.dp))
                     Text(if (snapshot.isPlaying) "Pause" else "Play")
                 }
-                IconButton(onClick = { engine.stop() }) {
-                    Icon(Icons.Default.Stop, contentDescription = "Stop")
-                }
+                IconButton(onClick = { engine.stop() }) { Icon(Icons.Default.Stop, contentDescription = "Stop") }
                 IconButton(onClick = { engine.seekTo(snapshot.currentPositionMs + 10_000L) }) {
                     Icon(Icons.Default.FastForward, contentDescription = "Forward 10s")
                 }
@@ -310,154 +207,71 @@ internal fun ExoPlayerTab(
             icon = Icons.Default.Speed,
             headerAction = {
                 LabActionRow(
-                    actions = listOf(
-                        LabAction(
-                            label = "Reset 1.0x",
-                            style = LabActionStyle.OUTLINED,
-                            onClick = {
-                                speedSlider = 1.0f
-                                pitchSlider = 1.0f
-                                engine.setPlaybackParameters(1.0f, 1.0f)
-                            },
-                        ),
+                    listOf(
+                        LabAction("Reset 1.0x", { speedSlider = 1.0f; pitchSlider = 1.0f; engine.setPlaybackParameters(1.0f, 1.0f) }, style = LabActionStyle.OUTLINED),
                     ),
                 )
             },
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Speed", style = MaterialTheme.typography.bodyMedium)
-                LabStatusBadge(
-                    text = String.format(Locale.US, "%.2fx", speedSlider),
-                    tone = LabTone.PRIMARY,
-                )
-            }
-            Slider(
+            LabLabeledSlider(
+                label = "Speed",
                 value = speedSlider,
-                onValueChange = { speedSlider = it },
-                onValueChangeFinished = { engine.setPlaybackParameters(speedSlider, pitchSlider) },
+                onValueChange = { speedSlider = it; engine.setPlaybackParameters(it, pitchSlider) },
+                valueText = String.format(Locale.US, "%.2fx", speedSlider),
                 valueRange = 0.25f..4.0f,
-                modifier = Modifier.fillMaxWidth(),
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Pitch", style = MaterialTheme.typography.bodyMedium)
-                LabStatusBadge(
-                    text = String.format(Locale.US, "%.2fx", pitchSlider),
-                    tone = LabTone.PRIMARY,
-                )
-            }
-            Slider(
+            LabLabeledSlider(
+                label = "Pitch",
                 value = pitchSlider,
-                onValueChange = { pitchSlider = it },
-                onValueChangeFinished = { engine.setPlaybackParameters(speedSlider, pitchSlider) },
+                onValueChange = { pitchSlider = it; engine.setPlaybackParameters(speedSlider, it) },
+                valueText = String.format(Locale.US, "%.2fx", pitchSlider),
                 valueRange = 0.5f..2.0f,
-                modifier = Modifier.fillMaxWidth(),
             )
         }
 
-        LabSectionCard(
-            title = "Track Selection Constraints",
-            icon = Icons.Default.Settings,
-        ) {
-            LabChipSelector(
-                options = RESOLUTION_PRESETS,
-                selected = RESOLUTION_PRESETS[selectedResIndex],
-                onSelect = { selectedResIndex = RESOLUTION_PRESETS.indexOf(it) },
-                labelProvider = { it.label },
-                scrollable = true,
-            )
-
-            LabTextField(
-                value = preferredAudioLang,
-                onValueChange = { preferredAudioLang = it },
-                label = "Preferred Audio Language (e.g. en, es)",
-            )
-
-            LabSwitchRow(
-                title = "Disable Subtitles",
-                checked = subtitlesDisabled,
-                onCheckedChange = { subtitlesDisabled = it },
-            )
-
+        LabCollapsibleSection("Track Selection Constraints", icon = Icons.Default.Settings, initialExpanded = true) {
+            LabChipSelector(RESOLUTION_PRESETS, RESOLUTION_PRESETS[selectedResIndex], { selectedResIndex = RESOLUTION_PRESETS.indexOf(it) }, { it.label }, scrollable = true)
+            LabTextField(preferredAudioLang, { preferredAudioLang = it }, "Preferred Audio Language (e.g. en, es)")
+            LabSwitchRow("Disable Subtitles", subtitlesDisabled, { subtitlesDisabled = it })
             LabActionRow(
-                actions = listOf(
-                    LabAction(
-                        label = "Apply Tracks",
-                        style = LabActionStyle.FILLED,
-                        onClick = {
-                            val res = RESOLUTION_PRESETS[selectedResIndex]
-                            engine.updateTrackSelection(
-                                maxVideoWidth = res.maxWidth,
-                                maxVideoHeight = res.maxHeight,
-                                preferredAudioLanguage = preferredAudioLang.trim().takeIf { it.isNotEmpty() },
-                                subtitlesDisabled = subtitlesDisabled,
-                            )
-                        },
-                    ),
-                    LabAction(
-                        label = "Reset Tracks",
-                        style = LabActionStyle.OUTLINED,
-                        onClick = {
-                            selectedResIndex = 0
-                            preferredAudioLang = ""
-                            subtitlesDisabled = false
-                            engine.resetTrackSelection()
-                        },
-                    ),
+                listOf(
+                    LabAction("Apply Tracks", {
+                        val res = RESOLUTION_PRESETS[selectedResIndex]
+                        engine.updateTrackSelection(
+                            maxVideoWidth = res.maxWidth,
+                            maxVideoHeight = res.maxHeight,
+                            preferredAudioLanguage = preferredAudioLang.trim().takeIf { it.isNotEmpty() },
+                            subtitlesDisabled = subtitlesDisabled,
+                        )
+                    }, style = LabActionStyle.FILLED),
+                    LabAction("Reset Tracks", {
+                        selectedResIndex = 0
+                        preferredAudioLang = ""
+                        subtitlesDisabled = false
+                        engine.resetTrackSelection()
+                    }, style = LabActionStyle.OUTLINED),
                 ),
             )
         }
 
-        LabSectionCard(
-            title = "Live PlaybackStateSnapshot",
-            icon = Icons.Default.GraphicEq,
-        ) {
+        LabSectionCard("Live PlaybackStateSnapshot", icon = Icons.Default.GraphicEq) {
             LabMetricGrid(
                 columns = 2,
                 metrics = listOf(
                     LabMetric("State", playbackStateLabel(snapshot.playbackState), tone = LabTone.PRIMARY),
                     LabMetric("Buffered", "${snapshot.bufferedPercentage}%", tone = LabTone.INFO),
-                    LabMetric(
-                        "Video Size",
-                        if (snapshot.videoWidth > 0 && snapshot.videoHeight > 0) {
-                            "${snapshot.videoWidth}x${snapshot.videoHeight}"
-                        } else {
-                            "—"
-                        },
-                    ),
-                    LabMetric(
-                        "Speed / Pitch",
-                        String.format(Locale.US, "%.2fx / %.2fx", snapshot.playbackSpeed, snapshot.playbackPitch),
-                    ),
+                    LabMetric("Video Size", if (snapshot.videoWidth > 0 && snapshot.videoHeight > 0) "${snapshot.videoWidth}x${snapshot.videoHeight}" else "—"),
+                    LabMetric("Speed / Pitch", String.format(Locale.US, "%.2fx / %.2fx", snapshot.playbackSpeed, snapshot.playbackPitch)),
                 ),
             )
-
-            LabKeyValueRow("Playing / Loading", "${snapshot.isPlaying} / ${snapshot.isLoading}")
-            LabKeyValueRow(
-                "Position / Duration",
-                "${formatMediaDurationMs(snapshot.currentPositionMs)} / ${formatMediaDurationMs(snapshot.durationMs)}",
-                monospace = true,
+            LabKeyValueRow("Position / Duration", "${formatMediaDurationMs(snapshot.currentPositionMs)} / ${formatMediaDurationMs(snapshot.durationMs)}", monospace = true)
+            LabKeyValueList(
+                "Playing / Loading" to "${snapshot.isPlaying} / ${snapshot.isLoading}",
+                "Audio Format" to snapshot.audioFormatSummary.ifBlank { "—" },
+                "Title" to (snapshot.mediaTitle ?: "—"),
             )
-            LabKeyValueRow(
-                "Audio Format",
-                snapshot.audioFormatSummary.ifBlank { "—" },
-            )
-            LabKeyValueRow("Title", snapshot.mediaTitle ?: "—")
-
             if (!snapshot.errorMessage.isNullOrBlank()) {
-                LabBanner(
-                    title = "Playback Error",
-                    message = snapshot.errorMessage.orEmpty(),
-                    tone = LabTone.ERROR,
-                )
+                LabBanner(title = "Playback Error", message = snapshot.errorMessage.orEmpty(), tone = LabTone.ERROR)
             }
         }
     }
@@ -478,9 +292,6 @@ private fun formatMediaDurationMs(ms: Long): String {
     val hours = totalSeconds / 3600L
     val minutes = (totalSeconds % 3600L) / 60L
     val seconds = totalSeconds % 60L
-    return if (hours > 0L) {
-        String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
-    } else {
-        String.format(Locale.US, "%02d:%02d", minutes, seconds)
-    }
+    return if (hours > 0L) String.format(Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+    else String.format(Locale.US, "%02d:%02d", minutes, seconds)
 }

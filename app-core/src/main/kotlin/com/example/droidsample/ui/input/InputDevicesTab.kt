@@ -10,29 +10,31 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.DevicesOther
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,17 +51,35 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.input.ConnectedInputDeviceInfo
 import com.example.droidsample.input.InputDeviceControllerLab
 import com.example.droidsample.input.InputEventSnapshot
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 
 /** Filter categories for listing connected input devices. */
 private enum class DeviceFilter(val label: String) {
+    /** Show all connected input devices. */
     ALL("All"),
+
+    /** Show game controllers and gamepads only. */
     GAMEPAD("Gamepads"),
+
+    /** Show stylus-capable devices only. */
     STYLUS("Stylus"),
+
+    /** Show external peripheral input devices only. */
     EXTERNAL("External"),
 }
 
 /** Tab for inspecting connected input devices, filtering by type, and capturing live [InputEventSnapshot]s. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun InputDevicesTab(
     lab: InputDeviceControllerLab,
@@ -67,10 +87,8 @@ internal fun InputDevicesTab(
 ) {
     var useFlowStream by remember { mutableStateOf(false) }
     val stateFlowDevices by lab.devices.collectAsStateWithLifecycle()
-    val observedDevices by remember(lab) { lab.observeDevices() }
-        .collectAsStateWithLifecycle(initialValue = stateFlowDevices)
+    val observedDevices by remember(lab) { lab.observeDevices() }.collectAsStateWithLifecycle(initialValue = stateFlowDevices)
     val devices = if (useFlowStream) observedDevices else stateFlowDevices
-
     val latestEvent by lab.latestEvent.collectAsStateWithLifecycle()
     var selectedFilter by remember { mutableStateOf(DeviceFilter.ALL) }
     var inspectedDevice by remember { mutableStateOf<ConnectedInputDeviceInfo?>(null) }
@@ -84,105 +102,61 @@ internal fun InputDevicesTab(
         }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    LabTabPage(modifier = modifier) {
         item {
-            LiveEventCaptureCard(
-                lab = lab,
-                latestEvent = latestEvent,
-                onClear = { lab.clearLatestEvent() },
+            LabMetricCard(
+                title = "Input Devices Overview",
+                icon = Icons.Filled.Devices,
+                metrics = listOf(
+                    LabMetric("Total", devices.size.toString(), Icons.Filled.Devices, LabTone.PRIMARY),
+                    LabMetric("Gamepads", devices.count { it.isGameController }.toString(), Icons.Filled.Gamepad, LabTone.SUCCESS),
+                    LabMetric("Stylus", devices.count { it.supportsStylus }.toString(), Icons.Filled.Edit, LabTone.INFO),
+                    LabMetric("External", devices.count { it.isExternal }.toString(), Icons.Filled.Usb, LabTone.NEUTRAL),
+                ),
             )
         }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Connected Input Devices (${filteredDevices.size}/${devices.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = "Tap any device to inspect motion ranges & sources",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(onClick = { lab.refreshDevices() }) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "Refresh devices")
-                        }
-                    }
+            LiveEventCaptureCard(lab = lab, latestEvent = latestEvent, onClear = { lab.clearLatestEvent() })
+        }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Use observeDevices() Flow",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Switch(
-                            checked = useFlowStream,
-                            onCheckedChange = { useFlowStream = it },
-                        )
+        item {
+            LabSectionCard(
+                title = "Connected Input Devices (${filteredDevices.size}/${devices.size})",
+                subtitle = "Tap any device to inspect motion ranges & sources",
+                headerAction = {
+                    IconButton(onClick = { lab.refreshDevices() }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh devices")
                     }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        DeviceFilter.entries.forEach { filter ->
-                            FilterChip(
-                                selected = selectedFilter == filter,
-                                onClick = { selectedFilter = filter },
-                                label = { Text(filter.label) },
-                            )
-                        }
-                    }
-                }
+                },
+            ) {
+                LabSwitchRow("Use observeDevices() Flow", useFlowStream, { useFlowStream = it })
+                LabChipSelector(DeviceFilter.entries, selectedFilter, { selectedFilter = it }, { it.label })
             }
         }
 
         if (filteredDevices.isEmpty()) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "No matching input devices found for filter '${selectedFilter.label}'.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
+                LabEmptyState(
+                    icon = Icons.Filled.DevicesOther,
+                    title = "No Matching Input Devices",
+                    subtitle = "No devices found for filter '${selectedFilter.label}'.",
+                    actionLabel = "Refresh",
+                    onAction = { lab.refreshDevices(); Unit },
+                )
             }
         } else {
             items(filteredDevices, key = { it.id }) { device ->
                 DeviceSummaryCard(
                     device = device,
-                    onClick = {
-                        inspectedDevice = lab.getDeviceInfo(device.id) ?: device
-                    },
+                    onClick = { inspectedDevice = lab.getDeviceInfo(device.id) ?: device },
                 )
             }
         }
     }
 
     inspectedDevice?.let { device ->
-        DeviceDetailDialog(
-            device = device,
-            onDismiss = { inspectedDevice = null },
-        )
+        DeviceDetailDialog(device = device, onDismiss = { inspectedDevice = null })
     }
 }
 
@@ -193,142 +167,97 @@ private fun LiveEventCaptureCard(
     latestEvent: InputEventSnapshot?,
     onClear: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    LabSectionCard(
+        title = "Live Motion & Key Capture Pad",
+        subtitle = "Touch, draw with stylus, or press gamepad/keyboard keys below",
+        headerAction = {
+            IconButton(onClick = onClear, enabled = latestEvent != null) {
+                Icon(Icons.Filled.Clear, contentDescription = "Clear event")
+            }
+        },
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().height(140.dp),
+            shape = RoundedCornerShape(DroidSpacing.tileCorner),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                InputSectionHeader(
-                    title = "Live Motion & Key Capture Pad",
-                    subtitle = "Touch, draw with stylus, or press gamepad/keyboard keys below",
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    onClick = onClear,
-                    enabled = latestEvent != null,
-                ) {
-                    Icon(Icons.Filled.Clear, contentDescription = "Clear event")
-                }
-            }
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(140.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                ),
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { context ->
-                            object : View(context) {
-                                init {
-                                    isFocusable = true
-                                    isFocusableInTouchMode = true
-                                }
-
-                                override fun onTouchEvent(event: MotionEvent): Boolean {
-                                    requestFocus()
-                                    lab.recordMotionEvent(event)
-                                    return true
-                                }
-
-                                override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-                                    lab.recordMotionEvent(event)
-                                    return true
-                                }
-
-                                override fun onHoverEvent(event: MotionEvent): Boolean {
-                                    lab.recordMotionEvent(event)
-                                    return true
-                                }
-
-                                override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-                                    lab.recordKeyEvent(event)
-                                    return true
-                                }
-
-                                override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-                                    lab.recordKeyEvent(event)
-                                    return true
-                                }
+            Box(modifier = Modifier.fillMaxSize()) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { context ->
+                        object : View(context) {
+                            init {
+                                isFocusable = true
+                                isFocusableInTouchMode = true
                             }
-                        },
-                    )
+                            override fun onTouchEvent(event: MotionEvent): Boolean {
+                                requestFocus()
+                                lab.recordMotionEvent(event)
+                                return true
+                            }
+                            override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+                                lab.recordMotionEvent(event)
+                                return true
+                            }
+                            override fun onHoverEvent(event: MotionEvent): Boolean {
+                                lab.recordMotionEvent(event)
+                                return true
+                            }
+                            override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+                                lab.recordKeyEvent(event)
+                                return true
+                            }
+                            override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+                                lab.recordKeyEvent(event)
+                                return true
+                            }
+                        }
+                    },
+                )
+                Text(
+                    text = "Interactive Surface\n(Tap to focus for Key/Gamepad events)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+        }
+
+        when (latestEvent) {
+            null -> Text("No input events recorded yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            is InputEventSnapshot.Motion -> {
+                HorizontalDivider()
+                LabStatusBadge("MotionEvent • ${latestEvent.actionName}", tone = LabTone.INFO)
+                LabKeyValueList(
+                    "Device" to "${latestEvent.deviceName} (#${latestEvent.deviceId})",
+                    "Tool Type" to "${latestEvent.toolTypeName} (${latestEvent.toolType})",
+                    "Pointers" to latestEvent.pointerCount.toString(),
+                    "Position (X, Y)" to "${"%.1f".format(latestEvent.x)}, ${"%.1f".format(latestEvent.y)}",
+                    "Pressure / Size" to "${"%.2f".format(latestEvent.pressure)} / ${"%.2f".format(latestEvent.size)}",
+                    "Tilt / Orientation" to "${"%.2f".format(latestEvent.tiltRadians)} rad / ${"%.2f".format(latestEvent.orientationRadians)} rad",
+                    "Button State" to "0x${latestEvent.buttonState.toString(16)}",
+                    monospace = true,
+                )
+                if (latestEvent.axisValues.isNotEmpty()) {
                     Text(
-                        text = "Interactive Surface\n(Tap to focus for Key/Gamepad events)",
+                        text = "Axes: " + latestEvent.axisValues.entries.joinToString { (k, v) -> "$k=${"%.2f".format(v)}" },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.Center),
                     )
                 }
             }
-
-            when (latestEvent) {
-                null -> {
-                    Text(
-                        text = "No input events recorded yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                is InputEventSnapshot.Motion -> {
-                    HorizontalDivider()
-                    Text(
-                        text = "MotionEvent • ${latestEvent.actionName}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    InputKeyValueRow("Device", "${latestEvent.deviceName} (#${latestEvent.deviceId})")
-                    InputKeyValueRow("Tool Type", "${latestEvent.toolTypeName} (${latestEvent.toolType})")
-                    InputKeyValueRow("Pointers", latestEvent.pointerCount.toString())
-                    InputKeyValueRow(
-                        "Position (X, Y)",
-                        "${"%.1f".format(latestEvent.x)}, ${"%.1f".format(latestEvent.y)}",
-                    )
-                    InputKeyValueRow(
-                        "Pressure / Size",
-                        "${"%.2f".format(latestEvent.pressure)} / ${"%.2f".format(latestEvent.size)}",
-                    )
-                    InputKeyValueRow(
-                        "Tilt / Orientation",
-                        "${"%.2f".format(latestEvent.tiltRadians)} rad / ${"%.2f".format(latestEvent.orientationRadians)} rad",
-                    )
-                    InputKeyValueRow("Button State", "0x${latestEvent.buttonState.toString(16)}")
-                    if (latestEvent.axisValues.isNotEmpty()) {
-                        Text(
-                            text = "Axes: " + latestEvent.axisValues.entries.joinToString { (k, v) ->
-                                "$k=${"%.2f".format(v)}"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                is InputEventSnapshot.Key -> {
-                    HorizontalDivider()
-                    Text(
-                        text = "KeyEvent • ${latestEvent.actionName}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    InputKeyValueRow("Device", "${latestEvent.deviceName} (#${latestEvent.deviceId})")
-                    InputKeyValueRow("KeyCode", "${latestEvent.keyCodeName} (${latestEvent.keyCode})")
-                    InputKeyValueRow("Scan Code", latestEvent.scanCode.toString())
-                    InputKeyValueRow("Repeat Count", latestEvent.repeatCount.toString())
-                    InputKeyValueRow(
-                        "Gamepad Button",
-                        if (latestEvent.isGamepadButton) "Yes" else "No",
-                    )
-                }
+            is InputEventSnapshot.Key -> {
+                HorizontalDivider()
+                LabStatusBadge("KeyEvent • ${latestEvent.actionName}", tone = LabTone.PRIMARY)
+                LabKeyValueList(
+                    "Device" to "${latestEvent.deviceName} (#${latestEvent.deviceId})",
+                    "KeyCode" to "${latestEvent.keyCodeName} (${latestEvent.keyCode})",
+                    "Scan Code" to latestEvent.scanCode.toString(),
+                    "Repeat Count" to latestEvent.repeatCount.toString(),
+                    "Gamepad Button" to if (latestEvent.isGamepadButton) "Yes" else "No",
+                    monospace = true,
+                )
             }
         }
     }
@@ -337,59 +266,29 @@ private fun LiveEventCaptureCard(
 /** Clickable summary card displaying key properties of a [ConnectedInputDeviceInfo]. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DeviceSummaryCard(
-    device: ConnectedInputDeviceInfo,
-    onClick: () -> Unit,
-) {
+private fun DeviceSummaryCard(device: ConnectedInputDeviceInfo, onClick: () -> Unit) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(DroidSpacing.cardCorner),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Column(modifier = Modifier.padding(DroidSpacing.lg), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = device.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "ID ${device.id}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(device.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                LabStatusBadge("ID ${device.id}", tone = LabTone.NEUTRAL)
             }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (device.isGameController) {
-                    InputStatusPill("Game Controller", active = true)
-                }
-                if (device.supportsStylus) {
-                    InputStatusPill("Stylus", active = true)
-                }
-                InputStatusPill(
-                    text = if (device.isExternal) "External" else "Built-in",
-                    active = device.isExternal,
-                )
-                if (device.isVirtual) {
-                    InputStatusPill("Virtual", active = false)
-                }
-                device.sourcesDecoded.forEach { source ->
-                    InputStatusPill(source.name, active = false)
-                }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (device.isGameController) LabStatusBadge("Game Controller", tone = LabTone.SUCCESS)
+                if (device.supportsStylus) LabStatusBadge("Stylus", tone = LabTone.INFO)
+                LabStatusBadge(if (device.isExternal) "External" else "Built-in", tone = if (device.isExternal) LabTone.PRIMARY else LabTone.NEUTRAL)
+                if (device.isVirtual) LabStatusBadge("Virtual", tone = LabTone.NEUTRAL)
+                device.sourcesDecoded.forEach { LabStatusBadge(it.name, tone = LabTone.NEUTRAL) }
             }
-
             Text(
                 text = "VID: 0x${device.vendorId.toString(16)} • PID: 0x${device.productId.toString(16)} • ${device.motionRanges.size} motion axes",
                 style = MaterialTheme.typography.bodySmall,
@@ -399,49 +298,36 @@ private fun DeviceSummaryCard(
     }
 }
 
-/** Dialog showing detailed metadata for a selected [ConnectedInputDeviceInfo]. */
+/** Dialog showing detailed metadata and motion axis ranges for a [ConnectedInputDeviceInfo]. */
 @Composable
-private fun DeviceDetailDialog(
-    device: ConnectedInputDeviceInfo,
-    onDismiss: () -> Unit,
-) {
+private fun DeviceDetailDialog(device: ConnectedInputDeviceInfo, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(device.name) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                InputKeyValueRow("ID", device.id.toString())
-                InputKeyValueRow("Vendor ID", "0x${device.vendorId.toString(16)}")
-                InputKeyValueRow("Product ID", "0x${device.productId.toString(16)}")
-                InputKeyValueRow("External", if (device.isExternal) "Yes" else "No")
-                InputKeyValueRow("Virtual", if (device.isVirtual) "Yes" else "No")
-                InputKeyValueRow("Microphone", if (device.hasMicrophone) "Yes" else "No")
-                InputKeyValueRow("Game Controller", if (device.isGameController) "Yes" else "No")
-                InputKeyValueRow("Supports Stylus", if (device.supportsStylus) "Yes" else "No")
-
-                if (device.descriptor.isNotBlank()) {
-                    Text(
-                        text = "Descriptor: ${device.descriptor}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                Text(
-                    text = "Motion Ranges (${device.motionRanges.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LabKeyValueList(
+                    "ID" to device.id.toString(),
+                    "Vendor ID" to "0x${device.vendorId.toString(16)}",
+                    "Product ID" to "0x${device.productId.toString(16)}",
+                    monospace = true,
                 )
+                LabBooleanList(
+                    "External" to device.isExternal,
+                    "Virtual" to device.isVirtual,
+                    "Microphone" to device.hasMicrophone,
+                    "Game Controller" to device.isGameController,
+                    "Supports Stylus" to device.supportsStylus,
+                    trueLabel = "Yes",
+                    falseLabel = "No",
+                )
+                if (device.descriptor.isNotBlank()) {
+                    Text("Descriptor: ${device.descriptor}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Text("Motion Ranges (${device.motionRanges.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 if (device.motionRanges.isEmpty()) {
-                    Text(
-                        text = "No motion axes reported.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Text("No motion axes reported.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     device.motionRanges.forEach { axis ->
                         Text(
@@ -452,10 +338,6 @@ private fun DeviceDetailDialog(
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close")
-            }
-        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
