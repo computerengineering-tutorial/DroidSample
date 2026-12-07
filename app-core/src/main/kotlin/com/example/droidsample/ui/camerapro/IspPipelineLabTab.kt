@@ -259,6 +259,9 @@ private fun runLiveIspCapture(
             override fun onDisconnected(camera: CameraDevice) = fail(CameraProResult.Error("Camera $cameraId disconnected"))
             override fun onError(camera: CameraDevice, error: Int) = fail(CameraProResult.Error("Camera $cameraId error code: $error"))
         }, handler)
-    } catch (e: SecurityException) { fail(CameraProResult.PermissionDenied(Manifest.permission.CAMERA)) }
-    catch (e: Exception) { fail(CameraProResult.Error("Failed to open camera $cameraId", e)) }
+    } catch (e: SecurityException) {
+        fail(CameraProResult.PermissionDenied(Manifest.permission.CAMERA))
+    } catch (e: Exception) {
+        fail(CameraProResult.Error("Failed to open camera $cameraId", e))
+    }
 }

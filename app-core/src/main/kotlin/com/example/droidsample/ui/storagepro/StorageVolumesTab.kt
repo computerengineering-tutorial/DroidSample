@@ -126,8 +126,8 @@ fun StorageVolumesTab(
 
         item { Text("App Storage StatFs", style = MaterialTheme.typography.titleMedium) }
 
-        state.internalStatFs?.let { internal -> item { StatFsCard(title = "Internal (filesDir)", snapshot = internal) } }
-        state.externalStatFs?.let { external -> item { StatFsCard(title = "External (externalFilesDir)", snapshot = external) } }
+        state.internalStatFs?.let { internalFs -> item { StatFsCard(title = "Internal (filesDir)", snapshot = internalFs) } }
+        state.externalStatFs?.let { externalFs -> item { StatFsCard(title = "External (externalFilesDir)", snapshot = externalFs) } }
 
         item {
             LabCommandCard(
