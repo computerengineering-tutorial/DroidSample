@@ -519,10 +519,14 @@ private fun extractLinkMetrics(state: BleConnectionState): BleLinkSnapshot = whe
  * Maps [BleConnectionState] to a human-readable badge label and semantic [LabTone].
  */
 private fun connectionStateStatus(state: BleConnectionState): Pair<String, LabTone> = when (state) {
-    is BleConnectionState.Disconnected -> (state.reason?.let { "Disconnected: $it" } ?: "Disconnected") to LabTone.NEUTRAL
+    is BleConnectionState.Disconnected -> buildString {
+        append("Disconnected")
+        state.reason?.let { append(": $it") }
+        state.statusCode?.let { append(" (status=$it)") }
+    } to LabTone.NEUTRAL
     is BleConnectionState.Connecting -> "Connecting..." to LabTone.WARNING
     is BleConnectionState.Connected -> "Connected (${state.deviceAddress})" to LabTone.SUCCESS
-    is BleConnectionState.DiscoveringServices -> "Discovering..." to LabTone.INFO
+    is BleConnectionState.DiscoveringServices -> (state.deviceName?.let { "Discovering ($it)..." } ?: "Discovering (${state.deviceAddress})...") to LabTone.INFO
     is BleConnectionState.Ready -> "Ready (${state.deviceAddress})" to LabTone.SUCCESS
     is BleConnectionState.Error -> "Error: ${state.message}" to LabTone.ERROR
     is BleConnectionState.Unavailable -> "Unavailable: ${state.reason}" to LabTone.ERROR

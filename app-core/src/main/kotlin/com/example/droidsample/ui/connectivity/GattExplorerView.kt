@@ -50,6 +50,7 @@ import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabDropdownSelector
 import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricGrid
@@ -444,6 +445,13 @@ fun GattLinkControlsCard(
             "Prefer LE Coded" to { onSetPreferredPhy(BluetoothDevice.PHY_LE_CODED_MASK, BluetoothDevice.PHY_LE_CODED_MASK) },
             style = LabActionStyle.OUTLINED,
         )
+        if (currentPhy != null) {
+            LabKeyValueRow(
+                label = "Active PHY IDs",
+                value = "TX=${currentPhy.txPhy} (${currentPhy.txLabel}) · RX=${currentPhy.rxPhy} (${currentPhy.rxLabel})",
+                monospace = true,
+            )
+        }
 
         Text("Reliable Write Transaction", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
         LabActionRow(

@@ -103,6 +103,8 @@ private fun IdentifierAuditCard(result: IdentifierAuditResult) {
             *buildList {
                 if (result.accessible && result.valueOrMasked != null) add("Probed Value (Masked)" to result.valueOrMasked)
                 add("Required Permission" to result.requiredPermission)
+                add("Severity" to result.severity.label)
+                add("Restriction Introduced" to "API ${result.apiLevelIntroducedRestriction}+")
             }.toTypedArray(),
             monospace = true,
         )

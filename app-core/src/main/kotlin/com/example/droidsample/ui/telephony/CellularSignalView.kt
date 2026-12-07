@@ -38,6 +38,7 @@ import com.example.droidsample.telephony.NetworkGeneration
 import com.example.droidsample.theme.droidColors
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricGrid
@@ -112,6 +113,16 @@ fun CellularSignalView(
             }
         }
 
+        if (!scanResult.errorMessage.isNullOrBlank()) {
+            item {
+                LabBanner(
+                    title = "Cell Scan Warning",
+                    message = scanResult.errorMessage,
+                    tone = LabTone.WARNING,
+                )
+            }
+        }
+
         items(scanResult.towers) { tower -> CellTowerCard(tower) }
     }
 }
@@ -159,6 +170,10 @@ private fun CellularParametersCard(signalInfo: CellularSignalInfo) {
                 tone = if (signalInfo.dataState == CellularDataState.CONNECTED) LabTone.SUCCESS else LabTone.NEUTRAL,
             )
             if (signalInfo.isRoaming) LabStatusBadge("Roaming: Active", tone = LabTone.WARNING)
+            LabStatusBadge(
+                if (signalInfo.isMetered) "Metered" else "Unmetered",
+                tone = if (signalInfo.isMetered) LabTone.WARNING else LabTone.SUCCESS,
+            )
         }
         HorizontalDivider()
         LabKeyValueList(
@@ -185,13 +200,16 @@ private fun CellTowerCard(tower: CellTowerData) {
     ) {
         LabKeyValueList(
             *buildList {
+                add("PLMN (MCC-MNC)" to (tower.mccMncString ?: "N/A"))
                 add("PCI (Physical ID)" to tower.pciFormatted)
                 add("TAC / LAC" to tower.tacFormatted)
                 add("Cell ID (CI/NCI)" to tower.ciFormatted)
                 add("Channel (EARFCN)" to (tower.earfcnOrArfcn?.toString() ?: "N/A"))
+                add("RSRP (Raw dBm)" to (tower.rsrpDbm?.let { "$it dBm" } ?: "N/A"))
                 if (tower.rsrqDb != null) add("RSRQ" to tower.rsrqFormatted)
                 if (tower.rssnrDb != null) add("RSSNR (SINR)" to tower.rssnrFormatted)
                 if (tower.bandwidthKhz != null) add("Bandwidth" to "${tower.bandwidthKhz / 1000} MHz")
+                add("Observed At" to LabFormatters.formatTimestamp(tower.timestampMillis))
             }.toTypedArray(),
             monospace = true,
         )

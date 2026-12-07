@@ -62,9 +62,11 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabMetric
@@ -428,7 +430,7 @@ fun GattServerAndCompanionTab(
                 if (presenceEvents.isNotEmpty()) {
                     LabCodeBlock(
                         text = presenceEvents.take(5).joinToString("\n") { ev ->
-                            "• ${ev.eventLabel} | assoc=${ev.associationId} | ${ev.deviceName ?: ev.macAddress ?: ev.serviceUuid ?: "N/A"}"
+                            "• [${LabFormatters.formatTimestamp(ev.timestampMillis)}] ${ev.eventLabel} | assoc=${ev.associationId} | profile=${ev.profile ?: "N/A"} | ${ev.deviceName ?: ev.macAddress ?: ev.serviceUuid ?: "N/A"}"
                         },
                         title = "Recent Presence Events",
                     )
@@ -447,6 +449,17 @@ fun GattServerAndCompanionTab(
                     "Refresh" to { virtualDeviceInspector.refreshVirtualDevices() },
                     "Inspect By ID" to { virtualDeviceInspector.inspectVirtualDeviceById(virtualState.devices.firstOrNull()?.deviceId ?: 0) },
                     style = LabActionStyle.OUTLINED,
+                )
+                LabBooleanRow(
+                    label = "VirtualDeviceManager API 34+",
+                    enabled = virtualState.isApi34Supported,
+                    trueLabel = "Supported",
+                    falseLabel = "Unsupported",
+                )
+                LabKeyValueRow(
+                    label = "Last Updated",
+                    value = LabFormatters.formatTimestamp(virtualState.lastUpdatedMillis),
+                    monospace = true,
                 )
                 if (virtualState.devices.isNotEmpty()) {
                     LabCodeBlock(
@@ -501,6 +514,13 @@ fun CompanionAssociationRow(
             }
             LabQuickActions("Remove" to onDisassociate, style = LabActionStyle.TONAL)
         }
+
+        LabBooleanRow(
+            label = "Permission Transfer Consent",
+            enabled = association.isPermissionTransferConsented,
+            trueLabel = "Consented",
+            falseLabel = "Not Consented",
+        )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val actions = buildList {

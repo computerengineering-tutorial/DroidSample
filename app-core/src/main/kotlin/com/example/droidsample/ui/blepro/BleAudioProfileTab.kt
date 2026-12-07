@@ -48,9 +48,11 @@ import com.example.droidsample.blepro.LeAudioSampleRateOption
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabQuickActions
@@ -126,6 +128,17 @@ fun BleAudioProfileTab(
                             onFeedback("Released BluetoothProfile & CSIP proxies")
                         }, style = LabActionStyle.OUTLINED),
                     ),
+                )
+                LabBooleanRow(
+                    label = "Bluetooth Adapter",
+                    enabled = state.isBluetoothEnabled,
+                    trueLabel = "Enabled",
+                    falseLabel = "Disabled",
+                )
+                LabKeyValueRow(
+                    label = "Last Updated",
+                    value = LabFormatters.formatTimestamp(state.lastUpdatedMillis),
+                    monospace = true,
                 )
             }
         }
@@ -229,8 +242,13 @@ fun BleAudioProfileTab(
                         LabAction("Refresh HID", { onFeedback(inspector.refreshHidDeviceState()) }, style = LabActionStyle.OUTLINED),
                     ),
                 )
-                state.hidSdpSummary?.let { sdp ->
-                    LabKeyValueRow("SDP", "${sdp.name} (${sdp.provider}) · ${sdp.description} · ${sdp.subclassLabel} · ${sdp.descriptorByteCount}B", monospace = true)
+                val hidSdp: HidSdpSummary? = state.hidSdpSummary
+                if (hidSdp != null) {
+                    LabKeyValueRow(
+                        "SDP",
+                        "${hidSdp.name} (${hidSdp.provider}) · ${hidSdp.description} · ${hidSdp.subclassLabel} · ${hidSdp.descriptorByteCount}B",
+                        monospace = true,
+                    )
                 }
                 state.hidQosInSummary?.let { HidQosRow(it) }
                 state.hidQosOutSummary?.let { HidQosRow(it) }
@@ -314,7 +332,20 @@ fun BleAudioProfileTab(
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Inspect LC3 CodecStatus") }
 
-                state.leAudioCodecStatus?.let { leStatus ->
+                val leStatus: LeAudioCodecStatusSummary? = state.leAudioCodecStatus
+                if (leStatus != null) {
+                    LabBooleanRow(
+                        label = "Input Selectable",
+                        enabled = leStatus.isInputSelectable,
+                        trueLabel = "Yes",
+                        falseLabel = "No",
+                    )
+                    LabBooleanRow(
+                        label = "Output Selectable",
+                        enabled = leStatus.isOutputSelectable,
+                        trueLabel = "Yes",
+                        falseLabel = "No",
+                    )
                     val lines = buildList {
                         add(leStatus.sourceNote)
                         leStatus.inputCodecConfig?.let { add(formatLeCodecLine("Input (selectable=${leStatus.isInputSelectable})", it)) }
@@ -336,6 +367,18 @@ fun BleAudioProfileTab(
 private fun ProfileSnapshotRow(profile: BluetoothProfileSnapshot) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         LabKeyValueRow(profile.profileName, profile.statusNote, tone = LabTone.PRIMARY)
+        LabBooleanRow(
+            label = "API Support",
+            enabled = profile.isSupportedOnApi,
+            trueLabel = "Supported",
+            falseLabel = "Unsupported",
+        )
+        LabBooleanRow(
+            label = "Proxy Connected",
+            enabled = profile.isProxyConnected,
+            trueLabel = "Connected",
+            falseLabel = "Disconnected",
+        )
         if (profile.connectedDevices.isNotEmpty()) {
             Text(
                 text = profile.connectedDevices.joinToString(", "),

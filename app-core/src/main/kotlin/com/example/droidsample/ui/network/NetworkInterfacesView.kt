@@ -101,7 +101,8 @@ private fun AdapterCard(adapter: NetworkAdapterInfo) {
         adapter.ipAddresses.forEach { ip ->
             val label = if (ip.isIpv4) "IPv4" else "IPv6"
             val mask = if (ip.isIpv4 && ip.subnetMask.isNotBlank()) " (${ip.subnetMask})" else ""
-            add(label to "${ip.address}/${ip.prefixLength}$mask")
+            val linkLocal = if (ip.isLinkLocal) " [Link-Local]" else ""
+            add(label to "${ip.address}/${ip.prefixLength}$mask$linkLocal")
         }
     }
 

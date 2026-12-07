@@ -38,6 +38,7 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabKeyValueList
@@ -289,9 +290,19 @@ private fun SessionConfigurationCard(
             SessionChipGroup("OOB Security Level", OobSecurityLevelOption.entries, state.oobSecurityLevel, editable, { it.label }) {
                 onUpdateOob(state.oobRangingMode, it)
             }
+            val oob = state.oobTransport
+            LabBooleanRow(
+                label = "TransportHandle Registered",
+                enabled = oob.isRegistered,
+                trueLabel = "Registered",
+                falseLabel = "Unregistered",
+            )
             LabKeyValueList(
-                "TransportHandle" to "${state.oobTransport.lastEvent} | Sent=${state.oobTransport.sentPackets}, Recv=${state.oobTransport.receivedPackets}",
+                "TransportHandle Event" to "${oob.lastEvent} | Sent=${oob.sentPackets}, Recv=${oob.receivedPackets}",
+                "Last Sent Hex" to oob.lastSentHex.ifEmpty { "None" },
+                "Last Received Hex" to oob.lastReceivedHex.ifEmpty { "None" },
                 monospace = true,
+                copyable = true,
             )
         }
 

@@ -50,6 +50,7 @@ import com.example.droidsample.calling.AppConference
 import com.example.droidsample.calling.AppConnectionService
 import com.example.droidsample.calling.CallRecordingAuditReport
 import com.example.droidsample.calling.CallRecordingAuditor
+import com.example.droidsample.calling.ConferenceDiagnostics
 import com.example.droidsample.calling.TelecomManagerHelper
 import com.example.droidsample.calling.VoipCallManager
 import com.example.droidsample.calling.VoipConnection
@@ -60,8 +61,11 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
 import com.example.droidsample.ui.common.LabQuickActions
@@ -171,6 +175,7 @@ private fun VoipConnectionDiagnosticsCard(activeCall: ActiveVoipCall?) {
     val context = LocalContext.current
     var voipAudioMode by remember { mutableStateOf(true) }
     var diagnostics by remember(activeCall) { mutableStateOf<VoipConnectionDiagnostics?>(VoipCallManager.getActiveConnectionDiagnostics()) }
+    var conferenceDiagnostics by remember { mutableStateOf<ConferenceDiagnostics?>(null) }
     var localSummary by remember { mutableStateOf<String?>(null) }
 
     LabCollapsibleSection(
@@ -184,8 +189,10 @@ private fun VoipConnectionDiagnosticsCard(activeCall: ActiveVoipCall?) {
             val rows = buildList {
                 add("State" to "${diag.stateString} (${diag.state})")
                 add("VoIP Audio" to diag.audioModeIsVoip.toString())
+                add("Ringback Requested" to diag.isRingbackRequested.toString())
                 add("Capabilities" to diag.capabilitiesString)
                 add("Properties" to diag.propertiesString)
+                add("Disconnect Cause" to (diag.disconnectCauseDescription ?: "None"))
                 diag.callerDisplayName?.let {
                     add("Caller Display" to "$it (Addr=${diag.addressPresentation}, Name=${diag.callerDisplayNamePresentation})")
                 }
@@ -200,6 +207,27 @@ private fun VoipConnectionDiagnosticsCard(activeCall: ActiveVoipCall?) {
         }
 
         localSummary?.let { LabBanner(message = it, title = "Connection Probe", tone = LabTone.INFO) }
+
+        conferenceDiagnostics?.let { confDiag ->
+            LabKeyValueList(
+                items = listOf(
+                    "Conference State" to confDiag.stateLabel,
+                    "Connections / Confable" to "${confDiag.connectionCount} / ${confDiag.conferenceableCount}",
+                    "Properties Mask" to "0x${confDiag.connectionProperties.toString(16)}",
+                    "Connect Time" to LabFormatters.formatTimestamp(confDiag.connectionTimeMillis, withDate = true),
+                    "Elapsed Realtime" to LabFormatters.formatDurationMs(confDiag.startElapsedRealtimeMillis),
+                    "Audio Route" to (confDiag.audioRouteLabel ?: "Default"),
+                    "Status Hints" to (confDiag.statusHintsLabel ?: "None"),
+                ),
+                monospace = true,
+            )
+            LabBooleanRow(
+                label = "Conference Ringback",
+                enabled = confDiag.isRingbackRequested,
+                trueLabel = "Requested",
+                falseLabel = "Idle",
+            )
+        }
 
         LabSwitchRow(
             title = "VoIP Audio Mode",
@@ -244,6 +272,7 @@ private fun VoipConnectionDiagnosticsCard(activeCall: ActiveVoipCall?) {
                 val conn = VoipConnection()
                 val attached = conf.attachConnection(conn)
                 conf.emitConferenceEvent("EVENT_CONF_PROBE", Bundle().apply { putString("temp_probe", "1") })
+                conferenceDiagnostics = conf.toDiagnostics()
                 conf.detachConnection(conn)
                 val service = AppConnectionService()
                 val confCount = runCatching { service.registerLocalConference(handle) }.getOrDefault(0)
@@ -292,6 +321,11 @@ private fun ActiveCallInterface(
         tone = if (call.state == VoipState.ACTIVE) LabTone.SUCCESS else LabTone.PRIMARY,
         badge = { LabStatusBadge(stateText, if (call.state == VoipState.ACTIVE) LabTone.SUCCESS else LabTone.INFO) },
     ) {
+        LabKeyValueList(
+            "Call ID" to call.callId,
+            "Direction" to if (call.isIncoming) "Incoming" else "Outgoing",
+            monospace = true,
+        )
         Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (call.dtmfTones.isNotEmpty()) {
                 Text("DTMF Dialed: ${call.dtmfTones}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -347,6 +381,11 @@ private fun CallRecordingAuditorCard(audit: CallRecordingAuditReport) {
         badge = { LabStatusBadge(if (audit.canRecordCellularCalls) "Permitted" else "Restricted", if (audit.canRecordCellularCalls) LabTone.SUCCESS else LabTone.ERROR) },
     ) {
         LabBanner(message = audit.summaryMessage, tone = if (audit.canRecordCellularCalls) LabTone.SUCCESS else LabTone.ERROR)
+        LabKeyValueRow("Android SDK", "API ${audit.androidSdkVersion}", monospace = true)
+        LabBooleanRow("CAPTURE_AUDIO_OUTPUT", audit.hasCaptureAudioOutputPermission, trueLabel = "Granted", falseLabel = "Denied")
+        LabBooleanRow("VOICE_CALL Restricted", audit.isVoiceCallSourceRestricted, trueLabel = "Restricted", falseLabel = "Unrestricted")
+        LabBooleanRow("Accessibility Workaround", audit.accessibilityWorkaroundAllowed, trueLabel = "Allowed", falseLabel = "Blocked")
+        LabBooleanRow("VoIP Session Recording", audit.canRecordVoipSession, trueLabel = "Supported", falseLabel = "Unsupported")
         audit.technicalDetails.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         LabBanner(title = "Architectural Recommendation", message = audit.recommendedArchitecture, tone = LabTone.INFO)
     }

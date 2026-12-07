@@ -195,6 +195,7 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
         (connectionState as? WifiP2pConnectionState.Connected)?.group?.let { group ->
             item {
                 val infoItems = buildList {
+                    add("Group Formed" to if (group.isGroupFormed) "Yes" else "No")
                     add("Role" to if (group.isGroupOwner) "Group Owner" else "Client")
                     add("GO Address" to (group.groupOwnerAddress ?: "N/A"))
                     add("SSID" to (group.networkName ?: "N/A"))

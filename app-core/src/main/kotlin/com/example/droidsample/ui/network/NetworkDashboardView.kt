@@ -24,8 +24,10 @@ import com.example.droidsample.network.RestrictBackgroundStatus
 import com.example.droidsample.network.TransportType
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabInfoSection
 import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
 import com.example.droidsample.ui.common.LabScrollPage
@@ -80,7 +82,7 @@ fun NetworkDashboardView(
 
         CapabilitiesCard(capabilities = state.capabilities)
         IpRoutingCard(linkProperties = state.linkProperties)
-        ConnectivityPolicyCard(policyInfo, isDefaultNetworkActive, defaultNetworkState)
+        ConnectivityPolicyCard(policyInfo, isDefaultNetworkActive, defaultNetworkState, state.timestampMs)
     }
 }
 
@@ -95,6 +97,12 @@ private fun CapabilitiesCard(capabilities: NetworkCapabilitiesInfo) {
             (if (capabilities.isMetered) "Metered Data" else "Unmetered (Free)") to
                 if (capabilities.isMetered) LabTone.WARNING else LabTone.SUCCESS,
         )
+        if (capabilities.hasInternet) add("Internet" to LabTone.SUCCESS) else add("No Internet" to LabTone.NEUTRAL)
+        add((if (capabilities.isNotCongested) "Uncongested" else "Congested") to if (capabilities.isNotCongested) LabTone.SUCCESS else LabTone.WARNING)
+        add((if (capabilities.isNotSuspended) "Active" else "Suspended") to if (capabilities.isNotSuspended) LabTone.NEUTRAL else LabTone.WARNING)
+        if (capabilities.isForeground) add("Foreground" to LabTone.INFO)
+        add((if (capabilities.isTrusted) "Trusted" else "Untrusted") to if (capabilities.isTrusted) LabTone.SUCCESS else LabTone.WARNING)
+        add((if (capabilities.isNotRestricted) "Unrestricted" else "Restricted") to if (capabilities.isNotRestricted) LabTone.NEUTRAL else LabTone.WARNING)
         if (capabilities.isVpn) add("VPN Active" to LabTone.INFO)
         if (capabilities.isCaptivePortal) add("Captive Portal" to LabTone.ERROR)
         if (capabilities.isTemporarilyNotMetered) add("Temp Unmetered" to LabTone.INFO)
@@ -111,6 +119,11 @@ private fun CapabilitiesCard(capabilities: NetworkCapabilitiesInfo) {
         ) {
             badges.forEach { (label, tone) -> LabStatusBadge(text = label, tone = tone) }
         }
+        LabKeyValueRow(
+            label = "Signal Strength",
+            value = capabilities.signalStrengthDbm?.let { "$it dBm" } ?: "N/A",
+            monospace = true,
+        )
     }
 }
 
@@ -150,6 +163,7 @@ private fun ConnectivityPolicyCard(
     policy: ConnectivityPolicyInfo,
     isDefaultNetworkActive: Boolean,
     defaultNetworkState: NetworkState?,
+    snapshotTimestampMs: Long,
 ) {
     val restrictLabel = when (policy.restrictBackgroundStatus) {
         RestrictBackgroundStatus.DISABLED -> "Disabled"
@@ -171,6 +185,7 @@ private fun ConnectivityPolicyCard(
         add("Multipath Preferences" to multipath)
         add("HTTP Proxy" to formatProxySettings(policy.defaultProxy))
         policy.watchlistConfigHashHex?.let { add("Watchlist Config Hash" to "${it.take(16)}...") }
+        add("Snapshot Time" to LabFormatters.formatTimestamp(snapshotTimestampMs))
     }
 
     LabSectionCard(title = "Connectivity Policy & Default Network", icon = Icons.Default.Policy) {

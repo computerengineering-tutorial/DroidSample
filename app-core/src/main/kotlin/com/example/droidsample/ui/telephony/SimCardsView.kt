@@ -1,6 +1,7 @@
 package com.example.droidsample.ui.telephony
 
 import android.os.Build
+import android.telephony.SubscriptionManager
 import android.telephony.SubscriptionPlan
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -35,6 +36,7 @@ import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
@@ -76,7 +78,7 @@ fun SimCardsView(
         item {
             LabMetricCard(
                 title = if (subscriptionsState.isMultiSimSupported) "Multi-SIM Device (Dual SIM)" else "Single SIM Device",
-                subtitle = "${subscriptionsState.activeSubscriptionCount} active subscription(s) detected",
+                subtitle = "${subscriptionsState.activeSubscriptionCount} / ${subscriptionsState.maxSubscriptionCount} active subscription(s) detected",
                 icon = Icons.Default.SimCard,
                 headerAction = {
                     IconButton(onClick = onRefresh) {
@@ -100,6 +102,20 @@ fun SimCardsView(
             ) {
                 LabStatusBadge("READ_PHONE_STATE: ${if (hasPhoneStatePermission) "OK" else "NO"}", tone = if (hasPhoneStatePermission) LabTone.SUCCESS else LabTone.NEUTRAL)
                 LabStatusBadge("READ_PHONE_NUMBERS: ${if (hasPhoneNumbersPermission) "OK" else "NO"}", tone = if (hasPhoneNumbersPermission) LabTone.SUCCESS else LabTone.NEUTRAL)
+            }
+        }
+
+        item {
+            LabCollapsibleSection(title = "Default Subscription Routing & Limits", initialExpanded = false) {
+                LabKeyValueList(
+                    "Max Subscription Slots" to "${subscriptionsState.maxSubscriptionCount}",
+                    "Default Sub ID" to formatSubscriptionId(subscriptionsState.defaultSubId),
+                    "Default Voice Sub ID" to formatSubscriptionId(subscriptionsState.defaultVoiceSubId),
+                    "Default SMS Sub ID" to formatSubscriptionId(subscriptionsState.defaultSmsSubId),
+                    "Default Data Sub ID" to formatSubscriptionId(subscriptionsState.defaultDataSubId),
+                    "Active Data Sub ID" to formatSubscriptionId(subscriptionsState.activeDataSubId),
+                    monospace = true,
+                )
             }
         }
 
@@ -205,6 +221,8 @@ fun SimSubscriptionCard(
                 if (details.slotSubscriptionIds.isNotEmpty()) add("Slot Sub IDs" to details.slotSubscriptionIds.joinToString(", "))
                 add("Country ISO" to sim.countryIso.ifEmpty { "N/A" })
                 add("PLMN (MCC-MNC)" to sim.plmn)
+                add("Subscription Type" to sim.subscriptionTypeLabel)
+                add("Usage Setting" to sim.usageSettingLabel)
                 if (sim.cardId >= 0) add("Card ID" to "${sim.cardId}")
                 add("Line Number" to (sim.phoneNumber ?: "Restricted / Carrier Unset"))
             }.toTypedArray(),
@@ -228,8 +246,16 @@ fun SimSubscriptionCard(
             "Wi-Fi Calling (VoWiFi)" to config.isVoWifiAvailable,
             "Video Telephony (VT)" to config.isVtAvailable,
             "5G NR Allowed" to config.is5gNrEnabled,
+            "Data Roaming Allowed" to config.isDataRoamingAllowed,
+            "Identified Carrier" to config.isIdentifiedCarrier,
+            "Always Show Data RAT Icon" to config.alwaysShowDataRatIcon,
             trueLabel = "YES",
             falseLabel = "NO",
+        )
+        LabKeyValueList(
+            "Config Sub ID" to "${config.subId}",
+            "Max MMS Size" to if (config.maxMmsSizeBytes > 0) LabFormatters.formatBytes(config.maxMmsSizeBytes.toLong()) else "N/A",
+            monospace = true,
         )
 
         LabCollapsibleSection(title = "5G NR, VoWiFi & Component Config (API 34+)", initialExpanded = false) {
@@ -251,6 +277,11 @@ fun SimSubscriptionCard(
                 if (componentConfig.size > 6) {
                     Text("+${componentConfig.size - 6} more keys", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+            if (config.carrierProperties.isNotEmpty()) {
+                HorizontalDivider()
+                Text("Carrier Properties (${config.carrierProperties.size})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                LabKeyValueList(config.carrierProperties.entries.map { it.key to it.value }, monospace = true)
             }
         }
     }
@@ -289,3 +320,9 @@ private fun VoiceAndWifiCallingSection(voiceConfig: VoiceAndWifiCallingConfig) {
         falseLabel = "NO",
     )
 }
+
+/**
+ * Formats a subscription ID, labeling [SubscriptionManager.INVALID_SUBSCRIPTION_ID] as unset.
+ */
+private fun formatSubscriptionId(subId: Int): String =
+    if (subId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) "Unset (-1)" else "$subId"

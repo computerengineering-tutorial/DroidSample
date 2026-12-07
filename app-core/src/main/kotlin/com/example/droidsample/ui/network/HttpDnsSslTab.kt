@@ -177,7 +177,9 @@ fun HttpDnsSslTab(modifier: Modifier = Modifier) {
                     LabBanner(message = engineConfig.error.orEmpty(), tone = LabTone.ERROR)
                 } else {
                     val engineRows = buildList {
+                        add("API Supported / Ext" to "${engineConfig.isSupportedApi} (ext=${engineConfig.sdkExtensionVersion})")
                         add("Engine Version" to engineConfig.engineVersion)
+                        add("Protocols (QUIC/H2/Brotli)" to "${engineConfig.quicEnabled} / ${engineConfig.http2Enabled} / ${engineConfig.brotliEnabled}")
                         add("Migration" to engineConfig.migrationPolicySummary)
                         add("DnsOptions" to engineConfig.dnsOptionsSummary)
                         add("QuicOptions" to engineConfig.quicOptionsSummary)
@@ -276,6 +278,7 @@ fun HttpDnsSslTab(modifier: Modifier = Modifier) {
                     "PAC Proxy" to proxySocketDiag.pacProxySummary,
                     "System Proxy" to proxySocketDiag.systemDefaultProxySummary,
                     "Captive Portal" to proxySocketDiag.hasCaptivePortalCapability.toString(),
+                    "Captive Portal Note" to proxySocketDiag.captivePortalApiNote,
                     "LinkProperties" to proxySocketDiag.linkPropertiesSummary,
                     "bindSocket(${proxySocketDiag.bindSocketTarget})" to proxySocketDiag.bindSocketSucceeded.toString(),
                     monospace = true,
@@ -318,10 +321,13 @@ fun HttpDnsSslTab(modifier: Modifier = Modifier) {
                     ),
                 )
                 val rows = buildList {
+                    add("InetAddress Input" to "${inetDiag.input} (API=${inetDiag.isSupportedApi})")
                     add("InetAddresses Numeric" to "${inetDiag.isNumericAddress} (${inetDiag.bitWidth}-bit)")
+                    add("InetAddress Flags" to "loopback=${inetDiag.isLoopback}, siteLocal=${inetDiag.isSiteLocal}, linkLocal=${inetDiag.isLinkLocal}")
                     if (inetDiag.canonicalHostAddress.isNotEmpty()) add("Canonical IP" to inetDiag.canonicalHostAddress)
-                    add("IpConfiguration" to ipBlockingDiag.ipConfigSummary)
-                    add("BlockingOption" to ipBlockingDiag.blockingOptionSummary)
+                    add("IpConfiguration" to "${ipBlockingDiag.ipConfigSummary} (supported=${ipBlockingDiag.ipConfigSupported})")
+                    add("BlockingOption" to "${ipBlockingDiag.blockingOptionSummary} (supported=${ipBlockingDiag.blockingOptionSupported})")
+                    add("TrustManager Found" to "${trustDiag.trustManagerFound} (accepted=${trustDiag.acceptedIssuersCount}, userAdded=${trustDiag.userAddedIssuersCount})")
                     add("TrustManagerExt" to trustDiag.detail)
                     add("Same Trust Config" to trustDiag.sameTrustConfigForSubdomain.toString())
                     if (trustDiag.checkServerTrustedSummary.isNotEmpty()) add("checkServerTrusted" to trustDiag.checkServerTrustedSummary)
@@ -350,14 +356,14 @@ fun HttpDnsSslTab(modifier: Modifier = Modifier) {
                         LabBanner(message = "LocalSocket Error: ${ls.error}", tone = LabTone.ERROR)
                     } else {
                         LabKeyValueList(
-                            "Namespace" to ls.namespace,
+                            "Socket / Namespace" to "${ls.socketName} (${ls.namespace})",
                             "Server Addr" to ls.serverAddress,
-                            "Client Remote" to ls.clientRemoteAddress,
+                            "Client Local / Remote" to "${ls.clientLocalAddress} -> ${ls.clientRemoteAddress}",
                             "Bound/Conn/Closed" to "${ls.isBound} / ${ls.isConnected} / ${ls.isClosedAfterCleanup}",
                             "Buffers (Snd/Rcv)" to "${ls.sendBufferSize}B / ${ls.receiveBufferSize}B (to=${ls.soTimeoutMs}ms)",
                             "Peer Credentials" to ls.peerCredentialsSummary,
                             "Echo Match / Latency" to "${ls.roundTripMatched} (${ls.latencyMs}ms)",
-                            "Echo Payload" to ls.receivedEcho,
+                            "Sent / Echo Payload" to "${ls.sentMessage} -> ${ls.receivedEcho}",
                             monospace = true,
                         )
                     }

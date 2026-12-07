@@ -30,8 +30,10 @@ import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
-import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
 import com.example.droidsample.ui.common.LabScrollPage
@@ -111,16 +113,45 @@ fun RangingCapabilitiesTab(
                 }
                 if (index < RangingTech.entries.lastIndex) HorizontalDivider()
             }
+            HorizontalDivider()
+            LabKeyValueRow(
+                label = "Last Updated",
+                value = LabFormatters.formatTimestamp(snapshot.lastUpdatedMillis),
+                monospace = true,
+            )
         }
 
         UwbDetailsCard(uwb = snapshot.uwb)
 
-        LabInfoSection(
-            "BLE CS & Wi-Fi NAN RTT Capabilities",
-            "BleCsRangingCapabilities" to (snapshot.cs?.supportedSecurityLevels?.joinToString()?.ifEmpty { "None" }?.let { "Security levels: $it" } ?: "Unavailable"),
-            "RttRangingCapabilities" to (snapshot.rtt?.let { "Periodic HW: ${if (it.hasPeriodicRangingHardwareFeature) "Supported" else "Not Supported"}" } ?: "Unavailable"),
+        val cs: CsCapabilityInfo? = snapshot.cs
+        val rtt: RttCapabilityInfo? = snapshot.rtt
+        LabSectionCard(
+            title = "BLE CS & Wi-Fi NAN RTT Capabilities",
             icon = Icons.Default.Settings,
-        )
+        ) {
+            LabKeyValueRow(
+                label = "BleCsRangingCapabilities",
+                value = if (cs != null) {
+                    "Security levels: ${cs.supportedSecurityLevels.ifEmpty { setOf("None") }.joinToString(", ")}"
+                } else {
+                    "Unavailable"
+                },
+                monospace = true,
+            )
+            if (rtt != null) {
+                LabBooleanRow(
+                    label = "RTT Periodic HW Feature",
+                    enabled = rtt.hasPeriodicRangingHardwareFeature,
+                    trueLabel = "Supported",
+                    falseLabel = "Not Supported",
+                )
+            } else {
+                LabKeyValueRow(
+                    label = "RttRangingCapabilities",
+                    value = "Unavailable",
+                )
+            }
+        }
     }
 }
 
@@ -138,6 +169,8 @@ private fun UwbDetailsCard(uwb: UwbCapabilityInfo?) {
                 if (uwb.supportedConfigIds.isNotEmpty()) add("Config IDs" to uwb.supportedConfigIds.joinToString(", "))
                 if (uwb.supportedPreambleIndexes.isNotEmpty()) add("Preamble Indexes" to uwb.supportedPreambleIndexes.joinToString(", "))
                 if (uwb.supportedSlotDurations.isNotEmpty()) add("Slot Durations (ms)" to uwb.supportedSlotDurations.joinToString(", "))
+                add("Notification Configs" to uwb.supportedNotificationConfigurations.ifEmpty { listOf("None") }.joinToString(", "))
+                add("Update Rates" to uwb.supportedRangingUpdateRates.ifEmpty { listOf("None") }.joinToString(", "))
                 uwb.minimumRangingIntervalMs?.let { add("Min Ranging Interval" to "$it ms") }
             }
             LabKeyValueList(items = detailRows, monospace = true)

@@ -138,9 +138,10 @@ fun NetworkExtendedTab(
                 bindingSnapshot.error?.let { LabBanner(message = "Error: $it", tone = LabTone.ERROR) }
                 val bindingRows = buildList {
                     add("Active Network" to bindingSnapshot.activeNetworkSummary)
-                    add("Bound Process Network" to bindingSnapshot.boundNetworkSummary)
+                    add("Bound Process Network" to "${bindingSnapshot.boundNetworkSummary} (bound=${bindingSnapshot.isBoundToProcess})")
                     add("isDefaultNetworkActive()" to bindingSnapshot.isDefaultNetworkActive.toString())
                     add("Restrict Background" to bindingSnapshot.restrictBackgroundLabel)
+                    add("Multipath Pref Code" to bindingSnapshot.multipathPreference.toString())
                     add("Interface" to (bindingSnapshot.interfaceName ?: "None"))
                     add("Bandwidth (Down/Up)" to "${bindingSnapshot.linkDownstreamKbps ?: "-"} / ${bindingSnapshot.linkUpstreamKbps ?: "-"} kbps")
                     if (bindingSnapshot.dnsServers.isNotEmpty()) add("DNS Servers" to bindingSnapshot.dnsServers.joinToString())
@@ -299,6 +300,7 @@ fun NetworkExtendedTab(
                     add("Always-On / Lockdown" to "${vpnDiagSnapshot.isAlwaysOn} / ${vpnDiagSnapshot.isLockdownEnabled}")
                     vpnDiagSnapshot.vpnActionEventConstant?.let { add("VPN Event Action" to it) }
                     add("ConnectivityDiagnostics" to vpnDiagSnapshot.diagnosticsSupported.toString())
+                    add("Snapshot Events" to "${vpnDiagSnapshot.diagnosticsEvents.size}")
                 }
                 LabKeyValueList(items = vpnRows, monospace = true)
                 LabActionRow(
@@ -411,6 +413,7 @@ fun NetworkExtendedTab(
                         LabBanner(message = l2.error, tone = LabTone.ERROR)
                     } else {
                         LabKeyValueList(
+                            "API Supported" to l2.isSupportedApi.toString(),
                             "Role / PSM" to "${l2.roleLabel} / ${l2.psm}",
                             "Header Compression" to l2.headerCompressionLabel,
                             "Remote MAC / Matches" to "${l2.remoteAddress} / ${l2.canBeSatisfiedBySame}",

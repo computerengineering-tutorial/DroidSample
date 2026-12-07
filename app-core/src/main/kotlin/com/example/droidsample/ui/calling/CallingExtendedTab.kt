@@ -57,9 +57,11 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabLogConsole
@@ -150,7 +152,7 @@ fun CallingExtendedTab(
                     "isInCall()" to telecomState.isInCall.toString(),
                     "isInManagedCall()" to (telecomState.isInManagedCall?.toString() ?: "API 26+ / Unavailable"),
                     "isTtySupported()" to telecomState.isTtySupported.toString(),
-                    "currentTtyMode" to telecomState.currentTtyModeLabel,
+                    "currentTtyMode" to "${telecomState.currentTtyModeLabel} (${telecomState.currentTtyMode ?: "N/A"})",
                     "defaultDialerPackage" to (telecomState.defaultDialerPackage ?: "None"),
                     "systemDialerPackage" to (telecomState.systemDialerPackage ?: "API 29+ / None"),
                     "userSelectedOutgoingAccount" to (telecomState.userSelectedOutgoingAccountId ?: "Default / Prompt"),
@@ -243,7 +245,7 @@ fun CallingExtendedTab(
                             onClick = {
                                 selectedAudioRouteMask = if (selected) selectedAudioRouteMask and option.routeMask.inv() else selectedAudioRouteMask or option.routeMask
                             },
-                            label = { Text("${option.routeName} (${option.routeMask})") },
+                            label = { Text("${option.routeName} [${option.systemLabel}] (${option.routeMask})") },
                         )
                     }
                 }
@@ -383,7 +385,7 @@ fun CallingExtendedTab(
                 }
                 LabLogConsole(
                     title = "Redirection Logs",
-                    logs = redirectionLogs.take(5).map { "${it.action}: ${it.originalHandle} -> ${it.targetHandle ?: it.reason}" },
+                    logs = redirectionLogs.take(5).map { "[${LabFormatters.formatTimestamp(it.timestamp)}] ${it.action}: ${it.originalHandle} -> ${it.targetHandle ?: it.reason}" },
                     onClear = { CallRedirectionRepository.clearLogs() },
                 )
             }
@@ -473,6 +475,7 @@ fun CallingExtendedTab(
                     "Current CallEndpoint" to (inCallDiag.currentEndpointName ?: "API 34+ / None"),
                     "Children / Confable" to "${inCallDiag.childrenCount} / ${inCallDiag.conferenceableCount}",
                     "Has Parent Conf" to inCallDiag.hasParentConference.toString(),
+                    "Canned Responses" to if (inCallDiag.cannedResponses.isEmpty()) "None" else inCallDiag.cannedResponses.joinToString(),
                     "PostDial Remaining" to (inCallDiag.remainingPostDialSequence ?: "None"),
                     "RemoteConference" to remoteConfStatus,
                     monospace = true,
@@ -507,8 +510,15 @@ private fun PhoneAccountCardContent(account: PhoneAccountInfo) {
                 if (account.supportedUriSchemes.isNotEmpty()) {
                     add("Schemes" to "${account.supportedUriSchemes.joinToString()} (tel=${account.supportsTelScheme}, sip=${account.supportsSipScheme})")
                 }
+                add("Capabilities Mask" to "0x${account.capabilitiesBitmask.toString(16)} (${account.capabilitiesBitmask})")
             },
             monospace = true,
+        )
+        LabBooleanRow(
+            label = "Video Calling",
+            enabled = account.hasVideoCalling,
+            trueLabel = "Supported",
+            falseLabel = "No",
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             account.capabilityLabels.forEach { cap -> LabStatusBadge(cap, LabTone.INFO) }

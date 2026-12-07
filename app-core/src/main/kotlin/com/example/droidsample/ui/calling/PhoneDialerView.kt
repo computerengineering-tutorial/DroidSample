@@ -65,7 +65,9 @@ import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
@@ -178,20 +180,29 @@ fun PhoneDialerView(modifier: Modifier = Modifier) {
             LabActionRow(actions)
         }
 
+        val currentState = callStateInfo.state
+        val lineStateItems = buildList {
+            add("Line State" to callStateInfo.description)
+            add("Raw State Code" to callStateInfo.rawStateInt.toString())
+            add("Observed At" to LabFormatters.formatTimestamp(callStateInfo.timestamp))
+            if (currentState is CallState.Ringing) {
+                add("Incoming Number" to (currentState.incomingNumber ?: "Unknown / Private"))
+            }
+            add("Call Log Permission" to if (hasCallLogPerm) "Granted" else "Missing")
+        }
         LabInfoSection(
-            "Device Line State",
-            "Line State" to callStateInfo.description,
-            "Call Log Permission" to if (hasCallLogPerm) "Granted" else "Missing",
+            title = "Device Line State",
+            items = lineStateItems,
             icon = Icons.Default.PhoneInTalk,
-            tone = when (callStateInfo.state) {
+            tone = when (currentState) {
                 is CallState.Idle -> LabTone.PRIMARY
                 is CallState.Ringing -> LabTone.ERROR
                 is CallState.Offhook -> LabTone.WARNING
             },
             badge = {
                 LabStatusBadge(
-                    text = callStateInfo.state::class.simpleName ?: "Idle",
-                    tone = when (callStateInfo.state) {
+                    text = currentState::class.simpleName ?: "Idle",
+                    tone = when (currentState) {
                         is CallState.Idle -> LabTone.SUCCESS
                         is CallState.Ringing -> LabTone.ERROR
                         is CallState.Offhook -> LabTone.INFO
@@ -332,6 +343,9 @@ private fun InCallSessionCard(
         },
         badge = { LabStatusBadge(stateLabel, if (callInfo != null) LabTone.INFO else LabTone.NEUTRAL) },
     ) {
+        if (callInfo != null) {
+            LabKeyValueRow("Call ID", callInfo.callId, monospace = true)
+        }
         LabQuickActions(
             "Answer" to { InCallManager.answerCall() },
             "Reject" to { InCallManager.rejectCall() },

@@ -110,7 +110,7 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
 
     var vpnManagerResult by remember { mutableStateOf<VpnManagerProvisionResult?>(null) }
 
-    val vpnStatus by DroidVpnService.statusFlow.collectAsState()
+    val vpnStatus: VpnTunnelStatus by DroidVpnService.statusFlow.collectAsState()
     var vpnSessionInput by remember { mutableStateOf("DroidSampleVPN") }
     var vpnMtuInput by remember { mutableStateOf("1400") }
     var vpnAllowBypass by remember { mutableStateOf(true) }
@@ -194,6 +194,7 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
                 vpnConsentNote?.let { LabBanner(message = it, tone = LabTone.INFO) }
                 LabKeyValueList(
                     "TUN Active" to vpnStatus.isRunning.toString(),
+                    "Session / MTU" to "${vpnStatus.sessionName} (${vpnStatus.mtu} B)",
                     "TUN FD" to (vpnStatus.tunFd?.toString() ?: "None"),
                     "Local / DNS" to "${vpnStatus.localAddress} / ${vpnStatus.dnsServer}",
                     "protect(socket)" to vpnStatus.protectedSocketOk.toString(),
@@ -230,8 +231,10 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
                     LabBanner(message = ikev2ProfileResult.error.orEmpty(), tone = LabTone.ERROR)
                 } else {
                     LabKeyValueList(
+                        "API Supported / TunnelParams" to "${ikev2ProfileResult.isSupportedApi} / ${ikev2ProfileResult.hasTunnelConnectionParams}",
                         "Profile Server / Mode" to "${ikev2ProfileResult.serverAddr} (${ikev2ProfileResult.authMode})",
-                        "Profile MTU / Proxy" to "${ikev2ProfileResult.maxMtu} / ${ikev2ProfileResult.proxySummary}",
+                        "Profile MTU / Algos" to "${ikev2ProfileResult.maxMtu} / ${ikev2ProfileResult.allowedAlgorithmsCount}",
+                        "Profile Proxy" to ikev2ProfileResult.proxySummary,
                         "Auto IP / NAT-T" to "${ikev2ProfileResult.isAutomaticIpVersionSelectionEnabled} / ${ikev2ProfileResult.isAutomaticNattKeepaliveTimerEnabled}",
                         "PSK / User / Pass" to "psk=${ikev2ProfileResult.presharedKeyLength ?: "-"}B, user=${ikev2ProfileResult.username ?: "-"}, hasPass=${ikev2ProfileResult.hasPassword}",
                         "Keys/Certs (RSA/User/CA)" to "${ikev2ProfileResult.hasRsaPrivateKey} / ${ikev2ProfileResult.hasUserCert} / ${ikev2ProfileResult.hasServerRootCaCert}",
@@ -254,7 +257,12 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
                     if (vmRes.error != null) {
                         LabBanner(message = "${vmRes.action.label}: ${vmRes.error}", tone = LabTone.ERROR)
                     } else {
-                        LabKeyValueList("VpnManager (${vmRes.action.label})" to vmRes.detail, monospace = true)
+                        LabKeyValueList(
+                            "VpnManager (${vmRes.action.label})" to vmRes.detail,
+                            "API Supported / Key" to "${vmRes.isSupportedApi} / ${vmRes.sessionKey ?: "-"}",
+                            "Profile State" to vmRes.profileStateSummary,
+                            monospace = true,
+                        )
                     }
                 }
             }
@@ -277,11 +285,13 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
                     LabBanner(message = ikeResult.error.orEmpty(), tone = LabTone.ERROR)
                 } else {
                     LabKeyValueList(
+                        "API Supported" to ikeResult.isSupportedApi.toString(),
                         "Server" to ikeResult.serverHostname,
                         "Local ID (${ikeResult.localIdType.label})" to ikeResult.localIdentity,
+                        "Remote ID" to ikeResult.remoteIdentity,
                         "IKE Proposal" to ikeResult.ikeProposalSummary,
                         "Child Proposal" to ikeResult.childProposalSummary,
-                        "EAP Config" to ikeResult.eapSummary,
+                        "EAP (${ikeResult.eapMode.label})" to ikeResult.eapSummary,
                         "IKE Options" to ikeResult.ikeOptions.joinToString(),
                         "DPD / NAT-T" to "${ikeResult.dpdDelaySeconds}s / ${ikeResult.nattKeepAliveSeconds}s",
                         "Child Config Reqs" to ikeResult.childConfigRequestCount.toString(),
@@ -295,6 +305,12 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
                         }
                         if (ikeResult.supportedEncryptionAlgos.isNotEmpty()) {
                             appendLine("IKE Enc: ${ikeResult.supportedEncryptionAlgos.joinToString()}")
+                        }
+                        if (ikeResult.supportedIntegrityAlgos.isNotEmpty()) {
+                            appendLine("IKE Integrity: ${ikeResult.supportedIntegrityAlgos.joinToString()}")
+                        }
+                        if (ikeResult.supportedPrfs.isNotEmpty()) {
+                            appendLine("IKE PRFs: ${ikeResult.supportedPrfs.joinToString()}")
                         }
                         if (ikeResult.supportedDhGroups.isNotEmpty()) {
                             append("DH Groups: ${ikeResult.supportedDhGroups.joinToString()}")
@@ -325,7 +341,7 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
                 )
                 ikeSessionResult?.let { sess ->
                     val rows = buildList {
-                        add("IkeSession State" to sess.state)
+                        add("IkeSession State" to "${sess.state} (API=${sess.isSupportedApi})")
                         if (sess.previewSummary.isNotEmpty()) add("Summary" to sess.previewSummary)
                     }
                     LabKeyValueList(items = rows, monospace = true)
@@ -389,11 +405,12 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
                     LabBanner(message = vcnResult.error.orEmpty(), tone = LabTone.ERROR)
                 } else {
                     val rows = buildList {
-                        add("VcnManager Service" to vcnResult.isVcnServiceAvailable.toString())
-                        add("Configured Groups" to vcnResult.configuredGroups.joinToString().ifBlank { "None" })
+                        add("VcnManager Service" to "${vcnResult.isVcnServiceAvailable} (API=${vcnResult.isSupportedApi})")
+                        add("Configured Groups (${vcnResult.configuredSubscriptionGroupsCount})" to vcnResult.configuredGroups.joinToString().ifBlank { "None" })
                         add("Sample Gateway" to vcnResult.sampleGatewayName)
                         add("Max MTU / SafeMode" to "${vcnResult.sampleMaxMtu} / ${vcnResult.sampleSafeModeEnabled}")
                         add("Exposed Caps" to vcnResult.sampleExposedCapabilities.joinToString())
+                        add("Restricted Transports" to vcnResult.sampleRestrictedTransports.joinToString().ifBlank { "None" })
                         if (vcnResult.sampleUnderlyingPriorities.isNotEmpty()) {
                             add("Priorities" to vcnResult.sampleUnderlyingPriorities.joinToString(" -> "))
                         }
@@ -419,9 +436,10 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
                     LabBanner(message = sslResult.error.orEmpty(), tone = LabTone.ERROR)
                 } else {
                     LabKeyValueList(
-                        "SSLContext Protocol" to sslResult.defaultProtocol,
-                        "SSLEngines Supported" to sslResult.engineSupported.toString(),
-                        "SSLSockets Supported" to sslResult.socketSupported.toString(),
+                        "SSLContext Protocol" to "${sslResult.defaultProtocol} (API=${sslResult.isSupportedApi})",
+                        "SSLEngines (Tickets)" to "${sslResult.engineSupported} (tickets=${sslResult.engineSessionTicketsConfigured})",
+                        "SSLSockets (Tickets)" to "${sslResult.socketSupported} (tickets=${sslResult.socketSessionTicketsConfigured})",
+                        "Socket ALPN" to sslResult.socketAlpnProtocolsConfigured.joinToString().ifBlank { "None" },
                         "Enabled Cipher Suites" to sslResult.enabledCipherSuitesCount.toString(),
                         monospace = true,
                     )
@@ -433,7 +451,12 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
                     if (km.error != null) {
                         LabBanner(message = km.error, tone = LabTone.ERROR)
                     } else {
-                        LabKeyValueList("SSLEngines.exportKeyingMaterial" to km.engineResult, "SSLSockets.exportKeyingMaterial" to km.socketResult, monospace = true)
+                        LabKeyValueList(
+                            "API Supported / Length" to "${km.isSupportedApi} / ${km.requestedLength}B",
+                            "SSLEngines.exportKeyingMaterial" to km.engineResult,
+                            "SSLSockets.exportKeyingMaterial" to km.socketResult,
+                            monospace = true,
+                        )
                     }
                 }
             }
@@ -457,6 +480,7 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
                         LabBanner(message = res.error, tone = LabTone.ERROR)
                     } else {
                         LabKeyValueList(
+                            "API / Dest / Built" to "${res.isSupportedApi} / ${res.destinationIp} / ${res.transformBuilt}",
                             "Allocated SPI" to (res.allocatedSpi?.toString() ?: "None"),
                             "Supported Algos" to res.supportedAlgorithms.size.toString(),
                             "OUT / IN" to "${res.appliedOutStatus} | ${res.appliedInStatus}",

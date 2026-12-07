@@ -93,6 +93,7 @@ fun PingBenchmarkView(modifier: Modifier = Modifier) {
         ) {
             dnsResult?.let { res ->
                 LabBanner(
+                    title = res.hostname,
                     message = if (res.isSuccessful) "Resolved ${res.resolvedIps.size} record(s) in ${res.durationMs} ms" else "Error: ${res.errorMessage ?: "Resolution Failed"}",
                     tone = if (res.isSuccessful) LabTone.SUCCESS else LabTone.ERROR,
                 )
@@ -133,7 +134,8 @@ fun PingBenchmarkView(modifier: Modifier = Modifier) {
                     columns = 4,
                 )
                 LabKeyValueList(
-                    "Single Socket Probe" to (tcpResult?.let { if (it.isReachable) "${it.latencyMs} ms" else (it.errorMessage ?: "Unreachable") } ?: "N/A"),
+                    "Target Series" to "${series.host} (${series.successful}/${series.attempts} ok)",
+                    "Single Socket Probe" to (tcpResult?.let { "${it.host}:${it.port} -> " + if (it.isReachable) "${it.latencyMs} ms" else (it.errorMessage ?: "Unreachable") } ?: "N/A"),
                     "RTT Samples" to series.samples.joinToString(", ") { if (it >= 0) "${it}ms" else "timeout" },
                     monospace = true,
                 )
@@ -165,6 +167,7 @@ fun PingBenchmarkView(modifier: Modifier = Modifier) {
                     message = "Status: HTTP ${probe.statusCode} • Round-Trip: ${probe.latencyMs} ms",
                     tone = if (ok) LabTone.SUCCESS else LabTone.ERROR,
                 )
+                LabKeyValueList("Probe URL" to probe.url, monospace = true, copyable = true)
             }
         }
     }

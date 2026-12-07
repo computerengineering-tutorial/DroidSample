@@ -127,6 +127,11 @@ class WifiAwareNanManager(
     /** Latest [WifiAwareManager] status summary (attached, instant comm, channel-on-datapath, opportunistic). */
     val managerStatusSummary: StateFlow<String?> = _managerStatusSummary.asStateFlow()
 
+    private val _networkInfoSummary = MutableStateFlow<WifiAwareNetworkInfoSummary?>(null)
+
+    /** Latest inspected [WifiAwareNetworkInfoSummary] for an active NAN data-path. */
+    val networkInfoSummary: StateFlow<WifiAwareNetworkInfoSummary?> = _networkInfoSummary.asStateFlow()
+
     private val availabilityReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
             when (intent.action) {
@@ -552,12 +557,14 @@ class WifiAwareNanManager(
         } else {
             emptyList()
         }
-        return WifiAwareNetworkInfoSummary(
+        val summary = WifiAwareNetworkInfoSummary(
             peerIpv6Address = networkInfo.peerIpv6Addr?.hostAddress,
             port = networkInfo.port,
             transportProtocol = networkInfo.transportProtocol,
             channels = channels
         )
+        _networkInfoSummary.value = summary
+        return summary
     }
 
     /**

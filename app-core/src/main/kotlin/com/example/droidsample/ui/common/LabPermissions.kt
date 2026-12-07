@@ -96,9 +96,14 @@ fun LabPermissionBanner(
     actionLabel: String = "Grant",
 ) {
     if (state.allGranted) return
+    val missingNote = if (state.missingPermissions.isNotEmpty()) {
+        "\nMissing: ${state.missingPermissions.joinToString { it.substringAfterLast('.') }}"
+    } else {
+        ""
+    }
     LabBanner(
         title = title,
-        message = description,
+        message = "$description$missingNote",
         tone = if (optional) LabTone.WARNING else LabTone.ERROR,
         icon = if (optional) Icons.Default.Security else Icons.Default.Lock,
         actionLabel = actionLabel,

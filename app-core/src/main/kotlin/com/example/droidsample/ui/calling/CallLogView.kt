@@ -244,7 +244,7 @@ private fun CallLogItemCard(
                     Text(log.number, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(
-                    text = "${LabFormatters.formatTimestamp(log.dateEpochMillis, withDate = true)} • ${log.formattedDuration}",
+                    text = "${LabFormatters.formatTimestamp(log.dateEpochMillis, withDate = true)} • ${log.formattedDuration} (${log.durationSeconds}s)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -98,10 +98,11 @@ fun PhoneNumberView(
                 }
                 HorizontalDivider()
                 LabKeyValueList(
-                    "ITU-T E.164 Format" to (directE164 ?: "Unable to parse into E.164"),
-                    "International Format" to directInternational.ifEmpty { "N/A" },
-                    "National Format" to directNational.ifEmpty { "N/A" },
-                    "Normalized Digits" to directNormalized.ifEmpty { "N/A" },
+                    "Raw Input (${formattedResult.countryIso})" to formattedResult.rawInput.ifEmpty { "(empty)" },
+                    "ITU-T E.164 Format" to (formattedResult.e164 ?: directE164 ?: "Unable to parse into E.164"),
+                    "International Format" to formattedResult.international.ifEmpty { directInternational.ifEmpty { "N/A" } },
+                    "National Format" to formattedResult.national.ifEmpty { directNational.ifEmpty { "N/A" } },
+                    "Normalized Digits" to formattedResult.normalized.ifEmpty { directNormalized.ifEmpty { "N/A" } },
                     "Stripped Separators" to strippedSeparators.ifEmpty { "N/A" },
                     monospace = true,
                     copyable = true,
@@ -130,7 +131,8 @@ fun PhoneNumberView(
                     "extractNetworkPortion" to extendedDiag.networkPortion,
                     "extractPostDialPortion" to extendedDiag.postDialPortion.ifBlank { "(none)" },
                     "formatNumberToRFC3966" to (extendedDiag.rfc3966Uri ?: "N/A"),
-                    "getFormatTypeForLocale" to extendedDiag.formatTypeLabel,
+                    "getFormatTypeForLocale" to "${extendedDiag.formatTypeLabel} (type=${extendedDiag.formatTypeForLocale})",
+                    "replaceUnicodeDigits" to extendedDiag.unicodeDigitsReplaced,
                     "calledPartyBCDToString" to extendedDiag.bcdRoundTrip,
                     "calledPartyBCDFragmentToString" to extendedDiag.bcdFragmentRoundTrip,
                     "TTS Span / Spannable" to extendedDiag.ttsSpanSummary,
@@ -138,7 +140,7 @@ fun PhoneNumberView(
                     "getStrippedReversed" to (extendedDiag.strippedReversed ?: "N/A"),
                     "areSamePhoneNumber (API 31+)" to (extendedDiag.areSameNumberApi31?.toString() ?: "Requires API 31+"),
                     "Dial Constants" to extendedDiag.dialConstantsSummary,
-                    "Char & Address Checks" to "sms=${extendedDiag.isWellFormedSmsAddress}, wps=${extendedDiag.isWpsCallNumber}, dialable=${extendedDiag.isFirstCharDialable}, 12Key=${extendedDiag.isFirstChar12Key}, isoDigit=${extendedDiag.isFirstCharIsoDigit}",
+                    "Char & Address Checks" to "sms=${extendedDiag.isWellFormedSmsAddress}, wps=${extendedDiag.isWpsCallNumber}, dialable=${extendedDiag.isFirstCharDialable}, reallyDialable=${extendedDiag.isFirstCharReallyDialable}, 12Key=${extendedDiag.isFirstChar12Key}, isoDigit=${extendedDiag.isFirstCharIsoDigit}, nonSep=${extendedDiag.isFirstCharNonSeparator}, postDial=${extendedDiag.isFirstCharStartsPostDial}",
                     monospace = true,
                     copyable = true,
                 )

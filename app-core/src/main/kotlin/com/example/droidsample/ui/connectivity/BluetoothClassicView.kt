@@ -375,7 +375,7 @@ fun ClassicDeviceDetailsDialog(
                             actionFeedback = if (socket != null) {
                                 val snap = classicManager.inspectSocket(socket)
                                 runCatching { socket.close() }
-                                "Socket ${snap.connectionTypeLabel}: rx=${snap.maxReceivePacketSize} tx=${snap.maxTransmitPacketSize} conn=${snap.isConnected}"
+                                "Socket ${snap.connectionTypeLabel} (${snap.remoteAddress ?: "unknown"}): rx=${snap.maxReceivePacketSize} tx=${snap.maxTransmitPacketSize} conn=${snap.isConnected}"
                             } else "RFCOMM socket failed"
                         }, style = LabActionStyle.OUTLINED))
                         add(LabAction("SocketSettings (36+)", {
@@ -403,7 +403,7 @@ fun ClassicDeviceDetailsDialog(
                             actionFeedback = if (socket != null) {
                                 val snap = classicManager.inspectSocket(socket)
                                 runCatching { socket.close() }
-                                "Socket ${snap.connectionTypeLabel} (PSM $psm): rx=${snap.maxReceivePacketSize} tx=${snap.maxTransmitPacketSize}"
+                                "Socket ${snap.connectionTypeLabel} (${snap.remoteAddress ?: "unknown"}, PSM $psm): rx=${snap.maxReceivePacketSize} tx=${snap.maxTransmitPacketSize}"
                             } else "L2CAP channel failed"
                         },
                         style = LabActionStyle.OUTLINED,
@@ -454,6 +454,7 @@ fun AdapterCapabilitiesCard(
         )
 
         LabBooleanList(
+            "Adapter Available" to capabilities.isAvailable,
             "LE 2M PHY" to capabilities.isLe2MPhySupported,
             "LE Coded PHY" to capabilities.isLeCodedPhySupported,
             "Extended Adv" to capabilities.isLeExtendedAdvertisingSupported,
@@ -466,6 +467,7 @@ fun AdapterCapabilitiesCard(
 
         LabKeyValueList(
             "Scan Mode" to formatScanModeLabel(capabilities.scanMode),
+            "Discoverable Timeout" to "${capabilities.discoverableTimeoutSeconds} s",
             "Max Adv Bytes" to "${capabilities.leMaximumAdvertisingDataLength} B",
             "Max Audio Devices" to "${capabilities.maxConnectedAudioDevices}",
             "Profiles (HFP/A2DP/GATT)" to "${formatProfileState(headsetState)}/${formatProfileState(a2dpState)}/${formatProfileState(gattState)}",

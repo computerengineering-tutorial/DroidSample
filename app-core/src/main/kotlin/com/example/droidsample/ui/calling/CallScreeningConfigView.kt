@@ -292,7 +292,7 @@ private fun ScreenedHistoryItemCard(entry: ScreenedCallLogEntry) {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "${entry.reason} • ${LabFormatters.formatTimestamp(entry.timestamp)}",
+                    text = "${entry.reason} • ${entry.verificationStatus} • ${LabFormatters.formatTimestamp(entry.timestamp)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

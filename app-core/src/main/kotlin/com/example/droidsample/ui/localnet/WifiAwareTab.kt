@@ -98,6 +98,7 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
     val availableResources by manager.availableResources.collectAsState()
     val pairedDevices by manager.pairedDevices.collectAsState()
     val nanEvents by manager.nanEvents.collectAsState()
+    val networkInfoSummary by manager.networkInfoSummary.collectAsState()
     val identitySummary by manager.identitySummary.collectAsState()
     val configSummary by manager.configSummary.collectAsState()
     val managerStatusSummary by manager.managerStatusSummary.collectAsState()
@@ -290,6 +291,21 @@ private fun WifiAwareTabApi26(modifier: Modifier = Modifier) {
                         },
                         enabled = isAttached && selectedPeerIdInput.toIntOrNull() != null && messageTextInput.isNotBlank(),
                     ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send NAN Message") }
+                }
+                networkInfoSummary?.let { netInfo ->
+                    val channelRows = netInfo.channels.mapIndexed { idx, ch: WifiAwareChannelSummary ->
+                        "Channel #${idx + 1}" to "${ch.frequencyMhz} MHz • bw=${ch.bandwidth} • streams=${ch.spatialStreamCount}"
+                    }
+                    LabKeyValueList(
+                        items = buildList {
+                            add("Peer IPv6" to (netInfo.peerIpv6Address ?: "N/A"))
+                            add("Data Port" to netInfo.port.toString())
+                            add("Transport Protocol" to netInfo.transportProtocol.toString())
+                            addAll(channelRows)
+                        },
+                        monospace = true,
+                        copyable = true,
+                    )
                 }
             }
         }

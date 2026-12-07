@@ -34,8 +34,8 @@ fun TrafficStatsView(
             title = "Real-Time System Speed",
             subtitle = "RX $rxBits • TX $txBits",
             metrics = listOf(
-                LabMetric("Download (RX)", TrafficStatsHelper.formatBytesPerSecond(rate.rxBytesPerSec), Icons.Default.ArrowDownward, LabTone.PRIMARY),
-                LabMetric("Upload (TX)", TrafficStatsHelper.formatBytesPerSecond(rate.txBytesPerSec), Icons.Default.ArrowUpward, LabTone.INFO),
+                LabMetric("Download (RX)", rate.rxSpeedFormatted, Icons.Default.ArrowDownward, LabTone.PRIMARY),
+                LabMetric("Upload (TX)", rate.txSpeedFormatted, Icons.Default.ArrowUpward, LabTone.INFO),
             ),
             columns = 2,
         )
@@ -46,6 +46,8 @@ fun TrafficStatsView(
             monospace = true,
             items = arrayOf(
                 "Live App Rate" to "↓ ${rate.uidRxSpeedFormatted}  ↑ ${rate.uidTxSpeedFormatted}",
+                "App Raw Rate (B/s)" to "↓ ${rate.uidRxBytesPerSec} B/s  ↑ ${rate.uidTxBytesPerSec} B/s",
+                "App Session Totals" to "↓ ${TrafficStatsHelper.formatBytes(rate.uidTotalRxBytes)}  ↑ ${TrafficStatsHelper.formatBytes(rate.uidTotalTxBytes)}",
                 "Data Received (RX)" to TrafficStatsHelper.formatBytes(snapshot.uidRxBytes),
                 "Data Transmitted (TX)" to TrafficStatsHelper.formatBytes(snapshot.uidTxBytes),
                 "Packets Processed" to "↓ ${TrafficStatsHelper.formatPackets(snapshot.uidRxPackets)}  ↑ ${TrafficStatsHelper.formatPackets(snapshot.uidTxPackets)}",

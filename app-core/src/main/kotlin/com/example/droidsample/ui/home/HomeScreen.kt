@@ -351,7 +351,7 @@ private fun ModuleCatalogCard(
                                 api.description.contains(searchQuery, ignoreCase = true)
                             )
                         LabStatusBadge(
-                            text = api.name,
+                            text = if (api.minApi > 24) "${api.name} (API ${api.minApi}+)" else api.name,
                             tone = if (isMatched) LabTone.PRIMARY else LabTone.NEUTRAL,
                         )
                     }
