@@ -7,7 +7,7 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -135,7 +135,7 @@ internal fun AudioTrackExtendedTab(
         }
 
         item {
-            LabSectionCard("Volume, Aux Effects & VolumeShaper", icon = Icons.Filled.VolumeUp) {
+            LabSectionCard("Volume, Aux Effects & VolumeShaper", icon = Icons.AutoMirrored.Filled.VolumeUp) {
                 LabLabeledSlider(
                     label = "Gain",
                     value = volumeGain,

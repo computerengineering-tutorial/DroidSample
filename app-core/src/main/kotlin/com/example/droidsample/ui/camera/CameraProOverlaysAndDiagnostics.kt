@@ -446,7 +446,7 @@ class CameraCtsComplianceTester {
         val streamUseCaseCheck = apiCheck(Build.VERSION_CODES.TIRAMISU, "Camera2 Stream Use Cases", "Video & Streams", "Requires Android 13 (API 33)+. Current OS version is ${Build.VERSION.SDK_INT}.") {
             val useCases = chars.get(CameraCharacteristics.SCALER_AVAILABLE_STREAM_USE_CASES)
             val hasUseCases = useCases != null && useCases.isNotEmpty()
-            hasUseCases to (if (hasUseCases) "${useCases!!.size} stream use cases advertised (PREVIEW, VIDEO_RECORD, STILL_CAPTURE, VIDEO_CALL)." else "Stream use cases not supported; pipeline defaults to legacy surface configuration heuristics.")
+            hasUseCases to (if (hasUseCases) "${useCases.size} stream use cases advertised (PREVIEW, VIDEO_RECORD, STILL_CAPTURE, VIDEO_CALL)." else "Stream use cases not supported; pipeline defaults to legacy surface configuration heuristics.")
         }
         val torchCheck = apiCheck(Build.VERSION_CODES.TIRAMISU, "Flash Torch Strength Levels", "Optics & Sensors", "Requires Android 13 (API 33)+. Binary torch only.") {
             val maxStr = chars.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1

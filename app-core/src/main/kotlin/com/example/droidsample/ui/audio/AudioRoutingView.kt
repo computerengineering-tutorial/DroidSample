@@ -23,7 +23,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Speaker
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -202,7 +202,7 @@ fun AudioRoutingView(
         }
 
         item(key = "mode_volume_sessions") {
-            LabSectionCard(title = "Audio Mode, Volume & Sessions", icon = Icons.Default.VolumeUp) {
+            LabSectionCard(title = "Audio Mode, Volume & Sessions", icon = Icons.AutoMirrored.Filled.VolumeUp) {
                 LabKeyValueRow("Current Mode", getAudioModeName(routingState.audioMode), tone = LabTone.PRIMARY)
                 LabChipSelector(
                     options = audioModes.map { it.first },

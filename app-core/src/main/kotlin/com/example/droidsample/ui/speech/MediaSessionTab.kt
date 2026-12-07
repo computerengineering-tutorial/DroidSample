@@ -10,8 +10,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.VolumeDown
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -253,13 +253,13 @@ private fun MediaControllerCard(
                 LabAction(
                     label = "Vol -",
                     onClick = { onAdjustVolume(AudioManager.ADJUST_LOWER) },
-                    icon = Icons.Default.VolumeDown,
+                    icon = Icons.AutoMirrored.Filled.VolumeDown,
                     style = LabActionStyle.OUTLINED,
                 ),
                 LabAction(
                     label = "Vol +",
                     onClick = { onAdjustVolume(AudioManager.ADJUST_RAISE) },
-                    icon = Icons.Default.VolumeUp,
+                    icon = Icons.AutoMirrored.Filled.VolumeUp,
                     style = LabActionStyle.OUTLINED,
                 ),
             ),

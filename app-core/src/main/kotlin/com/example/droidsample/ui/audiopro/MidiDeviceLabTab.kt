@@ -9,7 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.HorizontalDivider
@@ -202,7 +202,7 @@ internal fun MidiDeviceLabTab(
                                     } else {
                                         lab.sendRawBytes(bytes).onFailure { onActionFeedback(it.message ?: "Send Raw failed") }
                                     }
-                                }, Icons.Filled.Send, LabActionStyle.TONAL, canSend),
+                                }, Icons.AutoMirrored.Filled.Send, LabActionStyle.TONAL, canSend),
                             ),
                         )
                     }

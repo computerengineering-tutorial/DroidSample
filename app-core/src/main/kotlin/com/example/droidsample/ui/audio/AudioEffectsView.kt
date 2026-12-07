@@ -206,7 +206,7 @@ fun AudioEffectsView(
                                 "Implementor" to effect.implementor,
                                 "Connect Mode" to AudioEffectsManager.classifyConnectMode(effect.connectMode),
                             )
-                            LabKeyValueRow("UUID", effect.uuid.toString(), monospace = true, copyable = true)
+                            LabKeyValueRow("UUID", effect.uuid, monospace = true, copyable = true)
                         }
                     }
                 }

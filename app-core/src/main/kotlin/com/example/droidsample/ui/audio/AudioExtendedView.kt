@@ -12,7 +12,7 @@ import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,7 +85,7 @@ fun AudioExtendedView(
         }
 
         item(key = "volume_groups") {
-            LabSectionCard(title = "Volume, Streams & Volume Groups", icon = Icons.Default.VolumeUp) {
+            LabSectionCard(title = "Volume, Streams & Volume Groups", icon = Icons.AutoMirrored.Filled.VolumeUp) {
                 LabBooleanRow("Volume Fixed", state.isVolumeFixed, trueLabel = "Fixed", falseLabel = "Variable")
                 LabBooleanRow("Music Muted", state.isStreamMute, trueLabel = "Muted", falseLabel = "Unmuted")
                 LabQuickActions(

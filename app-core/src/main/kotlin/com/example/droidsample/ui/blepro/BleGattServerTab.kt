@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BluetoothSearching
+import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.PlayArrow
@@ -295,7 +295,7 @@ fun BleGattServerTab(
         if (connectedClients.isEmpty()) {
             item {
                 LabEmptyState(
-                    icon = Icons.Filled.BluetoothSearching,
+                    icon = Icons.AutoMirrored.Filled.BluetoothSearching,
                     title = "Connected Centrals (0)",
                     subtitle = "No centrals connected to the local GATT server.",
                 )

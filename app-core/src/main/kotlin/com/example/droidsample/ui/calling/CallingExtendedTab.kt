@@ -225,7 +225,7 @@ fun CallingExtendedTab(
                     "Icon / Color" to "hasIcon=${phoneAccountBuilderSummary.hasIcon} • ${phoneAccountBuilderSummary.highlightColorHex}",
                     "Extras" to phoneAccountBuilderSummary.extrasSummary,
                     "URI Schemes" to phoneAccountBuilderSummary.supportedUriSchemes.joinToString(),
-                    "supportsUriScheme" to phoneAccountBuilderSummary.supportsTelAndSip.toString(),
+                    "supportsUriScheme" to phoneAccountBuilderSummary.supportsTelAndSip,
                     "Capabilities" to "selfManaged=${phoneAccountBuilderSummary.isSelfManaged}, callProvider=${phoneAccountBuilderSummary.hasCallProviderCap}, enabled=${phoneAccountBuilderSummary.isEnabled}",
                     monospace = true,
                 )

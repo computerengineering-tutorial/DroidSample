@@ -14,7 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BluetoothDisabled
-import androidx.compose.material.icons.filled.BluetoothSearching
+import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
@@ -254,7 +254,7 @@ fun BleGattClientTab(
         if (services.isEmpty()) {
             item {
                 LabEmptyState(
-                    icon = Icons.Filled.BluetoothSearching,
+                    icon = Icons.AutoMirrored.Filled.BluetoothSearching,
                     title = "GATT Services (0)",
                     subtitle = if (isConnectedOrReady) "No services discovered yet. Tap \"Discover Services\"." else "Connect to a BLE peripheral and discover services to inspect characteristics.",
                 )
