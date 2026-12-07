@@ -1,13 +1,16 @@
 # Phase 4 Execution Plan — Hardware-Edge Domains & Final Polish (5 Subagents)
 
 **Project:** DroidSample (`minSdk = 24`, `compileSdk = 36`, Target SDK 36)
-**Goal:** Complete all remaining hardware-edge SDK integrations (Envelope Haptics, Lights, Gestures/IME/Stylus, Direct Sensor Channels, Orthometric Altitude, Raw GNSS, OMAPI Secure Element, NFC/HCE Deepening, SMS/MMS Deepening, Raw SQLite Engine, ResourcesLoader/OverlayManager) and maintain **100.0% UI coverage (0 unwired)** + **100% KDoc coverage (0 missing)** across all Phase 4 domains.
+**Goal:** Complete all remaining hardware-edge SDK integrations (Envelope Haptics, Lights, Gestures/IME/Stylus, Direct Sensor Channels, Orthometric Altitude, Raw GNSS, OMAPI Secure Element, NFC/HCE Deepening, SMS/MMS Deepening, Raw SQLite Engine, ResourcesLoader/OverlayManager), close all `OBJECT_GAPS` unused attributes, and **preserve 100.0% UI coverage (0 unwired)** + **100% KDoc coverage (0 missing)** across all Phase 4 domains.
 
+> **Already Completed Baseline:** `UI_GAPS` (100.0%, 0 unwired) and `docs --missing` (0 missing) are already complete across all Phase 4 domains.
+>
 > **Global Rules for All Subagents:**
+> - Read [COMMON_UI_GUIDE.md](COMMON_UI_GUIDE.md) first and build all new/updated UI using `ui/common` components (`DroidLabScaffold`, `LabTabPage`, `LabSectionCard`, `LabCollapsibleSection`, `LabKeyValueRow`, `LabBooleanRow`, `LabMetricGrid`, `LabLogConsole`, `LabCodeBlock`, `LabActionRow`, `LabPermissionBanner`, `LabFormatters`).
 > - Guard every API > 24 call with `@RequiresApi(Build.VERSION_CODES.X)` or `if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.X)` and provide graceful fallback/status reporting on older APIs.
-> - Do **NOT** modify `AndroidManifest.xml`, `build.gradle.kts`, `Navigation.kt`, `FeatureCatalog.kt`, or any `Analyzer/` files. Report any Manifest/Permission additions to the Coordinator.
+> - Do **NOT** modify `AndroidManifest.xml`, `build.gradle.kts`, `Navigation.kt`, `FeatureCatalog.kt`, `ui/common/`, `theme/`, or any `Analyzer/` files. Report any Manifest/Permission additions to the Coordinator.
 > - Every new public/internal class, data class, enum, interface, function, and `@Composable` MUST have a KDoc comment.
-> - Every new helper class/method/model MUST be wired into the domain's `*Screen.kt` (via a new or existing tab) so `ui-gaps --domain <domain>` reports `100.0%` (`0` unwired).
+> - Every new helper class/method/model MUST be wired into the domain's `*Screen.kt` (`ui-gaps` = `100.0%`, `0` unwired), and every property on domain models/snapshots returned to UI MUST be rendered (`object-gaps` = `0` unused).
 
 ---
 
@@ -25,7 +28,9 @@
   - `input/AccessibilityDiagnostics.kt`, `input/AdvancedHapticsEngine.kt`, `input/InputDeviceControllerLab.kt`, `input/InputHapticsModels.kt`
   - `ui/input/InputHapticsScreen.kt`, `ui/input/AdvancedHapticsTab.kt`, `ui/input/InputDevicesTab.kt`, `ui/input/AccessibilityDiagnosticsTab.kt`
 - **Current `ui-gaps --domain input`:** `25/25` types, `21+2/23` funcs (`100.0%`, `0` unwired).
-- **Current `docs --missing --domain input`:** `42` OK / `0` missing (`100%`).
+- **Current `docs --missing --domain input`:** `0` missing (`100%`).
+- **`OBJECT_GAPS` to Close (2 classes, 2 unused attributes):**
+  - `InputEventSnapshot.Key` (`timestampMs`), `InputEventSnapshot.Motion` (`timestampMs`) — render via `LabKeyValueRow` + `LabFormatters.formatTimestamp` in `InputDevicesTab.kt`.
 
 ### 3. Class-by-Class `API_GAPS` Breakdown (`input`)
 - **`android.os.Vibrator`** (33.3% cov | 9 missing methods, 3 missing constants):
@@ -81,14 +86,15 @@
 - **Modify `input/InputDeviceControllerLab.kt`:** Add `InputDevice` extended inspection (`getBatteryState`, `getControllerNumber`, `getKeyboardType`, `getLightsManager`, `getVibratorManager`, `supportsSource`, `hasKeys`), `InputManager` USI/opacity/stylus checks (`getHostUsiVersion`, `getMaximumObscuringOpacityForTouch`, `isStylusPointerIconEnabled`), and `MotionEvent` history/classification/button/axis decoding.
 - **Modify `input/AccessibilityDiagnostics.kt`:** Expose `getInstalledAccessibilityServiceList`, `isAccessibilityButtonSupported`, `isHighContrastTextEnabled`, `getAccessibilityFocusColor`, `getAccessibilityFocusStrokeWidth`, audio-description & high-contrast listeners, and full `AccessibilityServiceInfo` decoding (`capabilityToString`, `feedbackTypeToString`, `flagToString`, `isAccessibilityTool`, `loadIntro`, `loadSummary`).
 - **Create `input/GestureImeLab.kt`:** Encapsulate `GestureLibrary` (in-app private file store + stroke recognition) and `InputMethodManager` / `InputMethodInfo` / stylus handwriting & `HandwritingGesture` diagnostics.
-- **Create `ui/input/GestureImeTab.kt`:** Compose tab with `AndroidView` hosting `GestureOverlayView` for drawing/saving/recognizing custom gestures + `InputMethodManager` & stylus handwriting capability inspector + `LightsManager` light list card.
-- **Modify `ui/input/AdvancedHapticsTab.kt`, `InputDevicesTab.kt`, `AccessibilityDiagnosticsTab.kt`, `InputHapticsScreen.kt`:** Add Envelope Haptics & Lights cards, MotionEvent history/classification & InputManager USI cards, extended AccessibilityServiceInfo cards, and add the new `GestureImeTab` to `InputHapticsTab` enum in `InputHapticsScreen.kt`.
+- **Create `ui/input/GestureImeTab.kt` (using `ui/common` per `COMMON_UI_GUIDE.md`):** `LabTabPage` with `LabSectionCard` + `AndroidView` hosting `GestureOverlayView` for drawing/saving/recognizing custom gestures + `InputMethodManager` & stylus handwriting capability inspector + `LightsManager` light list card.
+- **Modify `ui/input/AdvancedHapticsTab.kt`, `InputDevicesTab.kt`, `AccessibilityDiagnosticsTab.kt`, `InputHapticsScreen.kt`:** Surface `InputEventSnapshot.Key.timestampMs` and `InputEventSnapshot.Motion.timestampMs`, add Envelope Haptics & Lights cards, MotionEvent history/classification & InputManager USI cards, extended AccessibilityServiceInfo cards, and add the new `GestureImeTab` to `InputHapticsTab` enum in `InputHapticsScreen.kt`.
 
 ### 6. Manifest / Permission Notes & Self-Audit
 - **Manifest:** `VIBRATE` already present. No new dangerous permissions required.
 - **Self-Audit Commands:**
   - `python3 Analyzer/ast_helper.py ui-gaps --domain input` -> `100.0% (0 unwired)`
   - `python3 Analyzer/ast_helper.py docs --missing --domain input` -> `0 missing`
+  - `python3 Analyzer/ast_helper.py object-gaps --domain input` -> `0 unused`
   - `python3 Analyzer/ast_helper.py api-gaps --domain input --no-write --top 30`
 
 ---
@@ -107,7 +113,12 @@
   - `sensors/EnvironmentalSensorManager.kt`, `sensors/HealthSensorManager.kt`, `sensors/MotionSensorManager.kt`, `sensors/NovelSensorManager.kt`, `sensors/PositionSensorManager.kt`, `sensors/SensorFilters.kt`, `sensors/SensorInventoryManager.kt`
   - `ui/sensors/SensorsScreen.kt`, `ui/sensors/SensorCatalogView.kt`, `ui/sensors/MotionOscilloscopeView.kt`, `ui/sensors/EnvironmentalSensorsView.kt`, `ui/sensors/Compass3DView.kt`, `ui/sensors/StepTrackerView.kt`, `ui/sensors/NovelSensorsView.kt`
 - **Current `ui-gaps --domain sensors`:** `34/34` types, `64+6/70` funcs (`100.0%`, `0` unwired).
-- **Current `docs --missing --domain sensors`:** `57` OK / `0` missing (`100%`).
+- **Current `docs --missing --domain sensors`:** `0` missing (`100%`).
+- **`OBJECT_GAPS` to Close (6 classes, 13 unused attributes):**
+  - `Pose6DofSample` (4: `deltaQx`, `deltaQy`, `deltaQz`, `deltaQw`)
+  - `OrientationSample` (3: `azimuthRad`, `pitchRad`, `rollRad`)
+  - `SensorMetadata` (3: `supportsMemoryFileDirectChannel`, `supportsHardwareBufferDirectChannel`, `debugSummary`)
+  - `ProximitySample` (1: `maxRangeCm`), `MotionSample` (1: `sensorType`), `LimitedAxesMotionSample` (1: `sensorType`).
 
 ### 3. Class-by-Class `API_GAPS` Breakdown (`sensors`)
 - **`android.hardware.SensorDirectChannel`** (33.3% cov | 2 missing methods, 4 missing constants):
@@ -149,10 +160,11 @@
   - Add complete `Sensor.STRING_TYPE_*` mapping, `TYPE_LOW_LATENCY_OFFBODY_DETECT`, `SensorManager.DynamicSensorCallback` live stream, and `flush(listener)` trigger.
 - **Modify `sensors/EnvironmentalSensorManager.kt`:**
   - Add barometric altitude calculation using `SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, pressure)`.
-- **Create `ui/sensors/DirectChannelTab.kt`:**
-  - Interactive Direct Sensor Channel lab: select compatible sensor (`isDirectChannelTypeSupported`), choose backing (`MemoryFile` vs `HardwareBuffer`), choose rate (`RATE_NORMAL`..`RATE_VERY_FAST`), start/configure/stop channel, inspect `HardwareBuffer` metadata (`getWidth`, `getLayers`, `getUsage`, `isClosed`) and `MemoryFile` byte preview, plus live `DynamicSensorCallback` log.
-- **Modify `ui/sensors/SensorsScreen.kt` & `EnvironmentalSensorsView.kt`:**
+- **Create `ui/sensors/DirectChannelTab.kt` (using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - Interactive Direct Sensor Channel lab (`LabTabPage` + `LabSectionCard` + `LabChipSelector` + `LabActionRow` + `LabLogConsole`): select compatible sensor (`isDirectChannelTypeSupported`), choose backing (`MemoryFile` vs `HardwareBuffer`), choose rate (`RATE_NORMAL`..`RATE_VERY_FAST`), start/configure/stop channel, inspect `HardwareBuffer` metadata (`getWidth`, `getLayers`, `getUsage`, `isClosed`) and `MemoryFile` byte preview, plus live `DynamicSensorCallback` log.
+- **Modify `ui/sensors/SensorsScreen.kt`, `SensorCatalogView.kt`, `Compass3DView.kt`, `MotionOscilloscopeView.kt`, `NovelSensorsView.kt`, `EnvironmentalSensorsView.kt`:**
   - Add `DirectChannelTab` to `SensorTab` enum in `SensorsScreen.kt`.
+  - Surface all 13 `OBJECT_GAPS` attributes (`Pose6DofSample` delta quaternions in `NovelSensorsView.kt`, `OrientationSample` radians in `Compass3DView.kt`, `SensorMetadata` direct-channel & debugSummary in `SensorCatalogView.kt`, `ProximitySample.maxRangeCm`, `MotionSample.sensorType`, `LimitedAxesMotionSample.sensorType`).
   - Display computed barometric altitude in `EnvironmentalSensorsView.kt`.
 
 ### 6. Manifest / Permission Notes & Self-Audit
@@ -160,6 +172,7 @@
 - **Self-Audit Commands:**
   - `python3 Analyzer/ast_helper.py ui-gaps --domain sensors` -> `100.0% (0 unwired)`
   - `python3 Analyzer/ast_helper.py docs --missing --domain sensors` -> `0 missing`
+  - `python3 Analyzer/ast_helper.py object-gaps --domain sensors` -> `0 unused`
   - `python3 Analyzer/ast_helper.py api-gaps --domain sensors --no-write --top 20`
 
 ---
@@ -182,10 +195,10 @@
   - `docs --missing --domain location`: `45` OK / `0` missing.
 - **`gnsspro` (10 files, 4,051 lines):** `GnssCapabilitiesInspector.kt`, `GnssExtendedAnalyzer.kt`, `GnssProModels.kt`, `GnssRawMeasurementAnalyzer.kt`, `NmeaStreamParser.kt`, plus 5 UI files.
   - `ui-gaps --domain gnsspro`: `29/29` types, `14+5/19` funcs (`100.0%`, `0` unwired).
-  - **`docs --missing --domain gnsspro`: 3 MISSING KDocs (MUST FIX):**
-    1. `MeasurementDecodedBlock` -> `app-core/src/main/kotlin/com/example/droidsample/ui/gnsspro/GnssProExtendedTab.kt:204`
-    2. `GnssMetricRow` -> `app-core/src/main/kotlin/com/example/droidsample/ui/gnsspro/GnssProExtendedTab.kt:277`
-    3. `GnssSupportBadge` -> `app-core/src/main/kotlin/com/example/droidsample/ui/gnsspro/GnssProExtendedTab.kt:297`
+  - `docs --missing --domain gnsspro`: `0` missing (`100%`).
+- **`OBJECT_GAPS` to Close (5 classes, 9 unused attributes):**
+  - `location` (4 classes, 8 unused): `SatelliteInfo` (`hasCarrierFrequency`, `carrierFrequencyHz`, `hasBasebandCn0`, `basebandCn0DbHz`), `GeofenceItem` (`expirationMillis`, `createdAtMillis`), `GeofenceEvent` (`geofenceId`), `MockEvaluationResult` (`mockSettingsActive`).
+  - `gnsspro` (1 class, 1 unused): `RawGnssMeasurementBatch` (`timestampMs`).
 
 ### 3. Class-by-Class `API_GAPS` Breakdown (`location` + `gnsspro`)
 - **`android.location.GnssCapabilities`** (`location` 0% / `gnsspro` 63.3% | 10 missing methods in `gnsspro`):
@@ -213,7 +226,6 @@
   - Populates `location.mslAltitudeMeters` and `location.mslAltitudeAccuracyMeters` so `location.hasMslAltitude()` becomes `true`.
 
 ### 5. Exact Kotlin + Compose UI Plan
-- **Fix 3 Missing KDocs** in `ui/gnsspro/GnssProExtendedTab.kt` (`MeasurementDecodedBlock`, `GnssMetricRow`, `GnssSupportBadge`).
 - **Modify `gnsspro/GnssExtendedAnalyzer.kt` & `gnsspro/GnssProModels.kt`:**
   - Add `AltitudeConversionResult` model and `convertToMslAltitude(location: Location)` using `AltitudeConverter` (API 34+, `tryAddMslAltitudeToLocation` + `Dispatchers.IO` `addMslAltitudeToLocation`) + `Location` accuracy/MSL/elapsedRealtime/mock fields.
   - Expand `GnssCapabilitiesMatrix` to cover all remaining `GnssCapabilities` flags (`hasMsa`, `hasMsb`, `hasScheduling`, `hasOnDemandTime`, `hasPowerMultibandAcquisition`, `hasPowerSinglebandAcquisition`, `hasPowerOtherModes`, `hasMeasurementCorrectionsForDriving`, `hasMeasurementCorrectionsReflectingPlane`, `hasMeasurementCorrelationVectors`).
@@ -225,8 +237,9 @@
   - Expose `GnssAntennaInfo.SphericalCorrections` (`getDeltaTheta`, `getDeltaPhi`, matrix dimensions) alongside `PhaseCenterOffset`.
 - **Modify `location/NativeLocationManager.kt`:**
   - Expose `Location.convert(double, FORMAT_DEGREES/MINUTES/SECONDS)`, `SystemClock.currentGnssTimeClock()` / `currentNetworkTimeClock()` (guarded API 29+/33+), and `Location` vertical/speed/bearing accuracy fields.
-- **Modify `ui/gnsspro/GnssProExtendedTab.kt`, `GnssMeasurementsTab.kt`, `GnssCapabilitiesTab.kt`, and `ui/location/GpsDashboardView.kt`:**
-  - Add **Orthometric MSL Altitude Converter Card** in `GnssProExtendedTab.kt` (convert current fix or manual lat/lon/HAE ellipsoidal height -> WGS84 vs EGM96/MSL orthometric height + geoid undulation delta).
+- **Modify `ui/gnsspro/GnssProExtendedTab.kt`, `GnssMeasurementsTab.kt`, `GnssCapabilitiesTab.kt`, and `ui/location/` (using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - Surface all 9 `OBJECT_GAPS` attributes (`SatelliteInfo`, `GeofenceItem`, `GeofenceEvent`, `MockEvaluationResult` in `ui/location/` tabs; `RawGnssMeasurementBatch.timestampMs` in `GnssMeasurementsTab.kt`) using `LabKeyValueRow` / `LabBooleanRow` / `LabFormatters.formatTimestamp`.
+  - Add **Orthometric MSL Altitude Converter `LabSectionCard`** in `GnssProExtendedTab.kt` (convert current fix or manual lat/lon/HAE ellipsoidal height -> WGS84 vs EGM96/MSL orthometric height + geoid undulation delta).
   - Render all new `GnssClock`, `GnssMeasurement`, `GnssCapabilities`, `GnssAntennaInfo` spherical corrections, and `LocationManager.requestFlush` controls in the existing tabs.
 
 ### 6. Manifest / Permission Notes & Self-Audit
@@ -234,6 +247,7 @@
 - **Self-Audit Commands:**
   - `python3 Analyzer/ast_helper.py ui-gaps --domain location` & `gnsspro` -> `100.0% (0 unwired)`
   - `python3 Analyzer/ast_helper.py docs --missing --domain location` & `gnsspro` -> `0 missing`
+  - `python3 Analyzer/ast_helper.py object-gaps --domain location` & `gnsspro` -> `0 unused`
   - `python3 Analyzer/ast_helper.py api-gaps --domain gnsspro --no-write --top 25`
 
 ---
@@ -257,6 +271,9 @@
 - **`sms` (16 files, 6,093 lines):** `DefaultSmsRoleManager.kt`, `MmsMetadataHelper.kt`, `RespondViaMessageService.kt`, `SmsBroadcastReceiver.kt`, `SmsDatabaseRepository.kt`, `SmsDiagnosticsHelper.kt`, `SmsRetrieverHelper.kt`, `SmsSenderHelper.kt`, plus 6 UI files & 2 test files.
   - `ui-gaps --domain sms`: `27/27` types, `51+3/54` funcs (`100.0%`, `0` unwired).
   - `docs --missing --domain sms`: `45` OK / `0` missing.
+- **`OBJECT_GAPS` to Close (11 classes, 23 unused attributes):**
+  - `nfc` (2 classes, 2 unused): `NfcWriteResult.Failure` (`cause`), `ScannedNfcTagInfo` (`scannedAtMs`).
+  - `sms` (9 classes, 21 unused): `ReceivedSms` (7: `id`, `isStatusReport`, `isCphsMwi`, `mwiSet`, `mwiClear`, `mwiDontStore`, `userDataSizeBytes`), `MmsNotification` (4: `id`, `messageType`, `expirySeconds`, `receivedTimestamp`), `SmsDispatchRecord` (3: `timestamp`, `isMultipart`, `errorMessage`), `MmsAttachmentMetadata` (2: `contentId`, `contentLocation`), plus 1 unused each on `OtpDetectionResult` (`timestamp`), `SimSubscription` (`slotIndex`), `SmsConversation` (`messageCount`), `NativeSmsLengthInfo` (`encodingType`), `SmsMessageItem` (`status`).
 
 ### 3. Class-by-Class `API_GAPS` Breakdown (`nfc` + `sms`)
 - **`android.nfc.NfcAdapter`** (22.4% cov | 15 missing methods, 30 missing constants):
@@ -299,10 +316,12 @@
 - **Modify `nfc/NfcCapabilityModels.kt`, `nfc/NfcReaderModeManager.kt`, `nfc/DroidHostApduService.kt`:**
   - Add `NfcAntennaInfo` (API 34+), `isSecureNfcSupported`/`Enabled` (API 29+), `isObserveModeSupported`/`Enabled` (API 35+), `isReaderOptionSupported`/`Enabled`, `setDiscoveryTechnology` (API 35+), `NfcFCardEmulation` capability check, and `PollingFrame` logging in `DroidHostApduService`.
   - Add safe `MifareClassic` sector/block/key-type helper & `MifareUltralight` page read helper + `Ndef.canMakeReadOnly` / `NdefMessage.getByteArrayLength` + transceive timeout inspection for `IsoDep`/`NfcA`/`NfcF`.
-- **Create `ui/nfc/OmapiSecureElementTab.kt` & Modify `ui/nfc/NfcHceScreen.kt`, `NfcReaderTab.kt`, `HceApduTab.kt`:**
-  - Add `OmapiSecureElementTab` to `NfcHceTab` enum in `NfcHceScreen.kt` showing OMAPI readers, ATR, and APDU probe.
-  - Display `NfcAntennaInfo` visual coordinates, Secure NFC / Observe Mode / Discovery Tech controls in `NfcReaderTab.kt`, and `PollingFrame` logs in `HceApduTab.kt`.
-- **Modify `sms/SmsDiagnosticsHelper.kt` & `sms/SmsSenderHelper.kt` & `ui/sms/SmsDiagnosticsView.kt`:**
+- **Create `ui/nfc/OmapiSecureElementTab.kt` & Modify `ui/nfc/NfcHceScreen.kt`, `NfcReaderTab.kt`, `HceApduTab.kt` (using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - Surface `NfcWriteResult.Failure.cause` and `ScannedNfcTagInfo.scannedAtMs` in `NfcReaderTab.kt`.
+  - Add `OmapiSecureElementTab` (`LabTabPage` + `LabSectionCard` + `LabCodeBlock`) to `NfcHceTab` enum in `NfcHceScreen.kt` showing OMAPI readers, ATR, and APDU probe.
+  - Display `NfcAntennaInfo` visual coordinates, Secure NFC / Observe Mode / Discovery Tech controls in `NfcReaderTab.kt`, and `PollingFrame` logs (`LabLogConsole`) in `HceApduTab.kt`.
+- **Modify `sms/SmsDiagnosticsHelper.kt` & `sms/SmsSenderHelper.kt` & `ui/sms/` (using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - Surface all 21 `sms` `OBJECT_GAPS` attributes (`ReceivedSms`, `MmsNotification`, `SmsDispatchRecord`, `MmsAttachmentMetadata`, `OtpDetectionResult`, `SimSubscription`, `SmsConversation`, `NativeSmsLengthInfo`, `SmsMessageItem`) across `ui/sms/` views using `LabCollapsibleSection` + `LabKeyValueRow` / `LabBooleanRow` / `LabFormatters.formatTimestamp`.
   - Add `SubscriptionManager` + `SubscriptionInfo` deep inspector (`isEmbedded`, `isOpportunistic`, `isOnlyNonTerrestrialNetwork`, `getCarrierId`, `getCardId`, `getPortIndex`, `getUsageSetting`, `getServiceCapabilities`, `isNetworkRoaming`), `SmsManager` `RESULT_ERROR_*` / `MMS_ERROR_*` decoder, `getSmsMessagesForFinancialApp` probe (API 29+, handles SecurityException gracefully), and `SmsMessage.getIndexOnSim` / `getStatusOnSim`.
   - Render the expanded SIM/Subscription & Financial SMS/MMS diagnostics cards in `SmsDiagnosticsView.kt`.
 
@@ -311,6 +330,7 @@
 - **Self-Audit Commands:**
   - `python3 Analyzer/ast_helper.py ui-gaps --domain nfc` & `sms` -> `100.0% (0 unwired)`
   - `python3 Analyzer/ast_helper.py docs --missing --domain nfc` & `sms` -> `0 missing`
+  - `python3 Analyzer/ast_helper.py object-gaps --domain nfc` & `sms` -> `0 unused`
   - `python3 Analyzer/ast_helper.py api-gaps --domain nfc --no-write --top 25`
 
 ---
@@ -329,7 +349,9 @@
   - `persistence/AppPreferencesDataStore.kt`, `persistence/DeviceEventDao.kt`, `persistence/DroidSampleDatabase.kt`, `persistence/TelemetryEntities.kt`, `persistence/TelemetryPagingRepository.kt`
   - `ui/persistence/PersistenceRoomScreen.kt`, `ui/persistence/RoomFtsTab.kt`, `ui/persistence/PreferencesDataStoreTab.kt`, `ui/persistence/PagingLogsTab.kt`
 - **Current `ui-gaps --domain persistence`:** `13/13` types, `17+6/23` funcs (`100.0%`, `0` unwired).
-- **Current `docs --missing --domain persistence`:** `24` OK / `0` missing (`100%`).
+- **Current `docs --missing --domain persistence`:** `0` missing (`100%`).
+- **`OBJECT_GAPS` to Close (1 class, 3 unused attributes):**
+  - `DeviceEventFtsEntity`: render `domain`, `eventType`, and `payloadJson` in `RoomFtsTab.kt` using `LabKeyValueRow` / `LabCodeBlock`.
 
 ### 3. Class-by-Class `API_GAPS` Breakdown (`persistence`)
 - Currently `0` domain-specific SDK gaps (only `android.content.Context` base class appears). Adding `android.database.sqlite.*`, `android.content.res.loader.*`, and `android.content.om.*` introduces rich framework APIs directly into `persistence`.
@@ -361,10 +383,11 @@
 - **Create `persistence/ResourcesOverlayInspector.kt`:**
   - Read-only `OverlayManager` inspector (`getOverlayInfosForTarget(context.packageName)` and `"android"`).
   - Interactive `ResourcesLoader` + `ResourcesProvider.empty(AssetsProvider)` attach/detach diagnostic on `context.resources` (API 30+), reporting active `ResourcesLoader` provider count and `AssetsProvider` status.
-- **Create `ui/persistence/SqliteEngineTab.kt`:**
-  - Compose tab for the Raw SQLite Engine Lab: WAL toggle, `PRAGMA` diagnostics card, batch `SQLiteStatement` insert button, FTS search + `EXPLAIN QUERY PLAN` viewer, and `SQLiteCursor` metadata card.
-  - Include a **ResourcesLoader & OverlayManager Card** displaying `OverlayInfo` entries and `ResourcesLoader` attach/detach test.
-- **Modify `ui/persistence/PersistenceRoomScreen.kt`:**
+- **Create `ui/persistence/SqliteEngineTab.kt` (using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - `LabTabPage` with `LabSectionCard`s for the Raw SQLite Engine Lab: `LabSwitchRow` WAL toggle, `PRAGMA` diagnostics card (`LabKeyValueList`), batch `SQLiteStatement` insert button (`LabActionRow`), FTS search + `EXPLAIN QUERY PLAN` viewer (`LabCodeBlock`), and `SQLiteCursor` metadata card.
+  - Include a **ResourcesLoader & OverlayManager `LabSectionCard`** displaying `OverlayInfo` entries and `ResourcesLoader` attach/detach test.
+- **Modify `ui/persistence/PersistenceRoomScreen.kt` & `RoomFtsTab.kt`:**
+  - Surface `DeviceEventFtsEntity` (`domain`, `eventType`, `payloadJson`) in `RoomFtsTab.kt`.
   - Add `SqliteEngineTab` to `PersistenceTab` enum and wire it in `PersistenceRoomScreen`.
 
 ### 6. Manifest / Permission Notes & Self-Audit
@@ -372,4 +395,5 @@
 - **Self-Audit Commands:**
   - `python3 Analyzer/ast_helper.py ui-gaps --domain persistence` -> `100.0% (0 unwired)`
   - `python3 Analyzer/ast_helper.py docs --missing --domain persistence` -> `0 missing`
+  - `python3 Analyzer/ast_helper.py object-gaps --domain persistence` -> `0 unused`
   - `python3 Analyzer/ast_helper.py api-gaps --domain persistence --no-write --top 20`

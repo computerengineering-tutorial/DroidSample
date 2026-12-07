@@ -1,20 +1,23 @@
 # Phase 1 Master Execution Plan — Flagship Android 15/16, Identity, Security, AppSearch & Documents
 
 **Target:** `minSdk = 24`, `compileSdk = 36` (`/home/jenil-sheth/Android/Sdk/platforms/android-36/android.jar`)
-**Goal:** Bring all 5 flagship Phase 1 domains (`platform36`, `identity`, `security`, `appsearch`, `documents`) to **100.0% Compose UI reachability (`ui-gaps` = 0 unwired)**, **100% KDoc coverage (`docs --missing` = 0)**, and full non-deprecated public API 36 depth across both existing `API_GAPS` classes and unexplored `SDK_DISCOVERY` packages.
+**Goal:** Close all remaining non-deprecated public API 36 depth across both existing `API_GAPS` classes and unexplored `SDK_DISCOVERY` packages, close all `OBJECT_GAPS` unused attributes, and **preserve 100.0% Compose UI reachability (`ui-gaps` = 0 unwired)** + **100% KDoc coverage (`docs --missing` = 0)** across all 5 Phase 1 domains (`platform36`, `identity`, `security`, `appsearch`, `documents`).
+
+> **Already Completed Baseline:** `UI_GAPS` (100.0%, 0 unwired) and `docs --missing` (0 missing) are already complete across all 5 Phase 1 domains. All new/updated UI MUST follow [COMMON_UI_GUIDE.md](COMMON_UI_GUIDE.md) (`ui/common`).
 
 ---
 
 ## Global Rules for All 5 Subagents
 
 1. **Strict Disjoint Boundary:** Each subagent may ONLY read/write inside its assigned `app-core/src/main/kotlin/com/example/droidsample/<domain>/` and `app-core/src/main/kotlin/com/example/droidsample/ui/<domain>/` directories.
-2. **Forbidden Files:** NEVER edit `app-core/src/main/AndroidManifest.xml`, `Navigation.kt`, `NavigationKeys.kt`, `FeatureCatalog.kt`, `Analyzer/`, `build.gradle.kts`, or any other domain's files. Do NOT run Gradle builds inside subagents.
+2. **Forbidden Files:** NEVER edit `app-core/src/main/AndroidManifest.xml`, `Navigation.kt`, `NavigationKeys.kt`, `FeatureCatalog.kt`, `ui/common/`, `theme/`, `Analyzer/`, `build.gradle.kts`, or any other domain's files. Do NOT run Gradle builds inside subagents.
 3. **API Level & Public SDK Discipline:**
    - Guard all API 26–36 calls with `@RequiresApi(Build.VERSION_CODES.*)` and runtime `Build.VERSION.SDK_INT >= ...` checks (note: `Build.VERSION_CODES.BAKLAVA` / `36`, `VANILLA_ICE_CREAM` / `35`, `UPSIDE_DOWN_CAKE` / `34`, `TIRAMISU` / `33`, `S` / `31`, `R` / `30`, `Q` / `29`, `P` / `28`, `O` / `26`).
    - Use ONLY public APIs present in `android-36/android.jar` (never `@hide` or `@SystemApi`).
-4. **KDoc & UI Wiring Discipline:**
+4. **Common UI, `OBJECT_GAPS`, KDoc & UI Wiring Discipline:**
+   - Read [COMMON_UI_GUIDE.md](COMMON_UI_GUIDE.md) first and use `DroidLabScaffold`, `LabTabPage`, `LabSectionCard`, `LabCollapsibleSection`, `LabKeyValueRow`, `LabBooleanRow`, `LabMetricGrid`, `LabLogConsole`, `LabCodeBlock`, `LabActionRow`, `LabPermissionBanner`, and `LabFormatters` instead of custom boilerplate.
    - Every new/modified public class, enum, data class, interface, property, and `@Composable` function must have a KDoc docstring.
-   - Every new helper/engine method must be reachable from the domain's `*Screen.kt` via an interactive Material 3 tab/card/action.
+   - Every new helper/engine method must be reachable from the domain's `*Screen.kt`, and every property on domain models/snapshots returned to UI must be rendered (`OBJECT_GAPS` = 0).
 
 ---
 
@@ -41,12 +44,9 @@
   - `PhotoPickerTab.kt` (`PhotoPickerTab`, `GranularityBadge`)
   - `Platform36ExtendedTab.kt` (`Platform36ExtendedTab`, `StartInfoCardContent`, `InfoRow`, `ExtendedSupportBadge`)
   - `PredictiveBackTab.kt` (`PredictiveBackTab`, `PhaseBadge`, `TelemetryRow`)
-- **UI Gaps to Fix (Currently 96.9% — 1 unwired):**
-  - Wire `Platform36ExtendedLab.setApplicationLocales` (`app-core/src/main/kotlin/com/example/droidsample/platform36/Platform36ExtendedLab.kt:120`) into `Platform36ExtendedTab.kt`.
-- **Missing KDocs to Fix (Currently 92% — 3 missing):**
-  - `[composable] StartInfoCardContent` (`Platform36ExtendedTab.kt:317`)
-  - `[composable] InfoRow` (`Platform36ExtendedTab.kt:343`)
-  - `[composable] ExtendedSupportBadge` (`Platform36ExtendedTab.kt:363`)
+- **Baseline Status:** `ui-gaps` = **100.0% (0 unwired / 32 funcs)**, `docs --missing` = **0 missing** — **preserve at 100%**.
+- **`OBJECT_GAPS` to Close (1 class, 1 unused attribute):**
+  - `ExtendedLocaleSnapshot`: render `isLocaleManagerSupported` via `LabBooleanRow` in `Platform36ExtendedTab.kt` / `LocaleAndStartInfoTab.kt`.
 
 ### 3. Class-by-Class `API_GAPS` Breakdown
 Close all actionable non-deprecated, non-boilerplate methods & constants on:
@@ -101,8 +101,8 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   - Modify `PredictiveBackStateModel.kt`: Integrate `OnBackInvokedDispatcher`, `OnBackAnimationCallback`, `BackEvent` telemetry, `SystemOnBackInvokedCallbacks` (API 36), and `InputTransferToken` summary.
   - Modify `EmbeddedPhotoPickerBridge.kt`: Add `EmbeddedPhotoPickerProviderFactory`, `EmbeddedPhotoPickerFeatureInfo.Builder`, `EmbeddedPhotoPickerClient`/`Session` lifecycle controller, plus `MediaStore` volume/capabilities/request builders.
   - Modify `DeviceConfigAndLocaleLab.kt` & `Platform36ExtendedLab.kt`: Add `Configuration` deep delta/flags inspector, `LocaleList` match/pseudo-locale inspector, `LocaleConfig.fromContextIgnoringOverride`, `ActivityManager` process exit/memory/lock-task inspector, `ApplicationStartInfo` full getters + `addStartInfoTimestamp`, and new `AppJankStats` + `RelativeFrameTimeHistogram` tracker (`JankStatsLab.kt` or inside `Platform36ExtendedLab.kt`).
-- **UI Files to Modify:**
-  - `Platform36ExtendedTab.kt`: Wire `setApplicationLocales`, add KDocs to `StartInfoCardContent`, `InfoRow`, `ExtendedSupportBadge`, and add interactive cards for **AppJankStats & Frame Histogram (API 36)**, **Configuration & LocaleList Deep Inspector**, and **ActivityManager Process/StartInfo Diagnostics**.
+- **UI Files to Modify (using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - `Platform36ExtendedTab.kt`: Surface `ExtendedLocaleSnapshot.isLocaleManagerSupported` (`LabBooleanRow`), and add interactive `LabSectionCard` / `LabCollapsibleSection` panels for **AppJankStats & Frame Histogram (API 36)**, **Configuration & LocaleList Deep Inspector**, and **ActivityManager Process/StartInfo Diagnostics** using `LabKeyValueRow`, `LabMetricGrid`, and `LabActionRow`.
   - `HealthConnectTab.kt`: Add **Platform HealthConnectManager (API 34–36)** section (aggregate steps/calories/intensity, changelog token/sync).
   - `PredictiveBackTab.kt`: Add `OnBackAnimationCallback` live `BackEvent` (`progress`, `touchX`, `touchY`, `swipeEdge`, `frameTimeMillis`) & `SystemOnBackInvokedCallbacks` controls.
   - `PhotoPickerTab.kt`: Add **Embedded Photo Picker (API 35+)** `EmbeddedPhotoPickerFeatureInfo` builder & `MediaStore` volume/query diagnostics card.
@@ -113,6 +113,7 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   ```bash
   python3 Analyzer/ast_helper.py ui-gaps --domain platform36
   python3 Analyzer/ast_helper.py docs --missing --domain platform36
+  python3 Analyzer/ast_helper.py object-gaps --domain platform36
   python3 Analyzer/ast_helper.py api-gaps --domain platform36 --no-write --top 50
   ```
 
@@ -139,6 +140,7 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   - `ClipboardTab.kt` (`ClipboardTab`, `ClipboardSnapshotCard`)
 - **UI Gaps:** Currently `100.0% (0 unwired)` — **must remain 100.0%**.
 - **Missing KDocs:** Currently `0 missing` — **must remain 0 missing**.
+- **`OBJECT_GAPS`:** Currently `0 unused` (`100%` covered) — **must remain 0 unused**.
 
 ### 3. Class-by-Class `API_GAPS` Breakdown
 - **`android.view.autofill.AutofillManager` (17m / 5o, currently 24.1%):**
@@ -182,12 +184,12 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   - Create `AppAutofillService.kt` (`@RequiresApi(26)`): Concrete `AutofillService` implementing `onFillRequest` (with `Dataset`, `SaveInfo`, `InlinePresentation`/`InlinePresentationSpec` on API 30+) and `onSaveRequest`.
   - Modify `ClipboardSecurityManager.kt`: Add `ClipDescription.getClassificationStatus`, `getConfidenceScore`, `isStyledText`, `filterMimeTypes`, `compareMimeTypes`, `hasMimeType`, `ClipData.newHtmlText`, `newIntent`, `newRawUri`, `addItem`, `ClipboardManager.hasPrimaryClip`, `hasText`.
   - Create `AccountDirectoryLab.kt`: Wraps `AccountManager`, `Account`, `AuthenticatorDescription` inspection & account picker intent builder.
-- **UI Files to Modify/Create:**
-  - `IdentityPasskeysScreen.kt`: Add `ACCOUNTS` tab to `IdentityTab` enum (4 tabs total: Passkeys, Autofill, Clipboard, Accounts).
-  - `PasskeysTab.kt`: Add **Platform `android.credentials.CredentialManager` (API 34+)** card (`prepareGetCredential` pre-flight check, `clearCredentialState`, `CredentialProviderService` status).
-  - `AutofillTab.kt`: Wire all new `AutofillManager` diagnostics (`AutofillCallback` live events, field classification algorithms, `showAutofillDialog`, `getNextAutofillId`, `AppAutofillService` status).
-  - `ClipboardTab.kt`: Add `ClipData` format builders (HTML/Intent/RawUri) and `ClipDescription` classification/confidence/MIME filter inspector.
-  - Create `AccountsTab.kt`: Interactive UI for `AccountDirectoryLab` (authenticators list, accounts by type, visibility, choose-account intent).
+- **UI Files to Modify/Create (using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - `IdentityPasskeysScreen.kt`: Add `ACCOUNTS` tab to `IdentityTab` enum (4 tabs total: Passkeys, Autofill, Clipboard, Accounts) using `DroidLabScaffold`.
+  - `PasskeysTab.kt`: Add **Platform `android.credentials.CredentialManager` (API 34+)** `LabSectionCard` (`prepareGetCredential` pre-flight check, `clearCredentialState`, `CredentialProviderService` status).
+  - `AutofillTab.kt`: Wire all new `AutofillManager` diagnostics (`AutofillCallback` live events via `LabLogConsole`, field classification algorithms, `showAutofillDialog`, `getNextAutofillId`, `AppAutofillService` status).
+  - `ClipboardTab.kt`: Add `ClipData` format builders (HTML/Intent/RawUri) and `ClipDescription` classification/confidence/MIME filter inspector using `LabKeyValueRow` / `LabActionRow`.
+  - Create `AccountsTab.kt`: Interactive `LabTabPage` UI for `AccountDirectoryLab` (authenticators list, accounts by type, visibility, choose-account intent).
 
 ### 6. Manifest / Permission Notes & Self-Audit Commands
 - **Coordinator Manifest Notes:**
@@ -198,6 +200,7 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   ```bash
   python3 Analyzer/ast_helper.py ui-gaps --domain identity
   python3 Analyzer/ast_helper.py docs --missing --domain identity
+  python3 Analyzer/ast_helper.py object-gaps --domain identity
   python3 Analyzer/ast_helper.py api-gaps --domain identity --no-write --top 50
   ```
 
@@ -224,6 +227,8 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   - `DigestAttestationTab.kt` (`DigestAttestationTab`, `AttestationCertCard`)
 - **UI Gaps:** Currently `100.0% (0 unwired)` — **must remain 100.0%**.
 - **Missing KDocs:** Currently `0 missing` — **must remain 0 missing**.
+- **`OBJECT_GAPS` to Close (1 class, 1 unused attribute):**
+  - `BiometricAvailability`: render `authenticators` via `LabKeyValueRow` in `BiometricCryptoTab.kt`.
 
 ### 3. Class-by-Class `API_GAPS` Breakdown
 - **`android.security.keystore.KeyGenParameterSpec` (28m, currently 12.5%):**
@@ -270,11 +275,11 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   - Modify `BiometricCryptoEngine.kt`: Add platform `android.hardware.biometrics.BiometricManager` (`getLastAuthenticationTime`, `getStrings`, `BIOMETRIC_ERROR_IDENTITY_CHECK_NOT_ACTIVE`) and `BiometricPrompt` with `PromptVerticalListContentView` / `PromptContentViewWithMoreOptionsButton` (API 35+).
   - Create `PlatformSecurityLab.kt`: Covers `AdvancedProtectionManager` (API 36), `DeviceLockManager` (API 34+), `ConfirmationPrompt` (API 28+), `FileIntegrityManager` (API 30+), `IdentityCredentialStore` (API 30+), and `HpkeSpi` / `XdhKeySpec` (API 35+) probe.
   - Create `AppQuickAccessWalletService.kt` (`@RequiresApi(30)`): `QuickAccessWalletService` implementation + `WalletCard` preview builder.
-- **UI Files to Modify/Create:**
-  - `SecurityKeystoreScreen.kt`: Add `PLATFORM_SECURITY` tab to `SecurityTab` enum (4 tabs: Keystore, Biometric, Digest/Attestation, Platform Security).
-  - `KeystoreTab.kt`: Expand key generator options & `KeyInfo` inspection rows to display all new `KeyGenParameterSpec` / `KeyInfo` fields.
-  - `BiometricCryptoTab.kt`: Add platform `BiometricPrompt` with `PromptContentView` (bulleted/plain items, more-options button) & `getLastAuthenticationTime` badge.
-  - Create `PlatformSecurityTab.kt`: Interactive cards for **Advanced Protection (API 36)**, **Device Lock (API 34+)**, **Protected ConfirmationPrompt (API 28+)**, **IdentityCredentialStore & FileIntegrity**, **QuickAccessWallet Card Builder**, and **HPKE (API 35+) Probe**.
+- **UI Files to Modify/Create (using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - `SecurityKeystoreScreen.kt`: Add `PLATFORM_SECURITY` tab to `SecurityTab` enum (4 tabs: Keystore, Biometric, Digest/Attestation, Platform Security) using `DroidLabScaffold`.
+  - `KeystoreTab.kt`: Expand key generator options & `KeyInfo` inspection rows using `LabSwitchRow` / `LabKeyValueRow` / `LabBooleanRow` to display all new `KeyGenParameterSpec` / `KeyInfo` fields.
+  - `BiometricCryptoTab.kt`: Surface `BiometricAvailability.authenticators`, and add platform `BiometricPrompt` with `PromptContentView` (bulleted/plain items, more-options button) & `getLastAuthenticationTime` `LabStatusBadge`.
+  - Create `PlatformSecurityTab.kt`: `LabTabPage` with `LabSectionCard`s for **Advanced Protection (API 36)**, **Device Lock (API 34+)**, **Protected ConfirmationPrompt (API 28+)**, **IdentityCredentialStore & FileIntegrity**, **QuickAccessWallet Card Builder**, and **HPKE (API 35+) Probe**.
 
 ### 6. Manifest / Permission Notes & Self-Audit Commands
 - **Coordinator Manifest Notes:**
@@ -284,6 +289,7 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   ```bash
   python3 Analyzer/ast_helper.py ui-gaps --domain security
   python3 Analyzer/ast_helper.py docs --missing --domain security
+  python3 Analyzer/ast_helper.py object-gaps --domain security
   python3 Analyzer/ast_helper.py api-gaps --domain security --no-write --top 50
   ```
 
@@ -304,12 +310,9 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   - `AppSearchAiScreen.kt` (`AppSearchAiTab`, `AppSearchAiScreen`)
   - `AppSearchTab.kt` (`AppSearchTab`)
   - `AppFunctionsAndCaptureTab.kt` (`AppFunctionsAndCaptureTab`, `ContentCaptureDetails`)
-- **UI Gaps to Fix (Currently 90.5% — 2 unwired):**
-  - Wire `AppSearchAiManager.isContentCaptureSupported` (`AppSearchAiManager.kt:156`) into `AppFunctionsAndCaptureTab.kt`.
-  - Wire `AppSearchAiManager.getNoteById` (`AppSearchAiManager.kt:576`) into `AppSearchTab.kt`.
-- **Missing KDocs to Fix (Currently 86% — 2 missing):**
-  - `[composable] ContentCaptureDetails` (`AppFunctionsAndCaptureTab.kt:350`)
-  - `[enum] AppSearchAiTab` (`AppSearchAiScreen.kt:31`)
+- **Baseline Status:** `ui-gaps` = **100.0% (0 unwired / 21 funcs)**, `docs --missing` = **0 missing** — **preserve at 100%**.
+- **`OBJECT_GAPS` to Close (1 class, 2 unused attributes):**
+  - `AppFunctionStateSnapshot`: render `stateCode` and `lastExecutionResult` via `LabKeyValueRow` / `LabCodeBlock` in `AppFunctionsAndCaptureTab.kt`.
 
 ### 3. Class-by-Class `API_GAPS` Breakdown
 - **`android.app.appsearch.SearchSpec` & `SearchSpec$Builder` (31m/7o + 33m):**
@@ -360,10 +363,10 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
     - Close `GenericDocument` typed getters/setters (`Boolean`, `Double`, `Bytes`, `Document`, `Embedding`, `BlobHandle`, `TTL`, `clearProperty`).
     - Add `Migrator` & `SchemaVisibilityConfig` in `SetSchemaRequest`, `SearchSuggestionSpec` options, `DocumentIdUtil.createQualifiedId`, `AppSearchException` result code mapper, `AppSearchBlobHandle` write/commit/read (API 36), `GlobalSearchSession` `registerObserverCallback` / `unregisterObserverCallback` with `ObserverSpec`, and `EnterpriseGlobalSearchSession` probe.
     - Close `AppFunctionException` error category mapping & `DataRemovalRequest` / `shareData` in `ContentCaptureManager`.
-- **UI Files to Modify:**
-  - `AppSearchAiScreen.kt`: Add KDoc to `AppSearchAiTab`, consider adding a 3rd tab `ADVANCED_SEARCH` or expanding `AppSearchTab.kt`.
-  - `AppSearchTab.kt`: Wire `getNoteById`, add **Advanced SearchSpec & Embeddings/Joins** card, **Schema Migration & Visibility** card, **Live ObserverCallback Log** card, and **Blob Handle (API 36)** action.
-  - `AppFunctionsAndCaptureTab.kt`: Wire `isContentCaptureSupported()`, add KDoc to `ContentCaptureDetails`, and display `AppFunctionException` category/extras + `ContentCaptureManager.shareData` trigger.
+- **UI Files to Modify (using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - `AppSearchAiScreen.kt`: Optionally add a 3rd `LabTab` (`ADVANCED_SEARCH`) to `AppSearchAiTab` or expand `AppSearchTab.kt`.
+  - `AppSearchTab.kt`: Add **Advanced SearchSpec & Embeddings/Joins** `LabSectionCard`, **Schema Migration & Visibility** card, **Live ObserverCallback Log** (`LabLogConsole`), and **Blob Handle (API 36)** `LabActionRow`.
+  - `AppFunctionsAndCaptureTab.kt`: Surface `AppFunctionStateSnapshot.stateCode` and `lastExecutionResult`, and display `AppFunctionException` category/extras + `ContentCaptureManager.shareData` trigger.
 
 ### 6. Manifest / Permission Notes & Self-Audit Commands
 - **Coordinator Manifest Notes:** None required for local AppSearch/Observer; `READ_GLOBAL_APP_SEARCH_DATA` is privileged/system-only so `GlobalSearchSession` should gracefully handle `SecurityException` on non-system apps.
@@ -371,6 +374,7 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   ```bash
   python3 Analyzer/ast_helper.py ui-gaps --domain appsearch
   python3 Analyzer/ast_helper.py docs --missing --domain appsearch
+  python3 Analyzer/ast_helper.py object-gaps --domain appsearch
   python3 Analyzer/ast_helper.py api-gaps --domain appsearch --no-write --top 50
   ```
 
@@ -397,15 +401,10 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   - `PrintPipelineTab.kt` (`PrintPipelineTab`, `PrintJobStateCard`, `PrintStateUi`)
   - `WebViewBridgeTab.kt` (`WebViewBridgeTab`, `WebViewTelemetryCard`, `BridgeEventRow`)
   - `WebViewExtendedControlsSection.kt` (`ExtendedApiCategory`, `WebViewExtendedControlsSection`, `NavigationAndContentControls`, `FindZoomAndScrollControls`, `LifecycleAndMessagingControls`, `SecurityAndProcessControls`, `EventsAndAutofillControls`, `ActionChip`)
-- **UI Gaps:** Currently `100.0% (0 unwired)` — **must remain 100.0%**.
-- **Missing KDocs to Fix (Currently 77% — 7 missing in `WebViewExtendedControlsSection.kt`):**
-  - `[enum] ExtendedApiCategory` (`line 57`)
-  - `[composable] NavigationAndContentControls` (`line 166`)
-  - `[composable] FindZoomAndScrollControls` (`line 284`)
-  - `[composable] LifecycleAndMessagingControls` (`line 409`)
-  - `[composable] SecurityAndProcessControls` (`line 520`)
-  - `[composable] EventsAndAutofillControls` (`line 662`)
-  - `[composable] ActionChip` (`line 903`)
+- **UI Gaps:** Currently `100.0% (0 unwired / 136 funcs)` — **must remain 100.0%**.
+- **Missing KDocs:** Currently `0 missing` — **must remain 0 missing**.
+- **`OBJECT_GAPS` to Close (1 class, 2 unused attributes):**
+  - `PdfDocumentMetadata`: render `fileName` and `currentPageIndex` via `LabKeyValueRow` in `PdfEngineTab.kt`.
 
 ### 3. Class-by-Class `API_GAPS` Breakdown
 - **`android.graphics.pdf.PdfRenderer` (4m / 6o, currently 23.1%):**
@@ -452,11 +451,11 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   - Modify `PrintPipelineAdapter.kt`: Add `PrintedPdfDocument` export, `PrintAttributes.Builder` configuration (color mode, duplex mode, media size, margins, resolution), and `PrintManager.getPrintJobs()` / `PrintJob` lifecycle controls (`cancel`, `restart`, status flags).
   - Modify `WebViewBridgeEngine.kt` & `WebViewExtendedController.kt`: Expand `WebChromeClient` & `WebViewClient` callbacks, `CookieManager` inspector/actions, `WebMessagePort` messaging, `WebBackForwardList` history inspection, `WebViewRenderProcess.terminate()`, and `SafeBrowsingResponse` handling.
   - Create `RichTextAndSpellCheckLab.kt`: Covers `Linkify` + `android.text.style.*` `SpannableStringBuilder` builder and `TextServicesManager` / `SpellCheckerSession` live diagnostics.
-- **UI Files to Modify/Create:**
-  - `WebViewExtendedControlsSection.kt`: Add KDocs to all 7 missing items (`ExtendedApiCategory`, `NavigationAndContentControls`, `FindZoomAndScrollControls`, `LifecycleAndMessagingControls`, `SecurityAndProcessControls`, `EventsAndAutofillControls`, `ActionChip`). Add `CookieManager` & `WebMessagePort` / `WebBackForwardList` controls.
-  - `PdfEngineTab.kt`: Add interactive **PDF Content, Search, Selection & Forms (API 35+)** card.
-  - `PrintPipelineTab.kt`: Add `PrintAttributes.Builder` configurator, `PrintedPdfDocument` export button, and active `PrintJob` list with `cancel`/`restart`.
-  - `DocumentsWebScreen.kt`: Add `RICH_TEXT_SPELLCHECK` tab to `DocumentsTab` enum + create `RichTextSpellCheckTab.kt` wired to `RichTextAndSpellCheckLab`.
+- **UI Files to Modify/Create (using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - `WebViewExtendedControlsSection.kt`: Add `CookieManager` & `WebMessagePort` / `WebBackForwardList` controls using `LabSectionCard` / `LabQuickActions` / `LabKeyValueRow`.
+  - `PdfEngineTab.kt`: Surface `PdfDocumentMetadata.fileName` and `currentPageIndex`, and add interactive **PDF Content, Search, Selection & Forms (API 35+)** `LabSectionCard`.
+  - `PrintPipelineTab.kt`: Add `PrintAttributes.Builder` configurator (`LabChipSelector` / `LabDropdownSelector`), `PrintedPdfDocument` export button, and active `PrintJob` list with `LabActionRow` (`cancel`/`restart`).
+  - `DocumentsWebScreen.kt`: Add `RICH_TEXT_SPELLCHECK` `LabTab` to `DocumentsTab` enum + create `RichTextSpellCheckTab.kt` (`LabTabPage`) wired to `RichTextAndSpellCheckLab`.
 
 ### 6. Manifest / Permission Notes & Self-Audit Commands
 - **Coordinator Manifest Notes:** `INTERNET` is already declared. No additional manifest permissions required for `PdfRenderer`, `PrintedPdfDocument`, `Linkify`, or `TextServicesManager`.
@@ -464,5 +463,6 @@ Close all actionable non-deprecated, non-boilerplate methods & constants on:
   ```bash
   python3 Analyzer/ast_helper.py ui-gaps --domain documents
   python3 Analyzer/ast_helper.py docs --missing --domain documents
+  python3 Analyzer/ast_helper.py object-gaps --domain documents
   python3 Analyzer/ast_helper.py api-gaps --domain documents --no-write --top 50
   ```

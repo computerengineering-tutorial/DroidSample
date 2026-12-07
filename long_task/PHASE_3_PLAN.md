@@ -1,6 +1,8 @@
 # Phase 3 Master Execution Plan — Camera, Graphics, Audio DSP, Media3 & Speech (`compileSdk = 36`, `minSdk = 24`)
 
-**Goal:** Close all remaining non-boilerplate `API_GAPS`, integrate every new Phase 3 Android SDK package (`android.graphics.fonts.*`, `android.graphics.text.*`, `android.graphics.drawable.shapes.*`, `android.animation.*`, `android.view.animation.*`, `android.transition.*`, `android.media.effect.*`, `android.media.quality.*`, `android.service.media.*`, `android.service.voice.*`, `android.media.browse.*`, `android.view.textclassifier.*`, `android.app.assist.*`), fix all missing KDocs (`DrmActionButton` in `media3lab`, 7 composables in `speech`), and keep **100.0% UI reachability** (`ui-gaps`) across all 8 Phase 3 domains.
+**Goal:** Close all remaining non-boilerplate `API_GAPS`, integrate every new Phase 3 Android SDK package (`android.graphics.fonts.*`, `android.graphics.text.*`, `android.graphics.drawable.shapes.*`, `android.animation.*`, `android.view.animation.*`, `android.transition.*`, `android.media.effect.*`, `android.media.quality.*`, `android.service.media.*`, `android.service.voice.*`, `android.media.browse.*`, `android.view.textclassifier.*`, `android.app.assist.*`), close all `OBJECT_GAPS` unused attributes, and **preserve 100.0% UI reachability (`ui-gaps` = 0 unwired)** + **100% KDoc coverage (`docs --missing` = 0)** across all 8 Phase 3 domains.
+
+> **Already Completed Baseline:** `UI_GAPS` (100.0%, 0 unwired) and `docs --missing` (0 missing) are already complete across all Phase 3 domains. All new/updated UI MUST follow [COMMON_UI_GUIDE.md](COMMON_UI_GUIDE.md) (`ui/common`).
 
 ---
 
@@ -9,13 +11,15 @@
 1. **Disjoint Directory Boundary:** Only create/edit files inside your assigned `app-core/src/main/kotlin/com/example/droidsample/<domain>/` and `app-core/src/main/kotlin/com/example/droidsample/ui/<domain>/` directories.
 2. **Forbidden Files (NEVER edit):**
    - `app-core/src/main/AndroidManifest.xml` (report required `<uses-permission>` / `<service>` XML to Coordinator instead)
-   - `Navigation.kt`, `NavigationKeys.kt`, `FeatureCatalog.kt`
+   - `Navigation.kt`, `NavigationKeys.kt`, `FeatureCatalog.kt`, `ui/common/`, `theme/`
    - `Analyzer/` (any Python script or memory file)
    - Any other domain's Kotlin or test files
-3. **API & KDoc Discipline:**
+3. **Common UI, `OBJECT_GAPS`, API & KDoc Discipline:**
+   - Read [COMMON_UI_GUIDE.md](COMMON_UI_GUIDE.md) first and use `ui/common` components (`DroidLabScaffold`, `LabTabPage`, `LabSectionCard`, `LabCollapsibleSection`, `LabKeyValueRow`, `LabBooleanRow`, `LabMetricGrid`, `LabLogConsole`, `LabCodeBlock`, `LabActionRow`, `LabPermissionBanner`, `LabFormatters`).
    - Guard all API 25–36 calls with `@RequiresApi(Build.VERSION_CODES....)` and runtime `Build.VERSION.SDK_INT >= ...` checks.
    - Use ONLY public symbols verified in `android-36/android.jar` (no `@hide` / `@SystemApi`).
    - Add complete KDoc docstrings on every new public class, interface, enum, data class, property, and function (including `@Composable` functions).
+   - Render every property on domain models/snapshots returned to UI (`OBJECT_GAPS` = 0).
 4. **No Gradle Builds in Subagents:** Verify via `Analyzer/ast_helper.py` self-audit commands only; Coordinator runs `./build.sh` after all 5 subagents finish.
 
 ---
@@ -29,7 +33,12 @@
 - **Forbidden:** All other directories, `AndroidManifest.xml`, `Navigation.kt`, `NavigationKeys.kt`, `FeatureCatalog.kt`, `Analyzer/`.
 
 ### 2. Existing Files & Current Analyzer Status
-- **Baseline:** 23 files (15,908 lines), `ui-gaps` = **100.0% (0 unwired / 247 funcs)**, `docs --missing` = **0 missing (113 OK)**.
+- **Baseline:** `ui-gaps` = **100.0% (0 unwired / 247 funcs)**, `docs --missing` = **0 missing** — **preserve at 100%**.
+- **`OBJECT_GAPS` to Close (17 classes, 62 unused attributes):**
+  - `PlatformExifReport` (19): `apertureValue`, `exposureBiasValue`, `exposureMode`, `exposureProgram`, `focalLengthMm`, `focalLength35mm`, `digitalZoomRatio`, `flash`, `whiteBalance`, `contrast`, `saturation`, `sharpness`, `gpsDateStamp`, `gpsTimeStamp`, `dateTimeString`, `dateTimeOriginalMs`, `dateTimeDigitizedMs`, `gpsDateTimeMs`, `thumbnailSizeBytes`
+  - `Camera2CharacteristicsInfo` (12): `hardwareLevel`, `lensFacing`, `activeArraySize`, `focusDistanceCalibration`, `isFlashAvailable`, `supportedAfModes`, `supportedAeModes`, `supportedAwbModes`, `minZoomRatio`, `supportedJpegSizes`, `supportedYuvSizes`, `supportedSceneModes`
+  - `CameraCharacteristicsReport` (11): `lensFacing`, `aeModes`, `afModes`, `awbModes`, `aeCompensationRange`, `aeCompensationStep`, `maxRegionsAe`, `maxRegionsAf`, `maxRegionsAwb`, `automotiveLensFacing`, `automotiveLocation`
+  - `CameraAnalysisStats` (3), `DetectionResult.FaceFound` (2), `NdkCameraState.Streaming` (2), `TorchStrengthDetails` (2), `NdkCameraInfo` (2), plus 1 unused each on `DetectionResult.TextFound`, `ExtensionsState.Ready`, `NdkCameraState.Opened`, `VideoRecordingState.Recording`, `PhysicalCameraDescriptor`, `VideoResolutionOption`, `AvailableExtensions`, `PipelineStage`, `Camera1ParametersInfo`.
 - **Core (`camera/`):**
   `Camera1Manager.kt`, `Camera2AdvancedFeatures.kt`, `Camera2DiagnosticsAndExif.kt`, `Camera2Manager.kt`, `CameraIntentsHelper.kt`, `CameraNdkBridge.kt`, `CameraStorageAndLegacyFeatures.kt`, `CameraXAdvancedFeatures.kt`, `CameraXConcurrentManager.kt`, `CameraXExtensionsManager.kt`, `CameraXManager.kt`
 - **UI (`ui/camera/`):**
@@ -73,8 +82,9 @@
 - **Enhance `camera/Camera2DiagnosticsAndExif.kt` & `camera/CameraStorageAndLegacyFeatures.kt`:**
   - Expand `Camera2CharacteristicsInspector` with the remaining `CameraCharacteristics`, `CaptureRequest`, `CaptureResult`, `OutputConfiguration`, and `CameraCaptureSession` inspection methods.
   - Expand `Camera1LegacyFeaturesHelper` with `reconnect`, `startSmoothZoom`/`stopSmoothZoom`, `setAutoFocusMoveCallback`, `setErrorCallback`.
-- **UI Wiring (`ui/camera/`):**
-  - Add a **"GL & Matrix Lab"** section/card inside `CameraXAudioAndShaderLabTab` (in `CameraAdvancedControlsPanel.kt`) or a dedicated tab in `CameraAdvancedControlsPanel.kt` (`AdvancedPanelSection`) so every public function in `GlPipelineLab` and the expanded `Camera2CharacteristicsInspector` / `Camera1LegacyFeaturesHelper` is directly callable from Compose UI.
+- **UI Wiring (`ui/camera/` — using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - Surface all 62 `OBJECT_GAPS` attributes across `CameraMetadataInspector.kt` (`PlatformExifReport`, `Camera2CharacteristicsInfo`, `CameraCharacteristicsReport`), `Camera2View.kt` (`TorchStrengthDetails`, `PhysicalCameraDescriptor`), `CameraXView.kt` (`CameraAnalysisStats`, `DetectionResult`, `ExtensionsState`, `VideoRecordingState`, `VideoResolutionOption`), `CameraNdkView.kt` (`NdkCameraInfo`, `NdkCameraState`), and `Camera1View.kt` (`Camera1ParametersInfo`) using `LabCollapsibleSection` + `LabKeyValueRow` / `LabBooleanRow`.
+  - Add a **"GL & Matrix Lab"** `LabSectionCard` inside `CameraXAudioAndShaderLabTab` (in `CameraAdvancedControlsPanel.kt`) or a dedicated tab so every public function in `GlPipelineLab` and the expanded `Camera2CharacteristicsInspector` / `Camera1LegacyFeaturesHelper` is directly callable from Compose UI.
 
 ### 5. Manifest & Self-Audit
 - **Manifest:** No new permissions required (`CAMERA`, `RECORD_AUDIO` already present).
@@ -82,6 +92,7 @@
   ```bash
   python3 Analyzer/ast_helper.py ui-gaps --domain camera
   python3 Analyzer/ast_helper.py docs --missing --domain camera
+  python3 Analyzer/ast_helper.py object-gaps --domain camera
   python3 Analyzer/ast_helper.py api-gaps --domain camera --no-write --top 50
   ```
   Target: `ui-gaps == 100.0% (0 unwired)`, `docs --missing == 0`.
@@ -105,6 +116,9 @@
 - **`graphics`:** 10 files (2,518 lines), `ui-gaps` = **100.0% (0 unwired / 20 funcs)**, `docs --missing` = **0 missing (27 OK)**.
   - Core: `AgslShaderLibrary.kt`, `FramePacingMonitor.kt`, `GraphicsModels.kt`, `HardwareBufferInspector.kt`, `RenderEffectFactory.kt`
   - UI: `AgslPlaygroundTab.kt`, `FramePacingAdpfTab.kt`, `GraphicsAgslScreen.kt`, `HardwareBufferMatrixTab.kt`, `RenderEffectLabTab.kt`
+- **`OBJECT_GAPS` to Close:**
+  - `camerapro`: `0 unused` (`100%` covered).
+  - `graphics`: `HardwareBufferSupportEntry` (2 unused: `formatCode`, `usageFlags`) — render via `LabKeyValueRow` in `HardwareBufferMatrixTab.kt`.
 
 ### 3. Class-by-Class `API_GAPS` Breakdown
 
@@ -177,8 +191,8 @@
   - Create `graphics/VariableFontsAndTextLab.kt` (`android.graphics.fonts.*` + `android.graphics.text.*` + `android.graphics.drawable.shapes.*`).
   - Create `graphics/AnimationAndTransitionLab.kt` (`android.animation.*`, `android.view.animation.*`, `android.transition.*`).
   - Deepen `AgslShaderLibrary.kt` (`setColorUniform`, `setIntUniform`, `setInputShader`, `setInputColorFilter`), `RenderEffectFactory.kt` (`ColorMatrix` + `ColorMatrixColorFilter` + `createBitmapEffect` + `createBlendModeEffect` + `createShaderEffect` + `Shader.setLocalMatrix`/`getLocalMatrix`), `FramePacingMonitor.kt` (`PerformanceHintManager.Session` + `Choreographer.postVsyncCallback` / `postFrameCallbackDelayed`), `HardwareBufferInspector.kt` (remaining formats/usages + `getLayers`/`getUsage`/`isClosed`).
-  - **UI (`ui/graphics/`):** Add 2 new tabs to `GraphicsTab` in `GraphicsAgslScreen.kt`:
-    1. `VariableFontsAndTextTab.kt` (SystemFonts browser, `wght`/`wdth`/`slnt` sliders, `LineBreaker`/`LineBreakConfig` preview, `TextRunShaper` glyph inspector, `ShapeDrawable` canvas preview).
+  - **UI (`ui/graphics/` — using `ui/common` per `COMMON_UI_GUIDE.md`):** Surface `HardwareBufferSupportEntry.formatCode` & `usageFlags` in `HardwareBufferMatrixTab.kt`, and add 2 new `LabTab` entries to `GraphicsTab` in `GraphicsAgslScreen.kt`:
+    1. `VariableFontsAndTextTab.kt` (`LabTabPage` + `LabSectionCard` + `LabLabeledSlider`: SystemFonts browser, `wght`/`wdth`/`slnt` sliders, `LineBreaker`/`LineBreakConfig` preview, `TextRunShaper` glyph inspector, `ShapeDrawable` canvas preview).
     2. `AnimationTransitionTab.kt` (`AnimatorSet` + `ValueAnimator` + `Keyframe` + `PathInterpolator` curve visualizer, `View.animation` `Transformation` sampler, and live `AndroidView` `TransitionManager` `Scene` / `AutoTransition` / `ChangeBounds` / `ArcMotion` / `Explode` playground).
 
 ### 6. Manifest & Self-Audit
@@ -189,6 +203,8 @@
   python3 Analyzer/ast_helper.py ui-gaps --domain graphics
   python3 Analyzer/ast_helper.py docs --missing --domain camerapro
   python3 Analyzer/ast_helper.py docs --missing --domain graphics
+  python3 Analyzer/ast_helper.py object-gaps --domain camerapro
+  python3 Analyzer/ast_helper.py object-gaps --domain graphics
   python3 Analyzer/ast_helper.py api-gaps --domain camerapro --no-write --top 50
   python3 Analyzer/ast_helper.py api-gaps --domain graphics --no-write --top 50
   ```
@@ -212,6 +228,9 @@
 - **`audiopro`:** 12 files (4,926 lines), `ui-gaps` = **100.0% (0 unwired / 101 funcs)**, `docs --missing` = **0 missing (49 OK)**.
   - Core: `AudioProModels.kt`, `AudioTrackExtendedLab.kt`, `DynamicsProcessingEngine.kt`, `MidiDeviceLab.kt`, `PcmSynthGenerator.kt`, `SpatialAudioController.kt`
   - UI: `AudioProScreen.kt`, `AudioTrackExtendedTab.kt`, `DynamicsProcessingTab.kt`, `MidiDeviceLabTab.kt`, `PcmSynthTab.kt`, `SpatializerTab.kt`
+- **`OBJECT_GAPS` to Close (14 classes, 32 unused attributes):**
+  - `audio` (8 classes, 17 unused): `AudioEffectsManager.EffectsState` (`isEqualizerAvailable`, `isEqualizerEnabled`, `isBassBoostEnabled`, `isVirtualizerEnabled`, `isLoudnessEnhancerEnabled`), `EqualizerBandInfo` (`centerFreqHz`, `minLevelMb`, `maxLevelMb`), `NativeAudioBridge.StreamStats` (`framesRead`, `framesWritten`, `isMMapUsed`), `MediaAudioRecorder.RecordingStats` (`currentMaxAmplitude`, `infoEventCode`), `AudioAnalyzer.BandDef` (`name`), `NativeAudioBridge.StreamConfig` (`framesPerBurst`), `PcmAudioRecorder.RecordingStats` (`currentRms`), `MicrophoneDetail` (`indexInGroup`).
+  - `audiopro` (6 classes, 15 unused): `MbcBandConfig` (`attackTimeMs`, `releaseTimeMs`, `kneeWidthDb`, `noiseGateThresholdDb`, `expanderRatio`), `MidiPacketLog` (`channel`, `messageType`, `data1`, `data2`), `LimiterConfig` (`linkGroup`, `attackTimeMs`, `releaseTimeMs`), `DynamicsEngineState.Active` (`config`), `SpatialFormatCapability` (`channelMask`), `MidiEndpointInfo` (`product`).
 
 ### 3. Class-by-Class `API_GAPS` Breakdown
 
@@ -259,12 +278,12 @@
   - Deepen `DynamicsProcessingEngine.kt` with per-channel/per-band `getChannelByChannelIndex`, `getConfig`, `setPreEqBandByChannelIndex`, `setMbcBandByChannelIndex`, `setPostEqBandByChannelIndex`, `setLimiterByChannelIndex`, `setInputGainbyChannel`, `VARIANT_FAVOR_TIME_RESOLUTION`.
   - Create `audiopro/AudioPresentationLab.kt` wrapping `AudioPresentation` & `AudioPresentation.Builder` (interactive AC-4 / object-based audio presentation builder & inspector) + `AudioDeviceInfo` (`getAudioDescriptors`, `getAudioProfiles`, `getEncapsulationModes`, `getSpeakerLayoutChannelMask`) + `AudioAttributes.Builder` spatialization/haptic/capture policy builder.
   - Deepen `AudioTrackExtendedLab.kt` with `VolumeShaper.replace`, `getVolume`, `VolumeShaper.Configuration.Builder` custom curves, `AudioTrack.getFormat()`, `Spatializer.getSpatializedChannelMasks()`.
-  - **UI (`ui/audiopro/`):** Add `AudioPresentationTab.kt` (new tab in `AudioProTab` in `AudioProScreen.kt`) + wire new `DynamicsProcessing` & `VolumeShaper` controls into `DynamicsProcessingTab.kt` and `AudioTrackExtendedTab.kt`.
+  - **UI (`ui/audiopro/` — using `ui/common` per `COMMON_UI_GUIDE.md`):** Surface all 15 `audiopro` `OBJECT_GAPS` attributes (`MbcBandConfig`, `LimiterConfig`, `DynamicsEngineState.Active` in `DynamicsProcessingTab.kt`, `MidiPacketLog`, `MidiEndpointInfo` in `MidiDeviceLabTab.kt`, `SpatialFormatCapability` in `SpatializerTab.kt`), add `AudioPresentationTab.kt` (`LabTabPage` + `LabSectionCard`) to `AudioProTab` in `AudioProScreen.kt`, and wire new `DynamicsProcessing` & `VolumeShaper` controls into `DynamicsProcessingTab.kt` and `AudioTrackExtendedTab.kt`.
 - **`audio/`:**
   - Deepen `PcmAudioRecorder.kt` (`getAudioFormat`, `getLogSessionId`/`setLogSessionId`, `getMetrics`, `getRoutedDevices`, `registerAudioRecordingCallback`, `setNotificationMarkerPosition`, `setPositionNotificationPeriod`, `setRecordPositionUpdateListener`).
   - Deepen `AudioEffectsManager.kt` (`Equalizer`/`Virtualizer`/`BassBoost` `getProperties`/`setProperties`/`setParameterListener`, `Virtualizer.canVirtualize`/`getSpeakerAngles`, `LoudnessEnhancer.getTargetGain`).
   - Deepen `AudioRoutingManager.kt` (`AudioDeviceInfo` profiles/descriptors/encapsulation/speakerLayout, `AudioProfile` channel masks, `MicrophoneInfo.getDescription`).
-  - **UI (`ui/audio/`):** Wire all new methods into `PcmRecorderView.kt`, `AudioEffectsView.kt`, and `AudioRoutingView.kt`.
+  - **UI (`ui/audio/` — using `ui/common` per `COMMON_UI_GUIDE.md`):** Surface all 17 `audio` `OBJECT_GAPS` attributes (`EffectsState` & `EqualizerBandInfo` in `AudioEffectsView.kt`, `StreamStats` & `StreamConfig` & `RecordingStats` in `PcmRecorderView.kt`/`MediaRecorderView.kt`, `MicrophoneDetail` in `AudioRoutingView.kt`), and wire all new methods into `PcmRecorderView.kt`, `AudioEffectsView.kt`, and `AudioRoutingView.kt`.
 
 ### 5. Manifest & Self-Audit
 - **Manifest:** No new permissions required (`RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS` already present).
@@ -274,6 +293,8 @@
   python3 Analyzer/ast_helper.py ui-gaps --domain audiopro
   python3 Analyzer/ast_helper.py docs --missing --domain audio
   python3 Analyzer/ast_helper.py docs --missing --domain audiopro
+  python3 Analyzer/ast_helper.py object-gaps --domain audio
+  python3 Analyzer/ast_helper.py object-gaps --domain audiopro
   python3 Analyzer/ast_helper.py api-gaps --domain audio --no-write --top 50
   python3 Analyzer/ast_helper.py api-gaps --domain audiopro --no-write --top 50
   ```
@@ -294,11 +315,11 @@
 - **`media`:** 15 files (6,105 lines), `ui-gaps` = **100.0% (0 unwired / 88 funcs)**, `docs --missing` = **0 missing (19 OK)**.
   - Core: `Camera2MediaRecorder.kt`, `CameraVideoRecorder.kt`, `MediaCodecInspector.kt`, `MediaFormatAndCodecHelper.kt`, `MediaPipelineProcessor.kt`, `MediaPlayerController.kt`, `ScreenRecorderManager.kt`
   - UI: `CodecCapabilityBrowserView.kt`, `MediaInspectorView.kt`, `MediaPlayerControlsSection.kt`, `MediaScreen.kt`, `ScreenCaptureView.kt`, `VideoCaptureView.kt`
-- **`media3lab`:** 9 files (3,249 lines), `ui-gaps` = **100.0% (0 unwired / 54 funcs)**, `docs --missing` = **1 missing (25 OK)**.
+- **`media3lab`:** `ui-gaps` = **100.0% (0 unwired / 54 funcs)**, `docs --missing` = **0 missing** — **preserve at 100%**.
   - Core: `Media3Models.kt`, `Media3PlaybackEngine.kt`, `Media3SessionService.kt`, `Media3TransformerEngine.kt`, `MediaDrmInspector.kt`
   - UI: `DrmMetricsTab.kt`, `ExoPlayerTab.kt`, `Media3LabScreen.kt`, `TransformerTab.kt`
-- **Mandatory KDoc Fix (`media3lab`):**
-  - Add KDoc on `DrmActionButton` in `app-core/src/main/kotlin/com/example/droidsample/ui/media3lab/DrmMetricsTab.kt:378`.
+- **`OBJECT_GAPS` to Close (17 classes in `media`, 40 unused attributes; `media3lab` = 0 unused):**
+  - `media`: `MediaPipelineProcessor.TrackDetailInfo` (12: `durationUs`, `language`, `colorRange`, `colorStandard`, `colorTransfer`, `rotationDegrees`, `codecsString`, `hasHdrStaticInfo`, `hasHdr10PlusInfo`, `formatKeyCount`, `enabledFeatures`, `audioPresentationCount`), `VideoCapabilitiesInfo` (5), `MediaFileInfo` (5), `ColorFormatInfo` (2), `PlayerState.Error` (2), `ProfileLevelInfo` (2), `CodecOverviewStats` (2), plus 1 unused each on `RecordingStatus.Starting`, `PlayerState.Ready`, `PipelineState.Finished`, `PipelineState.Recording`, `PlayerState.Paused`, `PlayerState.Playing`, `AudioCapabilitiesInfo`, `ScreenRecordState.Recording`, `RecordingStatus.Completed`, `FormatInspectionSummary`.
 
 ### 3. Class-by-Class `API_GAPS` Breakdown
 
@@ -350,11 +371,11 @@
   - Deepen `MediaPipelineProcessor.kt` with `MediaMetadataRetriever` (`getScaledFrameAtTime`, `getFrameAtIndex`, `getFramesAtIndex`, `getPrimaryImage`, `getEmbeddedPicture`) and `MediaExtractor.getCasInfo`.
   - Deepen `MediaPlayerController.kt` with `MediaPlayer.getMetrics()`, `SyncParams.allowDefaults()`, `PlaybackParams.allowDefaults()`.
   - Create `media/MediaEffectAndQualityLab.kt` covering `android.media.effect.*` (`EffectFactory.isEffectSupported` probe for all 19+ effects + GL `EffectContext` runner) and `android.media.quality.*` (`MediaQualityManager` API 36 inspector: `isAmbientBacklightEnabled`, `isAutoPictureQualityEnabled`, `isAutoSoundQualityEnabled`, `isSuperResolutionEnabled`, `getAvailablePictureProfiles`, `getAvailableSoundProfiles`, `getParameterCapabilities`, `AmbientBacklightSettings`).
-  - **UI (`ui/media/`):** Add a **"Effects & Quality"** tab (`MediaEffectsQualityTab.kt`) to `MediaScreen.kt` + wire new codec/retriever/player controls into `CodecCapabilityBrowserView.kt`, `MediaInspectorView.kt`, `MediaPlayerControlsSection.kt`.
+  - **UI (`ui/media/` — using `ui/common` per `COMMON_UI_GUIDE.md`):** Surface all 40 `media` `OBJECT_GAPS` attributes across `MediaInspectorView.kt`, `CodecCapabilityBrowserView.kt`, `MediaPlayerControlsSection.kt`, `VideoCaptureView.kt`, `ScreenCaptureView.kt` using `LabCollapsibleSection` + `LabKeyValueRow` / `LabBooleanRow`. Add a **"Effects & Quality"** `LabTab` (`MediaEffectsQualityTab.kt`) to `MediaScreen.kt` + wire new codec/retriever/player controls.
 - **`media3lab/`:**
   - Deepen `MediaDrmInspector.kt` with `MediaMetricsManager` (`createEditingSession` API 35+, `createTranscodingSession`, `createBundleSession`, `createRecordingSession`, `releaseSessionId`), `MediaDrmException` (`getVendorError`, `getOemError`, `getErrorContext`), and `MediaDrm` constants.
   - Create `media3lab/AppMediaBrowserService.kt` (`MediaBrowserService`) + `media3lab/AppCameraPrewarmService.kt` (`CameraPrewarmService`).
-  - **UI (`ui/media3lab/`):** Fix missing KDoc on `DrmActionButton` in `DrmMetricsTab.kt:378`, and wire new `MediaMetricsManager` / `MediaDrmException` / service status cards into `DrmMetricsTab.kt`.
+  - **UI (`ui/media3lab/` — using `ui/common` per `COMMON_UI_GUIDE.md`):** Wire new `MediaMetricsManager` / `MediaDrmException` / service status cards into `DrmMetricsTab.kt` using `LabSectionCard` / `LabKeyValueRow` / `LabActionRow`.
 
 ### 6. Manifest & Self-Audit
 - **Manifest Note for Coordinator:** Report `<service>` XML for `AppMediaBrowserService` (`android.media.browse.MediaBrowserService` intent-filter) and `AppCameraPrewarmService` (`android.service.media.CameraPrewarmService`) to Coordinator.
@@ -364,6 +385,8 @@
   python3 Analyzer/ast_helper.py ui-gaps --domain media3lab
   python3 Analyzer/ast_helper.py docs --missing --domain media
   python3 Analyzer/ast_helper.py docs --missing --domain media3lab
+  python3 Analyzer/ast_helper.py object-gaps --domain media
+  python3 Analyzer/ast_helper.py object-gaps --domain media3lab
   python3 Analyzer/ast_helper.py api-gaps --domain media --no-write --top 50
   python3 Analyzer/ast_helper.py api-gaps --domain media3lab --no-write --top 50
   ```
@@ -378,18 +401,12 @@
   - `app-core/src/main/kotlin/com/example/droidsample/ui/speech/`
 - **Forbidden:** All other directories, `AndroidManifest.xml`, `Navigation.kt`, `NavigationKeys.kt`, `FeatureCatalog.kt`, `Analyzer/`.
 
-### 2. Existing Files & Mandatory KDoc Fixes
-- **Baseline:** 5 files (1,799 lines), `ui-gaps` = **100.0% (0 unwired / 22 funcs)**, `docs --missing` = **7 missing (13 OK — 65.0%)**.
+### 2. Existing Files & `OBJECT_GAPS`
+- **Baseline:** `ui-gaps` = **100.0% (0 unwired / 22 funcs)**, `docs --missing` = **0 missing** — **preserve at 100%**.
   - Core: `MediaSessionInspector.kt`, `SpeechAndTtsManager.kt`
   - UI: `MediaSessionTab.kt`, `SpeechAndTtsTab.kt`, `SpeechMediaSessionScreen.kt`
-- **Mandatory KDoc Fixes (7 missing):**
-  1. `MediaSessionOverviewCard` — `ui/speech/MediaSessionTab.kt:117`
-  2. `NotificationListenerPromptCard` — `ui/speech/MediaSessionTab.kt:173`
-  3. `MediaControllerCard` — `ui/speech/MediaSessionTab.kt:211`
-  4. `SpeechRecognitionSection` — `ui/speech/SpeechAndTtsTab.kt:121`
-  5. `TextToSpeechSection` — `ui/speech/SpeechAndTtsTab.kt:331`
-  6. `StatusBadge` — `ui/speech/SpeechAndTtsTab.kt:489`
-  7. `SwitchRow` — `ui/speech/SpeechAndTtsTab.kt:512`
+- **`OBJECT_GAPS` to Close (1 class, 1 unused attribute):**
+  - `MediaControllerSnapshot`: render `playbackStateCode` via `LabKeyValueRow` in `MediaSessionTab.kt`.
 
 ### 3. Class-by-Class `API_GAPS` Breakdown
 
@@ -443,9 +460,9 @@
   - Expose `MediaController` (`getSessionInfo`, `getQueue`, `getExtras`, `getRatingType`, `getSessionActivity`, `registerCallback`/`unregisterCallback`, `sendCommand`, `setVolumeTo`), `PlaybackState` (`getCustomActions`, `getBufferedPosition`, `getErrorMessage`, `isActive`), `MediaMetadata` (`keySet`, `getDescription`, `getBitmapDimensionLimit`), `MediaSessionManager` (`getMediaKeyEventSession`, `isTrustedForMediaControl`, `addOnMediaKeyEventSessionChangedListener`, `addOnSession2TokensChangedListener`), and `MediaBrowser` (`android.media.browse.MediaBrowser`) client probe connecting to `AppMediaBrowserService` / system media browsers.
 - **Create `speech/TextClassifierAndAssistLab.kt`:**
   - Wrap `TextClassificationManager` / `TextClassifier` (`classifyText`, `suggestSelection`, `generateLinks`, `detectLanguage`, `suggestConversationActions`), `AssistContent` builder/inspector, `AssistStructure` summary helper, and `VoiceInteractionService.isActiveService` / capability probe.
-- **UI (`ui/speech/`):**
-  - Fix all 7 missing KDocs in `MediaSessionTab.kt` and `SpeechAndTtsTab.kt`.
-  - Add **"Classifier & Voice"** tab (`TextClassifierAndAssistTab.kt`) to `SpeechMediaTab` in `SpeechMediaSessionScreen.kt`.
+- **UI (`ui/speech/` — using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - Surface `MediaControllerSnapshot.playbackStateCode` in `MediaSessionTab.kt`.
+  - Add **"Classifier & Voice"** `LabTab` (`TextClassifierAndAssistTab.kt` using `LabTabPage` + `LabSectionCard`) to `SpeechMediaTab` in `SpeechMediaSessionScreen.kt`.
   - Wire new TTS, Recognition, MediaController, and MediaBrowser controls into `SpeechAndTtsTab.kt` and `MediaSessionTab.kt`.
 
 ### 6. Manifest & Self-Audit
@@ -454,6 +471,7 @@
   ```bash
   python3 Analyzer/ast_helper.py ui-gaps --domain speech
   python3 Analyzer/ast_helper.py docs --missing --domain speech
+  python3 Analyzer/ast_helper.py object-gaps --domain speech
   python3 Analyzer/ast_helper.py api-gaps --domain speech --no-write --top 50
   ```
   Target: `ui-gaps == 100.0% (0 unwired)`, `docs --missing == 0`.

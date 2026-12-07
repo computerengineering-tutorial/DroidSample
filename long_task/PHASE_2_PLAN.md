@@ -1,7 +1,8 @@
 # Phase 2 Master Execution Plan — System Services, Diagnostics, Storage, Surfaces & Enterprise (5 Subagents)
 
 > **Target:** `minSdk = 24`, `compileSdk = 36` (`/home/jenil-sheth/Android/Sdk/platforms/android-36/android.jar`)
-> **Protocol:** Every subagent works strictly within its disjoint domain & UI directories, uses only public `android-36/android.jar` APIs guarded by `@RequiresApi` + `Build.VERSION.SDK_INT >= ...`, writes full KDocs on all public symbols, wires 100% of new helpers/methods into Compose UI, and runs Analyzer self-audits (no Gradle builds inside subagents).
+> **Protocol:** Every subagent works strictly within its disjoint domain & UI directories (never edit `ui/common/`, `theme/`, `AndroidManifest.xml`, `Navigation.kt`, `FeatureCatalog.kt`, or `Analyzer/`), uses only public `android-36/android.jar` APIs guarded by `@RequiresApi` + `Build.VERSION.SDK_INT >= ...`, builds all UI with `ui/common` components per [COMMON_UI_GUIDE.md](COMMON_UI_GUIDE.md), closes all `OBJECT_GAPS` unused attributes, writes full KDocs on all public symbols, wires 100% of new helpers/methods into Compose UI, and runs Analyzer self-audits (no Gradle builds inside subagents).
+> **Already Completed Baseline:** `UI_GAPS` (100.0%, 0 unwired) and `docs --missing` (0 missing) are already complete across all Phase 2 domains.
 
 ---
 
@@ -17,8 +18,12 @@
 - **Domain Files (`system/`):** `AlarmManagerHelper.kt`, `AppForegroundService.kt`, `NotificationHelper.kt`, `PowerBatteryManager.kt`, `SystemBroadcastReceiver.kt`, `WorkSchedulerHelper.kt`
 - **UI Files (`ui/system/`):** `BackgroundSchedulerView.kt`, `BatteryHealthView.kt`, `ForegroundServiceView.kt`, `NotificationLabView.kt`, `SystemEventLogView.kt`, `SystemScreen.kt` (tabs: `Notifications`, `Event Log`, `Battery & Power`, `Foreground`, `Scheduler`)
 - **Current `ui-gaps --domain system`:** `40/40 (100.0%, 0 unwired)` — **must remain 100.0%**.
-- **Current `docs --missing --domain system`:** `0 missing` (27/27 documented) — **must remain 0 missing**.
-- **Parse Errors:** `0`.
+- **Current `docs --missing --domain system`:** `0 missing` — **must remain 0 missing**.
+- **`OBJECT_GAPS` to Close (4 classes, 12 unused attributes):**
+  - `AppForegroundService.ForegroundServiceStatus` (5): `isRunning`, `serviceTypeMask`, `typeDescription`, `startedAt`, `elapsedSeconds`
+  - `WorkSchedulerConstraints` (5): `networkType`, `requiresCharging`, `requiresDeviceIdle`, `requiresBatteryNotLow`, `requiresStorageNotLow`
+  - `SystemBroadcastEvent` (1): `timestamp`
+  - `BatterySnapshot` (1): `capacityPercent`
 
 ### 3. Class-by-Class `API_GAPS` Breakdown (Actionable Non-Deprecated Classes)
 - **`android.app.NotificationManager` (36m / 34o remaining):**
@@ -79,11 +84,11 @@
   - `NotificationHelper.kt`: Add `NotificationChannelGroup` creation/listing, DND `NotificationManager` policy & `AutomaticZenRule` inspector, bubble preference & `canPostPromotedNotifications()` probe, `Person.Builder` + `LocusId` + `setShortCriticalText` + `InboxStyle` / `BigPictureStyle` / `CallStyle` builders.
   - `PowerBatteryManager.kt`: Add thermal headroom (`getThermalHeadroom`, `getThermalHeadroomThresholds`, `addThermalHeadroomListener`), `getBatteryDischargePrediction()`, `isLowPowerStandbyEnabled()`, `BatteryManager` `EXTRA_CYCLE_COUNT` / `computeChargeTimeRemaining()` / `getStringProperty`, and `SystemClock` GNSS/network clocks.
   - `AlarmManagerHelper.kt`: Add `getNextAlarmClock()`, `setAlarmClock(...)`, `setWindow(...)` with `OnAlarmListener`, `cancelAll()`.
-- **UI Changes (`ui/system/`):**
-  - Create `JobSchedulerAndPeopleTab.kt` (or split into `JobSchedulerTab` + `PeopleBlobCard` inside `BackgroundSchedulerView.kt` & `NotificationLabView.kt`):
-    - Add a 6th tab `"JobScheduler & Blob"` in `SystemScreen.kt` (using `PrimaryScrollableTabRow` if needed so 6 tabs fit cleanly) hosting `JobSchedulerView` (constraints toggles: expedited, user-initiated, charging, idle, unmetered, persisted, debug tag; schedule/enqueue/cancel buttons; pending jobs & `PendingJobReasonsInfo` list) + `BlobStore` card (write/lease/read/release SHA-256 blob + remaining quota).
-    - Wire `PeopleManager` conversation status controls into `NotificationLabView.kt` alongside the new `NotificationChannelGroup`, DND/Zen rule, Bubble preference, and `Notification$Builder` style controls.
-    - Wire new `PowerManager` thermal headroom / discharge prediction / `SystemClock` telemetry into `BatteryHealthView.kt` and new `AlarmManager` methods into `BackgroundSchedulerView.kt`.
+- **UI Changes (`ui/system/` — using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - Surface all `OBJECT_GAPS` attributes (`ForegroundServiceStatus` fields in `ForegroundServiceView.kt`, `WorkSchedulerConstraints` fields in `BackgroundSchedulerView.kt`, `SystemBroadcastEvent.timestamp` in `SystemEventLogView.kt`, `BatterySnapshot.capacityPercent` in `BatteryHealthView.kt`) using `LabKeyValueRow` / `LabBooleanRow`.
+  - Create `JobSchedulerAndPeopleTab.kt` (using `LabTabPage`, `LabSectionCard`, `LabSwitchRow`, `LabActionRow`, `LabLogConsole`): add a 6th `LabTab` `"JobScheduler & Blob"` in `SystemScreen.kt` (`DroidLabScaffold` automatically switches to `PrimaryScrollableTabRow` for `4+` tabs) hosting `JobSchedulerView` + `BlobStore` card.
+  - Wire `PeopleManager` conversation status controls into `NotificationLabView.kt` alongside the new `NotificationChannelGroup`, DND/Zen rule, Bubble preference, and `Notification$Builder` style controls.
+  - Wire new `PowerManager` thermal headroom / discharge prediction / `SystemClock` telemetry into `BatteryHealthView.kt` and new `AlarmManager` methods into `BackgroundSchedulerView.kt`.
 
 ### 6. Manifest / Permission Notes & Self-Audit
 - **Report to Coordinator (for `AndroidManifest.xml`):**
@@ -98,6 +103,7 @@
   ```bash
   python3 Analyzer/ast_helper.py ui-gaps --domain system
   python3 Analyzer/ast_helper.py docs --missing --domain system
+  python3 Analyzer/ast_helper.py object-gaps --domain system
   python3 Analyzer/ast_helper.py api-gaps --domain system --no-write --top 30
   ```
 
@@ -115,8 +121,14 @@
 - **Domain Files (`systempro/`):** `ExactAlarmScheduler.kt`, `PowerAndThermalLab.kt`, `ProcessAndExitDiagnostics.kt`, `RichNotificationEngine.kt`, `SystemExtendedDiagnostics.kt`, `SystemProModels.kt`
 - **UI Files (`ui/systempro/`):** `SystemProAlarmsTab.kt`, `SystemProComponents.kt`, `SystemProExtendedTab.kt`, `SystemProNotificationsTab.kt`, `SystemProPowerTab.kt`, `SystemProProcessTab.kt`, `SystemProScreen.kt` (tabs: `Process & ExitReasons`, `Power & Thermal Lab`, `Rich Notifications`, `Exact Alarms`, `Security & Profiling`)
 - **Current `ui-gaps --domain systempro`:** `38/38 (100.0%, 0 unwired)` — **must remain 100.0%**.
-- **Current `docs --missing --domain systempro`:** **2 missing** (`MetricRow` at `SystemProExtendedTab.kt:329`, `ApiBadge` at `SystemProExtendedTab.kt:349`) — **must be fixed to 0 missing**.
-- **Parse Errors:** `0`.
+- **Current `docs --missing --domain systempro`:** `0 missing` — **must remain 0 missing**.
+- **`OBJECT_GAPS` to Close (6 classes, 9 unused attributes):**
+  - `PowerThermalSnapshot` (3): `thermalStatus`, `thermalStatusName`, `thermalHeadroomSec`
+  - `ProfilingResultRecord` (2): `profilingType`, `timestampMs`
+  - `AppStandbyBucketInfo` (1): `supported`
+  - `NotificationPolicySnapshot` (1): `interruptionFilter`
+  - `PowerDiagnosticsSnapshot` (1): `thermalStatus`
+  - `ProcessExitRecord` (1): `subReason`
 
 ### 3. Class-by-Class `API_GAPS` Breakdown (Actionable Non-Deprecated Classes)
 - **`android.app.ActivityManager` (37m / 9o remaining):**
@@ -165,22 +177,11 @@
      - Instance: `getSandboxedSdks(): List<SandboxedSdk>`, `getAppOwnedSdkSandboxInterfaces(): List<AppOwnedSdkSandboxInterface>`, `getSyncedSharedPreferencesKeys(): Set<String>`, `addSyncedSharedPreferencesKeys(Set<String>)`, `removeSyncedSharedPreferencesKeys(Set<String>)`, `addSdkSandboxProcessDeathCallback(Executor, SdkSandboxProcessDeathCallback)`.
 
 ### 5. Exact Kotlin + Compose UI Plan
-- **Fix KDocs first:** Add KDoc comments to `MetricRow` and `ApiBadge` in `ui/systempro/SystemProExtendedTab.kt`.
-- **New Domain Files (`app-core/src/main/kotlin/com/example/droidsample/systempro/`):**
-  1. `StrictModeAndHealthLab.kt`:
-     - `StrictMode` interactive `ThreadPolicy` & `VmPolicy` builder/applier + `OnThreadViolationListener` / `OnVmViolationListener` recording into `StateFlow<List<StrictModeViolationRecord>>` + safe non-fatal violation triggers (`noteSlowCall`, main-thread disk read check, `CustomViolation` / `LeakedClosableViolation` / `CleartextNetworkViolation` classification).
-     - `SystemHealthManager.takeMyUidSnapshot()` parser extracting `UidHealthStats`, `ProcessHealthStats`, `PackageHealthStats`, `PidHealthStats`, `TimerStat`, plus API 35 `getSupportedPowerMonitors` & API 36 `getCpuHeadroom` / `getGpuHeadroom` probes.
-  2. `AppNotificationListenerService.kt`:
-     - `AppNotificationListenerService : NotificationListenerService()` publishing live `activeNotifications`, `RankingMap` rankings, and posted/removed event log into a shared `StateFlow`, plus `isListenerAccessGranted(context)` and `openNotificationListenerSettings(context)` helper.
-  3. `SandboxAndPreferencesLab.kt`:
-     - `SdkSandboxManager` state/SDK/synced-prefs inspector (API 33/34+) + `SettingsPreferenceServiceClient` metadata & value probe (API 36) + `Condition` builder helper.
-- **Updated Domain Files (`systempro/`):**
-  - `ProcessAndExitDiagnostics.kt`: Add `ActivityManager` (`getMemoryInfo`, `getMyMemoryState`, `isLowRamDevice`, `isBackgroundRestricted`, `getLockTaskModeState`, `getAppTasks`, `getHistoricalProcessStartReasons` API 35+, `setProcessStateSummary`) and `UsageStatsManager` (`getAppStandbyBucket`, `queryEventsForSelf`, `queryAndAggregateUsageStats`).
-  - `SystemExtendedDiagnostics.kt`: Add `ProfilingManager` triggers (API 36) + `Person.Builder` enrichment.
-- **UI Changes (`ui/systempro/`):**
-  - Add 2 new tabs to `SystemProScreen.kt` (via `PrimaryScrollableTabRow`):
-    1. `"StrictMode & Health"` (`StrictModeAndHealthTab.kt`): Thread/VmPolicy toggles, safe violation trigger buttons, live violation log, and `HealthStats` + PowerMonitor/Headroom card.
-    2. `"Listener & Sandbox"` (`ListenerAndSandboxTab.kt`): `AppNotificationListenerService` access status, active notifications + `Ranking` inspector, `SdkSandboxManager` state & synced prefs, and `SettingsPreferenceServiceClient` (API 36) probe.
+- **UI Changes (`ui/systempro/` — using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - Surface all `OBJECT_GAPS` attributes (`PowerThermalSnapshot`, `PowerDiagnosticsSnapshot` in `SystemProPowerTab.kt`, `ProfilingResultRecord`, `AppStandbyBucketInfo`, `NotificationPolicySnapshot` in `SystemProExtendedTab.kt`, `ProcessExitRecord.subReason` in `SystemProProcessTab.kt`) via `LabKeyValueRow` / `LabBooleanRow`.
+  - Add 2 new `LabTab` entries to `SystemProScreen.kt` (`DroidLabScaffold` handles `PrimaryScrollableTabRow` automatically):
+    1. `"StrictMode & Health"` (`StrictModeAndHealthTab.kt`): `LabTabPage` with `LabSwitchRow` Thread/VmPolicy toggles, `LabActionRow` safe violation triggers, `LabLogConsole` live violation log, and `HealthStats` + PowerMonitor/Headroom `LabSectionCard`.
+    2. `"Listener & Sandbox"` (`ListenerAndSandboxTab.kt`): `AppNotificationListenerService` access status (`LabBanner`), active notifications + `Ranking` inspector, `SdkSandboxManager` state & synced prefs, and `SettingsPreferenceServiceClient` (API 36) probe.
   - Wire new `ActivityManager` / `UsageStatsManager` / `ProfilingManager` methods into `SystemProProcessTab.kt` and `SystemProExtendedTab.kt`.
 
 ### 6. Manifest / Permission Notes & Self-Audit
@@ -200,6 +201,7 @@
   ```bash
   python3 Analyzer/ast_helper.py ui-gaps --domain systempro
   python3 Analyzer/ast_helper.py docs --missing --domain systempro
+  python3 Analyzer/ast_helper.py object-gaps --domain systempro
   python3 Analyzer/ast_helper.py api-gaps --domain systempro --no-write --top 30
   ```
 
@@ -224,7 +226,9 @@
   - `ui/storagepro/`: `MediaStoreCrudTab.kt`, `SafDocumentTreeTab.kt`, `StorageProScreen.kt`, `StorageVolumesTab.kt` (tabs: `MediaStore CRUD`, `SAF Document Tree`, `Volumes & StatFs`)
 - **Current `ui-gaps`:** `storage` = `47/47 (100.0%, 0 unwired)`, `storagepro` = `21/21 (100.0%, 0 unwired)` — **both must remain 100.0%**.
 - **Current `docs --missing`:** `storage` = `0 missing`, `storagepro` = `0 missing` — **both must remain 0 missing**.
-- **Parse Errors:** Currently `0` in `ast_memory.json`; verify `ui/storagepro/StorageVolumesTab.kt` remains error-free after any edits.
+- **`OBJECT_GAPS` to Close (8 classes, 10 unused attributes):**
+  - `storage`: `PermissionItem` (`minSdk`, `maxSdk`), `StorageLocationInfo` (`freeBytes`, `isRemovable`), `BiometricStatus` (`canAuthenticateCode`), `DocumentMetadata` (`isDirectory`), `MediaItem` (`id`).
+  - `storagepro`: `MediaMutationResult.Failure` (`throwable`), `SafDocumentNode` (`lastModifiedMs`), `MediaItemEntry` (`dateModifiedSec`).
 
 ### 3. Class-by-Class `API_GAPS` Breakdown (Actionable Non-Deprecated Classes)
 - **`android.os.storage.StorageManager` (21m / 3o remaining):**
@@ -260,8 +264,9 @@
   - `storagepro/MediaStoreCrudEngine.kt`: Deepen with `MediaStore` (`getVersion`, `getGeneration`, `getExternalVolumeNames`, `canManageMedia`, `getMediaUri`, `getDocumentUri`, `setRequireOriginal`, `getRequireOriginal`, `createWriteRequest`, `createTrashRequest`, `createDeleteRequest`, `createFavoriteRequest`, `getPickImagesMaxLimit`), `RecoverableSecurityException` (`getUserAction`, `getUserMessage`) handling, and `ContentValues` full typed builders.
   - `storagepro/MtpStorageInspector.kt` (new file in `storagepro/`): `UsbManager` + `MtpDevice` / `MtpDeviceInfo` / `MtpStorageInfo` / `MtpObjectInfo` / `MtpConstants` / `MtpEvent` enumerator & safe probe when USB MTP devices are attached (graceful empty state when none attached).
   - `storage/StorageHelper.kt` & `storage/SafHelper.kt`: Align/expose any remaining `Environment` / `StatFs` helpers if needed and ensure all are wired in `ui/storage/`.
-- **UI Changes (`ui/storagepro/`):**
-  - `StorageVolumesTab.kt`: Wire new `StorageManager` quota/allocation/proxy-FD/checkpoint cards, `Environment` flags, `StatFs` detail rows, and add an **MTP / USB Storage (`MtpDevice`)** card wired to `MtpStorageInspector`.
+- **UI Changes (`ui/storage/` & `ui/storagepro/` — using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - Surface all `OBJECT_GAPS` attributes in `ui/storage/` (`PermissionsRoleView.kt`, `StorageExplorerView.kt`, `MediaStoreBrowserView.kt`) and `ui/storagepro/` (`StorageVolumesTab.kt`, `SafDocumentTreeTab.kt`, `MediaStoreCrudTab.kt`) using `LabKeyValueRow` / `LabBooleanRow` / `LabFormatters.formatTimestamp`.
+  - `StorageVolumesTab.kt`: Wire new `StorageManager` quota/allocation/proxy-FD/checkpoint `LabSectionCard`s, `Environment` flags (`LabBooleanList`), `StatFs` detail rows, and add an **MTP / USB Storage (`MtpDevice`)** card (`LabEmptyState` when none attached) wired to `MtpStorageInspector`.
   - `SafDocumentTreeTab.kt`: Wire `createDocument`, `renameDocument`, `copyDocument`, `moveDocument`, `removeDocument`, `findDocumentPath`, `getDocumentMetadata`, `getDocumentThumbnail`.
   - `MediaStoreCrudTab.kt`: Wire `getVersion`, `getGeneration`, `canManageMedia`, `createWriteRequest` / `createTrashRequest` / `createDeleteRequest` / `createFavoriteRequest` launchers, `setRequireOriginal`, and `RecoverableSecurityException` recovery flow.
 
@@ -273,6 +278,8 @@
   python3 Analyzer/ast_helper.py ui-gaps --domain storagepro
   python3 Analyzer/ast_helper.py docs --missing --domain storage
   python3 Analyzer/ast_helper.py docs --missing --domain storagepro
+  python3 Analyzer/ast_helper.py object-gaps --domain storage
+  python3 Analyzer/ast_helper.py object-gaps --domain storagepro
   python3 Analyzer/ast_helper.py api-gaps --domain storagepro --no-write --top 30
   ```
 
@@ -297,7 +304,9 @@
   - `ui/display/`: `DisplayCapabilitiesTab.kt`, `DisplayFoldablesScreen.kt`, `FoldablePostureTab.kt`, `PipMultiWindowTab.kt` (tabs: `Foldable & Metrics`, `Display Capabilities`, `PiP & Multi-Window`)
 - **Current `ui-gaps`:** `surfaces` = `20/20 (100.0%, 0 unwired)`, `display` = `14/14 (100.0%, 0 unwired)` — **both must remain 100.0%**.
 - **Current `docs --missing`:** `surfaces` = `0 missing`, `display` = `0 missing` — **both must remain 0 missing**.
-- **Parse Errors:** `0`.
+- **`OBJECT_GAPS` to Close (1 class, 3 unused attributes):**
+  - `surfaces`: `ShortcutInfoSummary` (`isDynamic`, `isPinned`, `isEnabled`) — render via `LabBooleanList` / `LabStatusBadge` in `AppShortcutsTab.kt`.
+  - `display`: `0 unused` (`100%` covered).
 
 ### 3. Class-by-Class `API_GAPS` Breakdown (Actionable Non-Deprecated Classes)
 - **`android.service.quicksettings.TileService` (8m / 4o) & `Tile` (8m / 1o) & `StatusBarManager` (1m / 6o):**
@@ -351,13 +360,14 @@
   - `surfaces/QuickSettingsLabTileService.kt`: Deepen `TileService` (`isLocked`, `isSecure`, `startActivityAndCollapse(PendingIntent)`), `Tile` (`setSubtitle`, `setStateDescription`, `setActivityLaunchForClick`), and `StatusBarManager.requestAddTileService` / `canLaunchCaptureContentActivityForNote`.
   - `display/DisplayCapabilitiesEngine.kt`: Deepen `Display`, `Display.Mode`, and `DisplayManager` (HDR/SDR ratio, `hasArrSupport`, `getSuggestedFrameRate`, `getHdrConversionMode`, `getMatchContentFrameRateUserPreference`, `isMinimalPostProcessingSupported`, `getOverlaySupport`, `Display.Mode.getSupportedHdrTypes` & `getAlternativeRefreshRates`).
   - `display/PipAndMultiWindowController.kt`: Deepen `PictureInPictureParams.Builder` (`setAutoEnterEnabled`, `setSeamlessResizeEnabled`, `setExpandedAspectRatio`, `setCloseAction`, `setSourceRectHint`, `setTitle`, `setSubtitle`), `RemoteAction`, and `Rational`.
-- **UI Changes:**
+- **UI Changes (using `ui/common` per `COMMON_UI_GUIDE.md`):**
   - `ui/surfaces/`:
-    - Add 5th tab `"Device Controls"` (`DeviceControlsTab.kt`) to `SurfacesWidgetScreen.kt` (using `PrimaryScrollableTabRow`) for `AppControlsProviderService` live state, template/action simulator, and `requestAddControl`.
+    - Surface `ShortcutInfoSummary.isDynamic`, `isPinned`, `isEnabled` in `AppShortcutsTab.kt`.
+    - Add 5th `LabTab` `"Device Controls"` (`DeviceControlsTab.kt`) to `SurfacesWidgetScreen.kt` (`DroidLabScaffold` handles `PrimaryScrollableTabRow`) for `AppControlsProviderService` live state, template/action simulator, and `requestAddControl`.
     - Wire `AppWidgetHostLab` into `GlanceWidgetTab.kt` (installed providers list + in-app `AppWidgetHostView` previewer).
     - Wire new `TileService` / `StatusBarManager` methods into `QuickSettingsTileTab.kt`.
   - `ui/display/`:
-    - Add 4th tab `"DisplayHash & Wallpaper"` (`DisplayHashWallpaperTab.kt`) to `DisplayFoldablesScreen.kt` (using `PrimaryScrollableTabRow`) for `DisplayHashManager` live view hashing + verification, `WallpaperManager` / `WallpaperDescription` / `DreamService` telemetry.
+    - Add 4th `LabTab` `"DisplayHash & Wallpaper"` (`DisplayHashWallpaperTab.kt`) to `DisplayFoldablesScreen.kt` for `DisplayHashManager` live view hashing + verification, `WallpaperManager` / `WallpaperDescription` / `DreamService` telemetry.
     - Wire new `Display` / `DisplayManager` / `PictureInPictureParams` / `RemoteAction` / `Rational` features into `DisplayCapabilitiesTab.kt` and `PipMultiWindowTab.kt`.
 
 ### 6. Manifest / Permission Notes & Self-Audit
@@ -379,6 +389,8 @@
   python3 Analyzer/ast_helper.py ui-gaps --domain display
   python3 Analyzer/ast_helper.py docs --missing --domain surfaces
   python3 Analyzer/ast_helper.py docs --missing --domain display
+  python3 Analyzer/ast_helper.py object-gaps --domain surfaces
+  python3 Analyzer/ast_helper.py object-gaps --domain display
   python3 Analyzer/ast_helper.py api-gaps --domain surfaces --no-write --top 30
   python3 Analyzer/ast_helper.py api-gaps --domain display --no-write --top 30
   ```
@@ -402,13 +414,11 @@
 - **UI Files:**
   - `ui/enterprise/`: `DeviceAdminAndBackupTab.kt`, `EnterpriseBackupImsScreen.kt`, `ImsTelephonyTab.kt` (tabs: `DevicePolicy & Backup`, `IMS & VoWiFi / RCS`)
   - `ui/diagnostics/`: `DeviceDnaScreen.kt` (tabs: `Overview`, `Export & Raw`)
-- **Current `ui-gaps`:**
-  - `enterprise` = `13/14 (92.9%, 1 unwired)` — **FIX:** `ImsDiagnosticsLab.buildWfcErrorIntentFilter` (`app-core/src/main/kotlin/com/example/droidsample/enterprise/ImsDiagnosticsLab.kt:544`) is unwired in UI!
-  - `diagnostics` = `1/1 (100.0%, 0 unwired)` — **must remain 100.0%**.
-- **Current `docs --missing`:**
-  - `enterprise` = **4 missing** (`OwnershipChip` at `DeviceAdminAndBackupTab.kt:364`, `PolicyMetricRow` at `DeviceAdminAndBackupTab.kt:379`, `DiagnosticsBanner` at `DeviceAdminAndBackupTab.kt:405`, `toDisplayString` at `ImsTelephonyTab.kt:319`) — **must be fixed to 0 missing**.
-  - `diagnostics` = `0 missing` — **must remain 0 missing**.
-- **Parse Errors:** `0`.
+- **Current `ui-gaps`:** `enterprise` = `14/14 (100.0%, 0 unwired)`, `diagnostics` = `1/1 (100.0%, 0 unwired)` — **both must remain 100.0%**.
+- **Current `docs --missing`:** `enterprise` = `0 missing`, `diagnostics` = `0 missing` — **both must remain 0 missing**.
+- **`OBJECT_GAPS` to Close (2 classes, 2 unused attributes):**
+  - `enterprise`: `ImsRcsSnapshot` (`supportedApiLevel`), `ImsMmTelSnapshot` (`supportedApiLevel`) — render via `LabKeyValueRow` in `ImsTelephonyTab.kt`.
+  - `diagnostics`: `0 unused` (`100%` covered).
 
 ### 3. Class-by-Class `API_GAPS` Breakdown (Actionable Non-Deprecated Classes)
 - **`android.app.admin.DevicePolicyManager` (273m / 175o remaining — focus on read-only & non-admin-privileged policy inspection):**
@@ -435,16 +445,13 @@
    - `DeviceAdminReceiver`: inspect `DEVICE_ADMIN_META_DATA` & action constants (`ACTION_DEVICE_ADMIN_ENABLED`, `ACTION_PASSWORD_CHANGED`, etc.) or provide `AppDeviceAdminReceiver : DeviceAdminReceiver()`.
 
 ### 5. Exact Kotlin + Compose UI Plan
-- **Fix KDocs & UI Gap first:**
-  - Add KDocs to `OwnershipChip`, `PolicyMetricRow`, `DiagnosticsBanner` in `ui/enterprise/DeviceAdminAndBackupTab.kt` and `toDisplayString` in `ui/enterprise/ImsTelephonyTab.kt`.
-  - Wire `ImsDiagnosticsLab.buildWfcErrorIntentFilter()` into `ui/enterprise/ImsTelephonyTab.kt`.
 - **Updated/New Domain Files:**
   - `enterprise/EnterpriseAndBackupLab.kt`: Expand with comprehensive read-only `DevicePolicyManager` inspection (`getDevicePostureSummary`, `getSecurityPolicySnapshot`, `getUpdateAndLockTaskSnapshot`), `RestrictionsManager` (`getApplicationRestrictions`, `getApplicationRestrictionsPerAdmin`, `hasRestrictionsProvider`, `getManifestRestrictions`), `BackupManager` (`dataChanged`, `getUserForAncestralSerialNumber`), and `PersistentDataBlockManager.isFactoryResetProtectionActive()` (with `SecurityException` fallback).
   - `diagnostics/DeviceDnaReportManager.kt` (or new `diagnostics/PlatformFlagsAndSecurityLab.kt`): Add `KeyguardManager` live state + `KeyguardLockedStateListener` (API 33+) and `AconfigPackage.load(...)` / `AconfigStorageReadException` (API 36) probe.
-- **UI Changes:**
-  - `ui/enterprise/DeviceAdminAndBackupTab.kt`: Render the expanded `DevicePolicyManager` security posture, `RestrictionsManager` bundle/entries, `BackupManager` trigger/ancestral user, and `PersistentDataBlockManager` FRP status cards.
-  - `ui/enterprise/ImsTelephonyTab.kt`: Wire `buildWfcErrorIntentFilter()` with a WFC error broadcast listener toggle/inspector card.
-  - `ui/diagnostics/DeviceDnaScreen.kt`: Add a `"Flags & Keyguard"` tab (or section card in `Overview`) wired to `KeyguardManager` live state/listener and `AconfigPackage` (API 36) flag reader.
+- **UI Changes (using `ui/common` per `COMMON_UI_GUIDE.md`):**
+  - `ui/enterprise/DeviceAdminAndBackupTab.kt`: Render the expanded `DevicePolicyManager` security posture, `RestrictionsManager` bundle/entries, `BackupManager` trigger/ancestral user, and `PersistentDataBlockManager` FRP status cards using `LabSectionCard` / `LabKeyValueRow` / `LabBooleanRow`.
+  - `ui/enterprise/ImsTelephonyTab.kt`: Surface `ImsRcsSnapshot.supportedApiLevel` and `ImsMmTelSnapshot.supportedApiLevel`, and wire any new `ImsMmTelManager`/`ImsRcsManager` callbacks.
+  - `ui/diagnostics/DeviceDnaScreen.kt`: Add a `"Flags & Keyguard"` `LabTab` (or `LabSectionCard` in `Overview`) wired to `KeyguardManager` live state/listener and `AconfigPackage` (API 36) flag reader.
 
 ### 6. Manifest / Permission Notes & Self-Audit
 - **Report to Coordinator:** No mandatory new permissions required for read-only `DevicePolicyManager` / `RestrictionsManager` / `KeyguardManager` / `AconfigPackage` inspection (privileged calls catch `SecurityException` cleanly).
@@ -454,6 +461,8 @@
   python3 Analyzer/ast_helper.py ui-gaps --domain diagnostics
   python3 Analyzer/ast_helper.py docs --missing --domain enterprise
   python3 Analyzer/ast_helper.py docs --missing --domain diagnostics
+  python3 Analyzer/ast_helper.py object-gaps --domain enterprise
+  python3 Analyzer/ast_helper.py object-gaps --domain diagnostics
   python3 Analyzer/ast_helper.py api-gaps --domain enterprise --no-write --top 30
   python3 Analyzer/ast_helper.py api-gaps --domain diagnostics --no-write --top 30
   ```
