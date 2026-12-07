@@ -39,15 +39,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.security.AndroidKeystoreEngine
 import com.example.droidsample.security.EncryptedPayload
 import com.example.droidsample.security.KeyAlgorithm
+import com.example.droidsample.security.KeyGenAdvancedOptions
 import com.example.droidsample.security.KeystoreKeyMetadata
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
@@ -69,7 +73,9 @@ internal fun KeystoreTab(
 ) {
     val scope = rememberCoroutineScope()
     val aliases by keystoreEngine.aliases.collectAsStateWithLifecycle()
+    val lastSpecSummary by keystoreEngine.lastSpecSummary.collectAsStateWithLifecycle()
     val strongBoxSupported = remember(keystoreEngine) { keystoreEngine.isStrongBoxSupported() }
+    val keyPropertiesCatalog = remember(keystoreEngine) { keystoreEngine.getKeyPropertiesCatalog() }
 
     var aliasInput by rememberSaveable { mutableStateOf("droidsample_key_1") }
     var selectedAlgorithm by rememberSaveable { mutableStateOf(KeyAlgorithm.AES_256_GCM) }
@@ -80,6 +86,19 @@ internal fun KeystoreTab(
     var authValidityInput by rememberSaveable { mutableStateOf("0") }
     var includeAttestation by rememberSaveable { mutableStateOf(false) }
     var attestationChallenge by rememberSaveable { mutableStateOf("droidsample-attestation") }
+
+    var invalidateOnBiometric by rememberSaveable { mutableStateOf(true) }
+    var validWhileOnBody by rememberSaveable { mutableStateOf(false) }
+    var randomizedEncryption by rememberSaveable { mutableStateOf(true) }
+    var unlockedDeviceRequired by rememberSaveable { mutableStateOf(false) }
+    var userConfirmationRequired by rememberSaveable { mutableStateOf(false) }
+    var userPresenceRequired by rememberSaveable { mutableStateOf(false) }
+    var maxUsageCountInput by rememberSaveable { mutableStateOf("0") }
+    var includeDevicePropsAttest by rememberSaveable { mutableStateOf(false) }
+    var attestKeyAliasInput by rememberSaveable { mutableStateOf("") }
+    var enableValidityWindow by rememberSaveable { mutableStateOf(false) }
+    var validityDaysInput by rememberSaveable { mutableStateOf("30") }
+    var useMgf1Sha256 by rememberSaveable { mutableStateOf(false) }
 
     var selectedAlias by rememberSaveable { mutableStateOf<String?>(null) }
     var inspectedMetadata by remember { mutableStateOf<KeystoreKeyMetadata?>(null) }
@@ -120,6 +139,20 @@ internal fun KeystoreTab(
             null
         }
         val validity = authValidityInput.toIntOrNull() ?: 0
+        val advancedOptions = KeyGenAdvancedOptions(
+            invalidateOnBiometricEnrollment = invalidateOnBiometric,
+            validWhileOnBody = validWhileOnBody,
+            randomizedEncryptionRequired = randomizedEncryption,
+            unlockedDeviceRequired = unlockedDeviceRequired,
+            userConfirmationRequired = userConfirmationRequired,
+            userPresenceRequired = userPresenceRequired,
+            maxUsageCount = maxUsageCountInput.toIntOrNull() ?: 0,
+            includeDevicePropertiesAttestation = includeDevicePropsAttest,
+            attestKeyAlias = attestKeyAliasInput.trim(),
+            enableValidityWindow = enableValidityWindow,
+            validityDays = validityDaysInput.toIntOrNull() ?: 30,
+            useMgf1Sha256 = useMgf1Sha256,
+        )
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 when (selectedAlgorithm) {
@@ -131,6 +164,7 @@ internal fun KeystoreTab(
                         authValiditySeconds = validity,
                         allowDeviceCredential = allowDeviceCredential,
                         attestationChallenge = challengeBytes,
+                        advancedOptions = advancedOptions,
                     )
                     KeyAlgorithm.ECDSA_P256 -> keystoreEngine.generateEcdsaP256KeyPair(
                         alias = trimmedAlias,
@@ -140,6 +174,7 @@ internal fun KeystoreTab(
                         authValiditySeconds = validity,
                         allowDeviceCredential = allowDeviceCredential,
                         attestationChallenge = challengeBytes,
+                        advancedOptions = advancedOptions,
                     )
                     KeyAlgorithm.RSA_2048 -> keystoreEngine.generateRsa2048KeyPair(
                         alias = trimmedAlias,
@@ -149,6 +184,7 @@ internal fun KeystoreTab(
                         authValiditySeconds = validity,
                         allowDeviceCredential = allowDeviceCredential,
                         attestationChallenge = challengeBytes,
+                        advancedOptions = advancedOptions,
                     )
                 }
             }
@@ -222,6 +258,40 @@ internal fun KeystoreTab(
                         keyboardType = KeyboardType.Number,
                     )
                 }
+                LabCollapsibleSection(
+                    title = "Advanced KeyGenParameterSpec Options",
+                    subtitle = "Usage limits, validity dates, MGF1, and hardware flags",
+                    initialExpanded = false,
+                ) {
+                    LabSwitchRow("Randomized Encryption Required", randomizedEncryption, { randomizedEncryption = it })
+                    LabSwitchRow("Invalidate on Biometric Enrollment", invalidateOnBiometric, { invalidateOnBiometric = it })
+                    LabSwitchRow("Auth Valid While On Body", validWhileOnBody, { validWhileOnBody = it })
+                    LabSwitchRow("Unlocked Device Required (API 28+)", unlockedDeviceRequired, { unlockedDeviceRequired = it })
+                    LabSwitchRow("User Confirmation Required (API 28+)", userConfirmationRequired, { userConfirmationRequired = it })
+                    LabSwitchRow("User Presence Required (API 28+)", userPresenceRequired, { userPresenceRequired = it })
+                    LabSwitchRow("Device Properties Attestation (API 31+)", includeDevicePropsAttest, { includeDevicePropsAttest = it })
+                    LabSwitchRow("RSA MGF1 SHA-256 Digest (API 35+)", useMgf1Sha256, { useMgf1Sha256 = it })
+                    LabSwitchRow("Enable Key Validity Window", enableValidityWindow, { enableValidityWindow = it })
+                    if (enableValidityWindow) {
+                        LabTextField(
+                            value = validityDaysInput,
+                            onValueChange = { validityDaysInput = it.filter(Char::isDigit) },
+                            label = "Validity Window (Days)",
+                            keyboardType = KeyboardType.Number,
+                        )
+                    }
+                    LabTextField(
+                        value = maxUsageCountInput,
+                        onValueChange = { maxUsageCountInput = it.filter(Char::isDigit) },
+                        label = "Max Usage Count (0 = unrestricted, API 31+)",
+                        keyboardType = KeyboardType.Number,
+                    )
+                    LabTextField(
+                        value = attestKeyAliasInput,
+                        onValueChange = { attestKeyAliasInput = it },
+                        label = "Attest Key Alias (optional, API 31+)",
+                    )
+                }
                 LabActionRow(
                     listOf(LabAction("Generate ${selectedAlgorithm.displayName} Key", ::generateKey, Icons.Default.Key, enabled = !isBusy)),
                 )
@@ -285,10 +355,30 @@ internal fun KeystoreTab(
                     LabKeyValueList(
                         "Algorithm" to "${meta.algorithm} (${meta.keySizeBits} bits)",
                         "Security Level" to meta.securityLevelString,
-                        "Inside Secure Hardware" to meta.isInsideSecureHardware.toString(),
-                        "User Auth Required" to if (meta.requiresUserAuth) "Yes (validity: ${meta.authValiditySeconds}s)" else "No",
-                        "Purposes" to meta.purposes.joinToString(", "),
+                        "Origin" to meta.originLabel,
+                        "User Auth Type" to meta.userAuthTypeLabel,
+                        "Remaining Usage Count" to meta.remainingUsageCount.toString(),
+                        "Purposes" to meta.purposes.joinToString(", ").ifEmpty { "None" },
+                        "Block Modes" to meta.blockModes.joinToString(", ").ifEmpty { "None" },
+                        "Digests" to meta.digests.joinToString(", ").ifEmpty { "None" },
+                        "Encryption Paddings" to meta.encryptionPaddings.joinToString(", ").ifEmpty { "None" },
+                        "Signature Paddings" to meta.signaturePaddings.joinToString(", ").ifEmpty { "None" },
+                        "Validity Start" to LabFormatters.formatTimestamp(meta.keyValidityStartMs ?: -1L, withDate = true),
+                        "Origination End" to LabFormatters.formatTimestamp(meta.keyValidityOriginationEndMs ?: -1L, withDate = true),
+                        "Consumption End" to LabFormatters.formatTimestamp(meta.keyValidityConsumptionEndMs ?: -1L, withDate = true),
+                        "Auth Validity" to "${meta.authValiditySeconds}s",
                         monospace = true,
+                    )
+                    LabBooleanList(
+                        "Inside Secure Hardware" to meta.isInsideSecureHardware,
+                        "Requires User Auth" to meta.requiresUserAuth,
+                        "Auth Enforced by Secure HW" to meta.isAuthEnforcedBySecureHardware,
+                        "Invalidated by Biometric" to meta.isInvalidatedByBiometricEnrollment,
+                        "Valid While On Body" to meta.isUserAuthValidWhileOnBody,
+                        "Trusted User Presence" to meta.isTrustedUserPresenceRequired,
+                        "User Confirmation Req" to meta.isUserConfirmationRequired,
+                        trueLabel = "Yes",
+                        falseLabel = "No",
                     )
                 }
             }
@@ -358,6 +448,66 @@ internal fun KeystoreTab(
                     }
                     sandboxError?.let { LabBanner(it, tone = LabTone.ERROR) }
                 }
+            }
+        }
+
+        lastSpecSummary?.let { spec ->
+            item {
+                LabCollapsibleSection(
+                    title = "Last KeyGenParameterSpec: ${spec.keystoreAlias}",
+                    subtitle = "All 28 KeyGenParameterSpec getters",
+                    initialExpanded = false,
+                ) {
+                    LabKeyValueList(
+                        "Algorithm Spec" to spec.algorithmSpecName,
+                        "Attest Key Alias" to (spec.attestKeyAlias ?: "None"),
+                        "Block Modes" to spec.blockModes.joinToString(", ").ifEmpty { "None" },
+                        "Digests" to spec.digests.joinToString(", ").ifEmpty { "None" },
+                        "MGF1 Digests" to spec.mgf1Digests.joinToString(", ").ifEmpty { "None" },
+                        "Encryption Paddings" to spec.encryptionPaddings.joinToString(", ").ifEmpty { "None" },
+                        "Signature Paddings" to spec.signaturePaddings.joinToString(", ").ifEmpty { "None" },
+                        "Cert Subject" to spec.certificateSubject,
+                        "Cert Serial" to spec.certificateSerial,
+                        "Cert Not Before" to LabFormatters.formatTimestamp(spec.certificateNotBeforeMs, withDate = true),
+                        "Cert Not After" to LabFormatters.formatTimestamp(spec.certificateNotAfterMs, withDate = true),
+                        "Validity Start" to LabFormatters.formatTimestamp(spec.validityStartMs ?: -1L, withDate = true),
+                        "Origination End" to LabFormatters.formatTimestamp(spec.validityOriginationEndMs ?: -1L, withDate = true),
+                        "Consumption End" to LabFormatters.formatTimestamp(spec.validityConsumptionEndMs ?: -1L, withDate = true),
+                        "Max Usage Count" to spec.maxUsageCount.toString(),
+                        "User Auth Type" to spec.userAuthType.toString(),
+                        monospace = true,
+                    )
+                    LabBooleanList(
+                        "Attestation Challenge" to spec.hasAttestationChallenge,
+                        "Digests Specified" to spec.digestsSpecified,
+                        "MGF1 Digests Specified" to spec.mgf1DigestsSpecified,
+                        "StrongBox Backed" to spec.isStrongBoxBacked,
+                        "Device Props Attestation" to spec.isDevicePropertiesAttestationIncluded,
+                        "Invalidated by Biometric" to spec.isInvalidatedByBiometricEnrollment,
+                        "Randomized Encryption" to spec.isRandomizedEncryptionRequired,
+                        "Unlocked Device Req" to spec.isUnlockedDeviceRequired,
+                        "Valid While On Body" to spec.isUserAuthValidWhileOnBody,
+                        "User Confirmation Req" to spec.isUserConfirmationRequired,
+                        "User Presence Req" to spec.isUserPresenceRequired,
+                        trueLabel = "Yes",
+                        falseLabel = "No",
+                    )
+                }
+            }
+        }
+
+        item {
+            LabCollapsibleSection(
+                title = "KeyProperties Constants Catalog",
+                subtitle = "Supported block modes, digests, paddings, and origins",
+                initialExpanded = false,
+            ) {
+                LabKeyValueList(
+                    items = keyPropertiesCatalog.entries.map { (category, values) ->
+                        category to values.joinToString(", ")
+                    },
+                    monospace = true,
+                )
             }
         }
     }

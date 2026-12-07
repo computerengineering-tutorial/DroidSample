@@ -66,3 +66,29 @@ data class LocaleAndGrammarState(
     val isPerAppLocaleSupported: Boolean = false,
     val isGrammaticalInflectionSupported: Boolean = false
 )
+
+/**
+ * Snapshot of platform [android.health.connect.HealthConnectManager] (API 34–36) aggregations,
+ * record reads, and incremental changelog state.
+ */
+data class PlatformHealthSummary(
+    val isPlatformManagerSupported: Boolean = false,
+    val isActivityIntensitySupported: Boolean = false,
+    val aggregatedSteps: Long? = null,
+    val averageHeartRateBpm: Long? = null,
+    val maxHeartRateBpm: Long? = null,
+    val minHeartRateBpm: Long? = null,
+    val heartRateMeasurementCount: Long? = null,
+    val activeCaloriesKcal: Double? = null,
+    val activityIntensityMinutes: Long? = null,
+    val moderateDurationMinutes: Long? = null,
+    val vigorousDurationMinutes: Long? = null,
+    val latestBloodGlucoseSummary: String? = null,
+    val changeLogToken: String? = null,
+    val upsertedRecordsCount: Int = 0,
+    val deletedLogsCount: Int = 0,
+    val hasMoreChangeLogPages: Boolean = false,
+    val managePermissionsIntentAction: String = "",
+    val healthPermissionsCategory: String = "",
+    val lastOperationStatus: String = "Idle"
+)

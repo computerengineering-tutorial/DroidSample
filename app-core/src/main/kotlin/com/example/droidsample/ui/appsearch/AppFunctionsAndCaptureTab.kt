@@ -63,6 +63,9 @@ fun AppFunctionsAndCaptureTab(
     var captureSnapshot by remember { mutableStateOf(manager.inspectContentCapture()) }
     val captureSupported = remember { manager.isContentCaptureSupported() }
     var locusIdInput by remember { mutableStateOf("locus-notes-1") }
+    var usePrefixFlag by remember { mutableStateOf(false) }
+    var shareOutput by remember { mutableStateOf<String?>(null) }
+    val exceptionCatalog = remember { manager.getAppFunctionExceptionCatalog() }
 
     fun updateAppFunctionState(label: String, stateProvider: () -> Int) {
         if (Build.VERSION.SDK_INT >= 36) {
@@ -99,7 +102,15 @@ fun AppFunctionsAndCaptureTab(
                     ),
                 )
                 functionSnapshot?.let { snap ->
-                    LabInfoSection("Function State Snapshot", "State" to snap.stateLabel, "Function" to snap.functionId, "Enabled" to snap.enabled.toString(), monospace = true)
+                    LabInfoSection(
+                        "Function State Snapshot",
+                        "State" to snap.stateLabel,
+                        "State Code" to snap.stateCode.toString(),
+                        "Function" to snap.functionId,
+                        "Enabled" to snap.enabled.toString(),
+                        monospace = true,
+                    )
+                    snap.lastExecutionResult?.let { LabCodeBlock(text = it, title = "Last Execution Result") }
                     snap.errorMessage?.let { LabBanner(message = it, title = "Note", tone = LabTone.ERROR) }
                 }
                 HorizontalDivider()
@@ -111,12 +122,36 @@ fun AppFunctionsAndCaptureTab(
                     onClick = {
                         scope.launch {
                             manager.executeSampleAppFunction(targetPackage = targetPackage.trim(), functionId = functionId.trim(), paramQuery = executionQuery.trim())
-                                .onSuccess { executionOutput = it; onShowMessage("Executed $functionId") }
-                                .onFailure { executionOutput = "Error: ${it.message}"; onShowMessage(it.message ?: "Execution failed") }
+                                .onSuccess {
+                                    executionOutput = it
+                                    functionSnapshot = (functionSnapshot ?: AppFunctionStateSnapshot(
+                                        functionId = functionId.trim(),
+                                        enabled = null,
+                                        stateCode = 0,
+                                        stateLabel = "EXECUTED",
+                                    )).copy(lastExecutionResult = it)
+                                    onShowMessage("Executed $functionId")
+                                }
+                                .onFailure {
+                                    val errText = "Error: ${it.message}"
+                                    executionOutput = errText
+                                    functionSnapshot = (functionSnapshot ?: AppFunctionStateSnapshot(
+                                        functionId = functionId.trim(),
+                                        enabled = null,
+                                        stateCode = 0,
+                                        stateLabel = "ERROR",
+                                    )).copy(lastExecutionResult = errText)
+                                    onShowMessage(it.message ?: "Execution failed")
+                                }
                         }
                     },
                 ) { Text("Execute AppFunction") }
                 executionOutput?.let { LabCodeBlock(text = it, title = "Execution Output") }
+                if (exceptionCatalog.isNotEmpty()) {
+                    LabCollapsibleSection(title = "AppFunctionException Constants (${exceptionCatalog.size})") {
+                        LabCodeBlock(text = exceptionCatalog.joinToString("\n") { (name, code) -> "$name = $code" })
+                    }
+                }
             }
         }
 
@@ -141,10 +176,21 @@ fun AppFunctionsAndCaptureTab(
                 }
                 HorizontalDivider()
                 LabTextField(locusIdInput, { locusIdInput = it }, "LocusId for DataRemovalRequest", monospace = true)
+                LabSwitchRow(
+                    title = "Use FLAG_IS_PREFIX",
+                    checked = usePrefixFlag,
+                    onCheckedChange = { usePrefixFlag = it },
+                    subtitle = "Matches all LocusIds starting with prefix",
+                    enabled = captureSnapshot.isSupported,
+                )
                 LabActionRow(
                     listOf(
                         LabAction("Remove LocusId Data", {
-                            manager.removeContentCaptureData(everything = false, locusIdValue = locusIdInput.trim())
+                            manager.removeContentCaptureData(
+                                everything = false,
+                                locusIdValue = locusIdInput.trim(),
+                                usePrefixFlag = usePrefixFlag,
+                            )
                                 .onSuccess { onShowMessage(it) }
                                 .onFailure { onShowMessage(it.message ?: "Remove failed") }
                         }, enabled = captureSnapshot.isSupported),
@@ -153,8 +199,20 @@ fun AppFunctionsAndCaptureTab(
                                 .onSuccess { onShowMessage(it) }
                                 .onFailure { onShowMessage(it.message ?: "Remove failed") }
                         }, style = LabActionStyle.DESTRUCTIVE, enabled = captureSnapshot.isSupported),
+                        LabAction("Share Data (API 30+)", {
+                            scope.launch {
+                                manager.shareContentCaptureData(
+                                    locusIdValue = locusIdInput.trim(),
+                                    mimeType = "text/plain",
+                                    payload = "DroidSample ContentCapture payload for ${locusIdInput.trim()}",
+                                )
+                                    .onSuccess { shareOutput = it; onShowMessage(it) }
+                                    .onFailure { shareOutput = "Error: ${it.message}"; onShowMessage(it.message ?: "Share failed") }
+                            }
+                        }, style = LabActionStyle.OUTLINED, enabled = captureSnapshot.isSupported),
                     ),
                 )
+                shareOutput?.let { LabCodeBlock(text = it, title = "ContentCapture shareData Output") }
             }
         }
     }

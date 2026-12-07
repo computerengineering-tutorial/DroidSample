@@ -19,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.platform36.HealthConnectLab
@@ -27,6 +28,7 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabCommandCard
@@ -37,6 +39,7 @@ import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
 import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.launch
 
@@ -50,8 +53,11 @@ internal fun HealthConnectTab(
     modifier: Modifier = Modifier,
 ) {
     val status by lab.status.collectAsStateWithLifecycle()
+    val platformSummary by lab.platformSummary.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var stepInput by rememberSaveable { mutableStateOf("1250") }
+    var filterBySelfOrigin by rememberSaveable { mutableStateOf(false) }
     var lastActionSummary by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun report(msg: String) {
@@ -183,6 +189,93 @@ internal fun HealthConnectTab(
             },
             extraContent = { LabChipSelector(listOf("500", "1250", "2500", "5000"), stepInput, { stepInput = it }, { "+$it" }) },
         )
+
+        LabSectionCard(
+            title = "Platform HealthConnectManager (API 34–36)",
+            subtitle = "android.health.connect.* aggregations, intensity & changelogs",
+            icon = Icons.Default.MonitorHeart,
+            badge = { SupportStatusBadge(platformSummary.isPlatformManagerSupported) },
+        ) {
+            LabBooleanList(
+                "Platform HealthConnectManager (API 34+)" to platformSummary.isPlatformManagerSupported,
+                "ActivityIntensityRecord (API 36+)" to platformSummary.isActivityIntensitySupported,
+                "Has More ChangeLog Pages" to platformSummary.hasMoreChangeLogPages,
+                trueLabel = "Yes",
+                falseLabel = "No",
+            )
+            LabSwitchRow(
+                title = "Filter by app DataOrigin",
+                checked = filterBySelfOrigin,
+                onCheckedChange = { filterBySelfOrigin = it },
+                enabled = platformSummary.isPlatformManagerSupported,
+            )
+            LabKeyValueList(
+                "Platform Steps (Today)" to (platformSummary.aggregatedSteps?.toString() ?: "—"),
+                "HR Avg / Min / Max" to listOf(
+                    platformSummary.averageHeartRateBpm?.toString() ?: "—",
+                    platformSummary.minHeartRateBpm?.toString() ?: "—",
+                    platformSummary.maxHeartRateBpm?.toString() ?: "—",
+                ).joinToString(" / "),
+                "HR Measurements" to (platformSummary.heartRateMeasurementCount?.toString() ?: "—"),
+                "Active Calories" to (platformSummary.activeCaloriesKcal?.let { "%.1f kcal".format(it) } ?: "—"),
+                "Activity Intensity (API 36)" to (platformSummary.activityIntensityMinutes?.let { "$it min" } ?: "—"),
+                "Moderate / Vigorous" to "${platformSummary.moderateDurationMinutes ?: "—"} / ${platformSummary.vigorousDurationMinutes ?: "—"} min",
+                "Blood Glucose" to (platformSummary.latestBloodGlucoseSummary ?: "—"),
+                "ChangeLog Token" to (platformSummary.changeLogToken?.take(24) ?: "None"),
+                "ChangeLog Delta" to "upserted=${platformSummary.upsertedRecordsCount}, deleted=${platformSummary.deletedLogsCount}",
+                "Manage Perms Action" to platformSummary.managePermissionsIntentAction,
+                "Perms Category" to platformSummary.healthPermissionsCategory,
+                "Platform Status" to platformSummary.lastOperationStatus,
+                monospace = true,
+            )
+            LabActionRow(
+                listOf(
+                    LabAction("Aggregate Platform", {
+                        runLab {
+                            lab.refreshPlatformHealthSummary(filterBySelfOrigin)
+                                .onSuccess { report("Platform HealthConnectManager refreshed") }
+                                .onFailure { report("Platform aggregate failed: ${it.message}") }
+                        }
+                    }, style = LabActionStyle.FILLED, enabled = platformSummary.isPlatformManagerSupported),
+                    LabAction("Insert Platform Steps", {
+                        val count = stepInput.toLongOrNull() ?: 500L
+                        runLab {
+                            lab.insertPlatformSteps(count)
+                                .onSuccess { report("Inserted $it platform StepsRecord(s)") }
+                                .onFailure { report("Platform insert failed: ${it.message}") }
+                        }
+                    }, style = LabActionStyle.TONAL, enabled = platformSummary.isPlatformManagerSupported),
+                    LabAction("Delete Today Steps", {
+                        runLab {
+                            lab.deletePlatformStepsToday()
+                                .onSuccess { report("Deleted today's platform steps") }
+                                .onFailure { report("Platform delete failed: ${it.message}") }
+                        }
+                    }, style = LabActionStyle.OUTLINED, enabled = platformSummary.isPlatformManagerSupported),
+                    LabAction("Get ChangeLog Token", {
+                        runLab {
+                            lab.requestChangeLogToken()
+                                .onSuccess { report("Acquired changelog token") }
+                                .onFailure { report("Token failed: ${it.message}") }
+                        }
+                    }, style = LabActionStyle.TONAL, enabled = platformSummary.isPlatformManagerSupported),
+                    LabAction("Poll ChangeLogs", {
+                        runLab {
+                            lab.pollChangeLogs()
+                                .onSuccess { report(it.lastOperationStatus) }
+                                .onFailure { report("Poll failed: ${it.message}") }
+                        }
+                    }, style = LabActionStyle.OUTLINED, enabled = platformSummary.isPlatformManagerSupported),
+                    LabAction("Manage Health Perms", {
+                        val intent = lab.buildManageHealthPermissionsIntent()
+                        if (intent != null) {
+                            runCatching { context.startActivity(intent) }
+                                .onFailure { report("Permissions activity unavailable: ${it.message}") }
+                        }
+                    }, style = LabActionStyle.TEXT, enabled = platformSummary.isPlatformManagerSupported),
+                ),
+            )
+        }
 
         lastActionSummary?.let { summary -> LabBanner("Last action: $summary", tone = LabTone.INFO) }
     }

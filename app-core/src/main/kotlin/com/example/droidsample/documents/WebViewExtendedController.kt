@@ -30,7 +30,9 @@ import android.view.textclassifier.TextClassifier
 import android.view.translation.TranslationCapability
 import android.view.translation.ViewTranslationRequest
 import android.view.translation.ViewTranslationResponse
+import android.webkit.CookieManager
 import android.webkit.DownloadListener
+import android.webkit.SafeBrowsingResponse
 import android.webkit.ValueCallback
 import android.webkit.WebBackForwardList
 import android.webkit.WebMessage
@@ -851,5 +853,129 @@ class WebViewExtendedController(
         responses: MutableList<ViewTranslationRequest>,
     ): Result<Unit> = runApi("dispatchCreateViewTranslationRequest(${requests.size})") {
         webView.dispatchCreateViewTranslationRequest(requests, supportedFormats, capability, responses)
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. CookieManager, WebMessagePort, History & RenderProcess Controls
+    // -------------------------------------------------------------------------
+
+    /**
+     * Inspects [CookieManager] policies and stored cookies for [url] on [webView].
+     */
+    fun inspectCookies(webView: WebView, url: String): CookieSnapshot {
+        val cm = CookieManager.getInstance()
+        return CookieSnapshot(
+            acceptCookie = cm.acceptCookie(),
+            acceptThirdPartyCookies = cm.acceptThirdPartyCookies(webView),
+            hasCookies = cm.hasCookies(),
+            cookieHeader = cm.getCookie(url) ?: "(none)",
+        )
+    }
+
+    /**
+     * Updates [CookieManager] accept-cookie and third-party-cookie policies for [webView].
+     */
+    fun setCookiePolicy(
+        webView: WebView,
+        acceptCookies: Boolean,
+        acceptThirdParty: Boolean,
+    ): Result<Unit> = runApi("setCookiePolicy(accept=$acceptCookies, 3p=$acceptThirdParty)") {
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(acceptCookies)
+        cm.setAcceptThirdPartyCookies(webView, acceptThirdParty)
+    }
+
+    /**
+     * Sets a [cookie] string for [url] via [CookieManager.setCookie] and flushes to storage.
+     */
+    fun setCookieValue(url: String, cookie: String): Result<Unit> = runApi("setCookie($url)") {
+        val cm = CookieManager.getInstance()
+        cm.setCookie(url, cookie)
+        cm.flush()
+    }
+
+    /**
+     * Removes session cookies via [CookieManager.removeSessionCookies].
+     */
+    fun clearSessionCookies(onComplete: (Boolean) -> Unit = {}): Result<Unit> =
+        runApi("removeSessionCookies") {
+            CookieManager.getInstance().removeSessionCookies { removed ->
+                onComplete(removed)
+            }
+        }
+
+    /**
+     * Removes all cookies via [CookieManager.removeAllCookies].
+     */
+    fun clearAllCookies(onComplete: (Boolean) -> Unit = {}): Result<Unit> =
+        runApi("removeAllCookies") {
+            CookieManager.getInstance().removeAllCookies { removed ->
+                onComplete(removed)
+            }
+        }
+
+    /**
+     * Creates a [WebMessagePort] channel on [webView], sends [message] across port 0,
+     * listens for a reply on port 0, and closes the ports cleanly.
+     */
+    fun testWebMessagePortRoundTrip(
+        webView: WebView,
+        message: String,
+        onStatus: (String) -> Unit,
+    ): Result<Unit> = runApi("WebMessagePort.roundTrip") {
+        val ports = webView.createWebMessageChannel()
+        val port0 = ports[0]
+        val port1 = ports[1]
+        port0.setWebMessageCallback(
+            object : WebMessagePort.WebMessageCallback() {
+                override fun onMessage(port: WebMessagePort, msg: WebMessage?) {
+                    onStatus("WebMessagePort reply: ${msg?.data.orEmpty()}")
+                    port.close()
+                }
+            },
+        )
+        port0.postMessage(WebMessage(message))
+        port1.close()
+        onStatus("Posted '$message' via WebMessagePort channel")
+    }
+
+    /**
+     * Inspects [WebBackForwardList] entries on [webView] using `getCurrentIndex`,
+     * `getCurrentItem`, and `getItemAtIndex`.
+     */
+    fun inspectBackForwardHistory(webView: WebView): List<String> {
+        val list = webView.copyBackForwardList()
+        val currentIdx = list.currentIndex
+        val currentTitle = list.currentItem?.title ?: list.currentItem?.url ?: "none"
+        val items = mutableListOf("currentIndex=$currentIdx ($currentTitle), size=${list.size}")
+        for (i in 0 until list.size) {
+            val item = list.getItemAtIndex(i)
+            items.add("#$i: ${item.title ?: "Untitled"} (${item.url})")
+        }
+        return items
+    }
+
+    /**
+     * Attempts to terminate the [WebViewRenderProcess] hosting [webView] (API 29+).
+     */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    fun terminateRenderProcess(webView: WebView): Result<Boolean> =
+        runApi("WebViewRenderProcess.terminate") {
+            webView.webViewRenderProcess?.terminate() ?: false
+        }
+
+    /**
+     * Applies a Safe Browsing action (`proceed` or `interstitial`) to [response] (API 27+).
+     */
+    @RequiresApi(Build.VERSION_CODES.O_MR1)
+    fun handleSafeBrowsingAction(
+        response: SafeBrowsingResponse,
+        proceed: Boolean,
+    ): Result<Unit> = runApi("SafeBrowsingResponse(proceed=$proceed)") {
+        if (proceed) {
+            response.proceed(false)
+        } else {
+            response.showInterstitial(true)
+        }
     }
 }

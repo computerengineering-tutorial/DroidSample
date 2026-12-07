@@ -30,11 +30,14 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabSwitchRow
 import com.example.droidsample.ui.common.LabTabPage
 import com.example.droidsample.ui.common.LabTextField
@@ -64,6 +67,11 @@ internal fun BiometricCryptoTab(
     var availability by remember(selectedAuthenticators) {
         mutableStateOf(biometricEngine.checkBiometricAvailability(selectedAuthenticators))
     }
+    var platformStatus by remember(selectedAuthenticators) {
+        mutableStateOf(biometricEngine.checkPlatformBiometricStatus(selectedAuthenticators))
+    }
+    var useMoreOptionsView by rememberSaveable { mutableStateOf(false) }
+    var useLogoBitmap by rememberSaveable { mutableStateOf(false) }
 
     var aesAlias by rememberSaveable { mutableStateOf("biometric_aes_key") }
     var ecdsaAlias by rememberSaveable { mutableStateOf("biometric_ecdsa_key") }
@@ -244,6 +252,7 @@ internal fun BiometricCryptoTab(
                 }
                 LabKeyValueList(
                     "Status" to "${availability.statusLabel} (code=${availability.statusCode})",
+                    "Authenticators Bitmask" to "0x${availability.authenticators.toString(16)}",
                     "Available" to availability.isAvailable.toString(),
                     "Host Activity" to (fragmentActivity?.let { it::class.java.simpleName } ?: "Not FragmentActivity"),
                     monospace = true,
@@ -252,8 +261,79 @@ internal fun BiometricCryptoTab(
                     listOf(
                         LabAction("Re-check Biometric Availability", style = LabActionStyle.OUTLINED, onClick = {
                             availability = biometricEngine.checkBiometricAvailability(selectedAuthenticators)
+                            platformStatus = biometricEngine.checkPlatformBiometricStatus(selectedAuthenticators)
                             appendLog("Checked capability: ${availability.statusLabel}")
                         }),
+                    ),
+                )
+            }
+        }
+
+        item {
+            LabSectionCard(
+                title = "Platform BiometricPrompt (API 29–36)",
+                subtitle = "android.hardware.biometrics.* & PromptContentView (API 35+)",
+                icon = Icons.Default.Fingerprint,
+                badge = {
+                    val lastAuthLabel = if (platformStatus.lastAuthTimeMs > 0L) {
+                        "Last Auth: ${LabFormatters.formatTimestamp(platformStatus.lastAuthTimeMs)}"
+                    } else {
+                        "No Recent Auth"
+                    }
+                    LabStatusBadge(
+                        text = lastAuthLabel,
+                        tone = if (platformStatus.lastAuthTimeMs > 0L) LabTone.SUCCESS else LabTone.NEUTRAL,
+                    )
+                },
+            ) {
+                LabKeyValueList(
+                    "Platform Status" to "${platformStatus.canAuthenticateLabel} (${platformStatus.canAuthenticateStatus})",
+                    "Button Label (API 31+)" to (platformStatus.buttonLabel ?: "N/A"),
+                    "Prompt Message (API 31+)" to (platformStatus.promptMessage ?: "N/A"),
+                    "Setting Name (API 31+)" to (platformStatus.settingName ?: "N/A"),
+                    "API 35 List Limits" to "${platformStatus.maxListItemsApi35} items / ${platformStatus.maxItemCharsApi35} chars",
+                    monospace = true,
+                )
+                LabBooleanRow(
+                    label = "PromptContentView (API 35+)",
+                    enabled = platformStatus.supportsContentViewApi35,
+                )
+                LabSwitchRow(
+                    title = "Use PromptContentViewWithMoreOptionsButton",
+                    subtitle = "Off = PromptVerticalListContentView (bulleted + plain)",
+                    checked = useMoreOptionsView,
+                    onCheckedChange = { useMoreOptionsView = it },
+                )
+                LabSwitchRow(
+                    title = "Use Custom Logo Bitmap (API 35+)",
+                    checked = useLogoBitmap,
+                    onCheckedChange = { useLogoBitmap = it },
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Launch Platform BiometricPrompt",
+                            enabled = !isAuthenticating,
+                            onClick = {
+                                isAuthenticating = true
+                                scope.launch {
+                                    biometricEngine.authenticateWithPlatformPromptFlow(
+                                        title = "Platform BiometricPrompt",
+                                        subtitle = "android.hardware.biometrics",
+                                        description = "Demonstrating API 35+ PromptContentView & logo customization",
+                                        useMoreOptionsContentView = useMoreOptionsView,
+                                        useLogoBitmap = useLogoBitmap,
+                                        allowedAuthenticators = selectedAuthenticators,
+                                        onMoreOptionsClicked = { appendLog("Platform Prompt: More Options clicked") },
+                                    ).collect { outcome ->
+                                        handleOutcome(outcome) { _, authType ->
+                                            appendLog("Platform BiometricPrompt success (authType=$authType)")
+                                            platformStatus = biometricEngine.checkPlatformBiometricStatus(selectedAuthenticators)
+                                        }
+                                    }
+                                }
+                            },
+                        ),
                     ),
                 )
             }

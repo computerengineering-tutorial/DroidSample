@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Password
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.droidsample.identity.AppAutofillService
 import com.example.droidsample.identity.AutofillDiagnosticsHelper
 import com.example.droidsample.identity.AutofillStatusReport
 import com.example.droidsample.ui.common.LabAction
@@ -29,7 +32,10 @@ import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabTone
@@ -40,7 +46,7 @@ internal fun AutofillTab(modifier: Modifier = Modifier) {
     LabScrollPage(modifier = modifier) {
         LabBanner(
             title = "Autofill Framework Diagnostics",
-            message = "Inspect AutofillManager availability, active autofill service, and test session lifecycle calls.",
+            message = "Inspect AutofillManager availability, field classification, AutofillCallback events, and AppAutofillService.",
             tone = LabTone.INFO,
             icon = Icons.Default.Password,
         )
@@ -63,24 +69,18 @@ private fun AutofillSupportedContent() {
     val context = LocalContext.current
     val helper = remember(context) { AutofillDiagnosticsHelper(context) }
     val status by helper.status.collectAsStateWithLifecycle()
+    val callbackEvents by helper.callbackEvents.collectAsStateWithLifecycle()
 
     var oneShotSnapshot by remember { mutableStateOf<AutofillStatusReport?>(null) }
     var lastActionFeedback by remember { mutableStateOf<String?>(null) }
     var targetEditText by remember { mutableStateOf<EditText?>(null) }
 
+    DisposableEffect(helper) {
+        onDispose { helper.unregisterCallback() }
+    }
+
     LabSectionCard(title = "Live Autofill Status (StateFlow)") {
-        LabBooleanList(
-            "isAutofillSupported" to status.isSupported,
-            "isEnabled" to status.isEnabled,
-            "hasEnabledAutofillServices" to status.hasEnabledAutofillServices,
-            trueLabel = "true",
-            falseLabel = "false",
-        )
-        LabKeyValueRow(
-            label = "Service Component (API 28+)",
-            value = status.serviceComponentName ?: if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) "Requires API 28+" else "None",
-            monospace = true,
-        )
+        AutofillStatusDetails(status)
         LabActionRow(
             listOf(
                 LabAction("Refresh", icon = Icons.Default.Refresh, onClick = {
@@ -91,16 +91,20 @@ private fun AutofillSupportedContent() {
                     oneShotSnapshot = helper.inspectStatus()
                     lastActionFeedback = "inspectStatus() read without mutating StateFlow"
                 }),
+                LabAction("Register Callback", icon = Icons.Default.NotificationsActive, style = LabActionStyle.OUTLINED, onClick = {
+                    lastActionFeedback = "registerCallback() -> ${helper.registerCallback()}"
+                }),
+                LabAction("Unregister Callback", style = LabActionStyle.OUTLINED, onClick = {
+                    lastActionFeedback = "unregisterCallback() -> ${helper.unregisterCallback()}"
+                }),
             ),
         )
     }
 
     oneShotSnapshot?.let { snap ->
-        LabBanner(
-            title = "One-Shot inspectStatus() Snapshot",
-            message = "supported=${snap.isSupported}, enabled=${snap.isEnabled}, hasServices=${snap.hasEnabledAutofillServices}, service=${snap.serviceComponentName ?: "null"}",
-            tone = LabTone.INFO,
-        )
+        LabSectionCard(title = "One-Shot inspectStatus() Snapshot", tone = LabTone.INFO) {
+            AutofillStatusDetails(snap)
+        }
     }
 
     LabSectionCard(
@@ -134,7 +138,19 @@ private fun AutofillSupportedContent() {
             listOf(
                 LabAction("Request Autofill", onClick = {
                     val requested = targetEditText?.let { helper.requestAutofill(it) } ?: false
-                    lastActionFeedback = if (requested) "requestAutofill(view) dispatched" else "requestAutofill(view) returned false (unsupported or disabled)"
+                    lastActionFeedback = if (requested) "requestAutofill(view) dispatched" else "requestAutofill(view) returned false"
+                }),
+                LabAction("Show Fill Dialog", style = LabActionStyle.OUTLINED, onClick = {
+                    lastActionFeedback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        val shown = targetEditText?.let { helper.showAutofillDialog(it) } ?: false
+                        "showAutofillDialog(view) -> $shown"
+                    } else {
+                        "showAutofillDialog() requires API 33+"
+                    }
+                }),
+                LabAction("Notify View Lifecycle", style = LabActionStyle.OUTLINED, onClick = {
+                    val ok = targetEditText?.let { helper.notifyViewLifecycleSample(it, true) } ?: false
+                    lastActionFeedback = "notifyViewLifecycleSample() -> $ok"
                 }),
                 LabAction("Commit", icon = Icons.Default.CheckCircle, style = LabActionStyle.OUTLINED, onClick = {
                     lastActionFeedback = "commit() returned ${helper.commit()}"
@@ -146,5 +162,72 @@ private fun AutofillSupportedContent() {
         )
     }
 
+    LabSectionCard(
+        title = "Field Classification & Service Controls",
+        subtitle = "UserData configuration (API 28+) and service opt-out",
+    ) {
+        LabActionRow(
+            listOf(
+                LabAction("Set Sample UserData", style = LabActionStyle.TONAL, onClick = {
+                    lastActionFeedback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        "configureSampleUserData() -> ${helper.configureSampleUserData("droidsample-ud", "demo@droidsample.dev")}"
+                    } else {
+                        "setUserData() requires API 28+"
+                    }
+                }),
+                LabAction("Disable Autofill Services", style = LabActionStyle.DESTRUCTIVE, onClick = {
+                    lastActionFeedback = "disableAutofillServices() -> ${helper.disableAutofillServices()}"
+                }),
+            ),
+        )
+    }
+
+    LabLogConsole(
+        title = "AutofillCallback & Session Events",
+        logs = callbackEvents,
+        onClear = { helper.clearEvents() },
+        emptyMessage = "Register AutofillCallback or run a sandbox action to observe events.",
+    )
+
+    LabCollapsibleSection(title = "AppAutofillService & Intent Extras", initialExpanded = false) {
+        LabKeyValueList(items = AppAutofillService.describeCapabilities(context), monospace = true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val inlinePres = remember(context) { AppAutofillService.buildSampleInlinePresentation(context, "Demo Chip") }
+            val inlineViewReady = remember { AppAutofillService.configureInlineContentView(null, true) }
+            LabKeyValueRow(
+                label = "Sample InlinePresentation",
+                value = "pinned=${inlinePres.isPinned}, min=${inlinePres.inlinePresentationSpec.minSize}, viewConfigured=$inlineViewReady",
+                monospace = true,
+            )
+        }
+        LabKeyValueRow(
+            label = "Supported Intent Extras",
+            value = helper.supportedIntentExtras().joinToString("\n"),
+            monospace = true,
+            maxLines = 6,
+        )
+    }
+
     lastActionFeedback?.let { LabBanner(message = it, tone = LabTone.INFO) }
+}
+
+/** Renders all fields of an [AutofillStatusReport]. */
+@Composable
+private fun AutofillStatusDetails(report: AutofillStatusReport) {
+    LabBooleanList(
+        "isAutofillSupported" to report.isSupported,
+        "isEnabled" to report.isEnabled,
+        "hasEnabledAutofillServices" to report.hasEnabledAutofillServices,
+        "isFieldClassificationEnabled" to report.isFieldClassificationEnabled,
+        trueLabel = "true",
+        falseLabel = "false",
+    )
+    LabKeyValueList(
+        "Service Component (API 28+)" to (report.serviceComponentName ?: "None"),
+        "Default Classification Algo" to (report.defaultClassificationAlgorithm ?: "None"),
+        "Available Algos" to (report.availableClassificationAlgorithms.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "None"),
+        "UserData ID" to (report.userDataId ?: "None"),
+        "Next AutofillId" to (report.nextAutofillId ?: "Unavailable"),
+        monospace = true,
+    )
 }

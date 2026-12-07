@@ -23,6 +23,7 @@ import android.view.textclassifier.TextClassifier
 import android.view.translation.TranslationManager
 import android.view.translation.TranslationSpec
 import android.webkit.DownloadListener
+import android.webkit.SafeBrowsingResponse
 import android.webkit.WebMessage
 import android.webkit.WebView
 import android.webkit.WebViewRenderProcess
@@ -42,10 +43,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.documents.CookieSnapshot
 import com.example.droidsample.documents.WebViewExtendedController
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabTextField
 import java.io.File
 import java.util.function.Consumer
@@ -57,6 +61,7 @@ private enum class ExtendedApiCategory(val label: String) {
     LIFECYCLE_MSG("Lifecycle & Messaging"),
     SECURITY_PROCESS("Security & Process"),
     EVENTS_AUTOFILL("Events, Focus & Autofill"),
+    COOKIES_HISTORY("Cookies, Ports & History"),
 }
 
 /** Descriptor for an extended [WebView] SDK action chip. */
@@ -84,6 +89,7 @@ internal fun WebViewExtendedControlsSection(
     var savedBundle by remember { mutableStateOf<Bundle?>(null) }
     var lastDragEvent by remember { mutableStateOf<DragEvent?>(null) }
     val lastViewStructure by remember { mutableStateOf<ViewStructure?>(null) }
+    var cookieSnapshot by remember { mutableStateOf<CookieSnapshot?>(null) }
 
     LabCollapsibleSection(
         title = "WebView SDK API Lab",
@@ -112,6 +118,25 @@ internal fun WebViewExtendedControlsSection(
             ExtendedApiCategory.LIFECYCLE_MSG -> lifecycleActions(controller, savedBundle, { savedBundle = it }) { lastApiOutput = it }
             ExtendedApiCategory.SECURITY_PROCESS -> securityActions(controller, context) { lastApiOutput = it }
             ExtendedApiCategory.EVENTS_AUTOFILL -> eventsAutofillActions(controller, context, lastDragEvent, lastViewStructure, { lastDragEvent = it }) { lastApiOutput = it }
+            ExtendedApiCategory.COOKIES_HISTORY -> {
+                LabTextField(value = urlInput, onValueChange = { urlInput = it }, label = "Cookie Target URL")
+                cookieSnapshot?.let { snap ->
+                    LabBooleanList(
+                        "acceptCookie" to snap.acceptCookie,
+                        "acceptThirdPartyCookies" to snap.acceptThirdPartyCookies,
+                        "hasCookies" to snap.hasCookies,
+                        trueLabel = "Enabled",
+                        falseLabel = "Disabled",
+                    )
+                    LabKeyValueList("Cookie Header" to snap.cookieHeader, monospace = true)
+                }
+                cookiesAndHistoryActions(
+                    controller = controller,
+                    url = urlInput,
+                    onSnapshot = { cookieSnapshot = it },
+                    onOutput = { lastApiOutput = it },
+                )
+            }
         }
         WebApiChipGrid(webView = webView, actions = actions)
     }
@@ -449,3 +474,69 @@ private inline fun withMotionEvent(action: Int, x: Float = 10f, y: Float = 10f, 
         ev.recycle()
     }
 }
+
+/** Builds the list of [WebApiAction] chips for cookies, [android.webkit.WebMessagePort], history, and render-process controls. */
+private fun cookiesAndHistoryActions(
+    controller: WebViewExtendedController,
+    url: String,
+    onSnapshot: (CookieSnapshot) -> Unit,
+    onOutput: (String) -> Unit,
+): List<WebApiAction> = listOf(
+    WebApiAction("Inspect Cookies") { wv ->
+        val snap = controller.inspectCookies(wv!!, url)
+        onSnapshot(snap)
+        onOutput("Cookies: accept=${snap.acceptCookie}, 3p=${snap.acceptThirdPartyCookies}, has=${snap.hasCookies}")
+    },
+    WebApiAction("Enable Cookies + 3P") { wv ->
+        controller.setCookiePolicy(wv!!, acceptCookies = true, acceptThirdParty = true)
+        onSnapshot(controller.inspectCookies(wv, url))
+        onOutput("Enabled cookies & 3rd-party cookies")
+    },
+    WebApiAction("Set Sample Cookie") { wv ->
+        controller.setCookieValue(url, "droidsample_session=ok; Path=/")
+        onSnapshot(controller.inspectCookies(wv!!, url))
+        onOutput("Set cookie on $url")
+    },
+    WebApiAction("Clear Session Cookies") { wv ->
+        controller.clearSessionCookies { removed ->
+            onOutput("removeSessionCookies -> $removed")
+        }
+        onSnapshot(controller.inspectCookies(wv!!, url))
+    },
+    WebApiAction("Clear All Cookies") { wv ->
+        controller.clearAllCookies { removed ->
+            onOutput("removeAllCookies -> $removed")
+        }
+        onSnapshot(controller.inspectCookies(wv!!, url))
+    },
+    WebApiAction("WebMessagePort Test") { wv ->
+        controller.testWebMessagePortRoundTrip(wv!!, "ping_from_port0") { status ->
+            onOutput(status)
+        }
+    },
+    WebApiAction("Inspect BackForwardList") { wv ->
+        val history = controller.inspectBackForwardHistory(wv!!)
+        onOutput(history.joinToString("\n"))
+    },
+    WebApiAction("Terminate RenderProcess (29+)") { wv ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val res = controller.terminateRenderProcess(wv!!)
+            onOutput("terminateRenderProcess -> ${res.getOrNull()}")
+        } else {
+            onOutput("terminateRenderProcess requires API 29+")
+        }
+    },
+    WebApiAction("SafeBrowsingResponse Demo (27+)", requiresWebView = false) { _ ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            val demoResponse = object : SafeBrowsingResponse() {
+                override fun showInterstitial(allowReporting: Boolean) {}
+                override fun proceed(report: Boolean) {}
+                override fun backToSafety(report: Boolean) {}
+            }
+            controller.handleSafeBrowsingAction(demoResponse, proceed = true)
+            onOutput("SafeBrowsingResponse.proceed(false) invoked")
+        } else {
+            onOutput("SafeBrowsingResponse requires API 27+")
+        }
+    },
+)

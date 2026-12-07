@@ -3,6 +3,7 @@ package com.example.droidsample.ui.identity
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,14 +30,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.droidsample.identity.AppCredentialProviderService
 import com.example.droidsample.identity.CredentialResult
 import com.example.droidsample.identity.PasskeyCredentialEngine
+import com.example.droidsample.identity.PlatformCredentialPrepReport
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
@@ -53,7 +59,9 @@ internal fun PasskeysTab(modifier: Modifier = Modifier) {
     val activityContext = remember(context) { context.findActivity() ?: context }
     val engine = remember(context) { PasskeyCredentialEngine(context) }
     val lastResult by engine.lastResult.collectAsStateWithLifecycle()
+    val platformPrepReport by engine.platformPrepReport.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    var platformFeedback by remember { mutableStateOf<String?>(null) }
 
     var rpId by rememberSaveable { mutableStateOf("example.com") }
     var rpName by rememberSaveable { mutableStateOf("DroidSample Demo") }
@@ -205,7 +213,113 @@ internal fun PasskeysTab(modifier: Modifier = Modifier) {
         item {
             CredentialResultCard(result = lastResult, onClear = { engine.clearLastResult() })
         }
+
+        item {
+            val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                engine.isPlatformCredentialApiSupported()
+            LabSectionCard(
+                title = "Platform CredentialManager (API 34+)",
+                subtitle = "android.credentials.CredentialManager • prepareGetCredential & CredentialProviderService",
+                badge = {
+                    LabStatusBadge(
+                        text = if (supported) "API 34+" else "SDK ${Build.VERSION.SDK_INT}",
+                        tone = if (supported) LabTone.SUCCESS else LabTone.WARNING,
+                    )
+                },
+            ) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && supported) {
+                    val providerComp = remember(context) { AppCredentialProviderService.componentName(context) }
+                    val isProviderEnabled = remember(providerComp) {
+                        engine.isPlatformProviderEnabled(providerComp)
+                    }
+                    LabKeyValueRow(
+                        label = "AppCredentialProviderService Enabled",
+                        value = isProviderEnabled.toString(),
+                        tone = if (isProviderEnabled) LabTone.SUCCESS else LabTone.NEUTRAL,
+                    )
+                    LabActionRow(
+                        listOf(
+                            LabAction("Prepare Get", onClick = {
+                                scope.launch {
+                                    val report = engine.preparePlatformGetCredential(rpId = rpId.trim())
+                                    platformFeedback = report.summary
+                                }
+                            }),
+                            LabAction("Use Pending Handle", style = LabActionStyle.OUTLINED, onClick = {
+                                scope.launch {
+                                    engine.executePendingPlatformGetCredential(activityContext)
+                                }
+                            }),
+                            LabAction("Platform Create", style = LabActionStyle.OUTLINED, onClick = {
+                                scope.launch {
+                                    engine.createPlatformCredential(
+                                        activityContext = activityContext,
+                                        rpId = rpId.trim(),
+                                        rpName = rpName.trim(),
+                                        userId = userId.trim(),
+                                        username = username.trim(),
+                                    )
+                                }
+                            }),
+                            LabAction("Platform Get", style = LabActionStyle.OUTLINED, onClick = {
+                                scope.launch {
+                                    engine.getPlatformCredential(
+                                        activityContext = activityContext,
+                                        rpId = rpId.trim(),
+                                    )
+                                }
+                            }),
+                            LabAction("Clear State", style = LabActionStyle.DESTRUCTIVE, onClick = {
+                                scope.launch {
+                                    val ok = engine.clearPlatformCredentialState()
+                                    platformFeedback = "clearCredentialState() -> $ok"
+                                }
+                            }),
+                            LabAction("Register Desc", style = LabActionStyle.OUTLINED, onClick = {
+                                val ok = engine.togglePlatformCredentialDescription(register = true)
+                                platformFeedback = "registerCredentialDescription() -> $ok"
+                            }),
+                            LabAction("Unregister Desc", style = LabActionStyle.OUTLINED, onClick = {
+                                val ok = engine.togglePlatformCredentialDescription(register = false)
+                                platformFeedback = "unregisterCredentialDescription() -> $ok"
+                            }),
+                        ),
+                    )
+                    platformPrepReport?.let { prep ->
+                        PlatformPrepReportCard(prep)
+                    }
+                    platformFeedback?.let { msg ->
+                        LabBanner(message = msg, tone = LabTone.INFO)
+                    }
+                    LabCollapsibleSection(title = "AppCredentialProviderService Capabilities", initialExpanded = false) {
+                        LabKeyValueList(items = AppCredentialProviderService.describeCapabilities(context), monospace = true)
+                    }
+                } else {
+                    LabBanner(
+                        title = "Platform CredentialManager Requires API 34+",
+                        message = "Device SDK is ${Build.VERSION.SDK_INT}. Jetpack androidx.credentials above remains active.",
+                        tone = LabTone.WARNING,
+                    )
+                }
+            }
+        }
     }
+}
+
+/** Displays all fields of a [PlatformCredentialPrepReport]. */
+@Composable
+private fun PlatformPrepReportCard(report: PlatformCredentialPrepReport) {
+    LabBooleanList(
+        "isApiSupported" to report.isApiSupported,
+        "hasPendingHandle" to report.hasPendingHandle,
+        "hasAuthenticationResults" to report.hasAuthenticationResults,
+        "hasRemoteResults" to report.hasRemoteResults,
+        "hasPasskeyResults" to report.hasPasskeyResults,
+        "hasPasswordResults" to report.hasPasswordResults,
+        trueLabel = "true",
+        falseLabel = "false",
+    )
+    LabKeyValueRow("Summary", report.summary)
 }
 
 /** Card displaying the outcome details of the most recent [CredentialResult]. */

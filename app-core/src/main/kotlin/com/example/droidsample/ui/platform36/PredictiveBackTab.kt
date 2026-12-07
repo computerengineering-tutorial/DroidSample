@@ -1,5 +1,6 @@
 package com.example.droidsample.ui.platform36
 
+import android.app.Activity
 import android.os.Build
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
@@ -19,14 +20,18 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,8 +42,10 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabLabeledSlider
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
@@ -59,9 +66,17 @@ internal fun PredictiveBackTab(
     modifier: Modifier = Modifier,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val view = LocalView.current
     var interceptBack by rememberSaveable { mutableStateOf(true) }
     var simProgress by rememberSaveable { mutableFloatStateOf(0.35f) }
     var simEdge by rememberSaveable { mutableStateOf(PredictiveBackSwipeEdge.LEFT) }
+    var priorityIndex by rememberSaveable { mutableIntStateOf(0) }
+
+    DisposableEffect(activity) {
+        onDispose { model.unregisterPlatformDispatcher(activity) }
+    }
 
     PredictiveBackHandler(enabled = interceptBack) { progressFlow ->
         model.trackBackGesture(progressFlow)
@@ -168,6 +183,69 @@ internal fun PredictiveBackTab(
                     LabAction("Commit", { model.onBackCommitted(); onShowMessage("Back gesture committed") }, style = LabActionStyle.FILLED),
                     LabAction("Cancel", { model.onBackCancelled(); onShowMessage("Back gesture cancelled") }, style = LabActionStyle.OUTLINED),
                     LabAction("Reset Telemetry", { model.resetTelemetry(); onShowMessage("Predictive back telemetry reset") }, style = LabActionStyle.DESTRUCTIVE),
+                ),
+            )
+        }
+
+        LabSectionCard(
+            title = "Platform OnBackInvokedDispatcher (API 33–36)",
+            subtitle = "android.window.* OnBackAnimationCallback, BackEvent, SystemOnBackInvokedCallbacks & InputTransferToken",
+            icon = Icons.Default.Gesture,
+            badge = { SupportStatusBadge(state.isOnBackInvokedSupported) },
+        ) {
+            LabBooleanList(
+                "OnBackInvokedDispatcher (API 33+)" to state.isOnBackInvokedSupported,
+                "OnBackAnimationCallback (API 34+)" to state.isOnBackAnimationSupported,
+                "InputTransferToken (API 35+)" to state.isInputTransferTokenSupported,
+                "SystemOnBackInvokedCallbacks (API 36+)" to state.isSystemCallbacksSupported,
+                "Platform Dispatcher Registered" to state.platformDispatcherRegistered,
+                trueLabel = "Yes",
+                falseLabel = "No",
+            )
+            LabKeyValueList(
+                "Registered Priority" to state.platformPriorityLabel,
+                "BackEvent Frame Time" to if (state.lastFrameTimeMillis == 0L) "—" else "${state.lastFrameTimeMillis} ms",
+                "System Callback" to state.lastSystemCallbackInfo,
+                "InputTransferToken" to state.inputTransferTokenSummary,
+                monospace = true,
+            )
+            val priorityOptions = listOf(0 to "DEFAULT", 1 to "OVERLAY", 2 to "NAV_OBSERVER")
+            LabChipSelector(
+                options = priorityOptions,
+                selected = priorityOptions[priorityIndex.coerceIn(priorityOptions.indices)],
+                onSelect = { priorityIndex = it.first },
+                labelProvider = { it.second },
+            )
+            LabActionRow(
+                listOf(
+                    LabAction("Register Dispatcher", {
+                        model.registerPlatformDispatcher(activity, priorityIndex)
+                            .onSuccess { onShowMessage("Registered OnBackInvokedDispatcher ($it)") }
+                            .onFailure { onShowMessage("Register failed: ${it.message}") }
+                    }, style = LabActionStyle.FILLED, enabled = state.isOnBackInvokedSupported),
+                    LabAction("Unregister", {
+                        model.unregisterPlatformDispatcher(activity)
+                        onShowMessage("Unregistered platform dispatcher")
+                    }, style = LabActionStyle.OUTLINED, enabled = state.platformDispatcherRegistered),
+                    LabAction("Simulate Window BackEvent", {
+                        model.simulatePlatformBackEvent(simProgress, simEdge)
+                            .onSuccess { onShowMessage("Dispatched android.window.BackEvent (t=${it}ms)") }
+                            .onFailure { onShowMessage("BackEvent failed: ${it.message}") }
+                    }, style = LabActionStyle.TONAL, enabled = state.isOnBackAnimationSupported),
+                    LabAction("Inspect InputTransferToken", {
+                        val summary = model.inspectInputTransferToken(view)
+                        onShowMessage(summary)
+                    }, style = LabActionStyle.OUTLINED),
+                    LabAction("System MoveTaskToBack (API 36)", {
+                        model.createSystemBackCallback(activity, finishAndRemoveTask = false, invokeImmediately = false)
+                            .onSuccess { onShowMessage("Created $it") }
+                            .onFailure { onShowMessage("System callback failed: ${it.message}") }
+                    }, style = LabActionStyle.TONAL, enabled = state.isSystemCallbacksSupported),
+                    LabAction("System FinishTask (API 36)", {
+                        model.createSystemBackCallback(activity, finishAndRemoveTask = true, invokeImmediately = false)
+                            .onSuccess { onShowMessage("Created $it") }
+                            .onFailure { onShowMessage("System callback failed: ${it.message}") }
+                    }, style = LabActionStyle.OUTLINED, enabled = state.isSystemCallbacksSupported),
                 ),
             )
         }

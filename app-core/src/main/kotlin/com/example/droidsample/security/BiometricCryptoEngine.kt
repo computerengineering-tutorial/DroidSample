@@ -1,7 +1,16 @@
 package com.example.droidsample.security
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.hardware.biometrics.BiometricManager as PlatformBiometricManager
+import android.hardware.biometrics.BiometricPrompt as PlatformBiometricPrompt
+import android.hardware.biometrics.PromptContentItemBulletedText
+import android.hardware.biometrics.PromptContentItemPlainText
+import android.hardware.biometrics.PromptContentViewWithMoreOptionsButton
+import android.hardware.biometrics.PromptVerticalListContentView
 import android.os.Build
+import android.os.CancellationSignal
+import androidx.annotation.RequiresApi
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -49,6 +58,260 @@ class BiometricCryptoEngine(
             isAvailable = statusCode == BiometricManager.BIOMETRIC_SUCCESS,
             statusLabel = label,
         )
+    }
+
+    /**
+     * Queries platform `android.hardware.biometrics.BiometricManager` (API 29-36) for capability,
+     * localized UI strings (API 31+), last authentication timestamp (API 35+), and
+     * `PromptVerticalListContentView` limits (API 35+).
+     */
+    fun checkPlatformBiometricStatus(
+        authenticators: Int = PlatformBiometricManager.Authenticators.BIOMETRIC_STRONG,
+    ): PlatformBiometricStatus {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return PlatformBiometricStatus(
+                canAuthenticateStatus = -1,
+                canAuthenticateLabel = "REQUIRES_API_29",
+                lastAuthTimeMs = -1L,
+                buttonLabel = null,
+                promptMessage = null,
+                settingName = null,
+                supportsContentViewApi35 = false,
+                maxListItemsApi35 = 0,
+                maxItemCharsApi35 = 0,
+            )
+        }
+        return checkPlatformBiometricStatusApi29(authenticators)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun checkPlatformBiometricStatusApi29(authenticators: Int): PlatformBiometricStatus {
+        val manager = context.getSystemService(PlatformBiometricManager::class.java)
+            ?: return PlatformBiometricStatus(
+                canAuthenticateStatus = -1,
+                canAuthenticateLabel = "SERVICE_UNAVAILABLE",
+                lastAuthTimeMs = -1L,
+                buttonLabel = null,
+                promptMessage = null,
+                settingName = null,
+                supportsContentViewApi35 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM,
+                maxListItemsApi35 = 0,
+                maxItemCharsApi35 = 0,
+            )
+
+        val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            manager.canAuthenticate(authenticators)
+        } else {
+            @Suppress("DEPRECATION")
+            manager.canAuthenticate()
+        }
+
+        val label = decodePlatformBiometricStatus(status)
+        val strings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { manager.getStrings(authenticators) }.getOrNull()
+        } else {
+            null
+        }
+        val lastAuthTime = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            runCatching { manager.getLastAuthenticationTime(authenticators) }
+                .getOrDefault(PlatformBiometricManager.BIOMETRIC_NO_AUTHENTICATION)
+        } else {
+            -1L
+        }
+        val maxItems = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            PromptVerticalListContentView.getMaxItemCount()
+        } else {
+            0
+        }
+        val maxChars = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            PromptVerticalListContentView.getMaxEachItemCharacterNumber()
+        } else {
+            0
+        }
+
+        return PlatformBiometricStatus(
+            canAuthenticateStatus = status,
+            canAuthenticateLabel = label,
+            lastAuthTimeMs = lastAuthTime,
+            buttonLabel = strings?.buttonLabel?.toString(),
+            promptMessage = strings?.promptMessage?.toString(),
+            settingName = strings?.settingName?.toString(),
+            supportsContentViewApi35 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM,
+            maxListItemsApi35 = maxItems,
+            maxItemCharsApi35 = maxChars,
+        )
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun decodePlatformBiometricStatus(status: Int): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            status == PlatformBiometricManager.BIOMETRIC_ERROR_IDENTITY_CHECK_NOT_ACTIVE
+        ) {
+            return "IDENTITY_CHECK_NOT_ACTIVE"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+            status == PlatformBiometricManager.BIOMETRIC_ERROR_NOT_ENABLED_FOR_APPS
+        ) {
+            return "NOT_ENABLED_FOR_APPS"
+        }
+        return when (status) {
+            PlatformBiometricManager.BIOMETRIC_SUCCESS -> "BIOMETRIC_SUCCESS"
+            PlatformBiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> "HW_UNAVAILABLE"
+            PlatformBiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> "NONE_ENROLLED"
+            PlatformBiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> "NO_HARDWARE"
+            PlatformBiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED -> "SECURITY_UPDATE_REQUIRED"
+            else -> "STATUS_$status"
+        }
+    }
+
+    /**
+     * Launches the platform `android.hardware.biometrics.BiometricPrompt` (API 29+) with optional
+     * Android 15 (API 35+) `PromptVerticalListContentView` or `PromptContentViewWithMoreOptionsButton`
+     * and custom logo metadata.
+     */
+    fun authenticateWithPlatformPromptFlow(
+        title: String,
+        subtitle: String,
+        description: String,
+        useMoreOptionsContentView: Boolean = false,
+        bulletedItems: List<String> = listOf("Hardware-backed KeyMint session", "Per-use biometric verification"),
+        plainItems: List<String> = listOf("Audit ID: DROID-35-SEC"),
+        useLogoBitmap: Boolean = false,
+        allowedAuthenticators: Int = PlatformBiometricManager.Authenticators.BIOMETRIC_STRONG,
+        onMoreOptionsClicked: () -> Unit = {},
+    ): Flow<BiometricAuthOutcome> = callbackFlow {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            trySend(
+                BiometricAuthOutcome.HardwareUnavailable(
+                    reason = "Platform BiometricPrompt requires API 28+.",
+                ),
+            )
+            close()
+            return@callbackFlow
+        }
+
+        val cancellationSignal = CancellationSignal()
+        val executor = ContextCompat.getMainExecutor(context)
+        val callback = object : PlatformBiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: PlatformBiometricPrompt.AuthenticationResult) {
+                val authType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    result.authenticationType
+                } else {
+                    0
+                }
+                trySend(
+                    BiometricAuthOutcome.Success(
+                        cryptoObject = null,
+                        authenticationType = authType,
+                    ),
+                )
+                close()
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                trySend(
+                    BiometricAuthOutcome.Error(
+                        errorCode = errorCode,
+                        message = errString.toString(),
+                    ),
+                )
+                close()
+            }
+
+            override fun onAuthenticationFailed() {
+                trySend(BiometricAuthOutcome.Failed)
+            }
+        }
+
+        runCatching {
+            val builder = PlatformBiometricPrompt.Builder(context)
+                .setTitle(title)
+                .setSubtitle(subtitle)
+                .setDescription(description)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                builder.setConfirmationRequired(true)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(allowedAuthenticators)
+            }
+            val allowsDeviceCredential = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                (allowedAuthenticators and PlatformBiometricManager.Authenticators.DEVICE_CREDENTIAL) != 0
+            if (!allowsDeviceCredential) {
+                builder.setNegativeButton("Cancel", executor) { _, _ ->
+                    cancellationSignal.cancel()
+                }
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                configurePlatformPromptApi35(
+                    builder = builder,
+                    executor = executor,
+                    useMoreOptionsContentView = useMoreOptionsContentView,
+                    bulletedItems = bulletedItems,
+                    plainItems = plainItems,
+                    useLogoBitmap = useLogoBitmap,
+                    onMoreOptionsClicked = onMoreOptionsClicked,
+                )
+            }
+
+            builder.build().authenticate(cancellationSignal, executor, callback)
+        }.onFailure { throwable ->
+            trySend(
+                BiometricAuthOutcome.Error(
+                    errorCode = -1,
+                    message = throwable.message ?: "Platform BiometricPrompt failed",
+                ),
+            )
+            close()
+        }
+
+        awaitClose {
+            runCatching { cancellationSignal.cancel() }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun configurePlatformPromptApi35(
+        builder: PlatformBiometricPrompt.Builder,
+        executor: java.util.concurrent.Executor,
+        useMoreOptionsContentView: Boolean,
+        bulletedItems: List<String>,
+        plainItems: List<String>,
+        useLogoBitmap: Boolean,
+        onMoreOptionsClicked: () -> Unit,
+    ) {
+        builder.setLogoDescription("DroidSample Security")
+        if (useLogoBitmap) {
+            val bmp = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+            builder.setLogoBitmap(bmp)
+        } else {
+            builder.setLogoRes(android.R.drawable.ic_lock_lock)
+        }
+
+        val contentView = if (useMoreOptionsContentView) {
+            PromptContentViewWithMoreOptionsButton.Builder()
+                .setDescription("Additional security details are available.")
+                .setMoreOptionsButtonListener(executor) { _, _ -> onMoreOptionsClicked() }
+                .build()
+        } else {
+            PromptVerticalListContentView.Builder()
+                .setDescription("Verified security context")
+                .apply {
+                    bulletedItems.forEachIndexed { idx, text ->
+                        if (idx == 0) {
+                            addListItem(PromptContentItemBulletedText(text))
+                        } else {
+                            addListItem(PromptContentItemBulletedText(text), idx)
+                        }
+                    }
+                    plainItems.forEach { text ->
+                        addListItem(PromptContentItemPlainText(text))
+                    }
+                }
+                .build()
+        }
+        builder.setContentView(contentView)
     }
 
     /**

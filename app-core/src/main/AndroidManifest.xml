@@ -71,6 +71,9 @@
     <uses-permission android:name="android.permission.health.WRITE_STEPS" />
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
     <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_BLOOD_GLUCOSE" />
+    <uses-permission android:name="android.permission.health.READ_ACTIVITY_INTENSITY" />
 
     <!-- System, Notifications & Foreground Services -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -94,8 +97,16 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
-    <!-- Biometric & Hardware Features -->
+    <!-- Biometric, Identity & Platform Security -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.GET_ACCOUNTS" />
+    <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
+
+    <queries>
+        <intent>
+            <action android:name="android.health.connect.action.ACTION_MANAGE_HEALTH_PERMISSIONS" />
+        </intent>
+    </queries>
 
     <application>
         <activity
@@ -330,6 +341,36 @@
             android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE">
             <intent-filter>
                 <action android:name="android.companion.CompanionDeviceService" />
+            </intent-filter>
+        </service>
+
+        <!-- Phase 1: Autofill Service -->
+        <service
+            android:name="com.example.droidsample.identity.AppAutofillService"
+            android:exported="true"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+        </service>
+
+        <!-- Phase 1: Credential Provider Service (API 34+) -->
+        <service
+            android:name="com.example.droidsample.identity.AppCredentialProviderService"
+            android:exported="true"
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.credentials.CredentialProviderService" />
+            </intent-filter>
+        </service>
+
+        <!-- Phase 1: Quick Access Wallet Service (API 30+) -->
+        <service
+            android:name="com.example.droidsample.security.AppQuickAccessWalletService"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_ACCESS_WALLET_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.quickaccesswallet.QuickAccessWalletService" />
             </intent-filter>
         </service>
 

@@ -1,5 +1,7 @@
 package com.example.droidsample.ui.documents
 
+import android.graphics.pdf.models.FormEditRecord
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -34,6 +36,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.documents.PdfAdvancedInspection
 import com.example.droidsample.documents.PdfDocumentMetadata
 import com.example.droidsample.documents.PdfEngine
 import com.example.droidsample.documents.PdfGenerationResult
@@ -43,7 +46,9 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabMetric
@@ -118,6 +123,9 @@ internal fun PdfEngineTab(
     var targetWidthPx by remember { mutableIntStateOf(900) }
     var metadata by remember { mutableStateOf<PdfDocumentMetadata?>(null) }
     var renderResult by remember { mutableStateOf<PdfRenderResult?>(null) }
+    var searchQuery by remember { mutableStateOf("DroidSample") }
+    var advancedInspection by remember { mutableStateOf<PdfAdvancedInspection?>(null) }
+    var advancedStatus by remember { mutableStateOf<String?>(null) }
 
     suspend fun loadPage(file: File, pageIndex: Int, widthPx: Int) {
         isBusy = true
@@ -166,8 +174,15 @@ internal fun PdfEngineTab(
                     }
                 }
                 LabMetricCard(title = "Document Telemetry", metrics = metrics, columns = 2)
-                lastGenerationResult?.let { gen ->
-                    LabKeyValueList("File" to gen.file.name, monospace = true, modifier = Modifier.padding(top = 6.dp))
+                val metaPairs = buildList {
+                    lastGenerationResult?.let { gen -> add("Generated File" to gen.file.name) }
+                    metadata?.let { meta ->
+                        add("Metadata File" to meta.fileName)
+                        add("Current Page Index" to "${meta.currentPageIndex} (of ${meta.pageCount})")
+                    }
+                }
+                if (metaPairs.isNotEmpty()) {
+                    LabKeyValueList(items = metaPairs, monospace = true, modifier = Modifier.padding(top = 6.dp))
                 }
             }
         }
@@ -273,6 +288,122 @@ internal fun PdfEngineTab(
                             }
                             if (isBusy) CircularProgressIndicator(modifier = Modifier.padding(24.dp).size(36.dp))
                         }
+                    }
+                }
+            }
+
+            item {
+                LabSectionCard(
+                    title = "PDF Content, Search & Forms (API 35+)",
+                    subtitle = "PdfRenderer.Page text, links, search, selection & FormWidgetInfo",
+                    badge = {
+                        LabStatusBadge(
+                            text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) "API 35+ Active" else "Compat Mode",
+                            tone = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) LabTone.SUCCESS else LabTone.WARNING,
+                        )
+                    },
+                ) {
+                    LabTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        label = "Search Query",
+                    )
+                    LabActionRow(
+                        listOf(
+                            LabAction(
+                                label = "Inspect Page",
+                                style = LabActionStyle.FILLED,
+                                enabled = !isBusy,
+                                onClick = {
+                                    scope.launch {
+                                        isBusy = true
+                                        advancedStatus = null
+                                        val res = withContext(Dispatchers.IO) {
+                                            ParcelFileDescriptor.open(generatedPdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                                                pdfEngine.inspectAdvancedPdfFeatures(pfd, currentPageIndex, searchQuery)
+                                            }
+                                        }
+                                        res.onSuccess { advancedInspection = it }
+                                            .onFailure { advancedStatus = it.message ?: "Inspection failed." }
+                                        isBusy = false
+                                    }
+                                },
+                            ),
+                            LabAction(
+                                label = "Write Copy",
+                                style = LabActionStyle.TONAL,
+                                enabled = !isBusy,
+                                onClick = {
+                                    scope.launch {
+                                        isBusy = true
+                                        val copyFile = File(File(context.cacheDir, "documents"), "droidsample_copy.pdf")
+                                        val res = withContext(Dispatchers.IO) {
+                                            ParcelFileDescriptor.open(generatedPdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                                                pdfEngine.writePdfCopy(pfd, copyFile)
+                                            }
+                                        }
+                                        advancedStatus = res.fold(
+                                            onSuccess = { bytes -> "Wrote copy (${LabFormatters.formatBytes(bytes)}) to ${copyFile.name}" },
+                                            onFailure = { err -> err.message ?: "Write copy failed." },
+                                        )
+                                        isBusy = false
+                                    }
+                                },
+                            ),
+                            LabAction(
+                                label = "Apply Form Edit",
+                                style = LabActionStyle.OUTLINED,
+                                enabled = !isBusy,
+                                onClick = {
+                                    scope.launch {
+                                        isBusy = true
+                                        val editType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                                            FormEditRecord.EDIT_TYPE_CLICK
+                                        } else {
+                                            0
+                                        }
+                                        val res = withContext(Dispatchers.IO) {
+                                            ParcelFileDescriptor.open(generatedPdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                                                pdfEngine.applyFormEdit(pfd, currentPageIndex, 0, editType)
+                                            }
+                                        }
+                                        advancedStatus = res.fold(
+                                            onSuccess = { rects -> "applyEdit invalidated $rects rect(s)" },
+                                            onFailure = { err -> err.message ?: "Form edit unavailable." },
+                                        )
+                                        isBusy = false
+                                    }
+                                },
+                            ),
+                        ),
+                    )
+                    if (advancedStatus != null) {
+                        LabBanner(message = advancedStatus.orEmpty(), tone = LabTone.INFO)
+                    }
+                    advancedInspection?.let { info ->
+                        LabBooleanRow(
+                            label = "Scale For Printing",
+                            enabled = info.shouldScaleForPrinting,
+                            trueLabel = "Yes",
+                            falseLabel = "No",
+                        )
+                        LabKeyValueList(
+                            "Linearization" to info.linearizationTypeLabel,
+                            "Form Type" to info.formTypeLabel,
+                            "Text Blocks" to "${info.textContentCount}",
+                            "Links / Goto" to "${info.linkCount} / ${info.gotoLinkCount}",
+                            "Images" to "${info.imageCount}",
+                            "Search Matches" to "${info.searchMatchCount}",
+                            "Selection" to info.selectionSummary,
+                            "Form Widgets" to "${info.formWidgetCount} (${info.formWidgetSummary})",
+                            "PdfRendererPreV Pages" to "${info.preVPageCount}",
+                            monospace = true,
+                        )
+                        LabCodeBlock(
+                            text = info.extractedTextPreview,
+                            title = "Extracted Page Content",
+                            maxHeight = 140.dp,
+                        )
                     }
                 }
             }

@@ -1,6 +1,7 @@
 package com.example.droidsample.ui.identity
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Password
@@ -19,11 +20,12 @@ private enum class IdentityTab(val title: String, val icon: ImageVector) {
     Passkeys("Passkeys", Icons.Default.Key),
     Autofill("Autofill", Icons.Default.Password),
     Clipboard("Clipboard", Icons.Default.ContentPaste),
+    Accounts("Accounts", Icons.Default.AccountCircle),
 }
 
 /**
  * Interactive showcase for Credential Manager / Passkeys, Autofill Diagnostics (API 26+),
- * and Sensitive Clipboard management (EXTRA_IS_SENSITIVE on API 33+).
+ * Sensitive Clipboard management (API 33+), and AccountManager directory inspection.
  */
 @Composable
 fun IdentityPasskeysScreen(
@@ -35,7 +37,7 @@ fun IdentityPasskeysScreen(
 
     DroidLabScaffold(
         title = "Identity & Passkeys",
-        subtitle = "Credential Manager • Autofill • Clipboard",
+        subtitle = "Credential Manager • Autofill • Clipboard • Accounts",
         onBack = onBack,
         modifier = modifier,
         tabs = tabs.map { LabTab(it.title, it.icon) },
@@ -46,6 +48,7 @@ fun IdentityPasskeysScreen(
             IdentityTab.Passkeys -> PasskeysTab()
             IdentityTab.Autofill -> AutofillTab()
             IdentityTab.Clipboard -> ClipboardTab()
+            IdentityTab.Accounts -> AccountsTab()
         }
     }
 }

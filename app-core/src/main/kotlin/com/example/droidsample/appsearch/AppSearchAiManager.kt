@@ -30,7 +30,10 @@ import android.os.CancellationSignal
 import android.os.OutcomeReceiver
 import android.view.contentcapture.ContentCaptureManager
 import android.view.contentcapture.DataRemovalRequest
+import android.view.contentcapture.DataShareRequest
+import android.view.contentcapture.DataShareWriteAdapter
 import androidx.annotation.RequiresApi
+import android.os.ParcelFileDescriptor
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
@@ -91,6 +94,15 @@ data class IndexedNoteItem(
 
 /**
  * Snapshot of AppSearch storage, namespaces, and schema state.
+ *
+ * @property sizeBytes Total storage size in bytes.
+ * @property aliveDocumentsCount Number of live indexed documents.
+ * @property aliveNamespacesCount Number of active namespaces.
+ * @property namespaces Sorted list of namespace names.
+ * @property schemaTypes Sorted list of registered schema type names.
+ * @property schemaVersion Current schema version.
+ * @property blobsCount Number of stored blobs (API 36+).
+ * @property blobsSizeBytes Total size of stored blobs in bytes (API 36+).
  */
 data class AppSearchStorageSnapshot(
     val sizeBytes: Long,
@@ -98,7 +110,9 @@ data class AppSearchStorageSnapshot(
     val aliveNamespacesCount: Int,
     val namespaces: List<String>,
     val schemaTypes: List<String>,
-    val schemaVersion: Int
+    val schemaVersion: Int,
+    val blobsCount: Int = 0,
+    val blobsSizeBytes: Long = 0L,
 )
 
 /**
@@ -148,6 +162,7 @@ class AppSearchAiManager(private val context: Context) {
 
     private var searchSession: AppSearchSession? = null
     private var globalSearchSession: GlobalSearchSession? = null
+    private val advancedLab by lazy { AppSearchAdvancedLab(context, executor) }
 
     fun isAppSearchSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
@@ -180,8 +195,16 @@ class AppSearchAiManager(private val context: Context) {
             add("GROUPING_TYPE_PER_NAMESPACE" to SearchSpec.GROUPING_TYPE_PER_NAMESPACE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 add("GROUPING_TYPE_PER_SCHEMA" to SearchSpec.GROUPING_TYPE_PER_SCHEMA)
+                add("RANKING_STRATEGY_ADVANCED_RANKING_EXPRESSION" to SearchSpec.RANKING_STRATEGY_ADVANCED_RANKING_EXPRESSION)
+                add("RANKING_STRATEGY_JOIN_AGGREGATE_SCORE" to SearchSpec.RANKING_STRATEGY_JOIN_AGGREGATE_SCORE)
+                add("RANKING_STRATEGY_SYSTEM_USAGE_COUNT" to SearchSpec.RANKING_STRATEGY_SYSTEM_USAGE_COUNT)
+                add(
+                    "RANKING_STRATEGY_SYSTEM_USAGE_LAST_USED_TIMESTAMP" to
+                        SearchSpec.RANKING_STRATEGY_SYSTEM_USAGE_LAST_USED_TIMESTAMP
+                )
             }
             if (Build.VERSION.SDK_INT >= 36) {
+                add("EMBEDDING_SEARCH_METRIC_TYPE_DEFAULT" to SearchSpec.EMBEDDING_SEARCH_METRIC_TYPE_DEFAULT)
                 add("EMBEDDING_SEARCH_METRIC_TYPE_COSINE" to SearchSpec.EMBEDDING_SEARCH_METRIC_TYPE_COSINE)
                 add(
                     "EMBEDDING_SEARCH_METRIC_TYPE_DOT_PRODUCT" to
@@ -710,6 +733,8 @@ class AppSearchAiManager(private val context: Context) {
         val storage = storageRes.resultValue
         val namespaces = nsRes.resultValue?.sorted().orEmpty()
         val schema = schemaRes.resultValue
+        val blobsCount = if (Build.VERSION.SDK_INT >= 36) storage?.blobsCount ?: 0 else 0
+        val blobsSize = if (Build.VERSION.SDK_INT >= 36) storage?.blobsSizeBytes ?: 0L else 0L
         return Result.success(
             AppSearchStorageSnapshot(
                 sizeBytes = storage?.sizeBytes ?: 0L,
@@ -717,10 +742,60 @@ class AppSearchAiManager(private val context: Context) {
                 aliveNamespacesCount = storage?.aliveNamespacesCount ?: 0,
                 namespaces = namespaces,
                 schemaTypes = schema?.schemas?.map { it.schemaType }?.sorted().orEmpty(),
-                schemaVersion = schema?.version ?: 0
+                schemaVersion = schema?.version ?: 0,
+                blobsCount = blobsCount,
+                blobsSizeBytes = blobsSize,
             )
         )
     }
+
+    /**
+     * Runs an advanced [SearchSpec] query with embeddings, joins, weights, and projections.
+     */
+    suspend fun runAdvancedSearchProbe(query: String): Result<AdvancedSearchSnapshot> =
+        advancedLab.runAdvancedSearchProbe(searchSession, query)
+
+    /**
+     * Exercises [GenericDocument] typed getters/setters, TTL, and qualified ID generation.
+     */
+    fun inspectGenericDocumentTypedProperties(): Result<String> =
+        advancedLab.inspectGenericDocumentTypedProperties()
+
+    /**
+     * Runs schema migration ([Migrator]) and [SchemaVisibilityConfig] / [SetSchemaRequest] inspection.
+     */
+    suspend fun runSchemaMigrationAndVisibilityLab(): Result<SchemaLabSnapshot> =
+        advancedLab.runSchemaMigrationAndVisibilityLab(searchSession)
+
+    /**
+     * Registers an [android.app.appsearch.observer.ObserverCallback] on [GlobalSearchSession] (API 33+).
+     */
+    fun registerDocumentObserver(onEvent: (String) -> Unit): Result<String> =
+        advancedLab.registerDocumentObserver(globalSearchSession, onEvent)
+
+    /**
+     * Unregisters the active [android.app.appsearch.observer.ObserverCallback] (API 33+).
+     */
+    fun unregisterDocumentObserver(): Result<String> =
+        advancedLab.unregisterDocumentObserver(globalSearchSession)
+
+    /**
+     * Runs an API 36 [android.app.appsearch.AppSearchBlobHandle] write/commit/read/remove cycle.
+     */
+    suspend fun runBlobLifecycleLab(payloadText: String): Result<BlobLabSnapshot> =
+        advancedLab.runBlobLifecycleLab(searchSession, payloadText)
+
+    /**
+     * Probes [AppSearchManager.createEnterpriseGlobalSearchSession] (API 35+).
+     */
+    suspend fun probeEnterpriseGlobalSearchSession(): Result<String> =
+        advancedLab.probeEnterpriseGlobalSearchSession()
+
+    /**
+     * Inspects [android.app.appsearch.exceptions.AppSearchException] and [SearchSuggestionSpec] (API 33+).
+     */
+    fun inspectExceptionsAndSuggestionSpec(prefix: String): String =
+        advancedLab.inspectExceptionsAndSuggestionSpec(prefix)
 
     /**
      * Closes active [AppSearchSession] and [GlobalSearchSession] instances.
@@ -903,19 +978,25 @@ class AppSearchAiManager(private val context: Context) {
                     override fun onResult(response: ExecuteAppFunctionResponse) {
                         if (!cont.isActive) return
                         val doc = response.resultDocument
+                        val retVal = doc.getProperty(ExecuteAppFunctionResponse.PROPERTY_RETURN_VALUE)
                         cont.resume(
                             Result.success(
-                                "Success: id=${doc.id}, schema=${doc.schemaType}, props=${doc.propertyNames}"
+                                "Success: req=${request.functionIdentifier} -> ${request.targetPackageName} " +
+                                    "(params=${request.parameters.propertyNames}, reqExtras=${request.extras.size()}) | " +
+                                    "resp: id=${doc.id}, schema=${doc.schemaType}, returnVal=$retVal, " +
+                                    "respExtras=${response.extras.size()}"
                             )
                         )
                     }
 
                     override fun onError(error: AppFunctionException) {
                         if (!cont.isActive) return
+                        val cat = classifyAppFunctionErrorCategory(error.errorCategory)
                         cont.resume(
                             Result.failure(
                                 IllegalStateException(
-                                    "AppFunctionException(${error.errorCode}): ${error.errorMessage}"
+                                    "AppFunctionException(code=${error.errorCode}, category=$cat, " +
+                                        "extras=${error.extras.size()}): ${error.errorMessage}"
                                 )
                             )
                         )
@@ -930,6 +1011,35 @@ class AppSearchAiManager(private val context: Context) {
         AppFunctionManager.APP_FUNCTION_STATE_ENABLED -> "APP_FUNCTION_STATE_ENABLED (1)"
         AppFunctionManager.APP_FUNCTION_STATE_DISABLED -> "APP_FUNCTION_STATE_DISABLED (2)"
         else -> "APP_FUNCTION_STATE_DEFAULT (0)"
+    }
+
+    @RequiresApi(36)
+    private fun classifyAppFunctionErrorCategory(category: Int): String = when (category) {
+        AppFunctionException.ERROR_CATEGORY_REQUEST_ERROR -> "REQUEST_ERROR"
+        AppFunctionException.ERROR_CATEGORY_APP -> "APP"
+        AppFunctionException.ERROR_CATEGORY_SYSTEM -> "SYSTEM"
+        else -> "UNKNOWN"
+    }
+
+    /**
+     * Returns a catalog of [AppFunctionException] error and category constants (API 36).
+     */
+    fun getAppFunctionExceptionCatalog(): List<Pair<String, Int>> {
+        if (Build.VERSION.SDK_INT < 36) return emptyList()
+        return listOf(
+            "ERROR_CATEGORY_UNKNOWN" to AppFunctionException.ERROR_CATEGORY_UNKNOWN,
+            "ERROR_CATEGORY_REQUEST_ERROR" to AppFunctionException.ERROR_CATEGORY_REQUEST_ERROR,
+            "ERROR_CATEGORY_APP" to AppFunctionException.ERROR_CATEGORY_APP,
+            "ERROR_CATEGORY_SYSTEM" to AppFunctionException.ERROR_CATEGORY_SYSTEM,
+            "ERROR_APP_UNKNOWN_ERROR" to AppFunctionException.ERROR_APP_UNKNOWN_ERROR,
+            "ERROR_CANCELLED" to AppFunctionException.ERROR_CANCELLED,
+            "ERROR_DENIED" to AppFunctionException.ERROR_DENIED,
+            "ERROR_DISABLED" to AppFunctionException.ERROR_DISABLED,
+            "ERROR_ENTERPRISE_POLICY_DISALLOWED" to AppFunctionException.ERROR_ENTERPRISE_POLICY_DISALLOWED,
+            "ERROR_FUNCTION_NOT_FOUND" to AppFunctionException.ERROR_FUNCTION_NOT_FOUND,
+            "ERROR_INVALID_ARGUMENT" to AppFunctionException.ERROR_INVALID_ARGUMENT,
+            "ERROR_SYSTEM_ERROR" to AppFunctionException.ERROR_SYSTEM_ERROR,
+        )
     }
 
     // -------------------------------------------------------------------------
@@ -996,9 +1106,13 @@ class AppSearchAiManager(private val context: Context) {
     }
 
     /**
-     * Dispatches a [DataRemovalRequest] via [ContentCaptureManager.removeData].
+     * Dispatches a [DataRemovalRequest] via [ContentCaptureManager.removeData] and inspects its fields.
      */
-    fun removeContentCaptureData(everything: Boolean, locusIdValue: String? = null): Result<String> {
+    fun removeContentCaptureData(
+        everything: Boolean,
+        locusIdValue: String? = null,
+        usePrefixFlag: Boolean = false,
+    ): Result<String> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return Result.failure(UnsupportedOperationException("ContentCapture requires API 29+"))
         }
@@ -1009,13 +1123,67 @@ class AppSearchAiManager(private val context: Context) {
             if (everything || locusIdValue.isNullOrBlank()) {
                 builder.forEverything()
             } else {
-                builder.addLocusId(LocusId(locusIdValue), 0)
+                val flags = if (usePrefixFlag) DataRemovalRequest.FLAG_IS_PREFIX else 0
+                builder.addLocusId(LocusId(locusIdValue), flags)
             }
-            manager.removeData(builder.build())
-            if (everything || locusIdValue.isNullOrBlank()) {
-                "DataRemovalRequest(forEverything) dispatched"
-            } else {
-                "DataRemovalRequest(locusId=$locusIdValue) dispatched"
+            val request = builder.build()
+            manager.removeData(request)
+            "DataRemovalRequest(pkg=${request.packageName}, forEverything=${request.isForEverything}, " +
+                "locusRequests=${request.locusIdRequests.size}, prefix=$usePrefixFlag) dispatched"
+        }
+    }
+
+    /**
+     * Shares structured data with the ContentCapture service via [ContentCaptureManager.shareData] (API 30+).
+     */
+    suspend fun shareContentCaptureData(
+        locusIdValue: String,
+        mimeType: String,
+        payload: String,
+    ): Result<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return Result.failure(UnsupportedOperationException("ContentCaptureManager.shareData requires API 30+"))
+        }
+        val manager = context.getSystemService(ContentCaptureManager::class.java)
+            ?: return Result.failure(IllegalStateException("ContentCaptureManager unavailable"))
+        val request = DataShareRequest(LocusId(locusIdValue.ifBlank { "locus-notes-1" }), mimeType)
+        return suspendCancellableCoroutine { cont ->
+            try {
+                manager.shareData(
+                    request,
+                    executor,
+                    object : DataShareWriteAdapter {
+                        override fun onWrite(destination: ParcelFileDescriptor) {
+                            runCatching {
+                                ParcelFileDescriptor.AutoCloseOutputStream(destination).use { out ->
+                                    out.write(payload.toByteArray(Charsets.UTF_8))
+                                    out.flush()
+                                }
+                            }
+                            if (cont.isActive) {
+                                cont.resume(
+                                    Result.success(
+                                        "shareData wrote ${payload.length} chars (locus=${request.locusId?.id ?: "none"}, mime=${request.mimeType})"
+                                    )
+                                )
+                            }
+                        }
+
+                        override fun onRejected() {
+                            if (cont.isActive) {
+                                cont.resume(Result.success("DataShareRequest rejected by ContentCapture service"))
+                            }
+                        }
+
+                        override fun onError(errorCode: Int) {
+                            if (cont.isActive) {
+                                cont.resume(Result.success("DataShareRequest errorCode=$errorCode"))
+                            }
+                        }
+                    }
+                )
+            } catch (e: Exception) {
+                if (cont.isActive) cont.resume(Result.failure(e))
             }
         }
     }

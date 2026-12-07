@@ -3,13 +3,24 @@ package com.example.droidsample.documents
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import android.net.http.SslError
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Message
+import android.view.View
+import android.webkit.ClientCertRequest
 import android.webkit.ConsoleMessage
+import android.webkit.GeolocationPermissions
+import android.webkit.HttpAuthHandler
 import android.webkit.JavascriptInterface
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SafeBrowsingResponse
 import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -96,6 +107,116 @@ class WebViewBridgeEngine(
             override fun onReceivedTitle(view: WebView, title: String?) {
                 _telemetryState.update { it.copy(pageTitle = title) }
             }
+
+            override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+                emitLifecycleEvent("onReceivedIcon: ${icon?.width ?: 0}x${icon?.height ?: 0}")
+            }
+
+            override fun onJsAlert(
+                view: WebView,
+                url: String?,
+                message: String?,
+                result: JsResult,
+            ): Boolean {
+                emitLifecycleEvent("onJsAlert: ${message.orEmpty()}")
+                result.confirm()
+                return true
+            }
+
+            override fun onJsConfirm(
+                view: WebView,
+                url: String?,
+                message: String?,
+                result: JsResult,
+            ): Boolean {
+                emitLifecycleEvent("onJsConfirm: ${message.orEmpty()}")
+                result.confirm()
+                return true
+            }
+
+            override fun onJsPrompt(
+                view: WebView,
+                url: String?,
+                message: String?,
+                defaultValue: String?,
+                result: JsPromptResult,
+            ): Boolean {
+                emitLifecycleEvent("onJsPrompt: ${message.orEmpty()}")
+                result.confirm(defaultValue ?: "")
+                return true
+            }
+
+            override fun onJsBeforeUnload(
+                view: WebView,
+                url: String?,
+                message: String?,
+                result: JsResult,
+            ): Boolean {
+                emitLifecycleEvent("onJsBeforeUnload: ${url.orEmpty()}")
+                result.confirm()
+                return true
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String,
+                callback: GeolocationPermissions.Callback,
+            ) {
+                emitLifecycleEvent("onGeolocationPermissionsShowPrompt: $origin (denied by default)")
+                callback.invoke(origin, false, false)
+            }
+
+            override fun onGeolocationPermissionsHidePrompt() {
+                emitLifecycleEvent("onGeolocationPermissionsHidePrompt")
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest) {
+                emitLifecycleEvent("onPermissionRequest: ${request.resources.joinToString()}")
+                request.deny()
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                emitLifecycleEvent("onPermissionRequestCanceled")
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView,
+                filePathCallback: ValueCallback<Array<Uri>>,
+                fileChooserParams: FileChooserParams,
+            ): Boolean {
+                emitLifecycleEvent("onShowFileChooser: mode=${fileChooserParams.mode}")
+                return false
+            }
+
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                emitLifecycleEvent("onShowCustomView")
+                callback?.onCustomViewHidden()
+            }
+
+            override fun onHideCustomView() {
+                emitLifecycleEvent("onHideCustomView")
+            }
+
+            override fun onCreateWindow(
+                view: WebView,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?,
+            ): Boolean {
+                emitLifecycleEvent("onCreateWindow(dialog=$isDialog, gesture=$isUserGesture)")
+                return false
+            }
+
+            override fun onCloseWindow(window: WebView) {
+                emitLifecycleEvent("onCloseWindow")
+            }
+
+            override fun getVisitedHistory(callback: ValueCallback<Array<String>>) {
+                super.getVisitedHistory(callback)
+            }
+
+            override fun getDefaultVideoPoster(): Bitmap? = super.getDefaultVideoPoster()
+
+            override fun getVideoLoadingProgressView(): View? = super.getVideoLoadingProgressView()
 
             override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
                 val payload = "[${consoleMessage.messageLevel()}] " +
@@ -231,7 +352,7 @@ class WebViewBridgeEngine(
                 threatType: Int,
                 callback: SafeBrowsingResponse,
             ) {
-                val message = "Safe Browsing hit (threatType=$threatType) on ${request.url}"
+                val message = "Safe Browsing hit (${describeSafeBrowsingThreat(threatType)}) on ${request.url}"
                 _telemetryState.update { it.copy(lastError = message) }
                 emitEvent(
                     WebViewBridgeEvent(
@@ -242,7 +363,131 @@ class WebViewBridgeEngine(
                 )
                 callback.backToSafety(true)
             }
+
+            override fun shouldOverrideUrlLoading(
+                view: WebView,
+                request: WebResourceRequest,
+            ): Boolean {
+                val scheme = request.url.scheme.orEmpty()
+                if (scheme == WebView.SCHEME_TEL.removeSuffix(":") ||
+                    scheme == WebView.SCHEME_MAILTO.removeSuffix(":") ||
+                    scheme == WebView.SCHEME_GEO.removeSuffix(":")
+                ) {
+                    emitLifecycleEvent("Intercepted external scheme: ${request.url}")
+                    return true
+                }
+                return super.shouldOverrideUrlLoading(view, request)
+            }
+
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+                emitLifecycleEvent("onPageCommitVisible: ${url.orEmpty()}")
+            }
+
+            override fun onLoadResource(view: WebView, url: String?) {
+                // Avoid flooding log for every subresource; only note non-https resources.
+                if (url != null && !url.startsWith("https://") && !url.startsWith("data:")) {
+                    emitLifecycleEvent("onLoadResource: $url")
+                }
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                emitLifecycleEvent("doUpdateVisitedHistory(reload=$isReload): ${url.orEmpty()}")
+            }
+
+            override fun onReceivedHttpAuthRequest(
+                view: WebView,
+                handler: HttpAuthHandler,
+                host: String,
+                realm: String,
+            ) {
+                emitLifecycleEvent("onReceivedHttpAuthRequest: $host ($realm)")
+                handler.cancel()
+            }
+
+            override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
+                emitLifecycleEvent("onReceivedClientCertRequest: ${request.host}:${request.port}")
+                request.cancel()
+            }
+
+            @RequiresApi(Build.VERSION_CODES.O)
+            override fun onRenderProcessGone(
+                view: WebView,
+                detail: RenderProcessGoneDetail,
+            ): Boolean {
+                val msg = "onRenderProcessGone(crashed=${detail.didCrash()}, priority=${detail.rendererPriorityAtExit()})"
+                _telemetryState.update { it.copy(lastError = msg) }
+                emitEvent(
+                    WebViewBridgeEvent(
+                        timestampMs = System.currentTimeMillis(),
+                        direction = BridgeDirection.ERROR,
+                        payload = msg,
+                    ),
+                )
+                return true
+            }
+
+            override fun onScaleChanged(view: WebView, oldScale: Float, newScale: Float) {
+                emitLifecycleEvent("onScaleChanged: $oldScale -> $newScale")
+            }
+
+            override fun onFormResubmission(
+                view: WebView,
+                dontResend: Message,
+                resend: Message,
+            ) {
+                emitLifecycleEvent("onFormResubmission: cancelling resend")
+                dontResend.sendToTarget()
+            }
         }
+    }
+
+    /**
+     * Returns a concise summary of [webView] title, handler thread, and error/threat classifiers.
+     */
+    fun inspectWebViewSummary(webView: WebView): String {
+        val title = webView.title ?: "Untitled"
+        val hasHandler = webView.handler != null
+        return "title=$title, hasHandler=$hasHandler"
+    }
+
+    /**
+     * Maps a [WebViewClient] `ERROR_*` constant to a human-readable label.
+     */
+    fun describeWebViewError(errorCode: Int): String = when (errorCode) {
+        WebViewClient.ERROR_AUTHENTICATION -> "ERROR_AUTHENTICATION"
+        WebViewClient.ERROR_BAD_URL -> "ERROR_BAD_URL"
+        WebViewClient.ERROR_CONNECT -> "ERROR_CONNECT"
+        WebViewClient.ERROR_FAILED_SSL_HANDSHAKE -> "ERROR_FAILED_SSL_HANDSHAKE"
+        WebViewClient.ERROR_FILE -> "ERROR_FILE"
+        WebViewClient.ERROR_FILE_NOT_FOUND -> "ERROR_FILE_NOT_FOUND"
+        WebViewClient.ERROR_HOST_LOOKUP -> "ERROR_HOST_LOOKUP"
+        WebViewClient.ERROR_IO -> "ERROR_IO"
+        WebViewClient.ERROR_PROXY_AUTHENTICATION -> "ERROR_PROXY_AUTHENTICATION"
+        WebViewClient.ERROR_REDIRECT_LOOP -> "ERROR_REDIRECT_LOOP"
+        WebViewClient.ERROR_TIMEOUT -> "ERROR_TIMEOUT"
+        WebViewClient.ERROR_TOO_MANY_REQUESTS -> "ERROR_TOO_MANY_REQUESTS"
+        WebViewClient.ERROR_UNSAFE_RESOURCE -> "ERROR_UNSAFE_RESOURCE"
+        WebViewClient.ERROR_UNSUPPORTED_AUTH_SCHEME -> "ERROR_UNSUPPORTED_AUTH_SCHEME"
+        WebViewClient.ERROR_UNSUPPORTED_SCHEME -> "ERROR_UNSUPPORTED_SCHEME"
+        else -> "ERROR_UNKNOWN($errorCode)"
+    }
+
+    private fun describeSafeBrowsingThreat(threatType: Int): String = when (threatType) {
+        WebViewClient.SAFE_BROWSING_THREAT_MALWARE -> "MALWARE"
+        WebViewClient.SAFE_BROWSING_THREAT_PHISHING -> "PHISHING"
+        WebViewClient.SAFE_BROWSING_THREAT_UNWANTED_SOFTWARE -> "UNWANTED_SOFTWARE"
+        WebViewClient.SAFE_BROWSING_THREAT_BILLING -> "BILLING"
+        else -> "UNKNOWN($threatType)"
+    }
+
+    private fun emitLifecycleEvent(payload: String) {
+        emitEvent(
+            WebViewBridgeEvent(
+                timestampMs = System.currentTimeMillis(),
+                direction = BridgeDirection.LIFECYCLE,
+                payload = payload,
+            ),
+        )
     }
 
     /**

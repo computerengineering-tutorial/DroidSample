@@ -12,6 +12,7 @@ import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -21,18 +22,20 @@ import java.security.Signature
 import java.security.cert.Certificate
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.RSAKeyGenParameterSpec
+import java.util.Date
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
+import javax.security.auth.x500.X500Principal
 
 /**
  * Hardware-backed cryptography engine built on top of `AndroidKeyStore`.
  *
  * Supports AES-256-GCM symmetric keys, ECDSA P-256 and RSA-2048 asymmetric keypairs,
  * optional StrongBox backing (API 28+ with TEE fallback), key attestation challenges,
- * and `KeyInfo` hardware-backing inspection.
+ * full `KeyGenParameterSpec` inspection, and `KeyInfo` hardware-backing inspection.
  */
 class AndroidKeystoreEngine(
     private val context: Context,
@@ -45,6 +48,11 @@ class AndroidKeystoreEngine(
 
     /** Live list of key aliases currently stored in `AndroidKeyStore`. */
     val aliases: StateFlow<List<String>> = _aliases.asStateFlow()
+
+    private val _lastSpecSummary = MutableStateFlow<KeyGenSpecSummary?>(null)
+
+    /** Summary of the most recently constructed [KeyGenParameterSpec]. */
+    val lastSpecSummary: StateFlow<KeyGenSpecSummary?> = _lastSpecSummary.asStateFlow()
 
     init {
         refreshAliases()
@@ -86,6 +94,51 @@ class AndroidKeystoreEngine(
     }
 
     /**
+     * Returns a reference catalog of `KeyProperties` constants supported by Android Keystore.
+     */
+    fun getKeyPropertiesCatalog(): Map<String, List<String>> {
+        return mapOf(
+            "Block Modes" to listOf(
+                KeyProperties.BLOCK_MODE_GCM,
+                KeyProperties.BLOCK_MODE_CBC,
+                KeyProperties.BLOCK_MODE_CTR,
+                KeyProperties.BLOCK_MODE_ECB,
+            ),
+            "Digests" to listOf(
+                KeyProperties.DIGEST_NONE,
+                KeyProperties.DIGEST_MD5,
+                KeyProperties.DIGEST_SHA1,
+                KeyProperties.DIGEST_SHA224,
+                KeyProperties.DIGEST_SHA256,
+                KeyProperties.DIGEST_SHA384,
+                KeyProperties.DIGEST_SHA512,
+            ),
+            "Encryption Paddings" to listOf(
+                KeyProperties.ENCRYPTION_PADDING_NONE,
+                KeyProperties.ENCRYPTION_PADDING_PKCS7,
+                KeyProperties.ENCRYPTION_PADDING_RSA_OAEP,
+                KeyProperties.ENCRYPTION_PADDING_RSA_PKCS1,
+            ),
+            "Symmetric & HMAC Algorithms" to listOf(
+                KeyProperties.KEY_ALGORITHM_AES,
+                @Suppress("DEPRECATION") KeyProperties.KEY_ALGORITHM_3DES,
+                KeyProperties.KEY_ALGORITHM_HMAC_SHA1,
+                KeyProperties.KEY_ALGORITHM_HMAC_SHA224,
+                KeyProperties.KEY_ALGORITHM_HMAC_SHA256,
+                KeyProperties.KEY_ALGORITHM_HMAC_SHA384,
+                KeyProperties.KEY_ALGORITHM_HMAC_SHA512,
+            ),
+            "Origins & Usage" to listOf(
+                "GENERATED=${KeyProperties.ORIGIN_GENERATED}",
+                "IMPORTED=${KeyProperties.ORIGIN_IMPORTED}",
+                "SECURELY_IMPORTED=${KeyProperties.ORIGIN_SECURELY_IMPORTED}",
+                "UNKNOWN=${KeyProperties.ORIGIN_UNKNOWN}",
+                "UNRESTRICTED_USAGE=${KeyProperties.UNRESTRICTED_USAGE_COUNT}",
+            ),
+        )
+    }
+
+    /**
      * Generates an AES-256-GCM [SecretKey] under [alias].
      */
     fun generateAes256GcmKey(
@@ -96,6 +149,7 @@ class AndroidKeystoreEngine(
         authValiditySeconds: Int = 0,
         allowDeviceCredential: Boolean = false,
         attestationChallenge: ByteArray? = null,
+        advancedOptions: KeyGenAdvancedOptions = KeyGenAdvancedOptions(),
     ): Result<KeystoreKeyMetadata> {
         val tryStrongBox = useStrongBox && isStrongBoxSupported()
         return runCatching {
@@ -107,6 +161,7 @@ class AndroidKeystoreEngine(
                     authValiditySeconds = authValiditySeconds,
                     allowDeviceCredential = allowDeviceCredential,
                     attestationChallenge = attestationChallenge,
+                    advancedOptions = advancedOptions,
                 )
             } catch (e: Exception) {
                 if (tryStrongBox && fallbackToTeeOnStrongBoxFailure && isStrongBoxUnavailable(e)) {
@@ -117,6 +172,7 @@ class AndroidKeystoreEngine(
                         authValiditySeconds = authValiditySeconds,
                         allowDeviceCredential = allowDeviceCredential,
                         attestationChallenge = attestationChallenge,
+                        advancedOptions = advancedOptions,
                     )
                 } else {
                     throw e
@@ -138,6 +194,7 @@ class AndroidKeystoreEngine(
         authValiditySeconds: Int = 0,
         allowDeviceCredential: Boolean = false,
         attestationChallenge: ByteArray? = null,
+        advancedOptions: KeyGenAdvancedOptions = KeyGenAdvancedOptions(),
     ): Result<KeystoreKeyMetadata> {
         return generateKeyPairWithFallback(
             alias = alias,
@@ -151,6 +208,7 @@ class AndroidKeystoreEngine(
             ).apply {
                 setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
                 setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA512)
+                configureCertificateParams(alias)
                 configureAuthAndHardware(
                     builder = this,
                     useStrongBox = strongBox,
@@ -158,8 +216,9 @@ class AndroidKeystoreEngine(
                     authValiditySeconds = authValiditySeconds,
                     allowDeviceCredential = allowDeviceCredential,
                     attestationChallenge = attestationChallenge,
+                    advancedOptions = advancedOptions,
                 )
-            }.build()
+            }.build().also { _lastSpecSummary.value = inspectKeyGenParameterSpec(it) }
         }
     }
 
@@ -174,6 +233,7 @@ class AndroidKeystoreEngine(
         authValiditySeconds: Int = 0,
         allowDeviceCredential: Boolean = false,
         attestationChallenge: ByteArray? = null,
+        advancedOptions: KeyGenAdvancedOptions = KeyGenAdvancedOptions(),
     ): Result<KeystoreKeyMetadata> {
         return generateKeyPairWithFallback(
             alias = alias,
@@ -193,6 +253,10 @@ class AndroidKeystoreEngine(
                 setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA512)
                 setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PSS, KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
                 setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP, KeyProperties.ENCRYPTION_PADDING_RSA_PKCS1)
+                if (advancedOptions.useMgf1Sha256 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    setMgf1DigestsApi35(this)
+                }
+                configureCertificateParams(alias)
                 configureAuthAndHardware(
                     builder = this,
                     useStrongBox = strongBox,
@@ -200,9 +264,75 @@ class AndroidKeystoreEngine(
                     authValiditySeconds = authValiditySeconds,
                     allowDeviceCredential = allowDeviceCredential,
                     attestationChallenge = attestationChallenge,
+                    advancedOptions = advancedOptions,
                 )
-            }.build()
+            }.build().also { _lastSpecSummary.value = inspectKeyGenParameterSpec(it) }
         }
+    }
+
+    /**
+     * Extracts all properties from a [KeyGenParameterSpec] into a [KeyGenSpecSummary].
+     */
+    fun inspectKeyGenParameterSpec(spec: KeyGenParameterSpec): KeyGenSpecSummary {
+        val isStrongBox = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) spec.isStrongBoxBacked else false
+        val unlockedRequired = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) spec.isUnlockedDeviceRequired else false
+        val userConfirmRequired = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) spec.isUserConfirmationRequired else false
+        val userPresenceRequired = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) spec.isUserPresenceRequired else false
+        val userAuthType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) spec.userAuthenticationType else 0
+        val attestKeyAlias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) spec.attestKeyAlias else null
+        val maxUsage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            spec.maxUsageCount
+        } else {
+            KeyProperties.UNRESTRICTED_USAGE_COUNT
+        }
+        val deviceProps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            spec.isDevicePropertiesAttestationIncluded
+        } else {
+            false
+        }
+        val mgf1Specified = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            spec.isMgf1DigestsSpecified
+        } else {
+            false
+        }
+        val mgf1Digests = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && mgf1Specified) {
+            spec.mgf1Digests.toList().sorted()
+        } else {
+            emptyList()
+        }
+        val digestsSpecified = spec.isDigestsSpecified
+        val digests = if (digestsSpecified) spec.digests.toList() else emptyList()
+
+        return KeyGenSpecSummary(
+            keystoreAlias = spec.keystoreAlias,
+            algorithmSpecName = spec.algorithmParameterSpec?.javaClass?.simpleName ?: "None",
+            attestKeyAlias = attestKeyAlias,
+            hasAttestationChallenge = spec.attestationChallenge != null,
+            blockModes = spec.blockModes.toList(),
+            digests = digests,
+            digestsSpecified = digestsSpecified,
+            mgf1Digests = mgf1Digests,
+            mgf1DigestsSpecified = mgf1Specified,
+            encryptionPaddings = spec.encryptionPaddings.toList(),
+            signaturePaddings = spec.signaturePaddings.toList(),
+            certificateSubject = spec.certificateSubject.name,
+            certificateSerial = spec.certificateSerialNumber.toString(),
+            certificateNotBeforeMs = spec.certificateNotBefore.time,
+            certificateNotAfterMs = spec.certificateNotAfter.time,
+            validityStartMs = spec.keyValidityStart?.time,
+            validityOriginationEndMs = spec.keyValidityForOriginationEnd?.time,
+            validityConsumptionEndMs = spec.keyValidityForConsumptionEnd?.time,
+            maxUsageCount = maxUsage,
+            userAuthType = userAuthType,
+            isStrongBoxBacked = isStrongBox,
+            isDevicePropertiesAttestationIncluded = deviceProps,
+            isInvalidatedByBiometricEnrollment = spec.isInvalidatedByBiometricEnrollment,
+            isRandomizedEncryptionRequired = spec.isRandomizedEncryptionRequired,
+            isUnlockedDeviceRequired = unlockedRequired,
+            isUserAuthValidWhileOnBody = spec.isUserAuthenticationValidWhileOnBody,
+            isUserConfirmationRequired = userConfirmRequired,
+            isUserPresenceRequired = userPresenceRequired,
+        )
     }
 
     /**
@@ -240,8 +370,31 @@ class AndroidKeystoreEngine(
             @Suppress("DEPRECATION")
             val validitySeconds = keyInfo.userAuthenticationValidityDurationSeconds
 
+            val remainingUsage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                keyInfo.remainingUsageCount
+            } else {
+                KeyProperties.UNRESTRICTED_USAGE_COUNT
+            }
+            val authTypeLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                decodeAuthType(keyInfo.userAuthenticationType)
+            } else {
+                if (keyInfo.isUserAuthenticationRequired) "BIOMETRIC_OR_CREDENTIAL" else "NONE"
+            }
+            val trustedPresence = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                keyInfo.isTrustedUserPresenceRequired
+            } else {
+                false
+            }
+            val userConfirmation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                keyInfo.isUserConfirmationRequired
+            } else {
+                false
+            }
+            @Suppress("DEPRECATION")
+            val authEnforcedByHw = keyInfo.isUserAuthenticationRequirementEnforcedBySecureHardware
+
             KeystoreKeyMetadata(
-                alias = alias,
+                alias = keyInfo.keystoreAlias.ifEmpty { alias },
                 algorithm = algorithmName,
                 keySizeBits = keyInfo.keySize,
                 isInsideSecureHardware = insideSecureHw,
@@ -249,6 +402,21 @@ class AndroidKeystoreEngine(
                 requiresUserAuth = keyInfo.isUserAuthenticationRequired,
                 authValiditySeconds = validitySeconds,
                 purposes = decodePurposes(keyInfo.purposes),
+                originLabel = decodeOrigin(keyInfo.origin),
+                remainingUsageCount = remainingUsage,
+                userAuthTypeLabel = authTypeLabel,
+                blockModes = keyInfo.blockModes.toList(),
+                digests = keyInfo.digests.toList(),
+                encryptionPaddings = keyInfo.encryptionPaddings.toList(),
+                signaturePaddings = keyInfo.signaturePaddings.toList(),
+                keyValidityStartMs = keyInfo.keyValidityStart?.time,
+                keyValidityOriginationEndMs = keyInfo.keyValidityForOriginationEnd?.time,
+                keyValidityConsumptionEndMs = keyInfo.keyValidityForConsumptionEnd?.time,
+                isInvalidatedByBiometricEnrollment = keyInfo.isInvalidatedByBiometricEnrollment,
+                isUserAuthValidWhileOnBody = keyInfo.isUserAuthenticationValidWhileOnBody,
+                isTrustedUserPresenceRequired = trustedPresence,
+                isUserConfirmationRequired = userConfirmation,
+                isAuthEnforcedBySecureHardware = authEnforcedByHw,
             )
         }
     }
@@ -363,6 +531,7 @@ class AndroidKeystoreEngine(
         authValiditySeconds: Int,
         allowDeviceCredential: Boolean,
         attestationChallenge: ByteArray?,
+        advancedOptions: KeyGenAdvancedOptions,
     ): SecretKey {
         val spec = KeyGenParameterSpec.Builder(
             alias,
@@ -378,8 +547,9 @@ class AndroidKeystoreEngine(
                 authValiditySeconds = authValiditySeconds,
                 allowDeviceCredential = allowDeviceCredential,
                 attestationChallenge = attestationChallenge,
+                advancedOptions = advancedOptions,
             )
-        }.build()
+        }.build().also { _lastSpecSummary.value = inspectKeyGenParameterSpec(it) }
 
         val keyGenerator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES,
@@ -421,6 +591,15 @@ class AndroidKeystoreEngine(
         return generator.generateKeyPair()
     }
 
+    private fun KeyGenParameterSpec.Builder.configureCertificateParams(alias: String) {
+        val now = Date()
+        val oneYearLater = Date(now.time + 365L * 24L * 60L * 60L * 1000L)
+        setCertificateSubject(X500Principal("CN=$alias, O=DroidSample"))
+        setCertificateSerialNumber(BigInteger.valueOf(now.time))
+        setCertificateNotBefore(now)
+        setCertificateNotAfter(oneYearLater)
+    }
+
     private fun configureAuthAndHardware(
         builder: KeyGenParameterSpec.Builder,
         useStrongBox: Boolean,
@@ -428,10 +607,33 @@ class AndroidKeystoreEngine(
         authValiditySeconds: Int,
         allowDeviceCredential: Boolean,
         attestationChallenge: ByteArray?,
+        advancedOptions: KeyGenAdvancedOptions,
     ) {
-        if (useStrongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            setStrongBoxBackedApi28(builder, true)
+        builder.setRandomizedEncryptionRequired(advancedOptions.randomizedEncryptionRequired)
+        builder.setInvalidatedByBiometricEnrollment(advancedOptions.invalidateOnBiometricEnrollment)
+        builder.setUserAuthenticationValidWhileOnBody(advancedOptions.validWhileOnBody)
+
+        if (advancedOptions.enableValidityWindow) {
+            val now = Date()
+            val end = Date(now.time + advancedOptions.validityDays.coerceAtLeast(1) * 24L * 60L * 60L * 1000L)
+            builder.setKeyValidityStart(now)
+            @Suppress("DEPRECATION")
+            builder.setKeyValidityEnd(end)
+            builder.setKeyValidityForOriginationEnd(end)
+            builder.setKeyValidityForConsumptionEnd(end)
         }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (useStrongBox) {
+                setStrongBoxBackedApi28(builder, true)
+            }
+            configureAuthAndHardwareApi28(builder, advancedOptions)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            configureAuthAndHardwareApi31(builder, advancedOptions)
+        }
+
         if (attestationChallenge != null && attestationChallenge.isNotEmpty()) {
             builder.setAttestationChallenge(attestationChallenge)
         }
@@ -451,6 +653,35 @@ class AndroidKeystoreEngine(
     @RequiresApi(Build.VERSION_CODES.P)
     private fun setStrongBoxBackedApi28(builder: KeyGenParameterSpec.Builder, backed: Boolean) {
         builder.setIsStrongBoxBacked(backed)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun configureAuthAndHardwareApi28(
+        builder: KeyGenParameterSpec.Builder,
+        options: KeyGenAdvancedOptions,
+    ) {
+        builder.setUnlockedDeviceRequired(options.unlockedDeviceRequired)
+        builder.setUserConfirmationRequired(options.userConfirmationRequired)
+        builder.setUserPresenceRequired(options.userPresenceRequired)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun configureAuthAndHardwareApi31(
+        builder: KeyGenParameterSpec.Builder,
+        options: KeyGenAdvancedOptions,
+    ) {
+        if (options.maxUsageCount > 0) {
+            builder.setMaxUsageCount(options.maxUsageCount)
+        }
+        builder.setDevicePropertiesAttestationIncluded(options.includeDevicePropertiesAttestation)
+        if (options.attestKeyAlias.isNotBlank()) {
+            builder.setAttestKeyAlias(options.attestKeyAlias.trim())
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun setMgf1DigestsApi35(builder: KeyGenParameterSpec.Builder) {
+        builder.setMgf1Digests(KeyProperties.DIGEST_SHA256)
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
@@ -496,8 +727,27 @@ class AndroidKeystoreEngine(
             KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT -> "TRUSTED_ENVIRONMENT"
             KeyProperties.SECURITY_LEVEL_SOFTWARE -> "SOFTWARE"
             KeyProperties.SECURITY_LEVEL_UNKNOWN_SECURE -> "UNKNOWN_SECURE"
+            KeyProperties.SECURITY_LEVEL_UNKNOWN -> "UNKNOWN"
             else -> "UNKNOWN"
         }
+    }
+
+    private fun decodeOrigin(origin: Int): String {
+        return when (origin) {
+            KeyProperties.ORIGIN_GENERATED -> "GENERATED"
+            KeyProperties.ORIGIN_IMPORTED -> "IMPORTED"
+            KeyProperties.ORIGIN_SECURELY_IMPORTED -> "SECURELY_IMPORTED"
+            KeyProperties.ORIGIN_UNKNOWN -> "UNKNOWN"
+            else -> "ORIGIN_$origin"
+        }
+    }
+
+    private fun decodeAuthType(authType: Int): String {
+        if (authType == 0) return "NONE"
+        val parts = mutableListOf<String>()
+        if (authType and KeyProperties.AUTH_BIOMETRIC_STRONG != 0) parts.add("BIOMETRIC_STRONG")
+        if (authType and KeyProperties.AUTH_DEVICE_CREDENTIAL != 0) parts.add("DEVICE_CREDENTIAL")
+        return if (parts.isEmpty()) "TYPE_$authType" else parts.joinToString(" | ")
     }
 
     private fun decodePurposes(purposes: Int): List<String> {

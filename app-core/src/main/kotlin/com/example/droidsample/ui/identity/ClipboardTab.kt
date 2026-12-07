@@ -1,5 +1,6 @@
 package com.example.droidsample.ui.identity
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.compose.material.icons.Icons
@@ -26,7 +27,8 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
-import com.example.droidsample.ui.common.LabBooleanRow
+import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
@@ -37,7 +39,7 @@ import com.example.droidsample.ui.common.LabTabPage
 import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
 
-/** Tab for observing clipboard changes and writing standard or sensitive clipboard entries. */
+/** Tab for observing clipboard changes and writing standard, HTML, Intent, URI, or sensitive clipboard entries. */
 @Composable
 internal fun ClipboardTab(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -49,6 +51,7 @@ internal fun ClipboardTab(modifier: Modifier = Modifier) {
     var clipText by rememberSaveable { mutableStateOf("847291") }
     var clipUriText by rememberSaveable { mutableStateOf("https://example.com/auth?token=demo") }
     var isSensitive by rememberSaveable { mutableStateOf(true) }
+    var selectedMime by rememberSaveable { mutableStateOf("text/*") }
     var manualSnapshot by remember { mutableStateOf<ClipboardEntrySnapshot?>(null) }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
 
@@ -61,7 +64,7 @@ internal fun ClipboardTab(modifier: Modifier = Modifier) {
         item {
             LabBanner(
                 title = "Sensitive Clipboard Security",
-                message = "Copy text or URIs with ClipDescription.EXTRA_IS_SENSITIVE (API 33+), observe primary clip changes, and inspect redacted metadata.",
+                message = "Copy text, HTML, Intents, URIs, or multi-item clips with EXTRA_IS_SENSITIVE (API 33+) and inspect classification/MIME metadata.",
                 tone = LabTone.INFO,
                 icon = Icons.Default.ContentPaste,
             )
@@ -95,7 +98,34 @@ internal fun ClipboardTab(modifier: Modifier = Modifier) {
                                 text = clipText,
                                 isSensitive = isSensitive,
                             )
-                            actionFeedback = if (copied) "copyText(isSensitive=$isSensitive) succeeded" else "copyText() failed: ClipboardManager unavailable"
+                            actionFeedback = if (copied) "copyText(isSensitive=$isSensitive) succeeded" else "copyText() failed"
+                        }),
+                        LabAction("Copy HTML", style = LabActionStyle.OUTLINED, onClick = {
+                            val ok = clipboardManager.copyHtmlText(
+                                label = clipLabel.ifBlank { "HTML" },
+                                plainText = clipText,
+                                htmlText = "<b>$clipText</b>",
+                                isSensitive = isSensitive,
+                            )
+                            actionFeedback = "copyHtmlText() -> $ok"
+                        }),
+                        LabAction("Copy Multi-Item", style = LabActionStyle.OUTLINED, onClick = {
+                            val ok = clipboardManager.copyMultiItemText(
+                                label = clipLabel.ifBlank { "Multi" },
+                                primaryText = clipText,
+                                secondaryText = "Backup: $clipText",
+                                isSensitive = isSensitive,
+                            )
+                            actionFeedback = "copyMultiItemText(addItem) -> $ok"
+                        }),
+                        LabAction("Copy Intent", style = LabActionStyle.OUTLINED, onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(clipUriText.trim().ifBlank { "https://example.com" }))
+                            val ok = clipboardManager.copyIntent(
+                                label = clipLabel.ifBlank { "Intent" },
+                                intent = intent,
+                                isSensitive = isSensitive,
+                            )
+                            actionFeedback = "copyIntent() -> $ok"
                         }),
                     ),
                 )
@@ -107,7 +137,15 @@ internal fun ClipboardTab(modifier: Modifier = Modifier) {
                             actionFeedback = if (parsed == null || clipUriText.isBlank()) {
                                 "Invalid URI"
                             } else {
-                                "copyUri(isSensitive=$isSensitive) -> ${clipboardManager.copyUri(label = clipLabel.ifBlank { "URI" }, uri = parsed, isSensitive = isSensitive)}"
+                                "copyUri(raw=false) -> ${clipboardManager.copyUri(label = clipLabel.ifBlank { "URI" }, uri = parsed, isSensitive = isSensitive, raw = false)}"
+                            }
+                        }),
+                        LabAction("Copy Raw URI", style = LabActionStyle.OUTLINED, onClick = {
+                            val parsed = runCatching { Uri.parse(clipUriText.trim()) }.getOrNull()
+                            actionFeedback = if (parsed == null || clipUriText.isBlank()) {
+                                "Invalid URI"
+                            } else {
+                                "copyUri(raw=true) -> ${clipboardManager.copyUri(label = clipLabel.ifBlank { "RawURI" }, uri = parsed, isSensitive = isSensitive, raw = true)}"
                             }
                         }),
                         LabAction("Clear", icon = Icons.Default.DeleteSweep, style = LabActionStyle.DESTRUCTIVE, onClick = {
@@ -124,9 +162,40 @@ internal fun ClipboardTab(modifier: Modifier = Modifier) {
         }
 
         item {
+            val mimeOptions = remember(clipboardManager) {
+                listOf("text/*") + clipboardManager.standardMimeTypes()
+            }
+            LabSectionCard(title = "MIME Type Inspector & Filter") {
+                LabChipSelector(
+                    options = mimeOptions,
+                    selected = selectedMime,
+                    onSelect = { selectedMime = it },
+                    labelProvider = { it },
+                    scrollable = true,
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction("hasMimeType", style = LabActionStyle.TONAL, onClick = {
+                            actionFeedback = "hasMimeType($selectedMime) -> ${clipboardManager.hasMimeType(selectedMime)}"
+                        }),
+                        LabAction("filterMimeTypes", style = LabActionStyle.OUTLINED, onClick = {
+                            val matches = clipboardManager.filterMimeTypes(selectedMime)
+                            actionFeedback = "filterMimeTypes($selectedMime) -> $matches"
+                        }),
+                        LabAction("compareMimeTypes", style = LabActionStyle.OUTLINED, onClick = {
+                            val first = currentClip?.mimeTypes?.firstOrNull() ?: "text/plain"
+                            actionFeedback = "compareMimeTypes($first, $selectedMime) -> ${clipboardManager.compareMimeTypes(first, selectedMime)}"
+                        }),
+                    ),
+                )
+            }
+        }
+
+        item {
             ClipboardSnapshotCard(
                 title = "Live Clipboard StateFlow",
                 snapshot = currentClip,
+                classificationLabel = clipboardManager.classificationStatusLabel(currentClip?.classificationStatus),
                 onReadSnapshot = {
                     manualSnapshot = clipboardManager.readCurrentSnapshot()
                     actionFeedback = "readCurrentSnapshot() returned ${if (manualSnapshot == null) "null" else "entry"}"
@@ -136,7 +205,12 @@ internal fun ClipboardTab(modifier: Modifier = Modifier) {
 
         if (manualSnapshot != null) {
             item {
-                ClipboardSnapshotCard(title = "Manual readCurrentSnapshot() Result", snapshot = manualSnapshot, onReadSnapshot = null)
+                ClipboardSnapshotCard(
+                    title = "Manual readCurrentSnapshot() Result",
+                    snapshot = manualSnapshot,
+                    classificationLabel = clipboardManager.classificationStatusLabel(manualSnapshot?.classificationStatus),
+                    onReadSnapshot = null,
+                )
             }
         }
 
@@ -146,11 +220,12 @@ internal fun ClipboardTab(modifier: Modifier = Modifier) {
     }
 }
 
-/** Card displaying a [ClipboardEntrySnapshot] and an optional manual refresh action. */
+/** Card displaying all fields of a [ClipboardEntrySnapshot] and an optional manual refresh action. */
 @Composable
 private fun ClipboardSnapshotCard(
     title: String,
     snapshot: ClipboardEntrySnapshot?,
+    classificationLabel: String,
     onReadSnapshot: (() -> Unit)?,
 ) {
     val tone = if (snapshot?.isSensitive == true) LabTone.WARNING else LabTone.NEUTRAL
@@ -165,9 +240,20 @@ private fun ClipboardSnapshotCard(
         if (snapshot == null) {
             LabBanner("Primary clipboard is empty or unavailable.", tone = LabTone.NEUTRAL)
         } else {
-            LabBooleanRow("isSensitive", snapshot.isSensitive, trueLabel = "true", falseLabel = "false")
+            LabBooleanList(
+                "hasPrimaryClip" to snapshot.hasPrimaryClip,
+                "hasText" to snapshot.hasText,
+                "isSensitive" to snapshot.isSensitive,
+                "isStyledText" to snapshot.isStyledText,
+                "isRemoteDevice" to snapshot.isRemoteDevice,
+                trueLabel = "true",
+                falseLabel = "false",
+            )
             LabKeyValueList(
+                "Label" to (snapshot.label ?: "None"),
                 "Timestamp" to (snapshot.timestampMs?.let { LabFormatters.formatTimestamp(it) } ?: "Unavailable (< API 26)"),
+                "Classification" to classificationLabel,
+                "Email Confidence (API 31+)" to (snapshot.confidenceScoreEmail?.let { "%.2f".format(it) } ?: "N/A"),
                 "MIME Types" to (snapshot.mimeTypes.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "None"),
                 monospace = true,
             )

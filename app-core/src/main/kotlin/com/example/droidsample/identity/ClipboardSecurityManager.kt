@@ -4,16 +4,18 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
+import android.view.textclassifier.TextClassifier
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Manages clipboard copy, metadata inspection, sensitivity flagging (API 33+),
- * and primary clip clearing (API 28+ with API 24-27 fallback).
+ * Manages clipboard copy (plain text, HTML, Intent, URI, multi-item), metadata inspection,
+ * MIME filtering, sensitivity flagging (API 33+), and primary clip clearing (API 28+ with fallback).
  */
 class ClipboardSecurityManager(
     context: Context
@@ -23,6 +25,7 @@ class ClipboardSecurityManager(
         appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
 
     private val _currentClip = MutableStateFlow(readCurrentSnapshot())
+    /** Live [StateFlow] of the current [ClipboardEntrySnapshot]. */
     val currentClip: StateFlow<ClipboardEntrySnapshot?> = _currentClip.asStateFlow()
 
     private var isObserving = false
@@ -75,15 +78,53 @@ class ClipboardSecurityManager(
     }
 
     /**
-     * Copies a [uri] to the primary clipboard, optionally flagging it as sensitive on API 33+.
+     * Copies HTML-formatted content via [ClipData.newHtmlText].
+     */
+    fun copyHtmlText(
+        label: String,
+        plainText: String,
+        htmlText: String,
+        isSensitive: Boolean = false,
+    ): Boolean {
+        val manager = clipboardManager ?: return false
+        val clip = ClipData.newHtmlText(label, plainText, htmlText)
+        if (isSensitive) applySensitiveFlag(clip.description)
+        manager.setPrimaryClip(clip)
+        _currentClip.value = readCurrentSnapshot()
+        return true
+    }
+
+    /**
+     * Copies an [Intent] via [ClipData.newIntent].
+     */
+    fun copyIntent(
+        label: String,
+        intent: Intent,
+        isSensitive: Boolean = false,
+    ): Boolean {
+        val manager = clipboardManager ?: return false
+        val clip = ClipData.newIntent(label, intent)
+        if (isSensitive) applySensitiveFlag(clip.description)
+        manager.setPrimaryClip(clip)
+        _currentClip.value = readCurrentSnapshot()
+        return true
+    }
+
+    /**
+     * Copies a [uri] via [ClipData.newUri] (or [ClipData.newRawUri] when [raw] is `true`).
      */
     fun copyUri(
         label: String,
         uri: Uri,
-        isSensitive: Boolean = false
+        isSensitive: Boolean = false,
+        raw: Boolean = false,
     ): Boolean {
         val manager = clipboardManager ?: return false
-        val clip = ClipData.newUri(appContext.contentResolver, label, uri)
+        val clip = if (raw) {
+            ClipData.newRawUri(label, uri)
+        } else {
+            ClipData.newUri(appContext.contentResolver, label, uri)
+        }
         if (isSensitive) {
             applySensitiveFlag(clip.description)
         }
@@ -93,10 +134,53 @@ class ClipboardSecurityManager(
     }
 
     /**
+     * Copies a multi-item [ClipData] using [ClipData.addItem].
+     */
+    fun copyMultiItemText(
+        label: String,
+        primaryText: String,
+        secondaryText: String,
+        isSensitive: Boolean = false,
+    ): Boolean {
+        val manager = clipboardManager ?: return false
+        val clip = ClipData.newPlainText(label, primaryText)
+        clip.addItem(ClipData.Item(secondaryText))
+        if (isSensitive) applySensitiveFlag(clip.description)
+        manager.setPrimaryClip(clip)
+        _currentClip.value = readCurrentSnapshot()
+        return true
+    }
+
+    /**
+     * Checks whether the current primary clip matches [mimeType] via [ClipDescription.hasMimeType].
+     */
+    fun hasMimeType(mimeType: String): Boolean {
+        val desc = clipboardManager?.primaryClipDescription ?: return false
+        return desc.hasMimeType(mimeType)
+    }
+
+    /**
+     * Filters the current primary clip's MIME types against [mimePattern] via [ClipDescription.filterMimeTypes].
+     */
+    fun filterMimeTypes(mimePattern: String): List<String> {
+        val desc = clipboardManager?.primaryClipDescription ?: return emptyList()
+        return desc.filterMimeTypes(mimePattern)?.toList().orEmpty()
+    }
+
+    /**
+     * Compares two MIME types (supporting wildcards) via [ClipDescription.compareMimeTypes].
+     */
+    fun compareMimeTypes(mimeType: String, desiredMimeType: String): Boolean =
+        ClipDescription.compareMimeTypes(mimeType, desiredMimeType)
+
+    /**
      * Reads metadata and a safe preview of the current primary clipboard entry, or `null` if empty.
      */
     fun readCurrentSnapshot(): ClipboardEntrySnapshot? {
         val manager = clipboardManager ?: return null
+        val hasPrimary = manager.hasPrimaryClip()
+        @Suppress("DEPRECATION")
+        val hasText = manager.hasText()
         val description = manager.primaryClipDescription ?: return null
         val clip = manager.primaryClip
 
@@ -110,15 +194,42 @@ class ClipboardSecurityManager(
             false
         }
 
+        val isRemote = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            description.extras?.getBoolean(ClipDescription.EXTRA_IS_REMOTE_DEVICE, false) ?: false
+        } else {
+            false
+        }
+
         val timestampMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             description.timestamp
         } else {
             null
         }
 
+        val isStyledText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            description.isStyledText
+        } else {
+            false
+        }
+
+        val classificationStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            description.classificationStatus
+        } else {
+            null
+        }
+
+        val confidenceEmail = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { description.getConfidenceScore(TextClassifier.TYPE_EMAIL) }.getOrNull()
+        } else {
+            null
+        }
+
         val rawPreview = if (clip != null && clip.itemCount > 0) {
             val item = clip.getItemAt(0)
-            item.text?.toString() ?: item.uri?.toString()
+            item.text?.toString()
+                ?: item.htmlText
+                ?: item.uri?.toString()
+                ?: item.intent?.toUri(0)
         } else {
             null
         }
@@ -134,7 +245,14 @@ class ClipboardSecurityManager(
             textPreview = textPreview,
             mimeTypes = mimeTypes,
             isSensitive = isSensitive,
-            timestampMs = timestampMs
+            timestampMs = timestampMs,
+            label = description.label?.toString(),
+            isStyledText = isStyledText,
+            isRemoteDevice = isRemote,
+            classificationStatus = classificationStatus,
+            confidenceScoreEmail = confidenceEmail,
+            hasPrimaryClip = hasPrimary,
+            hasText = hasText,
         )
     }
 
@@ -152,6 +270,28 @@ class ClipboardSecurityManager(
         _currentClip.value = readCurrentSnapshot()
         return true
     }
+
+    /**
+     * Formats a [ClipDescription] classification status integer into a readable label.
+     */
+    fun classificationStatusLabel(status: Int?): String = when {
+        status == null -> "Unavailable (< API 31)"
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && status == ClipDescription.CLASSIFICATION_COMPLETE -> "COMPLETE"
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && status == ClipDescription.CLASSIFICATION_NOT_COMPLETE -> "NOT_COMPLETE"
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && status == ClipDescription.CLASSIFICATION_NOT_PERFORMED -> "NOT_PERFORMED"
+        else -> "UNKNOWN ($status)"
+    }
+
+    /**
+     * Returns standard [ClipDescription] MIME type constants for quick inspection/filtering.
+     */
+    fun standardMimeTypes(): List<String> = listOf(
+        ClipDescription.MIMETYPE_TEXT_PLAIN,
+        ClipDescription.MIMETYPE_TEXT_HTML,
+        ClipDescription.MIMETYPE_TEXT_INTENT,
+        ClipDescription.MIMETYPE_TEXT_URILIST,
+        ClipDescription.MIMETYPE_UNKNOWN,
+    )
 
     private fun applySensitiveFlag(description: ClipDescription) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

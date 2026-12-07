@@ -19,8 +19,11 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,11 +40,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.appsearch.AdvancedSearchSnapshot
 import com.example.droidsample.appsearch.AppSearchAiManager
 import com.example.droidsample.appsearch.AppSearchStorageSnapshot
+import com.example.droidsample.appsearch.BlobLabSnapshot
 import com.example.droidsample.appsearch.GroupingOption
 import com.example.droidsample.appsearch.IndexedNoteItem
 import com.example.droidsample.appsearch.RankingStrategyOption
+import com.example.droidsample.appsearch.SchemaLabSnapshot
 import com.example.droidsample.appsearch.SortOrderOption
 import com.example.droidsample.appsearch.TermMatchOption
 import com.example.droidsample.ui.common.LabAction
@@ -54,6 +60,8 @@ import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
 import com.example.droidsample.ui.common.LabSectionCard
@@ -89,6 +97,12 @@ fun AppSearchTab(
     var newBody by remember { mutableStateOf("") }
     var newCategory by remember { mutableStateOf("custom") }
     val constantsCatalog = remember { manager.getSearchSpecConstantsCatalog() }
+    var advancedSearchSnap by remember { mutableStateOf<AdvancedSearchSnapshot?>(null) }
+    var schemaLabSnap by remember { mutableStateOf<SchemaLabSnapshot?>(null) }
+    var blobLabSnap by remember { mutableStateOf<BlobLabSnapshot?>(null) }
+    var diagnosticLogText by remember { mutableStateOf<String?>(null) }
+    var observerLogs by remember { mutableStateOf<List<String>>(emptyList()) }
+    var blobPayload by remember { mutableStateOf("DroidSample API 36 AppSearchBlobHandle payload") }
 
     suspend fun refreshStorageAndSearch() {
         manager.getStorageAndSchemaSnapshot().onSuccess { storageSnapshot = it }
@@ -194,6 +208,7 @@ fun AppSearchTab(
                     "Namespaces (${snap.aliveNamespacesCount})" to snap.namespaces.joinToString(", ").ifEmpty { "none" },
                     "Size" to LabFormatters.formatBytes(snap.sizeBytes),
                     "Schemas (v${snap.schemaVersion})" to snap.schemaTypes.joinToString(", ").ifEmpty { "none" },
+                    "Blobs (API 36)" to "${snap.blobsCount} (${LabFormatters.formatBytes(snap.blobsSizeBytes)})",
                     monospace = true,
                 )
             }
@@ -253,6 +268,131 @@ fun AppSearchTab(
                                 .onFailure { onShowMessage(it.message ?: "Remove failed") }
                         }
                     },
+                )
+            }
+        }
+
+        item {
+            LabSectionCard(title = "Advanced SearchSpec, Embeddings & Joins", icon = Icons.Default.Tune) {
+                LabActionRow(
+                    listOf(
+                        LabAction("Run Advanced Search", {
+                            scope.launch {
+                                manager.runAdvancedSearchProbe(searchQuery)
+                                    .onSuccess { advancedSearchSnap = it; onShowMessage("Advanced search matched ${it.resultCount}") }
+                                    .onFailure { onShowMessage(it.message ?: "Advanced search failed") }
+                            }
+                        }, enabled = isSupported),
+                        LabAction("Typed GenericDoc", {
+                            manager.inspectGenericDocumentTypedProperties()
+                                .onSuccess { diagnosticLogText = it; onShowMessage("Inspected GenericDocument") }
+                                .onFailure { onShowMessage(it.message ?: "Inspection failed") }
+                        }, style = LabActionStyle.OUTLINED, enabled = isSupported),
+                        LabAction("Exceptions & Suggestions", {
+                            diagnosticLogText = manager.inspectExceptionsAndSuggestionSpec(searchQuery)
+                            onShowMessage("Inspected AppSearchException & SuggestionSpec")
+                        }, style = LabActionStyle.OUTLINED, enabled = isSupported),
+                    ),
+                )
+                advancedSearchSnap?.let { snap ->
+                    LabKeyValueList(
+                        "Query" to snap.query.ifEmpty { "<empty>" },
+                        "Matched Results" to snap.resultCount.toString(),
+                        "Ranking Expr" to snap.advancedRankingExpr,
+                        "Embedding Metric" to snap.embeddingMetricType.toString(),
+                        "Join Child Expr" to snap.joinChildExpr,
+                        "Log Tag" to snap.searchSourceLogTag,
+                        monospace = true,
+                    )
+                    LabCodeBlock(text = snap.specSummary, title = "SearchSpec & SearchResult Inspection")
+                }
+                diagnosticLogText?.let { LabCodeBlock(text = it, title = "GenericDocument / Exception / SuggestionSpec") }
+            }
+        }
+
+        item {
+            LabSectionCard(title = "Schema Migration, Visibility & Enterprise", icon = Icons.Default.Security) {
+                LabActionRow(
+                    listOf(
+                        LabAction("Migrate & Set Visibility", {
+                            scope.launch {
+                                manager.runSchemaMigrationAndVisibilityLab()
+                                    .onSuccess { schemaLabSnap = it; refreshStorageAndSearch(); onShowMessage("Schema v${it.schemaVersion} applied") }
+                                    .onFailure { onShowMessage(it.message ?: "Schema lab failed") }
+                            }
+                        }, enabled = isSupported),
+                        LabAction("Enterprise Session (35+)", {
+                            scope.launch {
+                                manager.probeEnterpriseGlobalSearchSession()
+                                    .onSuccess { diagnosticLogText = it; onShowMessage(it) }
+                                    .onFailure { onShowMessage(it.message ?: "Enterprise probe failed") }
+                            }
+                        }, style = LabActionStyle.OUTLINED, enabled = isSupported),
+                    ),
+                )
+                schemaLabSnap?.let { snap ->
+                    LabKeyValueList(
+                        "Schema Version" to snap.schemaVersion.toString(),
+                        "Schema Types" to snap.schemaTypes.joinToString(", "),
+                        "Migrators" to snap.migratorsCount.toString(),
+                        "Hidden From System" to snap.hiddenFromSystemCount.toString(),
+                        monospace = true,
+                    )
+                    LabCodeBlock(text = snap.visibilitySummary, title = "SetSchemaRequest & GetSchemaResponse")
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(title = "Blob Handle Lifecycle (API 36)", icon = Icons.Default.Storage) {
+                LabTextField(blobPayload, { blobPayload = it }, "Blob UTF-8 Payload")
+                LabActionRow(
+                    listOf(
+                        LabAction("Write, Commit & Read Blob", {
+                            scope.launch {
+                                manager.runBlobLifecycleLab(blobPayload)
+                                    .onSuccess { blobLabSnap = it; refreshStorageAndSearch(); onShowMessage(it.status) }
+                                    .onFailure { onShowMessage(it.message ?: "Blob lab failed") }
+                            }
+                        }, enabled = isSupported),
+                    ),
+                )
+                blobLabSnap?.let { snap ->
+                    LabKeyValueList(
+                        "Status" to snap.status,
+                        "Namespace" to snap.namespace,
+                        "SHA-256" to snap.sha256Hex,
+                        "Written Bytes" to snap.writtenBytes.toString(),
+                        "Read Back" to snap.readBackText,
+                        monospace = true,
+                    )
+                }
+            }
+        }
+
+        item {
+            LabSectionCard(title = "Live ObserverCallback Log (API 33+)", icon = Icons.Default.Visibility) {
+                LabActionRow(
+                    listOf(
+                        LabAction("Register Observer", {
+                            manager.registerDocumentObserver { event ->
+                                observerLogs = (listOf(event) + observerLogs).take(50)
+                            }
+                                .onSuccess { observerLogs = (listOf(it) + observerLogs).take(50); onShowMessage(it) }
+                                .onFailure { onShowMessage(it.message ?: "Observer failed") }
+                        }, enabled = isSupported),
+                        LabAction("Unregister", {
+                            manager.unregisterDocumentObserver()
+                                .onSuccess { observerLogs = (listOf(it) + observerLogs).take(50); onShowMessage(it) }
+                                .onFailure { onShowMessage(it.message ?: "Unregister failed") }
+                        }, style = LabActionStyle.OUTLINED, enabled = isSupported),
+                    ),
+                )
+                LabLogConsole(
+                    title = "Observer Events",
+                    logs = observerLogs,
+                    onClear = { observerLogs = emptyList() },
+                    emptyMessage = "Register observer and index/delete notes to see DocumentChangeInfo & SchemaChangeInfo events.",
                 )
             }
         }

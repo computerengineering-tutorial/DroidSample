@@ -186,6 +186,17 @@ internal fun WebViewBridgeTab(
                                 if (wv != null) bridgeEngine.loadHtml(wv, DEMO_BRIDGE_HTML)
                             },
                         ),
+                        LabAction(
+                            label = "Inspect",
+                            style = LabActionStyle.TONAL,
+                            enabled = webViewRef != null,
+                            onClick = {
+                                val wv = webViewRef
+                                if (wv != null) {
+                                    lastEvalResult = "${bridgeEngine.inspectWebViewSummary(wv)} | ${bridgeEngine.describeWebViewError(-1)}"
+                                }
+                            },
+                        ),
                     ),
                 )
             },

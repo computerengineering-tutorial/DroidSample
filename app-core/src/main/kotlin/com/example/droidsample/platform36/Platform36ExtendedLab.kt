@@ -5,15 +5,21 @@ import android.app.ApplicationStartInfo
 import android.app.GrammaticalInflectionManager
 import android.app.LocaleConfig
 import android.app.LocaleManager
+import android.app.jank.AppJankStats
+import android.app.jank.RelativeFrameTimeHistogram
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
+import android.icu.util.ULocale
 import android.os.Build
 import android.os.Handler
 import android.os.LocaleList
+import android.os.Process
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
 import java.util.concurrent.Executor
 import java.util.function.Consumer
 
@@ -77,7 +83,76 @@ data class StartInfoRecord(
     val launchModeLabel: String,
     val startupStateLabel: String,
     val wasForceStopped: Boolean,
-    val timestampsMs: Map<String, Long>
+    val timestampsMs: Map<String, Long>,
+    val pid: Int = 0,
+    val realUid: Int = 0,
+    val packageUid: Int = 0,
+    val definingUid: Int = 0,
+    val startComponentLabel: String = "OTHER",
+    val intentSummary: String = "None"
+)
+
+/**
+ * Snapshot of Android 16 (API 36) [AppJankStats] and [RelativeFrameTimeHistogram] telemetry.
+ */
+data class JankStatsSnapshot(
+    val isJankStatsSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA,
+    val widgetId: String = "platform36_feed",
+    val navigationComponent: String = "Platform36HealthScreen",
+    val widgetCategory: String = "SCROLL",
+    val widgetState: String = "SCROLLING",
+    val totalFrameCount: Long = 0L,
+    val jankyFrameCount: Long = 0L,
+    val bucketSummary: String = "No frames recorded"
+)
+
+/**
+ * Deep inspector snapshot for [Configuration], [LocaleList], and [LocaleConfig].
+ */
+data class ConfigurationLocaleDeepSnapshot(
+    val orientationLabel: String = "UNDEFINED",
+    val nightModeActive: Boolean = false,
+    val layoutDirectionLabel: String = "LTR",
+    val screenSizeLabel: String = "NORMAL",
+    val isScreenHdr: Boolean = false,
+    val isScreenRound: Boolean = false,
+    val isScreenWideColorGamut: Boolean = false,
+    val keyboardTouchSummary: String = "",
+    val deltaDiffFlags: Int = 0,
+    val needNewResources: Boolean = false,
+    val defaultLocaleListTags: String = "",
+    val adjustedDefaultTags: String = "",
+    val firstMatchTag: String = "",
+    val pseudoLocaleCheck: Boolean = false,
+    val languageScriptMatch: Boolean = false,
+    val ignoringOverrideLocales: List<String> = emptyList(),
+    val localeConfigDefaultLocale: String = "API 36+",
+    val localeConfigTagNames: String = ""
+)
+
+/**
+ * Deep inspector snapshot for [ActivityManager] process, memory, lock-task, and exit reasons.
+ */
+data class ActivityManagerDeepSnapshot(
+    val lockTaskModeLabel: String = "NONE",
+    val isInLockTaskMode: Boolean = false,
+    val isBackgroundRestricted: Boolean = false,
+    val isLowMemoryKillReportSupported: Boolean = false,
+    val isUserAMonkey: Boolean = false,
+    val isRunningInUserTestHarness: Boolean = false,
+    val availMemoryMb: Long = 0L,
+    val totalMemoryMb: Long = 0L,
+    val lowMemory: Boolean = false,
+    val myImportance: Int = 0,
+    val myPssKb: Int = 0,
+    val runningProcessesCount: Int = 0,
+    val appTasksCount: Int = 0,
+    val thumbnailSize: String = "0x0",
+    val launcherIconSpec: String = "",
+    val exitReasonsCount: Int = 0,
+    val latestExitReason: String = "None",
+    val activityStartAllowedOnDefaultDisplay: Boolean = true,
+    val lastCustomTimestampAdded: String = "None"
 )
 
 /**
@@ -101,7 +176,25 @@ class Platform36ExtendedLab(context: Context) {
     private val _startupSnapshot = MutableStateFlow(readStartupSnapshot())
     val startupSnapshot: StateFlow<ActivityManagerStartupSnapshot> = _startupSnapshot.asStateFlow()
 
+    private val _jankSnapshot = MutableStateFlow(JankStatsSnapshot())
+
+    /** Observable [AppJankStats] and [RelativeFrameTimeHistogram] snapshot (API 36+). */
+    val jankSnapshot: StateFlow<JankStatsSnapshot> = _jankSnapshot.asStateFlow()
+
+    private val _configLocaleDeep = MutableStateFlow(inspectConfigurationAndLocales())
+
+    /** Observable deep [Configuration], [LocaleList], and [LocaleConfig] inspector snapshot. */
+    val configLocaleDeep: StateFlow<ConfigurationLocaleDeepSnapshot> = _configLocaleDeep.asStateFlow()
+
+    private val _amDeep = MutableStateFlow(inspectActivityManagerDeep())
+
+    /** Observable deep [ActivityManager] process, memory, and exit reason diagnostics. */
+    val amDeep: StateFlow<ActivityManagerDeepSnapshot> = _amDeep.asStateFlow()
+
     private var completionListener: Any? = null
+    private var jankHistogram: Any? = null
+    private var jankTotalFrames: Long = 0L
+    private var jankBadFrames: Long = 0L
 
     /**
      * Refreshes locale, grammatical inflection, and ActivityManager startup snapshots.
@@ -112,6 +205,8 @@ class Platform36ExtendedLab(context: Context) {
         _startupSnapshot.value = readStartupSnapshot(
             latestCompletion = _startupSnapshot.value.latestCompletionStart
         )
+        _configLocaleDeep.value = inspectConfigurationAndLocales()
+        _amDeep.value = inspectActivityManagerDeep()
     }
 
     /**
@@ -382,6 +477,16 @@ class Platform36ExtendedLab(context: Context) {
             timestampStageLabel(key) to (nanos / 1_000_000L)
         }.toMap()
 
+        val startComponentLabel = when (info.startComponent) {
+            ApplicationStartInfo.START_COMPONENT_ACTIVITY -> "ACTIVITY"
+            ApplicationStartInfo.START_COMPONENT_BROADCAST -> "BROADCAST"
+            ApplicationStartInfo.START_COMPONENT_CONTENT_PROVIDER -> "CONTENT_PROVIDER"
+            ApplicationStartInfo.START_COMPONENT_SERVICE -> "SERVICE"
+            ApplicationStartInfo.START_COMPONENT_OTHER -> "OTHER"
+            else -> "COMPONENT_${info.startComponent}"
+        }
+        val intentSummary = info.intent?.let { "${it.action ?: "no-action"} -> ${it.component?.shortClassName ?: "implicit"}" } ?: "None"
+
         return StartInfoRecord(
             processName = info.processName,
             reasonLabel = reasonLabel,
@@ -389,7 +494,13 @@ class Platform36ExtendedLab(context: Context) {
             launchModeLabel = launchModeLabel,
             startupStateLabel = startupStateLabel,
             wasForceStopped = info.wasForceStopped(),
-            timestampsMs = timestamps
+            timestampsMs = timestamps,
+            pid = info.pid,
+            realUid = info.realUid,
+            packageUid = info.packageUid,
+            definingUid = info.definingUid,
+            startComponentLabel = startComponentLabel,
+            intentSummary = intentSummary
         )
     }
 
@@ -402,7 +513,298 @@ class Platform36ExtendedLab(context: Context) {
         ApplicationStartInfo.START_TIMESTAMP_FIRST_FRAME -> "FIRST_FRAME"
         ApplicationStartInfo.START_TIMESTAMP_FULLY_DRAWN -> "FULLY_DRAWN"
         ApplicationStartInfo.START_TIMESTAMP_SURFACEFLINGER_COMPOSITION_COMPLETE -> "SF_COMPOSITION"
+        ApplicationStartInfo.START_TIMESTAMP_INITIAL_RENDERTHREAD_FRAME -> "INITIAL_RENDERTHREAD"
+        ApplicationStartInfo.START_TIMESTAMP_RESERVED_RANGE_DEVELOPER_START -> "DEV_START"
+        ApplicationStartInfo.START_TIMESTAMP_RESERVED_RANGE_DEVELOPER -> "DEV_RANGE"
+        ApplicationStartInfo.START_TIMESTAMP_RESERVED_RANGE_SYSTEM -> "SYS_RANGE"
         else -> "STAGE_$key"
+    }
+
+    /**
+     * Records a sample frame duration (in ms) into [RelativeFrameTimeHistogram] and builds an [AppJankStats]
+     * snapshot (API 36+).
+     */
+    fun recordSampleFrame(
+        frameDurationMs: Int,
+        categoryIndex: Int = 0,
+        stateIndex: Int = 0
+    ): JankStatsSnapshot {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            jankTotalFrames++
+            if (frameDurationMs > 16) jankBadFrames++
+            val fallback = JankStatsSnapshot(
+                isJankStatsSupported = false,
+                totalFrameCount = jankTotalFrames,
+                jankyFrameCount = jankBadFrames,
+                bucketSummary = "API 36+ required for AppJankStats (simulated frame=${frameDurationMs}ms)"
+            )
+            _jankSnapshot.value = fallback
+            return fallback
+        }
+        return recordSampleFrameApi36(frameDurationMs, categoryIndex, stateIndex)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun recordSampleFrameApi36(
+        frameDurationMs: Int,
+        categoryIndex: Int,
+        stateIndex: Int
+    ): JankStatsSnapshot {
+        val histogram = (jankHistogram as? RelativeFrameTimeHistogram)
+            ?: RelativeFrameTimeHistogram().also { jankHistogram = it }
+        histogram.addRelativeFrameTimeMillis(frameDurationMs.coerceAtLeast(1))
+        jankTotalFrames++
+        if (frameDurationMs > 16) jankBadFrames++
+
+        val categories = listOf(
+            AppJankStats.WIDGET_CATEGORY_SCROLL,
+            AppJankStats.WIDGET_CATEGORY_ANIMATION,
+            AppJankStats.WIDGET_CATEGORY_NAVIGATION,
+            AppJankStats.WIDGET_CATEGORY_MEDIA,
+            AppJankStats.WIDGET_CATEGORY_KEYBOARD,
+            AppJankStats.WIDGET_CATEGORY_OTHER,
+            AppJankStats.WIDGET_CATEGORY_UNSPECIFIED
+        )
+        val states = listOf(
+            AppJankStats.WIDGET_STATE_SCROLLING,
+            AppJankStats.WIDGET_STATE_ANIMATING,
+            AppJankStats.WIDGET_STATE_PREDICTIVE_BACK,
+            AppJankStats.WIDGET_STATE_FLINGING,
+            AppJankStats.WIDGET_STATE_DRAGGING,
+            AppJankStats.WIDGET_STATE_SWIPING,
+            AppJankStats.WIDGET_STATE_TAPPING,
+            AppJankStats.WIDGET_STATE_ZOOMING,
+            AppJankStats.WIDGET_STATE_PLAYBACK,
+            AppJankStats.WIDGET_STATE_NONE,
+            AppJankStats.WIDGET_STATE_UNSPECIFIED
+        )
+        val category = categories[categoryIndex.coerceIn(categories.indices)]
+        val state = states[stateIndex.coerceIn(states.indices)]
+        val stats = AppJankStats(
+            Process.myUid(),
+            "platform36_feed",
+            "Platform36HealthScreen",
+            category,
+            state,
+            jankTotalFrames,
+            jankBadFrames,
+            histogram
+        )
+        val counters = stats.relativeFrameTimeHistogram.bucketCounters
+        val endpoints = stats.relativeFrameTimeHistogram.bucketEndpointsMillis
+        val bucketSummary = endpoints.indices
+            .filter { it < counters.size && counters[it] > 0 }
+            .joinToString(", ") { idx -> "${endpoints[idx]}ms:${counters[idx]}" }
+            .ifEmpty { "0 non-empty buckets" }
+
+        val snapshot = JankStatsSnapshot(
+            isJankStatsSupported = true,
+            widgetId = stats.widgetId,
+            navigationComponent = stats.navigationComponent ?: "none",
+            widgetCategory = stats.widgetCategory,
+            widgetState = stats.widgetState,
+            totalFrameCount = stats.totalFrameCount,
+            jankyFrameCount = stats.jankyFrameCount,
+            bucketSummary = bucketSummary
+        )
+        _jankSnapshot.value = snapshot
+        return snapshot
+    }
+
+    /**
+     * Inspects [Configuration], [LocaleList], and [LocaleConfig] in depth.
+     */
+    fun inspectConfigurationAndLocales(): ConfigurationLocaleDeepSnapshot {
+        val current = appContext.resources.configuration
+        val baseline = Configuration().apply { setToDefaults() }
+        val delta = Configuration.generateDelta(baseline, current)
+        val diffFlags = baseline.diff(current)
+        val compareScore = current.compareTo(baseline)
+        val needNew = Configuration.needNewResources(diffFlags, android.content.pm.ActivityInfo.CONFIG_LOCALE)
+        val scratch = Configuration(current).apply {
+            setLocale(Locale.US)
+            setLayoutDirection(Locale.US)
+            updateFrom(current)
+        }
+
+        val orientationLabel = when (current.orientation) {
+            Configuration.ORIENTATION_LANDSCAPE -> "LANDSCAPE"
+            Configuration.ORIENTATION_PORTRAIT -> "PORTRAIT"
+            Configuration.ORIENTATION_SQUARE -> "SQUARE"
+            else -> "UNDEFINED"
+        }
+        val nightActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            current.isNightModeActive
+        } else {
+            (current.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        }
+        val layoutDir = if (current.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) "RTL" else "LTR"
+        val screenSize = when (current.screenLayout and Configuration.SCREENLAYOUT_SIZE_MASK) {
+            Configuration.SCREENLAYOUT_SIZE_XLARGE -> "XLARGE"
+            Configuration.SCREENLAYOUT_SIZE_LARGE -> "LARGE"
+            Configuration.SCREENLAYOUT_SIZE_NORMAL -> "NORMAL"
+            Configuration.SCREENLAYOUT_SIZE_SMALL -> "SMALL"
+            else -> "UNDEFINED"
+        }
+        val isHdr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) current.isScreenHdr else false
+        val isRound = current.isScreenRound
+        val isWideGamut = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) current.isScreenWideColorGamut else false
+        val kbTouch = "kb=${current.keyboard}, touch=${current.touchscreen}, cmp=$compareScore, " +
+            "size>=normal=${scratch.isLayoutSizeAtLeast(Configuration.SCREENLAYOUT_SIZE_NORMAL)}, " +
+            "deltaDpi=${delta.densityDpi == Configuration.DENSITY_DPI_UNDEFINED}"
+
+        val defaultList = LocaleList.getDefault()
+        val adjustedDefault = LocaleList.getAdjustedDefault()
+        val firstMatch = defaultList.getFirstMatch(arrayOf("en-US", "es-ES", "ja-JP"))?.toLanguageTag() ?: "none"
+        val isPseudo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            LocaleList.isPseudoLocale(ULocale.forLocale(Locale.US))
+        } else {
+            false
+        }
+        val langScriptMatch = LocaleList.matchesLanguageAndScript(Locale.US, Locale("en", "GB"))
+        // Exercise indexOf & isEmpty
+        val hasUs = !defaultList.isEmpty && defaultList.indexOf(Locale.US) >= 0
+
+        val ignoringOverrideLocales = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                LocaleConfig.fromContextIgnoringOverride(appContext).supportedLocales?.toLanguageTagList()
+            }.getOrNull().orEmpty()
+        } else {
+            emptyList()
+        }
+        val defaultLocaleStr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            runCatching { LocaleConfig(appContext).defaultLocale?.toLanguageTag() }.getOrNull() ?: "Unspecified"
+        } else {
+            "API 36+"
+        }
+        val tagNames = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            "<${LocaleConfig.TAG_LOCALE_CONFIG}>/<${LocaleConfig.TAG_LOCALE}>"
+        } else {
+            "API 33+"
+        }
+
+        val snapshot = ConfigurationLocaleDeepSnapshot(
+            orientationLabel = orientationLabel,
+            nightModeActive = nightActive,
+            layoutDirectionLabel = layoutDir,
+            screenSizeLabel = screenSize,
+            isScreenHdr = isHdr,
+            isScreenRound = isRound,
+            isScreenWideColorGamut = isWideGamut,
+            keyboardTouchSummary = "$kbTouch, hasUS=$hasUs",
+            deltaDiffFlags = diffFlags,
+            needNewResources = needNew,
+            defaultLocaleListTags = defaultList.toLanguageTags(),
+            adjustedDefaultTags = adjustedDefault.toLanguageTags(),
+            firstMatchTag = firstMatch,
+            pseudoLocaleCheck = isPseudo,
+            languageScriptMatch = langScriptMatch,
+            ignoringOverrideLocales = ignoringOverrideLocales,
+            localeConfigDefaultLocale = defaultLocaleStr,
+            localeConfigTagNames = tagNames
+        )
+        _configLocaleDeep.value = snapshot
+        return snapshot
+    }
+
+    /**
+     * Inspects [ActivityManager] memory info, lock-task state, running processes, tasks, and exit reasons.
+     */
+    fun inspectActivityManagerDeep(): ActivityManagerDeepSnapshot {
+        val am = activityManager ?: return ActivityManagerDeepSnapshot()
+        val memInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memInfo)
+
+        val myState = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(myState)
+        val pssInfo = runCatching { am.getProcessMemoryInfo(intArrayOf(Process.myPid())) }.getOrNull()
+        val myPssKb = pssInfo?.firstOrNull()?.totalPss ?: 0
+
+        val lockMode = when (am.lockTaskModeState) {
+            ActivityManager.LOCK_TASK_MODE_LOCKED -> "LOCKED"
+            ActivityManager.LOCK_TASK_MODE_PINNED -> "PINNED"
+            else -> "NONE"
+        }
+        val bgRestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            am.isBackgroundRestricted
+        } else {
+            false
+        }
+        val lowMemKillSupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            ActivityManager.isLowMemoryKillReportSupported()
+        } else {
+            false
+        }
+        val exitReasons = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching { am.getHistoricalProcessExitReasons(appContext.packageName, 0, 5) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val latestExit = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            exitReasons.firstOrNull()?.let { "${it.reason}:${it.description ?: "no-desc"}" } ?: "None"
+        } else {
+            "API 30+"
+        }
+        val startAllowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                am.isActivityStartAllowedOnDisplay(
+                    appContext,
+                    android.view.Display.DEFAULT_DISPLAY,
+                    Intent(Intent.ACTION_MAIN)
+                )
+            }.getOrDefault(true)
+        } else {
+            true
+        }
+        val thumb = runCatching { am.appTaskThumbnailSize }.getOrNull()
+        val runningProcs = runCatching { am.runningAppProcesses?.size ?: 0 }.getOrDefault(0)
+        val appTasksCount = runCatching { am.appTasks.size }.getOrDefault(0)
+
+        val snapshot = ActivityManagerDeepSnapshot(
+            lockTaskModeLabel = lockMode,
+            isInLockTaskMode = am.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE,
+            isBackgroundRestricted = bgRestricted,
+            isLowMemoryKillReportSupported = lowMemKillSupported,
+            isUserAMonkey = ActivityManager.isUserAMonkey(),
+            isRunningInUserTestHarness = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ActivityManager.isRunningInUserTestHarness()
+            } else {
+                false
+            },
+            availMemoryMb = memInfo.availMem / (1024L * 1024L),
+            totalMemoryMb = memInfo.totalMem / (1024L * 1024L),
+            lowMemory = memInfo.lowMemory,
+            myImportance = myState.importance,
+            myPssKb = myPssKb,
+            runningProcessesCount = runningProcs,
+            appTasksCount = appTasksCount,
+            thumbnailSize = if (thumb != null) "${thumb.width}x${thumb.height}" else "0x0",
+            launcherIconSpec = "${am.launcherLargeIconSize}px @ ${am.launcherLargeIconDensity}dpi",
+            exitReasonsCount = exitReasons.size,
+            latestExitReason = latestExit,
+            activityStartAllowedOnDefaultDisplay = startAllowed,
+            lastCustomTimestampAdded = _amDeep.value.lastCustomTimestampAdded
+        )
+        _amDeep.value = snapshot
+        return snapshot
+    }
+
+    /**
+     * Appends a developer-range custom startup timestamp via [ActivityManager.addStartInfoTimestamp] (API 35+).
+     */
+    fun addCustomStartInfoTimestamp(): Result<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            return Result.failure(UnsupportedOperationException("addStartInfoTimestamp requires API 35+"))
+        }
+        val am = activityManager ?: return Result.failure(IllegalStateException("ActivityManager unavailable"))
+        return runCatching {
+            val key = ApplicationStartInfo.START_TIMESTAMP_RESERVED_RANGE_DEVELOPER_START
+            val nowNs = android.os.SystemClock.elapsedRealtimeNanos()
+            am.addStartInfoTimestamp(key, nowNs)
+            val msg = "Added key=$key @ ${nowNs / 1_000_000L}ms"
+            _amDeep.value = _amDeep.value.copy(lastCustomTimestampAdded = msg)
+            msg
+        }
     }
 
     private fun LocaleList.toLanguageTagList(): List<String> =

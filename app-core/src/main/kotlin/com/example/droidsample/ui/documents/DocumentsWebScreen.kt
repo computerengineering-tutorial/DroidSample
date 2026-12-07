@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Javascript
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -22,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.example.droidsample.documents.PdfEngine
 import com.example.droidsample.documents.PdfGenerationResult
 import com.example.droidsample.documents.PrintPipelineAdapter
+import com.example.droidsample.documents.RichTextAndSpellCheckLab
 import com.example.droidsample.documents.WebViewBridgeEngine
 import com.example.droidsample.ui.common.DroidLabScaffold
 import com.example.droidsample.ui.common.LabTab
@@ -32,6 +34,7 @@ private enum class DocumentsTab(val label: String, val icon: ImageVector) {
     PDF("PDF Engine", Icons.Filled.PictureAsPdf),
     PRINT("Print Pipeline", Icons.Filled.Print),
     WEBVIEW("WebView Bridge", Icons.Filled.Javascript),
+    RICH_TEXT_SPELLCHECK("Rich Text & Spell", Icons.Filled.Spellcheck),
 }
 
 /**
@@ -47,6 +50,7 @@ fun DocumentsWebScreen(
     val pdfEngine = remember { PdfEngine() }
     val printAdapter = remember { PrintPipelineAdapter() }
     val bridgeEngine = remember(context) { WebViewBridgeEngine(context) }
+    val richTextLab = remember { RichTextAndSpellCheckLab() }
     val snackbarHostState = remember { SnackbarHostState() }
 
     DisposableEffect(printAdapter) {
@@ -88,6 +92,7 @@ fun DocumentsWebScreen(
                 },
             )
             DocumentsTab.WEBVIEW -> WebViewBridgeTab(bridgeEngine = bridgeEngine)
+            DocumentsTab.RICH_TEXT_SPELLCHECK -> RichTextSpellCheckTab(lab = richTextLab)
         }
     }
 }

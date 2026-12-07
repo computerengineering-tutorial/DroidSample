@@ -34,11 +34,15 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabBooleanRow
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabMetricGrid
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabScrollPage
 import com.example.droidsample.ui.common.LabSectionCard
@@ -61,8 +65,13 @@ fun Platform36ExtendedTab(
     val localeState by lab.localeSnapshot.collectAsStateWithLifecycle()
     val grammarState by lab.grammarSnapshot.collectAsStateWithLifecycle()
     val startupState by lab.startupSnapshot.collectAsStateWithLifecycle()
+    val jankState by lab.jankSnapshot.collectAsStateWithLifecycle()
+    val configLocaleDeep by lab.configLocaleDeep.collectAsStateWithLifecycle()
+    val amDeep by lab.amDeep.collectAsStateWithLifecycle()
 
     var overrideLocalesInput by rememberSaveable { mutableStateOf("en-US,es-ES,fr-FR,ja-JP") }
+    var jankCategoryIdx by rememberSaveable { mutableStateOf(0) }
+    var jankStateIdx by rememberSaveable { mutableStateOf(0) }
 
     LaunchedEffect(lab) { lab.refreshAll() }
     DisposableEffect(lab) { onDispose { lab.unregisterStartInfoCompletionListener() } }
@@ -91,6 +100,10 @@ fun Platform36ExtendedTab(
             icon = Icons.Default.Language,
             badge = { SupportStatusBadge(localeState.isOverrideConfigSupported) },
         ) {
+            LabBooleanRow(
+                label = "LocaleManager Supported (API 33+)",
+                enabled = localeState.isLocaleManagerSupported,
+            )
             LabKeyValueList(
                 "App Locales" to localeState.applicationLocales.ifEmpty { listOf("Following system") }.joinToString(", "),
                 "System Locales" to localeState.systemLocales.ifEmpty { listOf("—") }.joinToString(", "),
@@ -170,15 +183,162 @@ fun Platform36ExtendedTab(
                 }
             }
         }
+
+        LabSectionCard(
+            title = "AppJankStats & Frame Histogram (API 36)",
+            subtitle = "android.app.jank.AppJankStats & RelativeFrameTimeHistogram",
+            icon = Icons.Default.Speed,
+            badge = { SupportStatusBadge(jankState.isJankStatsSupported) },
+        ) {
+            LabBooleanRow("AppJankStats Supported (API 36+)", jankState.isJankStatsSupported)
+            LabMetricGrid(
+                metrics = listOf(
+                    LabMetric("Total Frames", jankState.totalFrameCount.toString(), Icons.Default.Speed, LabTone.PRIMARY),
+                    LabMetric("Janky Frames", jankState.jankyFrameCount.toString(), Icons.Default.Speed, if (jankState.jankyFrameCount > 0) LabTone.WARNING else LabTone.SUCCESS),
+                ),
+            )
+            LabKeyValueList(
+                "Widget ID" to jankState.widgetId,
+                "Navigation Component" to jankState.navigationComponent,
+                "Widget Category" to jankState.widgetCategory,
+                "Widget State" to jankState.widgetState,
+                "Histogram Buckets" to jankState.bucketSummary,
+                monospace = true,
+            )
+            LabChipSelector(
+                options = listOf(0 to "SCROLL", 1 to "ANIMATION", 2 to "NAVIGATION"),
+                selected = jankCategoryIdx to when (jankCategoryIdx) {
+                    1 -> "ANIMATION"
+                    2 -> "NAVIGATION"
+                    else -> "SCROLL"
+                },
+                onSelect = { jankCategoryIdx = it.first },
+                labelProvider = { it.second },
+            )
+            LabChipSelector(
+                options = listOf(0 to "SCROLLING", 1 to "ANIMATING", 2 to "PREDICTIVE_BACK"),
+                selected = jankStateIdx to when (jankStateIdx) {
+                    1 -> "ANIMATING"
+                    2 -> "PREDICTIVE_BACK"
+                    else -> "SCROLLING"
+                },
+                onSelect = { jankStateIdx = it.first },
+                labelProvider = { it.second },
+            )
+            LabQuickActions(
+                "Record 8ms" to {
+                    val s = lab.recordSampleFrame(8, jankCategoryIdx, jankStateIdx)
+                    onShowMessage("Recorded 8ms frame (total=${s.totalFrameCount})")
+                },
+                "Record 16ms" to {
+                    val s = lab.recordSampleFrame(16, jankCategoryIdx, jankStateIdx)
+                    onShowMessage("Recorded 16ms frame (total=${s.totalFrameCount})")
+                },
+                "Record 28ms (Jank)" to {
+                    val s = lab.recordSampleFrame(28, jankCategoryIdx, jankStateIdx)
+                    onShowMessage("Recorded 28ms janky frame (janky=${s.jankyFrameCount})")
+                },
+                "Record 48ms (Jank)" to {
+                    val s = lab.recordSampleFrame(48, jankCategoryIdx, jankStateIdx)
+                    onShowMessage("Recorded 48ms janky frame (janky=${s.jankyFrameCount})")
+                },
+                style = LabActionStyle.TONAL,
+            )
+        }
+
+        LabCollapsibleSection(
+            title = "Configuration & LocaleList Deep Inspector",
+            subtitle = "Delta flags, HDR/round/gamut, LocaleList & LocaleConfig",
+            icon = Icons.Default.Language,
+        ) {
+            LabQuickActions(
+                "Re-inspect Configuration" to {
+                    lab.inspectConfigurationAndLocales()
+                    onShowMessage("Inspected Configuration, LocaleList & LocaleConfig")
+                },
+                style = LabActionStyle.OUTLINED,
+            )
+            LabKeyValueList(
+                "Orientation" to configLocaleDeep.orientationLabel,
+                "Layout Direction" to configLocaleDeep.layoutDirectionLabel,
+                "Screen Size" to configLocaleDeep.screenSizeLabel,
+                "Delta Diff Flags" to "0x${configLocaleDeep.deltaDiffFlags.toString(16)}",
+                "Input / Flags" to configLocaleDeep.keyboardTouchSummary,
+                "Default LocaleList" to configLocaleDeep.defaultLocaleListTags,
+                "Adjusted Default" to configLocaleDeep.adjustedDefaultTags,
+                "First Match" to configLocaleDeep.firstMatchTag,
+                "Ignoring Override" to configLocaleDeep.ignoringOverrideLocales.ifEmpty { listOf("None") }.joinToString(", "),
+                "Default Locale (API 36)" to configLocaleDeep.localeConfigDefaultLocale,
+                "LocaleConfig Tags" to configLocaleDeep.localeConfigTagNames,
+                monospace = true,
+            )
+            LabBooleanList(
+                "Night Mode Active" to configLocaleDeep.nightModeActive,
+                "Screen HDR" to configLocaleDeep.isScreenHdr,
+                "Screen Round" to configLocaleDeep.isScreenRound,
+                "Wide Color Gamut" to configLocaleDeep.isScreenWideColorGamut,
+                "Need New Resources" to configLocaleDeep.needNewResources,
+                "Pseudo Locale (en-US)" to configLocaleDeep.pseudoLocaleCheck,
+                "en-US ~ en-GB Match" to configLocaleDeep.languageScriptMatch,
+                trueLabel = "Yes",
+                falseLabel = "No",
+            )
+        }
+
+        LabCollapsibleSection(
+            title = "ActivityManager Deep Diagnostics",
+            subtitle = "MemoryInfo, LockTask, ExitReasons & StartInfo Timestamp",
+            icon = Icons.Default.Memory,
+        ) {
+            LabActionRow(
+                listOf(
+                    LabAction("Inspect ActivityManager", {
+                        lab.inspectActivityManagerDeep()
+                        onShowMessage("Refreshed ActivityManager deep diagnostics")
+                    }, style = LabActionStyle.OUTLINED),
+                    LabAction("Add StartInfo Timestamp", {
+                        lab.addCustomStartInfoTimestamp()
+                            .onSuccess { onShowMessage(it) }
+                            .onFailure { onShowMessage("Timestamp failed: ${it.message}") }
+                    }, style = LabActionStyle.TONAL, enabled = startupState.isStartInfoSupported),
+                ),
+            )
+            LabKeyValueList(
+                "Lock Task Mode" to amDeep.lockTaskModeLabel,
+                "System RAM" to "${amDeep.availMemoryMb} / ${amDeep.totalMemoryMb} MB",
+                "My Importance" to amDeep.myImportance.toString(),
+                "My Total PSS" to "${amDeep.myPssKb} KB",
+                "Running Processes" to amDeep.runningProcessesCount.toString(),
+                "App Tasks" to amDeep.appTasksCount.toString(),
+                "Thumbnail Size" to amDeep.thumbnailSize,
+                "Launcher Icon" to amDeep.launcherIconSpec,
+                "Exit Reasons (${amDeep.exitReasonsCount})" to amDeep.latestExitReason,
+                "Custom Timestamp" to amDeep.lastCustomTimestampAdded,
+                monospace = true,
+            )
+            LabBooleanList(
+                "In Lock Task Mode" to amDeep.isInLockTaskMode,
+                "Low Memory" to amDeep.lowMemory,
+                "Background Restricted" to amDeep.isBackgroundRestricted,
+                "LMK Report Supported" to amDeep.isLowMemoryKillReportSupported,
+                "User A Monkey" to amDeep.isUserAMonkey,
+                "Test Harness" to amDeep.isRunningInUserTestHarness,
+                "Start Allowed Display 0" to amDeep.activityStartAllowedOnDefaultDisplay,
+                trueLabel = "Yes",
+                falseLabel = "No",
+            )
+        }
     }
 }
 
-/** Displays startup reason, type, launch mode, and timestamp breakdown for a [StartInfoRecord]. */
+/** Displays startup reason, type, launch mode, UIDs, intent, and timestamp breakdown for a [StartInfoRecord]. */
 @Composable
 private fun StartInfoCardContent(record: StartInfoRecord) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("${record.reasonLabel} • ${record.startTypeLabel} (${record.startupStateLabel})", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-        Text("LaunchMode: ${record.launchModeLabel} • ForceStopped: ${record.wasForceStopped}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("${record.processName} • ${record.reasonLabel} • ${record.startTypeLabel} (${record.startupStateLabel})", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        Text("Component: ${record.startComponentLabel} • LaunchMode: ${record.launchModeLabel} • ForceStopped: ${record.wasForceStopped}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("PID=${record.pid} • UID=${record.realUid} • PkgUID=${record.packageUid} • DefUID=${record.definingUid}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Intent: ${record.intentSummary}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (record.timestampsMs.isNotEmpty()) {
             val summary = record.timestampsMs.entries.sortedBy { it.value }.joinToString(" | ") { "${it.key}:${it.value}ms" }
             Text(summary, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -1,6 +1,7 @@
 package com.example.droidsample.documents
 
 import android.graphics.Bitmap
+import android.print.PrintAttributes
 import androidx.compose.runtime.Immutable
 import java.io.File
 
@@ -47,6 +48,90 @@ data class PdfGenerationResult(
 )
 
 /**
+ * Advanced PDF inspection snapshot covering API 35+ content, search, selection, and form widgets.
+ */
+@Immutable
+data class PdfAdvancedInspection(
+    val linearizationTypeLabel: String,
+    val formTypeLabel: String,
+    val shouldScaleForPrinting: Boolean,
+    val textContentCount: Int,
+    val extractedTextPreview: String,
+    val linkCount: Int,
+    val gotoLinkCount: Int,
+    val imageCount: Int,
+    val searchMatchCount: Int,
+    val selectionSummary: String,
+    val formWidgetCount: Int,
+    val formWidgetSummary: String,
+    val preVPageCount: Int,
+)
+
+/**
+ * Configuration parameters for building [PrintAttributes] and exporting [android.print.pdf.PrintedPdfDocument].
+ */
+@Immutable
+data class PrintAttributeConfig(
+    val colorMode: Int = PrintAttributes.COLOR_MODE_COLOR,
+    val duplexMode: Int = PrintAttributes.DUPLEX_MODE_NONE,
+    val mediaSizeId: String = "ISO_A4",
+    val horizontalDpi: Int = 300,
+    val verticalDpi: Int = 300,
+    val marginMils: Int = 500,
+)
+
+/**
+ * Snapshot of an active or historical [android.print.PrintJob] from [android.print.PrintManager].
+ */
+@Immutable
+data class PrintJobSummary(
+    val id: String,
+    val label: String,
+    val stateLabel: String,
+    val isBlocked: Boolean,
+    val isCancelled: Boolean,
+    val isCompleted: Boolean,
+    val isFailed: Boolean,
+    val isQueued: Boolean,
+    val isStarted: Boolean,
+)
+
+/**
+ * Result of building a [android.text.SpannableStringBuilder] with [android.text.style] spans and [android.text.util.Linkify].
+ */
+@Immutable
+data class RichTextPreviewResult(
+    val spannedText: CharSequence,
+    val spanCount: Int,
+    val linkCount: Int,
+    val spanBreakdown: String,
+)
+
+/**
+ * Diagnostic report produced by [android.view.textservice.TextServicesManager] and [android.view.textservice.SpellCheckerSession].
+ */
+@Immutable
+data class SpellCheckReport(
+    val isEnabled: Boolean,
+    val activeCheckerLabel: String,
+    val enabledCheckerCount: Int,
+    val checkedWordCount: Int,
+    val typoCount: Int,
+    val suggestionsSummary: String,
+)
+
+/**
+ * Snapshot of [android.webkit.CookieManager] policy and stored cookies.
+ */
+@Immutable
+data class CookieSnapshot(
+    val acceptCookie: Boolean,
+    val acceptThirdPartyCookies: Boolean,
+    val hasCookies: Boolean,
+    val cookieHeader: String,
+)
+
+/**
  * Direction or source category for events emitted by [WebViewBridgeEngine].
  */
 enum class BridgeDirection {
@@ -85,9 +170,18 @@ data class WebViewTelemetryState(
  * Lifecycle states for a print job initiated via [PrintPipelineAdapter].
  */
 sealed interface PrintJobState {
+    /** No print job has been dispatched yet. */
     data object Idle : PrintJobState
+
+    /** A print job has been submitted to [android.print.PrintManager]. */
     data class Started(val jobName: String, val printJobId: String?) : PrintJobState
+
+    /** The print job finished streaming all pages. */
     data class Completed(val jobName: String) : PrintJobState
+
+    /** The print job failed with [reason]. */
     data class Failed(val jobName: String, val reason: String) : PrintJobState
+
+    /** The print job was cancelled by the user or system. */
     data class Cancelled(val jobName: String) : PrintJobState
 }
