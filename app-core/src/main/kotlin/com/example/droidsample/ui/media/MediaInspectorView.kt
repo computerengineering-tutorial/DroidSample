@@ -153,7 +153,7 @@ fun MediaInspectorView(modifier: Modifier = Modifier) {
         errorMessage?.let { LabBanner(message = it, tone = LabTone.ERROR) }
 
         if (selectedUri != null && mediaInfo?.hasVideo == true) {
-            InspectorVideoPlayerCard(playerController, playerState, currentPositionMs, totalDurationMs, isLooping, volume)
+            InspectorVideoPlayerCard(playerController, playerState, currentPositionMs.toLong(), totalDurationMs.toLong(), isLooping, volume)
         }
 
         MediaPlayerControlsSection(playerController = playerController, selectedUri = selectedUri)

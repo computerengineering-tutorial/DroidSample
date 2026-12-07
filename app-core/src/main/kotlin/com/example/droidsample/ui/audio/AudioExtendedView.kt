@@ -217,7 +217,7 @@ fun AudioExtendedView(
                 LabKeyValueRow("Pref Mixer", preferredMixerSummary, monospace = true)
                 LabKeyValueRow("Listener (${state.mixerListenerRegistered})", state.lastMixerChangeSummary, maxLines = 3)
                 val mixerActions = buildList<Pair<String, () -> Unit>> {
-                    add("List Audio Devices" to { extendedManager.refresh() })
+                    add("List Audio Devices" to { routingManager.refreshDevices() })
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && firstOutputDevice != null) {
                         add("Query Mixer Attrs" to {
                             val list = extendedManager.getSupportedMixerAttributes(firstOutputDevice)

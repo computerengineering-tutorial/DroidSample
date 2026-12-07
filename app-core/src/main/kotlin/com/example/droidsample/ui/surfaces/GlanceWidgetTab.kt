@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.glance.appwidget.updateAll
 import com.example.droidsample.surfaces.AppShortcutsManager
 import com.example.droidsample.surfaces.DeviceStatusGlanceWidget
 import com.example.droidsample.surfaces.DeviceStatusTelemetryReader

@@ -130,7 +130,7 @@ internal fun PagingLogsTab(
         if (!isRefresh && isLoading) return
         isLoading = true
         errorMessage = null
-        val params = if (isRefresh) {
+        val params: PagingSource.LoadParams<Int> = if (isRefresh) {
             PagingSource.LoadParams.Refresh(key = null, loadSize = pageSize, placeholdersEnabled = false)
         } else {
             PagingSource.LoadParams.Append(key = appendKey!!, loadSize = pageSize, placeholdersEnabled = false)
