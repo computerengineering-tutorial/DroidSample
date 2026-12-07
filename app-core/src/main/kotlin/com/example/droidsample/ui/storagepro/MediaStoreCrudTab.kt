@@ -1,46 +1,34 @@
 package com.example.droidsample.ui.storagepro
 
 import android.app.Activity
+import android.content.IntentSender
 import android.net.Uri
 import android.os.Build
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,18 +48,24 @@ import com.example.droidsample.storagepro.MediaCollection
 import com.example.droidsample.storagepro.MediaItemEntry
 import com.example.droidsample.storagepro.MediaMutationResult
 import com.example.droidsample.storagepro.MediaStoreCrudEngine
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.launch
 
 /**
  * Represents a pending MediaStore action waiting to resume after user consent.
  */
 private sealed interface PendingConsentAction {
-    data class RetryUpdate(
-        val uri: Uri,
-        val newDisplayName: String?,
-        val newBytes: ByteArray?,
-    ) : PendingConsentAction
-
+    data class RetryUpdate(val uri: Uri, val newDisplayName: String?, val newBytes: ByteArray?) : PendingConsentAction
     data class RetryDelete(val uri: Uri) : PendingConsentAction
     data class BatchConsentCompleted(val label: String) : PendingConsentAction
 }
@@ -100,9 +94,24 @@ fun MediaStoreCrudTab(
     var editingItem by remember { mutableStateOf<MediaItemEntry?>(null) }
     var pendingConsent by remember { mutableStateOf<PendingConsentAction?>(null) }
 
-    val intentSenderLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult(),
-    ) { result ->
+    val applyResult: suspend (MediaMutationResult, String, (Uri) -> String, () -> Unit) -> MediaMutationResult.RecoverableSecurityRequired? =
+        { res, actionName, successMsg, onSuccessExtra ->
+            when (res) {
+                is MediaMutationResult.Success -> {
+                    onSuccessExtra()
+                    onShowMessage(successMsg(res.uri))
+                    engine.queryMedia(selectedCollection)
+                    null
+                }
+                is MediaMutationResult.RecoverableSecurityRequired -> res
+                is MediaMutationResult.Failure -> {
+                    onShowMessage("$actionName failed: ${res.error}")
+                    null
+                }
+            }
+        }
+
+    val intentSenderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         val action = pendingConsent
         pendingConsent = null
         if (result.resultCode != Activity.RESULT_OK) {
@@ -111,45 +120,41 @@ fun MediaStoreCrudTab(
         }
         scope.launch {
             when (action) {
-                is PendingConsentAction.RetryUpdate -> {
-                    when (val retry = engine.updateOrRecoverMedia(action.uri, action.newDisplayName, action.newBytes)) {
-                        is MediaMutationResult.Success -> {
-                            onShowMessage("Updated after consent: ${retry.uri}")
-                            engine.queryMedia(selectedCollection)
-                        }
-                        is MediaMutationResult.RecoverableSecurityRequired -> {
-                            onShowMessage("Additional consent still required")
-                        }
-                        is MediaMutationResult.Failure -> {
-                            onShowMessage("Update failed: ${retry.error}")
-                        }
-                    }
-                }
-                is PendingConsentAction.RetryDelete -> {
-                    when (val retry = engine.deleteOrRecoverMedia(action.uri)) {
-                        is MediaMutationResult.Success -> {
-                            selectedUris = selectedUris - action.uri
-                            onShowMessage("Deleted after consent")
-                            engine.queryMedia(selectedCollection)
-                        }
-                        is MediaMutationResult.RecoverableSecurityRequired -> {
-                            onShowMessage("Additional consent still required")
-                        }
-                        is MediaMutationResult.Failure -> {
-                            onShowMessage("Delete failed: ${retry.error}")
-                        }
-                    }
-                }
+                is PendingConsentAction.RetryUpdate -> applyResult(
+                    engine.updateOrRecoverMedia(action.uri, action.newDisplayName, action.newBytes),
+                    "Update",
+                    { "Updated after consent: $it" },
+                    {},
+                )?.let { onShowMessage("Additional consent still required") }
+                is PendingConsentAction.RetryDelete -> applyResult(
+                    engine.deleteOrRecoverMedia(action.uri),
+                    "Delete",
+                    { "Deleted after consent" },
+                    { selectedUris = selectedUris - action.uri },
+                )?.let { onShowMessage("Additional consent still required") }
                 is PendingConsentAction.BatchConsentCompleted -> {
                     selectedUris = emptySet()
                     onShowMessage("${action.label} consent granted")
                     engine.queryMedia(selectedCollection)
                 }
-                null -> {
-                    engine.queryMedia(selectedCollection)
-                }
+                null -> engine.queryMedia(selectedCollection)
             }
         }
+    }
+
+    fun launchConsent(action: PendingConsentAction, sender: IntentSender) {
+        pendingConsent = action
+        intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
+    }
+
+    suspend fun handleMutation(
+        res: MediaMutationResult,
+        actionName: String,
+        successMsg: (Uri) -> String,
+        retryAction: PendingConsentAction,
+        onSuccessExtra: () -> Unit = {},
+    ) {
+        applyResult(res, actionName, successMsg, onSuccessExtra)?.let { launchConsent(retryAction, it.intentSender) }
     }
 
     LaunchedEffect(selectedCollection) {
@@ -157,186 +162,89 @@ fun MediaStoreCrudTab(
         engine.queryMedia(selectedCollection)
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // Collection Filter Row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MediaCollection.entries.forEach { collection ->
-                val enabled = collection != MediaCollection.DOWNLOADS ||
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                FilterChip(
-                    selected = selectedCollection == collection,
-                    onClick = { selectedCollection = collection },
-                    label = {
-                        Text(
-                            if (enabled) collection.name else "${collection.name} (API 29+)",
-                        )
-                    },
-                )
-            }
-        }
-
-        // Action Bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Button(
-                onClick = { showCreateDialog = true },
-                enabled = engine.collectionUri(selectedCollection) != null,
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Create Pending")
-            }
-
-            FilledTonalButton(
-                onClick = { scope.launch { engine.queryMedia(selectedCollection) } },
-                enabled = !isQuerying,
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Query")
-            }
-
-            if (isQuerying) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-            }
-        }
-
-        // Collection URI & Batch Consent Controls (API 30+)
-        val activeCollectionUri = engine.collectionUri(selectedCollection)
-        Text(
-            text = "Collection URI: ${activeCollectionUri ?: "Unavailable on API ${Build.VERSION.SDK_INT}"}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+    fun launchBatch(label: String, res: Result<IntentSender>, errMsg: String) {
+        res.fold(
+            onSuccess = { launchConsent(PendingConsentAction.BatchConsentCompleted(label), it) },
+            onFailure = { onShowMessage(it.message ?: errMsg) },
         )
+    }
 
-        BatchConsentCard(
-            selectedCount = selectedUris.size,
-            totalCount = mediaItems.size,
-            onSelectAll = {
-                selectedUris = if (selectedUris.size == mediaItems.size) {
-                    emptySet()
-                } else {
-                    mediaItems.map { it.contentUri }.toSet()
-                }
-            },
-            onWriteRequest = {
-                engine.createWriteRequest(selectedUris).fold(
-                    onSuccess = { sender ->
-                        pendingConsent = PendingConsentAction.BatchConsentCompleted("Write")
-                        intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                    },
-                    onFailure = { onShowMessage(it.message ?: "createWriteRequest failed") },
-                )
-            },
-            onTrashRequest = {
-                val allTrashed = mediaItems
-                    .filter { it.contentUri in selectedUris }
-                    .all { it.isTrashed }
-                val targetTrashed = !allTrashed
-                engine.createTrashRequest(selectedUris, trashed = targetTrashed).fold(
-                    onSuccess = { sender ->
-                        val label = if (targetTrashed) "Trash" else "Untrash"
-                        pendingConsent = PendingConsentAction.BatchConsentCompleted(label)
-                        intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                    },
-                    onFailure = { onShowMessage(it.message ?: "createTrashRequest failed") },
-                )
-            },
-            onDeleteRequest = {
-                engine.createDeleteRequest(selectedUris).fold(
-                    onSuccess = { sender ->
-                        pendingConsent = PendingConsentAction.BatchConsentCompleted("Delete")
-                        intentSenderLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                    },
-                    onFailure = { onShowMessage(it.message ?: "createDeleteRequest failed") },
-                )
-            },
-        )
+    LabTabPage(modifier = modifier) {
+        item {
+            LabChipSelector(
+                options = MediaCollection.entries,
+                selected = selectedCollection,
+                onSelect = { selectedCollection = it },
+                labelProvider = { col ->
+                    val supported = col != MediaCollection.DOWNLOADS || Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    if (supported) col.name else "${col.name} (API 29+)"
+                },
+                scrollable = true,
+            )
+        }
 
-        lastError?.let { error ->
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                ),
-                modifier = Modifier.fillMaxWidth(),
+        item {
+            val activeCollectionUri = engine.collectionUri(selectedCollection)
+            LabSectionCard(
+                title = "MediaStore CRUD (${selectedCollection.name})",
+                subtitle = "Collection URI: ${activeCollectionUri ?: "Unavailable on API ${Build.VERSION.SDK_INT}"}",
+                headerAction = { if (isQuerying) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) },
             ) {
-                Text(
-                    text = error,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(12.dp),
+                LabActionRow(
+                    listOf(
+                        LabAction("Create Pending", { showCreateDialog = true }, Icons.Default.Add, enabled = activeCollectionUri != null),
+                        LabAction("Query", { scope.launch { engine.queryMedia(selectedCollection) }; Unit }, Icons.Default.Refresh, LabActionStyle.TONAL, !isQuerying),
+                    ),
                 )
             }
         }
+
+        item {
+            BatchConsentCard(
+                selectedCount = selectedUris.size,
+                totalCount = mediaItems.size,
+                onSelectAll = {
+                    selectedUris = if (selectedUris.size == mediaItems.size) emptySet() else mediaItems.map { it.contentUri }.toSet()
+                },
+                onWriteRequest = { launchBatch("Write", engine.createWriteRequest(selectedUris), "createWriteRequest failed") },
+                onTrashRequest = {
+                    val targetTrashed = !mediaItems.filter { it.contentUri in selectedUris }.all { it.isTrashed }
+                    launchBatch(if (targetTrashed) "Trash" else "Untrash", engine.createTrashRequest(selectedUris, trashed = targetTrashed), "createTrashRequest failed")
+                },
+                onDeleteRequest = { launchBatch("Delete", engine.createDeleteRequest(selectedUris), "createDeleteRequest failed") },
+            )
+        }
+
+        lastError?.let { error -> item { LabBanner(message = error, tone = LabTone.ERROR) } }
 
         if (mediaItems.isEmpty() && !isQuerying) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "No items found in ${selectedCollection.name}. Tap \"Create Pending\" to insert a sample item or grant media permissions if prompted.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(16.dp),
+            item {
+                LabEmptyState(
+                    icon = Icons.Default.PhotoLibrary,
+                    title = "No items in ${selectedCollection.name}",
+                    subtitle = "Tap \"Create Pending\" to insert a sample item or grant media permissions if prompted.",
                 )
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(mediaItems, key = { it.id }) { item ->
-                    MediaItemCard(
-                        item = item,
-                        isSelected = item.contentUri in selectedUris,
-                        formattedSize = Formatter.formatFileSize(context, item.sizeBytes),
-                        onToggleSelect = { checked ->
-                            selectedUris = if (checked) {
-                                selectedUris + item.contentUri
-                            } else {
-                                selectedUris - item.contentUri
-                            }
-                        },
-                        onEdit = { editingItem = item },
-                        onDelete = {
-                            scope.launch {
-                                val resolvedUri = engine.collectionUri(selectedCollection)?.let {
-                                    engine.buildItemUri(it, item.id)
-                                } ?: item.contentUri
-                                when (val res = engine.deleteOrRecoverMedia(resolvedUri)) {
-                                    is MediaMutationResult.Success -> {
-                                        selectedUris = selectedUris - item.contentUri
-                                        onShowMessage("Deleted ${item.displayName}")
-                                        engine.queryMedia(selectedCollection)
-                                    }
-                                    is MediaMutationResult.RecoverableSecurityRequired -> {
-                                        pendingConsent = PendingConsentAction.RetryDelete(item.contentUri)
-                                        intentSenderLauncher.launch(
-                                            IntentSenderRequest.Builder(res.intentSender).build(),
-                                        )
-                                    }
-                                    is MediaMutationResult.Failure -> {
-                                        onShowMessage("Delete failed: ${res.error}")
-                                    }
-                                }
-                            }
-                        },
-                    )
-                }
+            items(mediaItems, key = { it.id }) { item ->
+                MediaItemCard(
+                    item = item,
+                    isSelected = item.contentUri in selectedUris,
+                    formattedSize = Formatter.formatFileSize(context, item.sizeBytes),
+                    onToggleSelect = { checked -> selectedUris = if (checked) selectedUris + item.contentUri else selectedUris - item.contentUri },
+                    onEdit = { editingItem = item },
+                    onDelete = {
+                        scope.launch {
+                            val resolvedUri = engine.collectionUri(selectedCollection)?.let { engine.buildItemUri(it, item.id) } ?: item.contentUri
+                            handleMutation(
+                                engine.deleteOrRecoverMedia(resolvedUri),
+                                "Delete",
+                                { "Deleted ${item.displayName}" },
+                                PendingConsentAction.RetryDelete(item.contentUri),
+                            ) { selectedUris = selectedUris - item.contentUri }
+                        }
+                    },
+                )
             }
         }
     }
@@ -359,9 +267,7 @@ fun MediaStoreCrudTab(
                             onShowMessage("Created pending item: $uri")
                             engine.queryMedia(selectedCollection)
                         },
-                        onFailure = { err ->
-                            onShowMessage("Create failed: ${err.message ?: err.javaClass.simpleName}")
-                        },
+                        onFailure = { err -> onShowMessage("Create failed: ${err.message ?: err.javaClass.simpleName}") },
                     )
                 }
             },
@@ -377,25 +283,12 @@ fun MediaStoreCrudTab(
                 val nameArg = newName.takeIf { it.isNotBlank() && it != item.displayName }
                 val bytesArg = newContent.takeIf { it.isNotEmpty() }?.toByteArray()
                 scope.launch {
-                    when (val res = engine.updateOrRecoverMedia(item.contentUri, nameArg, bytesArg)) {
-                        is MediaMutationResult.Success -> {
-                            onShowMessage("Updated ${res.uri}")
-                            engine.queryMedia(selectedCollection)
-                        }
-                        is MediaMutationResult.RecoverableSecurityRequired -> {
-                            pendingConsent = PendingConsentAction.RetryUpdate(
-                                uri = item.contentUri,
-                                newDisplayName = nameArg,
-                                newBytes = bytesArg,
-                            )
-                            intentSenderLauncher.launch(
-                                IntentSenderRequest.Builder(res.intentSender).build(),
-                            )
-                        }
-                        is MediaMutationResult.Failure -> {
-                            onShowMessage("Update failed: ${res.error}")
-                        }
-                    }
+                    handleMutation(
+                        engine.updateOrRecoverMedia(item.contentUri, nameArg, bytesArg),
+                        "Update",
+                        { "Updated $it" },
+                        PendingConsentAction.RetryUpdate(item.contentUri, nameArg, bytesArg),
+                    )
                 }
             },
         )
@@ -415,64 +308,22 @@ private fun BatchConsentCard(
     onDeleteRequest: () -> Unit,
 ) {
     val api30Supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        ),
+    val batchEnabled = api30Supported && selectedCount > 0
+    LabSectionCard(
+        title = "Batch Requests (API 30+)",
+        badge = { LabStatusBadge("$selectedCount selected", if (selectedCount > 0) LabTone.PRIMARY else LabTone.NEUTRAL) },
+        headerAction = { if (totalCount > 0) TextButton(onClick = onSelectAll) { Text(if (selectedCount == totalCount) "Clear" else "Select All") } },
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Batch Requests (API 30+): $selectedCount selected",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                if (totalCount > 0) {
-                    TextButton(onClick = onSelectAll) {
-                        Text(if (selectedCount == totalCount) "Clear" else "Select All")
-                    }
-                }
-            }
-            if (!api30Supported) {
-                Text(
-                    text = "createWriteRequest / createTrashRequest / createDeleteRequest require Android 11 (API 30+).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onWriteRequest,
-                    enabled = api30Supported && selectedCount > 0,
-                ) {
-                    Text("Write Req")
-                }
-                OutlinedButton(
-                    onClick = onTrashRequest,
-                    enabled = api30Supported && selectedCount > 0,
-                ) {
-                    Text("Trash Req")
-                }
-                OutlinedButton(
-                    onClick = onDeleteRequest,
-                    enabled = api30Supported && selectedCount > 0,
-                ) {
-                    Text("Delete Req")
-                }
-            }
+        if (!api30Supported) {
+            LabBanner(message = "createWriteRequest / createTrashRequest / createDeleteRequest require Android 11 (API 30+).", tone = LabTone.WARNING)
         }
+        LabActionRow(
+            listOf(
+                LabAction("Write Req", onWriteRequest, style = LabActionStyle.OUTLINED, enabled = batchEnabled),
+                LabAction("Trash Req", onTrashRequest, style = LabActionStyle.OUTLINED, enabled = batchEnabled),
+                LabAction("Delete Req", onDeleteRequest, style = LabActionStyle.DESTRUCTIVE, enabled = batchEnabled),
+            ),
+        )
     }
 }
 
@@ -489,59 +340,21 @@ private fun MediaItemCard(
     onDelete: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(
-                checked = isSelected,
-                onCheckedChange = onToggleSelect,
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = item.displayName.ifBlank { "(unnamed #${item.id})" },
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${item.mimeType.ifBlank { "unknown" }} • $formattedSize",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                item.relativePath?.let { rel ->
-                    Text(
-                        text = "Path: $rel",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = isSelected, onCheckedChange = onToggleSelect)
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(item.displayName.ifBlank { "(unnamed #${item.id})" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${item.mimeType.ifBlank { "unknown" }} • $formattedSize", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                item.relativePath?.let { Text("Path: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (item.isPending || item.isTrashed) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (item.isPending) {
-                            AssistChip(onClick = {}, label = { Text("PENDING") })
-                        }
-                        if (item.isTrashed) {
-                            AssistChip(onClick = {}, label = { Text("TRASHED") })
-                        }
+                        if (item.isPending) LabStatusBadge("PENDING", LabTone.WARNING)
+                        if (item.isTrashed) LabStatusBadge("TRASHED", LabTone.ERROR)
                     }
                 }
             }
-            IconButton(onClick = onEdit) {
-                Icon(Icons.Default.Edit, contentDescription = "Rename or update")
-            }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Default.Delete, contentDescription = "Delete")
-            }
+            IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, contentDescription = "Rename or update") }
+            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Delete") }
         }
     }
 }
@@ -555,26 +368,13 @@ private fun CreatePendingMediaDialog(
     onDismiss: () -> Unit,
     onCreate: (displayName: String, mimeType: String, content: String, relativePath: String) -> Unit,
 ) {
-    val defaultName = when (collection) {
-        MediaCollection.IMAGES -> "droidsample_${System.currentTimeMillis()}.png"
-        MediaCollection.VIDEO -> "droidsample_${System.currentTimeMillis()}.mp4"
-        MediaCollection.AUDIO -> "droidsample_${System.currentTimeMillis()}.mp3"
-        MediaCollection.DOWNLOADS -> "droidsample_${System.currentTimeMillis()}.txt"
+    val (ext, defaultMime, defaultPath) = when (collection) {
+        MediaCollection.IMAGES -> Triple("png", "image/png", "Pictures/DroidSample")
+        MediaCollection.VIDEO -> Triple("mp4", "video/mp4", "Movies/DroidSample")
+        MediaCollection.AUDIO -> Triple("mp3", "audio/mpeg", "Music/DroidSample")
+        MediaCollection.DOWNLOADS -> Triple("txt", "text/plain", "Download/DroidSample")
     }
-    val defaultMime = when (collection) {
-        MediaCollection.IMAGES -> "image/png"
-        MediaCollection.VIDEO -> "video/mp4"
-        MediaCollection.AUDIO -> "audio/mpeg"
-        MediaCollection.DOWNLOADS -> "text/plain"
-    }
-    val defaultPath = when (collection) {
-        MediaCollection.IMAGES -> "Pictures/DroidSample"
-        MediaCollection.VIDEO -> "Movies/DroidSample"
-        MediaCollection.AUDIO -> "Music/DroidSample"
-        MediaCollection.DOWNLOADS -> "Download/DroidSample"
-    }
-
-    var displayName by remember { mutableStateOf(defaultName) }
+    var displayName by remember { mutableStateOf("droidsample_${System.currentTimeMillis()}.$ext") }
     var mimeType by remember { mutableStateOf(defaultMime) }
     var content by remember { mutableStateOf("DroidSample pending MediaStore write test.") }
     var relativePath by remember { mutableStateOf(defaultPath) }
@@ -584,48 +384,14 @@ private fun CreatePendingMediaDialog(
         title = { Text("Create Pending ${collection.name}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = displayName,
-                    onValueChange = { displayName = it },
-                    label = { Text("Display Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = mimeType,
-                    onValueChange = { mimeType = it },
-                    label = { Text("MIME Type") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = relativePath,
-                    onValueChange = { relativePath = it },
-                    label = { Text("Relative Path (API 29+)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = content,
-                    onValueChange = { content = it },
-                    label = { Text("Payload Bytes (UTF-8)") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                LabTextField(value = displayName, onValueChange = { displayName = it }, label = "Display Name")
+                LabTextField(value = mimeType, onValueChange = { mimeType = it }, label = "MIME Type")
+                LabTextField(value = relativePath, onValueChange = { relativePath = it }, label = "Relative Path (API 29+)")
+                LabTextField(value = content, onValueChange = { content = it }, label = "Payload Bytes (UTF-8)", singleLine = false)
             }
         },
-        confirmButton = {
-            Button(
-                onClick = { onCreate(displayName, mimeType, content, relativePath) },
-                enabled = displayName.isNotBlank() && mimeType.isNotBlank(),
-            ) {
-                Text("Insert")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        },
+        confirmButton = { Button(onClick = { onCreate(displayName, mimeType, content, relativePath) }, enabled = displayName.isNotBlank() && mimeType.isNotBlank()) { Text("Insert") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -633,43 +399,19 @@ private fun CreatePendingMediaDialog(
  * Dialog for updating the display name and content of an existing [MediaItemEntry].
  */
 @Composable
-private fun EditMediaItemDialog(
-    item: MediaItemEntry,
-    onDismiss: () -> Unit,
-    onConfirm: (newName: String, newContent: String) -> Unit,
-) {
+private fun EditMediaItemDialog(item: MediaItemEntry, onDismiss: () -> Unit, onConfirm: (newName: String, newContent: String) -> Unit) {
     var newName by remember { mutableStateOf(item.displayName) }
     var newContent by remember { mutableStateOf("") }
-
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Update Media Item") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    label = { Text("New Display Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = newContent,
-                    onValueChange = { newContent = it },
-                    label = { Text("Overwrite Content (optional)") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                LabTextField(value = newName, onValueChange = { newName = it }, label = "New Display Name")
+                LabTextField(value = newContent, onValueChange = { newContent = it }, label = "Overwrite Content (optional)", singleLine = false)
             }
         },
-        confirmButton = {
-            Button(onClick = { onConfirm(newName, newContent) }) {
-                Text("Apply")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        },
+        confirmButton = { Button(onClick = { onConfirm(newName, newContent) }) { Text("Apply") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

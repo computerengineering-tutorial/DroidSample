@@ -216,11 +216,8 @@ fun AudioExtendedView(
             ) {
                 LabKeyValueRow("Pref Mixer", preferredMixerSummary, monospace = true)
                 LabKeyValueRow("Listener (${state.mixerListenerRegistered})", state.lastMixerChangeSummary, maxLines = 3)
-                val mixerActions = buildList {
-                    add((if (state.mixerListenerRegistered) "Unregister Mixer Listener" else "Register Mixer Listener") to {
-                        if (state.mixerListenerRegistered) extendedManager.removeOnPreferredMixerAttributesChangedListener()
-                        else extendedManager.addOnPreferredMixerAttributesChangedListener()
-                    })
+                val mixerActions = buildList<Pair<String, () -> Unit>> {
+                    add("List Audio Devices" to { extendedManager.refresh() })
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && firstOutputDevice != null) {
                         add("Query Mixer Attrs" to {
                             val list = extendedManager.getSupportedMixerAttributes(firstOutputDevice)
@@ -231,8 +228,12 @@ fun AudioExtendedView(
                             extendedManager.getSupportedMixerAttributes(firstOutputDevice).firstOrNull()?.let {
                                 extendedManager.setPreferredMixerAttributes(firstOutputDevice, it)
                             }
+                            Unit
                         })
-                        add("Clear Pref" to { extendedManager.clearPreferredMixerAttributes(firstOutputDevice) })
+                        add("Clear Pref" to {
+                            extendedManager.clearPreferredMixerAttributes(firstOutputDevice)
+                            Unit
+                        })
                     }
                 }
                 LabQuickActions(*mixerActions.toTypedArray(), style = LabActionStyle.OUTLINED)

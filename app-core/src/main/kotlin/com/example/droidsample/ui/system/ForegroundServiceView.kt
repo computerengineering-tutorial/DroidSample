@@ -1,19 +1,11 @@
 package com.example.droidsample.ui.system
 
 import android.app.Notification
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Info
@@ -22,17 +14,9 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,256 +26,138 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.system.AppForegroundService
 import com.example.droidsample.system.NotificationHelper
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabScrollPage
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTone
+
+/** Descriptor for an Android 14+ foreground service type option. */
+private data class ForegroundTypeOption(val flag: Int, val label: String, val icon: ImageVector)
 
 /**
- * ForegroundServiceView:
- * Control interface for Android 14+ typed foreground services.
- * Allows configuring combinations of Camera, Microphone, Location,
- * Data Sync, and Media Playback foreground types.
+ * Control interface for Android 14+ typed foreground services supporting Data Sync,
+ * Location, Camera, Microphone, and Media Playback combinations.
  */
 @Composable
 fun ForegroundServiceView(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val scrollState = rememberScrollState()
-
     val serviceStatus by AppForegroundService.serviceState.collectAsStateWithLifecycle()
-
     var selectedTypesMask by remember { mutableIntStateOf(AppForegroundService.TYPE_DATA_SYNC) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Status Card
-        ElevatedCard(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.elevatedCardColors(
-                containerColor = if (serviceStatus.isRunning) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surfaceVariant
-            )
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Service Lifecycle Status",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Surface(
-                        color = if (serviceStatus.isRunning) Color(0xFF2E7D32) else MaterialTheme.colorScheme.outline,
-                        shape = CircleShape
-                    ) {
-                        Text(
-                            text = if (serviceStatus.isRunning) "RUNNING" else "STOPPED",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                }
+    val typeOptions = remember {
+        listOf(
+            ForegroundTypeOption(AppForegroundService.TYPE_DATA_SYNC, "Data Sync (Background downloads/uploads)", Icons.Default.Sync),
+            ForegroundTypeOption(AppForegroundService.TYPE_LOCATION, "Location (GPS tracking & navigation)", Icons.Default.LocationOn),
+            ForegroundTypeOption(AppForegroundService.TYPE_CAMERA, "Camera (Streaming & photo capture)", Icons.Default.CameraAlt),
+            ForegroundTypeOption(AppForegroundService.TYPE_MICROPHONE, "Microphone (Voice recording & calls)", Icons.Default.Mic),
+            ForegroundTypeOption(AppForegroundService.TYPE_MEDIA_PLAYBACK, "Media Playback (Audio & video players)", Icons.Default.PlayArrow),
+        )
+    }
 
-                Spacer(modifier = Modifier.height(8.dp))
+    val uptime = if (serviceStatus.isRunning) {
+        "%02d:%02d".format(serviceStatus.elapsedSeconds / 60, serviceStatus.elapsedSeconds % 60)
+    } else {
+        "00:00"
+    }
 
-                Text(
-                    text = "Active Types: ${serviceStatus.typeDescription}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
+    LabScrollPage(modifier = modifier) {
+        LabMetricCard(
+            title = "Service Lifecycle Status",
+            metrics = listOf(
+                LabMetric("State", if (serviceStatus.isRunning) "RUNNING" else "STOPPED", tone = if (serviceStatus.isRunning) LabTone.SUCCESS else LabTone.NEUTRAL),
+                LabMetric("Uptime", uptime, tone = if (serviceStatus.isRunning) LabTone.INFO else LabTone.NEUTRAL),
+            ),
+            badge = {
+                LabStatusBadge(
+                    text = if (serviceStatus.isRunning) "RUNNING" else "STOPPED",
+                    tone = if (serviceStatus.isRunning) LabTone.SUCCESS else LabTone.NEUTRAL,
                 )
-
-                if (serviceStatus.isRunning) {
-                    val minutes = serviceStatus.elapsedSeconds / 60
-                    val seconds = serviceStatus.elapsedSeconds % 60
-                    Text(
-                        text = "Uptime: %02d:%02d".format(minutes, seconds),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        // Service Type Selection Card
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "Foreground Service Types (Android 14+)",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Select one or more declared types to start with.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-
-                TypeCheckboxRow(
-                    label = "Data Sync (Background downloads/uploads)",
-                    icon = Icons.Default.Sync,
-                    checked = (selectedTypesMask and AppForegroundService.TYPE_DATA_SYNC) != 0,
-                    enabled = !serviceStatus.isRunning,
-                    onCheckedChange = { checked ->
-                        selectedTypesMask = if (checked) {
-                            selectedTypesMask or AppForegroundService.TYPE_DATA_SYNC
-                        } else {
-                            selectedTypesMask and AppForegroundService.TYPE_DATA_SYNC.inv()
-                        }
-                    }
-                )
-
-                TypeCheckboxRow(
-                    label = "Location (GPS tracking & navigation)",
-                    icon = Icons.Default.LocationOn,
-                    checked = (selectedTypesMask and AppForegroundService.TYPE_LOCATION) != 0,
-                    enabled = !serviceStatus.isRunning,
-                    onCheckedChange = { checked ->
-                        selectedTypesMask = if (checked) {
-                            selectedTypesMask or AppForegroundService.TYPE_LOCATION
-                        } else {
-                            selectedTypesMask and AppForegroundService.TYPE_LOCATION.inv()
-                        }
-                    }
-                )
-
-                TypeCheckboxRow(
-                    label = "Camera (Streaming & photo capture)",
-                    icon = Icons.Default.CameraAlt,
-                    checked = (selectedTypesMask and AppForegroundService.TYPE_CAMERA) != 0,
-                    enabled = !serviceStatus.isRunning,
-                    onCheckedChange = { checked ->
-                        selectedTypesMask = if (checked) {
-                            selectedTypesMask or AppForegroundService.TYPE_CAMERA
-                        } else {
-                            selectedTypesMask and AppForegroundService.TYPE_CAMERA.inv()
-                        }
-                    }
-                )
-
-                TypeCheckboxRow(
-                    label = "Microphone (Voice recording & calls)",
-                    icon = Icons.Default.Mic,
-                    checked = (selectedTypesMask and AppForegroundService.TYPE_MICROPHONE) != 0,
-                    enabled = !serviceStatus.isRunning,
-                    onCheckedChange = { checked ->
-                        selectedTypesMask = if (checked) {
-                            selectedTypesMask or AppForegroundService.TYPE_MICROPHONE
-                        } else {
-                            selectedTypesMask and AppForegroundService.TYPE_MICROPHONE.inv()
-                        }
-                    }
-                )
-
-                TypeCheckboxRow(
-                    label = "Media Playback (Audio & video players)",
-                    icon = Icons.Default.PlayArrow,
-                    checked = (selectedTypesMask and AppForegroundService.TYPE_MEDIA_PLAYBACK) != 0,
-                    enabled = !serviceStatus.isRunning,
-                    onCheckedChange = { checked ->
-                        selectedTypesMask = if (checked) {
-                            selectedTypesMask or AppForegroundService.TYPE_MEDIA_PLAYBACK
-                        } else {
-                            selectedTypesMask and AppForegroundService.TYPE_MEDIA_PLAYBACK.inv()
-                        }
-                    }
-                )
-            }
-        }
-
-        // Action Buttons
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Button(
-                onClick = {
-                    val types = if (selectedTypesMask != 0) selectedTypesMask else AppForegroundService.TYPE_DATA_SYNC
-                    AppForegroundService.start(context, types)
-                },
-                enabled = !serviceStatus.isRunning,
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null)
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Start Service")
-            }
-
-            OutlinedButton(
-                onClick = {
-                    AppForegroundService.stop(context)
-                },
-                enabled = serviceStatus.isRunning,
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error
-                ),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(Icons.Default.Stop, contentDescription = null)
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Stop Service")
-            }
-        }
-
-        // Compliance Architecture Info
-        ForegroundNotificationPreviewCard(
-            selectedTypesMask = selectedTypesMask
+            },
         )
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        LabSectionCard(
+            title = "Foreground Service Types (Android 14+)",
+            subtitle = "Select one or more declared types to start with.",
         ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = "Architecture Notice",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = "Android 14 (API 34) Foreground Rules:",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+            LabKeyValueRow("Active Types", serviceStatus.typeDescription)
+            typeOptions.forEach { option ->
+                val checked = (selectedTypesMask and option.flag) != 0
+                val enabled = !serviceStatus.isRunning
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = checked,
+                        enabled = enabled,
+                        onCheckedChange = { isChecked ->
+                            selectedTypesMask = if (isChecked) selectedTypesMask or option.flag
+                            else selectedTypesMask and option.flag.inv()
+                        },
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Icon(
+                        imageVector = option.icon,
+                        contentDescription = null,
+                        tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = """
-                            1. Each foreground service type must be explicitly listed in AndroidManifest.xml.
-                            2. Service must pass valid bitwise flags to startForeground(id, notification, type).
-                            3. Corresponding FOREGROUND_SERVICE_* permission must be held.
-                            4. If camera/mic/location types are used, runtime permissions must also be granted.
-                        """.trimIndent(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = option.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
                     )
                 }
             }
+            LabActionRow(
+                actions = listOf(
+                    LabAction("Start Service", {
+                        val types = if (selectedTypesMask != 0) selectedTypesMask else AppForegroundService.TYPE_DATA_SYNC
+                        AppForegroundService.start(context, types)
+                    }, Icons.Default.PlayArrow, enabled = !serviceStatus.isRunning),
+                    LabAction("Stop Service", { AppForegroundService.stop(context) }, Icons.Default.Stop, style = LabActionStyle.DESTRUCTIVE, enabled = serviceStatus.isRunning),
+                ),
+            )
+        }
+
+        ForegroundNotificationPreviewCard(selectedTypesMask = selectedTypesMask)
+
+        LabCollapsibleSection(
+            title = "Android 14 (API 34) Foreground Rules",
+            icon = Icons.Default.Info,
+            initialExpanded = false,
+        ) {
+            Text(
+                text = """
+                    1. Each foreground service type must be explicitly listed in AndroidManifest.xml.
+                    2. Service must pass valid bitwise flags to startForeground(id, notification, type).
+                    3. Corresponding FOREGROUND_SERVICE_* permission must be held.
+                    4. If camera/mic/location types are used, runtime permissions must also be granted.
+                """.trimIndent(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
 
 /**
  * Preview card that builds the persistent foreground notification via
- * [NotificationHelper.createForegroundServiceNotification] for the currently selected types.
+ * [NotificationHelper.createForegroundServiceNotification] for the selected service types.
  */
 @Composable
 private fun ForegroundNotificationPreviewCard(selectedTypesMask: Int) {
@@ -304,90 +170,37 @@ private fun ForegroundNotificationPreviewCard(selectedTypesMask: Int) {
             NotificationHelper.createForegroundServiceNotification(
                 context = context,
                 serviceTypeTitle = "Foreground Service Active",
-                description = "Active types: $activeTypeDescription"
-            )
+                description = "Active types: $activeTypeDescription",
+            ),
         )
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Persistent Notification Preview",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                OutlinedButton(
-                    onClick = {
-                        previewNotification = NotificationHelper.createForegroundServiceNotification(
-                            context = context,
-                            serviceTypeTitle = "Foreground Service Active",
-                            description = "Active types: $activeTypeDescription"
-                        )
-                    }
-                ) {
-                    Text("Rebuild")
-                }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            val title = previewNotification.extras.getString(Notification.EXTRA_TITLE) ?: "Foreground Service Active"
-            val text = previewNotification.extras.getString(Notification.EXTRA_TEXT) ?: activeTypeDescription
-            val actionCount = previewNotification.actions?.size ?: 0
-            Text(
-                text = "Title: $title",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = "Body: $text",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Channel: ${NotificationHelper.CHANNEL_ID_SERVICE} • Ongoing: ${(previewNotification.flags and Notification.FLAG_ONGOING_EVENT) != 0} • Actions: $actionCount",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
+    val title = previewNotification.extras.getString(Notification.EXTRA_TITLE) ?: "Foreground Service Active"
+    val text = previewNotification.extras.getString(Notification.EXTRA_TEXT) ?: activeTypeDescription
+    val actionCount = previewNotification.actions?.size ?: 0
+    val isOngoing = (previewNotification.flags and Notification.FLAG_ONGOING_EVENT) != 0
 
-/**
- * Checkbox row with an icon and label for selecting a foreground service type.
- */
-@Composable
-private fun TypeCheckboxRow(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    LabSectionCard(
+        title = "Persistent Notification Preview",
+        headerAction = {
+            LabQuickActions(
+                "Rebuild" to {
+                    previewNotification = NotificationHelper.createForegroundServiceNotification(
+                        context = context,
+                        serviceTypeTitle = "Foreground Service Active",
+                        description = "Active types: $activeTypeDescription",
+                    )
+                },
+                style = LabActionStyle.OUTLINED,
+            )
+        },
     ) {
-        Checkbox(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            enabled = enabled
-        )
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline
+        LabKeyValueList(
+            "Title" to title,
+            "Body" to text,
+            "Channel" to NotificationHelper.CHANNEL_ID_SERVICE,
+            "Ongoing" to isOngoing.toString(),
+            "Actions" to actionCount.toString(),
         )
     }
 }

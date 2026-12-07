@@ -117,6 +117,7 @@ fun MainNavigation() {
             // Module 07: Location & GNSS
             entry<LocationNavKey> {
                 LocationScreen(
+                    onBack = { backStack.removeLastOrNull() },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -148,7 +149,7 @@ fun MainNavigation() {
             // Module 11: System Events & Notifications
             entry<SystemNavKey> {
                 SystemScreen(
-                    onBackClick = { backStack.removeLastOrNull() },
+                    onBack = { backStack.removeLastOrNull() },
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -156,7 +157,7 @@ fun MainNavigation() {
             // Module 12: Storage, Security & Test Runner
             entry<StorageSecurityNavKey> {
                 StorageSecurityScreen(
-                    onNavigateBack = { backStack.removeLastOrNull() },
+                    onBack = { backStack.removeLastOrNull() },
                     modifier = Modifier.fillMaxSize()
                 )
             }

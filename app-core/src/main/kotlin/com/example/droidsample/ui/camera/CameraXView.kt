@@ -153,7 +153,7 @@ fun CameraXView(modifier: Modifier = Modifier) {
     val activeEffects = remember(selectedEffectMode) {
         when (selectedEffectMode) {
             "SHADER" -> listOf<CameraEffect>(GlShaderEffect(shaderType = ShaderType.SEPIA))
-            "WATERMARK" -> listOf<CameraEffect>(TimestampWatermarkEffect(WatermarkConfig("DroidSample", showTimestamp = true)))
+            "WATERMARK" -> listOf<CameraEffect>(TimestampWatermarkEffect(WatermarkConfig(customText = "DroidSample", showTimestamp = true)))
             else -> emptyList()
         }
     }
@@ -348,7 +348,7 @@ fun CameraXView(modifier: Modifier = Modifier) {
                 }
 
                 UnifiedCameraMode.PRO -> {
-                    val proButtons = listOf(
+                    val proButtons = listOf<Pair<String, () -> Unit>>(
                         (if (torchEnabled) "Torch Off" else "Torch On") to { cameraXManager.toggleTorch() },
                         "Interop" to {
                             cameraXManager.setLinearZoom(0.25f)
@@ -370,14 +370,16 @@ fun CameraXView(modifier: Modifier = Modifier) {
                             }
                         },
                         "Manual" to {
-                            cameraXManager.getCameraControl()?.let { ctrl ->
+                            val ctrl = cameraXManager.getCameraControl()
+                            if (ctrl != null) {
                                 CameraXCamera2InteropHelper.setManualExposure(ctrl, 10_000_000L, 400)
                                 CameraXCamera2InteropHelper.setManualFocusDistance(ctrl, 2.0f)
                                 interopSummary = "Manual Exp=10ms ISO=400 Focus=2.0D"
                             }
                         },
                         "Reset" to {
-                            cameraXManager.getCameraControl()?.let { ctrl ->
+                            val ctrl = cameraXManager.getCameraControl()
+                            if (ctrl != null) {
                                 CameraXCamera2InteropHelper.clearAllCamera2Settings(ctrl)
                                 cameraXManager.setTorch(false)
                                 interopSummary = "Cleared Camera2 interop"

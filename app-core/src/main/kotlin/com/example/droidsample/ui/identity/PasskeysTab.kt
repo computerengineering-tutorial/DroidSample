@@ -4,15 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Clear
@@ -20,17 +13,8 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,17 +27,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.identity.CredentialResult
 import com.example.droidsample.identity.PasskeyCredentialEngine
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.launch
 
-/**
- * Tab for configuring and exercising Credential Manager passkey registration and sign-in flows.
- */
+/** Tab for configuring and exercising Credential Manager passkey registration and sign-in flows. */
 @Composable
 internal fun PasskeysTab(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -76,173 +69,74 @@ internal fun PasskeysTab(modifier: Modifier = Modifier) {
     var previewJson by rememberSaveable { mutableStateOf("") }
     var isBusy by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text(
-            text = "Credential Manager (FIDO2 / WebAuthn)",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = "Configure Relying Party & user parameters, inspect generated WebAuthn JSON, and launch passkey registration or sign-in.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    fun buildRegJson(): String = engine.buildRegistrationRequestJson(
+        rpId = rpId.trim(),
+        rpName = rpName.trim(),
+        userId = userId.trim(),
+        username = username.trim(),
+        userDisplayName = userDisplayName.trim(),
+        challengeBase64Url = challenge.trim(),
+    )
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Relying Party & User Parameters",
-                    style = MaterialTheme.typography.titleSmall
-                )
-                OutlinedTextField(
-                    value = rpId,
-                    onValueChange = { rpId = it },
-                    label = { Text("RP ID (domain)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = rpName,
-                    onValueChange = { rpName = it },
-                    label = { Text("RP Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = userId,
-                        onValueChange = { userId = it },
-                        label = { Text("User ID") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = userDisplayName,
-                        onValueChange = { userDisplayName = it },
-                        label = { Text("Display Name") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
+    LabTabPage(modifier = modifier) {
+        item {
+            LabBanner(
+                title = "Credential Manager (FIDO2 / WebAuthn)",
+                message = "Configure Relying Party & user parameters, inspect generated WebAuthn JSON, and launch passkey registration or sign-in.",
+                tone = LabTone.INFO,
+                icon = Icons.Default.Key,
+            )
+        }
+
+        item {
+            LabSectionCard(title = "Relying Party & User Parameters") {
+                LabTextField(rpId, { rpId = it }, "RP ID (domain)")
+                LabTextField(rpName, { rpName = it }, "RP Name")
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LabTextField(userId, { userId = it }, "User ID", modifier = Modifier.weight(1f))
+                    LabTextField(userDisplayName, { userDisplayName = it }, "Display Name", modifier = Modifier.weight(1f))
                 }
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text("Username / Handle") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
+                LabTextField(username, { username = it }, "Username / Handle")
+                LabTextField(
                     value = challenge,
                     onValueChange = { challenge = it },
-                    label = { Text("Challenge (Base64URL)") },
-                    singleLine = true,
+                    label = "Challenge (Base64URL)",
+                    monospace = true,
                     trailingIcon = {
-                        IconButton(
-                            onClick = { challenge = engine.generateChallengeBase64Url() }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Regenerate challenge"
-                            )
+                        IconButton(onClick = { challenge = engine.generateChallengeBase64Url() }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Regenerate challenge")
                         }
                     },
-                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Passkey Registration",
-                    style = MaterialTheme.typography.titleSmall
+        item {
+            LabSectionCard(title = "Passkey Registration") {
+                LabSwitchRow(
+                    title = "Edit & submit custom JSON",
+                    checked = useCustomJson,
+                    onCheckedChange = { enabled ->
+                        useCustomJson = enabled
+                        if (enabled && customRegistrationJson.isBlank()) customRegistrationJson = buildRegJson()
+                    },
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Edit & submit custom JSON",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Switch(
-                        checked = useCustomJson,
-                        onCheckedChange = { enabled ->
-                            useCustomJson = enabled
-                            if (enabled && customRegistrationJson.isBlank()) {
-                                customRegistrationJson = engine.buildRegistrationRequestJson(
-                                    rpId = rpId.trim(),
-                                    rpName = rpName.trim(),
-                                    userId = userId.trim(),
-                                    username = username.trim(),
-                                    userDisplayName = userDisplayName.trim(),
-                                    challengeBase64Url = challenge.trim()
-                                )
-                            }
-                        }
-                    )
-                }
-
                 if (useCustomJson) {
-                    OutlinedTextField(
-                        value = customRegistrationJson,
-                        onValueChange = { customRegistrationJson = it },
-                        label = { Text("WebAuthn Registration JSON") },
-                        minLines = 4,
-                        maxLines = 8,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    LabTextField(customRegistrationJson, { customRegistrationJson = it }, "WebAuthn Registration JSON", singleLine = false, monospace = true)
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val built = engine.buildRegistrationRequestJson(
-                                rpId = rpId.trim(),
-                                rpName = rpName.trim(),
-                                userId = userId.trim(),
-                                username = username.trim(),
-                                userDisplayName = userDisplayName.trim(),
-                                challengeBase64Url = challenge.trim()
-                            )
+                LabActionRow(
+                    listOf(
+                        LabAction("Build Reg JSON", style = LabActionStyle.OUTLINED, onClick = {
+                            val built = buildRegJson()
                             previewJson = built
-                            if (useCustomJson) {
-                                customRegistrationJson = built
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Build Reg JSON")
-                    }
-                    Button(
-                        enabled = !isBusy,
-                        onClick = {
+                            if (useCustomJson) customRegistrationJson = built
+                        }),
+                        LabAction(if (isBusy) "Creating..." else "Create Passkey", icon = Icons.Default.Key, enabled = !isBusy, onClick = {
                             scope.launch {
                                 isBusy = true
                                 try {
                                     if (useCustomJson) {
-                                        engine.createPasskeyFromJson(
-                                            activityContext = activityContext,
-                                            requestJson = customRegistrationJson
-                                        )
+                                        engine.createPasskeyFromJson(activityContext = activityContext, requestJson = customRegistrationJson)
                                     } else {
                                         engine.createPasskey(
                                             activityContext = activityContext,
@@ -251,89 +145,33 @@ internal fun PasskeysTab(modifier: Modifier = Modifier) {
                                             userId = userId.trim(),
                                             username = username.trim(),
                                             userDisplayName = userDisplayName.trim(),
-                                            challengeBase64Url = challenge.trim()
+                                            challengeBase64Url = challenge.trim(),
                                         )
                                     }
                                 } finally {
                                     isBusy = false
                                 }
                             }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (isBusy) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.height(18.dp).width(18.dp)
-                            )
-                        } else {
-                            Icon(Icons.Default.Key, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Create Passkey")
-                        }
-                    }
-                }
+                        }),
+                    ),
+                )
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = "Authentication (Passkey / Password)",
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Include saved password option",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Switch(
-                        checked = includePasswordOption,
-                        onCheckedChange = { includePasswordOption = it }
-                    )
-                }
-
-                Text(
-                    text = "User Verification",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("required", "preferred", "discouraged").forEach { mode ->
-                        FilterChip(
-                            selected = userVerification == mode,
-                            onClick = { userVerification = mode },
-                            label = { Text(mode) }
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
+        item {
+            LabSectionCard(title = "Authentication (Passkey / Password)") {
+                LabSwitchRow("Include saved password option", includePasswordOption, { includePasswordOption = it })
+                LabChipSelector(listOf("required", "preferred", "discouraged"), userVerification, { userVerification = it }, { it })
+                LabActionRow(
+                    listOf(
+                        LabAction("Build Auth JSON", style = LabActionStyle.OUTLINED, onClick = {
                             previewJson = engine.buildAuthenticationRequestJson(
                                 rpId = rpId.trim(),
                                 challengeBase64Url = challenge.trim(),
-                                userVerification = userVerification
+                                userVerification = userVerification,
                             )
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Build Auth JSON")
-                    }
-                    Button(
-                        enabled = !isBusy,
-                        onClick = {
+                        }),
+                        LabAction("Sign In", icon = Icons.AutoMirrored.Filled.Login, enabled = !isBusy, onClick = {
                             scope.launch {
                                 isBusy = true
                                 try {
@@ -341,202 +179,79 @@ internal fun PasskeysTab(modifier: Modifier = Modifier) {
                                         activityContext = activityContext,
                                         rpId = rpId.trim(),
                                         challengeBase64Url = challenge.trim(),
-                                        includePasswordOption = includePasswordOption
+                                        includePasswordOption = includePasswordOption,
                                     )
                                 } finally {
                                     isBusy = false
                                 }
                             }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Sign In")
-                    }
-                }
+                        }),
+                    ),
+                )
             }
         }
 
         if (previewJson.isNotEmpty()) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+            item {
+                LabSectionCard(
+                    title = "Generated Request JSON",
+                    headerAction = { TextButton(onClick = { previewJson = "" }) { Text("Hide") } },
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Generated Request JSON",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        TextButton(onClick = { previewJson = "" }) {
-                            Text("Hide")
-                        }
-                    }
-                    Text(
-                        text = previewJson,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace
-                    )
+                    LabCodeBlock(previewJson)
                 }
             }
         }
 
-        CredentialResultCard(
-            result = lastResult,
-            onClear = { engine.clearLastResult() }
-        )
+        item {
+            CredentialResultCard(result = lastResult, onClear = { engine.clearLastResult() })
+        }
     }
 }
 
-/**
- * Card displaying the outcome details of the most recent [CredentialResult].
- */
+/** Card displaying the outcome details of the most recent [CredentialResult]. */
 @Composable
-private fun CredentialResultCard(
-    result: CredentialResult?,
-    onClear: () -> Unit
-) {
+private fun CredentialResultCard(result: CredentialResult?, onClear: () -> Unit) {
     var showPassword by remember { mutableStateOf(false) }
+    val (badgeText, tone) = when (result) {
+        is CredentialResult.PasskeyCreated -> "Passkey Created" to LabTone.SUCCESS
+        is CredentialResult.PasskeySignedIn -> "Passkey Signed In" to LabTone.SUCCESS
+        is CredentialResult.PasswordSignedIn -> "Password Signed In" to LabTone.SUCCESS
+        is CredentialResult.Cancelled -> "Cancelled" to LabTone.WARNING
+        is CredentialResult.Error -> "Error" to LabTone.ERROR
+        null -> "Idle" to LabTone.NEUTRAL
+    }
 
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = when (result) {
-                is CredentialResult.PasskeyCreated,
-                is CredentialResult.PasskeySignedIn,
-                is CredentialResult.PasswordSignedIn -> MaterialTheme.colorScheme.primaryContainer
-                is CredentialResult.Error -> MaterialTheme.colorScheme.errorContainer
-                is CredentialResult.Cancelled -> MaterialTheme.colorScheme.secondaryContainer
-                null -> MaterialTheme.colorScheme.surfaceVariant
-            }
-        ),
-        modifier = Modifier.fillMaxWidth()
+    LabSectionCard(
+        title = "Last CredentialResult",
+        tone = tone,
+        badge = { LabStatusBadge(badgeText, tone) },
+        headerAction = if (result != null) {
+            { IconButton(onClick = onClear) { Icon(Icons.Default.Clear, contentDescription = "Clear result") } }
+        } else null,
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Last CredentialResult",
-                    style = MaterialTheme.typography.titleSmall
-                )
-                if (result != null) {
-                    IconButton(onClick = onClear) {
+        when (result) {
+            null -> LabBanner("No credential operation executed yet.", tone = LabTone.NEUTRAL)
+            is CredentialResult.PasskeyCreated -> LabCodeBlock(result.registrationResponseJson, title = "Registration Response JSON")
+            is CredentialResult.PasskeySignedIn -> LabCodeBlock(result.authenticationResponseJson, title = "Authentication Response JSON")
+            is CredentialResult.PasswordSignedIn -> {
+                LabKeyValueRow("Username", result.username, monospace = true, copyable = true)
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    LabKeyValueRow("Password", if (showPassword) result.password else "••••••••", monospace = true, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { showPassword = !showPassword }) {
                         Icon(
-                            imageVector = Icons.Default.Clear,
-                            contentDescription = "Clear result"
+                            imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = if (showPassword) "Hide password" else "Show password",
                         )
                     }
                 }
             }
-
-            when (result) {
-                null -> Text(
-                    text = "No credential operation executed yet.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                is CredentialResult.PasskeyCreated -> {
-                    Text(
-                        text = "Passkey Created",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = result.registrationResponseJson,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-                is CredentialResult.PasskeySignedIn -> {
-                    Text(
-                        text = "Passkey Signed In",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = result.authenticationResponseJson,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-                is CredentialResult.PasswordSignedIn -> {
-                    Text(
-                        text = "Password Signed In",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Username: ${result.username}",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = if (showPassword) {
-                                "Password: ${result.password}"
-                            } else {
-                                "Password: ••••••••"
-                            },
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        IconButton(onClick = { showPassword = !showPassword }) {
-                            Icon(
-                                imageVector = if (showPassword) {
-                                    Icons.Default.VisibilityOff
-                                } else {
-                                    Icons.Default.Visibility
-                                },
-                                contentDescription = if (showPassword) "Hide password" else "Show password"
-                            )
-                        }
-                    }
-                }
-                is CredentialResult.Cancelled -> {
-                    Text(
-                        text = "Operation Cancelled",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = result.reason ?: "User dismissed the credential prompt.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                is CredentialResult.Error -> {
-                    Text(
-                        text = "Error${result.errorType?.let { " ($it)" } ?: ""}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = result.message,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
+            is CredentialResult.Cancelled -> LabBanner(result.reason ?: "User dismissed the credential prompt.", tone = LabTone.WARNING)
+            is CredentialResult.Error -> LabBanner(result.message, title = result.errorType ?: "Error", tone = LabTone.ERROR)
         }
     }
 }
 
-/**
- * Unwraps this [Context] chain to find the hosting [Activity], or returns `null`.
- */
+/** Unwraps this [Context] chain to find the hosting [Activity], or returns `null`. */
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()

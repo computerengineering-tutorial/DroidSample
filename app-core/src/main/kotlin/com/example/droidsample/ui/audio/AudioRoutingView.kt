@@ -185,7 +185,7 @@ fun AudioRoutingView(
                     }
                     LabActionRow(actions = commActions)
                     if (commDevices.isNotEmpty()) {
-                        LabChipSelector<AudioRoutingManager.AudioDeviceDescriptor?>(
+                        LabChipSelector<AudioRoutingManager.DeviceInfoSummary?>(
                             options = commDevices,
                             selected = commDevices.firstOrNull { it.id == routingState.activeCommunicationDevice?.id },
                             onSelect = { dev -> dev?.let { routingManager.setCommunicationDevice(it.rawDevice) } },
@@ -407,7 +407,7 @@ fun AudioRoutingView(
  */
 @Composable
 private fun AudioDeviceCard(
-    device: AudioRoutingManager.AudioDeviceDescriptor,
+    device: AudioRoutingManager.DeviceInfoSummary,
     includeChannels: Boolean,
     onRouteVoice: (() -> Unit)?,
 ) {

@@ -144,7 +144,7 @@ fun VpnIkeVcnTab(modifier: Modifier = Modifier) {
     var profileMetered by remember { mutableStateOf(false) }
     var profileUseUserPass by remember { mutableStateOf(false) }
     var ikev2ProfileResult by remember {
-        mutableStateOf(lab.buildAndInspectIkev2VpnProfile(serverHost, localId, profileBypassable, profileMetered, useUsernamePasswordAuth = profileUseUserPass))
+        mutableStateOf(lab.buildAndInspectIkev2VpnProfile(serverHost, localId, bypassable = profileBypassable, metered = profileMetered, useUsernamePasswordAuth = profileUseUserPass))
     }
 
     LabTabPage(modifier = modifier) {

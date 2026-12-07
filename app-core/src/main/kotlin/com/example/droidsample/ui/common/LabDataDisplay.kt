@@ -123,8 +123,8 @@ fun resolveLabToneColors(tone: LabTone): LabToneColors {
 @Composable
 fun LabStatusBadge(
     text: String,
-    modifier: Modifier = Modifier,
     tone: LabTone = LabTone.NEUTRAL,
+    modifier: Modifier = Modifier,
     icon: ImageVector? = null,
 ) {
     val colors = resolveLabToneColors(tone)

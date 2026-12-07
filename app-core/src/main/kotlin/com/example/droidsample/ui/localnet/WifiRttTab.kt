@@ -158,7 +158,7 @@ private fun WifiRttTabApi28(modifier: Modifier = Modifier) {
                             enabled = isSupported && rttState !is WifiRttState.Ranging,
                             onClick = {
                                 scope.launch {
-                                    actionFeedback = manager.startRanging(defaultBurstSize, selectedSecurityMode, enable80211azSecure).fold(
+                                    actionFeedback = manager.startRanging(burstSize = defaultBurstSize, securityMode = selectedSecurityMode, enable80211azSecure = enable80211azSecure).fold(
                                         onSuccess = { "Ranging succeeded (${it.size} measurements)" },
                                         onFailure = { it.message ?: "Ranging failed" },
                                     )

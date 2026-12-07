@@ -3,33 +3,18 @@ package com.example.droidsample.ui.storagepro
 import android.os.Build
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,14 +24,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.storagepro.StatFsSnapshot
 import com.example.droidsample.storagepro.StorageVolumeAnalyzer
 import com.example.droidsample.storagepro.StorageVolumeReport
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabCommandCard
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricGrid
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -68,97 +66,57 @@ fun StorageVolumesTab(
     var customPath by remember(context) { mutableStateOf(context.cacheDir.absolutePath) }
     var customStatFs by remember { mutableStateOf<StatFsSnapshot?>(null) }
 
-    LaunchedEffect(Unit) {
-        analyzer.analyzeAll()
-    }
+    LaunchedEffect(Unit) { analyzer.analyzeAll() }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        // Top Action Bar
+    LabTabPage(modifier = modifier) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            val manageIntent = remember(analyzer) { analyzer.createManageStorageIntent() }
+            LabSectionCard(
+                title = "Volume & StatFs Controls",
+                icon = Icons.Default.Storage,
+                headerAction = { if (state.isLoading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) },
             ) {
-                Button(
-                    onClick = { scope.launch { analyzer.analyzeAll() } },
-                    enabled = !state.isLoading,
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Analyze")
-                }
-
-                val manageIntent = remember(analyzer) { analyzer.createManageStorageIntent() }
-                FilledTonalButton(
-                    onClick = {
-                        if (manageIntent == null) {
-                            onShowMessage("ACTION_MANAGE_STORAGE requires API 25+")
-                        } else {
-                            runCatching { context.startActivity(manageIntent) }
-                                .onFailure { err ->
-                                    onShowMessage("Unable to launch Manage Storage: ${err.message}")
+                LabActionRow(
+                    listOf(
+                        LabAction("Analyze", { scope.launch { analyzer.analyzeAll() }; Unit }, Icons.Default.Refresh, enabled = !state.isLoading),
+                        LabAction(
+                            label = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) "Manage Storage" else "Manage (API 25+)",
+                            icon = Icons.Default.CleaningServices,
+                            style = LabActionStyle.TONAL,
+                            enabled = manageIntent != null,
+                            onClick = {
+                                if (manageIntent == null) {
+                                    onShowMessage("ACTION_MANAGE_STORAGE requires API 25+")
+                                } else {
+                                    runCatching { context.startActivity(manageIntent) }
+                                        .onFailure { onShowMessage("Unable to launch Manage Storage: ${it.message}") }
                                 }
-                        }
-                    },
-                    enabled = manageIntent != null,
-                ) {
-                    Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
-                            "Manage Storage"
-                        } else {
-                            "Manage (API 25+)"
-                        },
-                    )
-                }
-
-                if (state.isLoading) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                }
-            }
-        }
-
-        state.errorMessage?.let { error ->
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                            },
+                        ),
                     ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = error,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
+                )
+                LabMetricGrid(
+                    metrics = listOf(
+                        LabMetric("Volumes", state.volumes.size.toString(), tone = LabTone.PRIMARY),
+                        LabMetric("Internal Free", state.internalStatFs?.let { LabFormatters.formatBytes(it.availableBytes) } ?: "N/A", tone = LabTone.INFO),
+                        LabMetric("External Free", state.externalStatFs?.let { LabFormatters.formatBytes(it.availableBytes) } ?: "N/A", tone = LabTone.SUCCESS),
+                    ),
+                    columns = 3,
+                )
             }
         }
 
-        // StorageVolume Reports
-        item {
-            Text(
-                text = "Storage Volumes (${state.volumes.size})",
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
+        state.errorMessage?.let { error -> item { LabBanner(message = error, tone = LabTone.ERROR) } }
+
+        item { Text("Storage Volumes (${state.volumes.size})", style = MaterialTheme.typography.titleMedium) }
 
         if (state.volumes.isEmpty() && !state.isLoading) {
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "No storage volumes reported.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
+                LabEmptyState(
+                    icon = Icons.Default.Storage,
+                    title = "No storage volumes reported",
+                    subtitle = "Tap Analyze to query StorageManager for mounted volumes.",
+                )
             }
         } else {
             items(state.volumes, key = { "${it.uuid}_${it.description}_${it.isPrimary}" }) { volume ->
@@ -166,75 +124,39 @@ fun StorageVolumesTab(
             }
         }
 
-        // Internal & External StatFs Snapshots
+        item { Text("App Storage StatFs", style = MaterialTheme.typography.titleMedium) }
+
+        state.internalStatFs?.let { internal -> item { StatFsCard(title = "Internal (filesDir)", snapshot = internal) } }
+        state.externalStatFs?.let { external -> item { StatFsCard(title = "External (externalFilesDir)", snapshot = external) } }
+
         item {
-            Text(
-                text = "App Storage StatFs",
-                style = MaterialTheme.typography.titleMedium,
+            LabCommandCard(
+                title = "Custom Path StatFs Inspector",
+                value = customPath,
+                onValueChange = { customPath = it },
+                fieldLabel = "Filesystem Path",
+                buttonLabel = "Inspect",
+                icon = Icons.Default.Search,
+                monospace = true,
+                enabled = customPath.isNotBlank(),
+                onExecute = {
+                    analyzer.inspectPath(File(customPath)).fold(
+                        onSuccess = { snapshot ->
+                            customStatFs = snapshot
+                            onShowMessage("Inspected ${snapshot.path}")
+                        },
+                        onFailure = { err -> onShowMessage("StatFs failed: ${err.message}") },
+                    )
+                },
+                extraContent = {
+                    LabQuickActions(
+                        "filesDir" to { customPath = context.filesDir.absolutePath },
+                        "cacheDir" to { customPath = context.cacheDir.absolutePath },
+                        style = LabActionStyle.OUTLINED,
+                    )
+                    customStatFs?.let { StatFsMetricsRows(snapshot = it) }
+                },
             )
-        }
-
-        state.internalStatFs?.let { internal ->
-            item {
-                StatFsCard(title = "Internal (filesDir)", snapshot = internal)
-            }
-        }
-
-        state.externalStatFs?.let { external ->
-            item {
-                StatFsCard(title = "External (externalFilesDir)", snapshot = external)
-            }
-        }
-
-        // Custom Path StatFs Inspector
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Custom Path StatFs Inspector",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    OutlinedTextField(
-                        value = customPath,
-                        onValueChange = { customPath = it },
-                        label = { Text("Filesystem Path") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { customPath = context.filesDir.absolutePath }) {
-                            Text("filesDir")
-                        }
-                        OutlinedButton(onClick = { customPath = context.cacheDir.absolutePath }) {
-                            Text("cacheDir")
-                        }
-                        Button(
-                            onClick = {
-                                analyzer.inspectPath(File(customPath)).fold(
-                                    onSuccess = { snapshot ->
-                                        customStatFs = snapshot
-                                        onShowMessage("Inspected ${snapshot.path}")
-                                    },
-                                    onFailure = { err ->
-                                        onShowMessage("StatFs failed: ${err.message}")
-                                    },
-                                )
-                            },
-                            enabled = customPath.isNotBlank(),
-                        ) {
-                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Inspect")
-                        }
-                    }
-                    customStatFs?.let { snapshot ->
-                        StatFsMetricsRows(snapshot = snapshot)
-                    }
-                }
-            }
         }
     }
 }
@@ -246,87 +168,41 @@ fun StorageVolumesTab(
 private fun StorageVolumeCard(volume: StorageVolumeReport) {
     val context = LocalContext.current
     val usedBytes = (volume.totalBytes - volume.availableBytes).coerceAtLeast(0L)
-    val progress = if (volume.totalBytes > 0L) {
-        (usedBytes.toFloat() / volume.totalBytes.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
+    val progress = if (volume.totalBytes > 0L) (usedBytes.toFloat() / volume.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+    val quotaText = volume.appCacheQuotaBytes?.let { Formatter.formatFileSize(context, it) }
+        ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) "Unavailable" else "API 26+ only"
+    val allocatableText = volume.allocatableBytes?.let { Formatter.formatFileSize(context, it) }
+        ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) "Unavailable" else "API 26+ only"
 
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Storage,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = volume.description.ifBlank { "Storage Volume" },
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
+    LabSectionCard(
+        title = volume.description.ifBlank { "Storage Volume" },
+        icon = Icons.Default.Storage,
+        badge = {
+            if (volume.state.isNotBlank()) LabStatusBadge(volume.state.uppercase(), LabTone.INFO)
+        },
+    ) {
+        if (volume.isPrimary || volume.isRemovable) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (volume.isPrimary) {
-                    AssistChip(onClick = {}, label = { Text("PRIMARY") })
-                }
-                if (volume.isRemovable) {
-                    AssistChip(onClick = {}, label = { Text("REMOVABLE") })
-                }
-                if (volume.state.isNotBlank()) {
-                    AssistChip(onClick = {}, label = { Text(volume.state.uppercase()) })
-                }
-            }
-
-            if (volume.totalBytes > 0L) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = "${Formatter.formatFileSize(context, volume.availableBytes)} available of ${Formatter.formatFileSize(context, volume.totalBytes)}",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-
-            Text(
-                text = "UUID: ${volume.uuid ?: "Default / None"}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            volume.mountPath?.let { path ->
-                Text(
-                    text = "Mount Path: $path",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            val quotaText = volume.appCacheQuotaBytes?.let { Formatter.formatFileSize(context, it) }
-                ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) "Unavailable" else "API 26+ only"
-            val allocatableText = volume.allocatableBytes?.let { Formatter.formatFileSize(context, it) }
-                ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) "Unavailable" else "API 26+ only"
-
-            Text(
-                text = "App Cache Quota: $quotaText • Allocatable: $allocatableText",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (volume.blockSizeLong > 0L) {
-                Text(
-                    text = "Free: ${Formatter.formatFileSize(context, volume.freeBytes)} • Block Size: ${volume.blockSizeLong} B",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (volume.isPrimary) LabStatusBadge("PRIMARY", LabTone.PRIMARY)
+                if (volume.isRemovable) LabStatusBadge("REMOVABLE", LabTone.WARNING)
             }
         }
+        if (volume.totalBytes > 0L) {
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        }
+        val rows = buildList {
+            if (volume.totalBytes > 0L) {
+                add("Capacity" to "${Formatter.formatFileSize(context, volume.availableBytes)} free / ${Formatter.formatFileSize(context, volume.totalBytes)}")
+            }
+            add("UUID" to (volume.uuid ?: "Default / None"))
+            volume.mountPath?.let { add("Mount Path" to it) }
+            add("App Cache Quota" to quotaText)
+            add("Allocatable" to allocatableText)
+            if (volume.blockSizeLong > 0L) {
+                add("Free / Block Size" to "${Formatter.formatFileSize(context, volume.freeBytes)} • ${volume.blockSizeLong} B")
+            }
+        }
+        LabKeyValueList(items = rows, monospace = true)
     }
 }
 
@@ -334,29 +210,12 @@ private fun StorageVolumeCard(volume: StorageVolumeReport) {
  * Card displaying a labeled storage usage progress bar and [StatFsSnapshot] metrics.
  */
 @Composable
-private fun StatFsCard(
-    title: String,
-    snapshot: StatFsSnapshot,
-) {
+private fun StatFsCard(title: String, snapshot: StatFsSnapshot) {
     val usedBytes = (snapshot.totalBytes - snapshot.availableBytes).coerceAtLeast(0L)
-    val progress = if (snapshot.totalBytes > 0L) {
-        (usedBytes.toFloat() / snapshot.totalBytes.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(text = title, style = MaterialTheme.typography.titleSmall)
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            StatFsMetricsRows(snapshot = snapshot)
-        }
+    val progress = if (snapshot.totalBytes > 0L) (usedBytes.toFloat() / snapshot.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+    LabSectionCard(title = title) {
+        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+        StatFsMetricsRows(snapshot = snapshot)
     }
 }
 
@@ -366,22 +225,10 @@ private fun StatFsCard(
 @Composable
 private fun StatFsMetricsRows(snapshot: StatFsSnapshot) {
     val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = "Path: ${snapshot.path}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = "Total: ${Formatter.formatFileSize(context, snapshot.totalBytes)} • Available: ${Formatter.formatFileSize(context, snapshot.availableBytes)}",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Text(
-            text = "Free: ${Formatter.formatFileSize(context, snapshot.freeBytes)} • Block Size: ${snapshot.blockSizeLong} B",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    LabKeyValueList(
+        "Path" to snapshot.path,
+        "Total / Available" to "${Formatter.formatFileSize(context, snapshot.totalBytes)} / ${Formatter.formatFileSize(context, snapshot.availableBytes)}",
+        "Free / Block Size" to "${Formatter.formatFileSize(context, snapshot.freeBytes)} • ${snapshot.blockSizeLong} B",
+        monospace = true,
+    )
 }

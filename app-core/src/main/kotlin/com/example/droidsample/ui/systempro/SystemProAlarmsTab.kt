@@ -3,19 +3,6 @@ package com.example.droidsample.ui.systempro
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -24,9 +11,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.systempro.ExactAlarmScheduler
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 import kotlin.math.roundToInt
 
 private const val REQ_EXACT_ALARM = 5201
@@ -35,12 +33,12 @@ private const val REQ_SHOW_ALARM_CLOCK = 5203
 
 /**
  * Interactive tab for checking `AlarmManager.canScheduleExactAlarms()`, requesting exact-alarm
- * permission on API 31+, and scheduling/cancelling exact & alarm-clock triggers.
+ * permission on API 31+, and scheduling/cancelling exact and alarm-clock triggers.
  */
 @Composable
 internal fun ExactAlarmsTab(
     scheduler: ExactAlarmScheduler,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val status by scheduler.status.collectAsStateWithLifecycle()
@@ -49,88 +47,49 @@ internal fun ExactAlarmsTab(
     var feedback by remember { mutableStateOf<String?>(null) }
 
     val exactPendingIntent = remember(context) {
-        buildAlarmBroadcastPendingIntent(
-            context = context,
-            requestCode = REQ_EXACT_ALARM,
-            action = "com.example.droidsample.ACTION_SYSTEM_PRO_EXACT_ALARM"
-        )
+        buildAlarmBroadcastPendingIntent(context, REQ_EXACT_ALARM, "com.example.droidsample.ACTION_SYSTEM_PRO_EXACT_ALARM")
     }
     val alarmClockPendingIntent = remember(context) {
-        buildAlarmBroadcastPendingIntent(
-            context = context,
-            requestCode = REQ_ALARM_CLOCK,
-            action = "com.example.droidsample.ACTION_SYSTEM_PRO_ALARM_CLOCK"
-        )
+        buildAlarmBroadcastPendingIntent(context, REQ_ALARM_CLOCK, "com.example.droidsample.ACTION_SYSTEM_PRO_ALARM_CLOCK")
     }
     val showIntent = remember(context) {
-        val launch = context.packageManager
-            .getLaunchIntentForPackage(context.packageName)
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?: Intent().setClassName(context.packageName, "com.example.droidsample.MainActivity")
         PendingIntent.getActivity(
             context,
             REQ_SHOW_ALARM_CLOCK,
             launch,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            SystemProSectionCard(
-                title = "Exact Alarm Capability & Next Alarm",
-                trailing = {
-                    SystemProStatusChip(
-                        text = if (status.canScheduleExactAlarms) "GRANTED" else "DENIED",
-                        containerColor = if (status.canScheduleExactAlarms) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.errorContainer
-                        },
-                        contentColor = if (status.canScheduleExactAlarms) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        }
-                    )
-                }
-            ) {
-                SystemProKeyValueRow(
-                    label = "canScheduleExactAlarms()",
-                    value = status.canScheduleExactAlarms.toString()
-                )
-                SystemProKeyValueRow(
-                    label = "Requires Permission Prompt",
-                    value = status.requiresPermissionPrompt.toString()
-                )
-                SystemProKeyValueRow(
-                    label = "Next Alarm Clock Trigger",
-                    value = status.nextAlarmTriggerAtMs?.let { formatSystemProTimestamp(it) } ?: "None"
-                )
-                SystemProKeyValueRow(
-                    label = "Next Alarm Show Package",
-                    value = status.nextAlarmShowIntentPackage ?: "N/A"
-                )
+    val delayInt = delaySeconds.roundToInt().coerceIn(5, 300)
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
+    LabTabPage(modifier = modifier) {
+        item {
+            LabSectionCard(
+                title = "Exact Alarm Capability & Next Alarm",
+                badge = {
+                    LabStatusBadge(
+                        text = if (status.canScheduleExactAlarms) "GRANTED" else "DENIED",
+                        tone = if (status.canScheduleExactAlarms) LabTone.SUCCESS else LabTone.ERROR,
+                    )
+                },
+            ) {
+                LabKeyValueList(
+                    "canScheduleExactAlarms()" to status.canScheduleExactAlarms.toString(),
+                    "Requires Permission Prompt" to status.requiresPermissionPrompt.toString(),
+                    "Next Alarm Clock Trigger" to (status.nextAlarmTriggerAtMs?.let { LabFormatters.formatTimestamp(it, withDate = true) } ?: "None"),
+                    "Next Alarm Show Package" to (status.nextAlarmShowIntentPackage ?: "N/A"),
+                )
+                LabActionRow(
+                    actions = buildList {
+                        add(LabAction("Refresh Status", {
                             scheduler.refreshStatus()
                             feedback = "Alarm status refreshed"
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Refresh Status")
-                    }
-                    if (status.requiresPermissionPrompt) {
-                        Button(
-                            onClick = {
+                        }, style = LabActionStyle.OUTLINED))
+                        if (status.requiresPermissionPrompt) {
+                            add(LabAction("Grant Permission", {
                                 val intent = scheduler.createRequestExactAlarmPermissionIntent()
                                 if (intent != null) {
                                     runCatching {
@@ -140,133 +99,80 @@ internal fun ExactAlarmsTab(
                                         feedback = "Unable to open Settings: ${error.message}"
                                     }
                                 }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Grant Permission")
+                            }))
                         }
-                    }
-                }
+                    },
+                )
             }
         }
 
         item {
-            SystemProSectionCard(title = "Schedule & Cancel Alarms") {
-                val delayInt = delaySeconds.roundToInt().coerceIn(5, 300)
-                Text(
-                    text = "Trigger Delay: ${delayInt}s from now",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Slider(
+            LabSectionCard(title = "Schedule & Cancel Alarms") {
+                LabLabeledSlider(
+                    label = "Trigger Delay (from now)",
                     value = delaySeconds,
                     onValueChange = { delaySeconds = it },
-                    valueRange = 5f..300f
+                    valueText = "${delayInt}s",
+                    valueRange = 5f..300f,
                 )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            val triggerAt = System.currentTimeMillis() + delayInt * 1_000L
-                            val result = scheduler.setExactAndAllowWhileIdle(
-                                triggerAtMillis = triggerAt,
-                                operation = exactPendingIntent
-                            )
-                            feedback = result.fold(
-                                onSuccess = {
-                                    "Scheduled exact alarm for ${formatSystemProTimestamp(triggerAt)}"
-                                },
-                                onFailure = { "Exact alarm failed: ${it.message}" }
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Set Exact (Idle)")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val result = scheduler.cancel(exactPendingIntent)
-                            feedback = result.fold(
-                                onSuccess = { "Cancelled exact alarm" },
-                                onFailure = { "Cancel failed: ${it.message}" }
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Cancel Exact")
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            val triggerAt = System.currentTimeMillis() + delayInt * 1_000L
-                            val result = scheduler.setAlarmClock(
-                                triggerAtMillis = triggerAt,
-                                showIntent = showIntent,
-                                operation = alarmClockPendingIntent
-                            )
-                            feedback = result.fold(
-                                onSuccess = {
-                                    "Scheduled AlarmClock for ${formatSystemProTimestamp(triggerAt)}"
-                                },
-                                onFailure = { "AlarmClock failed: ${it.message}" }
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Set Alarm Clock")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val result = scheduler.cancel(alarmClockPendingIntent)
-                            feedback = result.fold(
-                                onSuccess = { "Cancelled AlarmClock" },
-                                onFailure = { "Cancel failed: ${it.message}" }
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Cancel Clock")
-                    }
-                }
-
-                if (feedback != null) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = feedback!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(10.dp)
+                LabQuickActions(
+                    "Set Exact (Idle)" to {
+                        val triggerAt = System.currentTimeMillis() + delayInt * 1_000L
+                        feedback = scheduler.setExactAndAllowWhileIdle(
+                            triggerAtMillis = triggerAt,
+                            operation = exactPendingIntent,
+                        ).fold(
+                            onSuccess = { "Scheduled exact alarm for ${LabFormatters.formatTimestamp(triggerAt, withDate = true)}" },
+                            onFailure = { "Exact alarm failed: ${it.message}" },
                         )
-                    }
-                }
+                    },
+                    "Set Alarm Clock" to {
+                        val triggerAt = System.currentTimeMillis() + delayInt * 1_000L
+                        feedback = scheduler.setAlarmClock(
+                            triggerAtMillis = triggerAt,
+                            showIntent = showIntent,
+                            operation = alarmClockPendingIntent,
+                        ).fold(
+                            onSuccess = { "Scheduled AlarmClock for ${LabFormatters.formatTimestamp(triggerAt, withDate = true)}" },
+                            onFailure = { "AlarmClock failed: ${it.message}" },
+                        )
+                    },
+                    style = LabActionStyle.FILLED,
+                )
+                LabQuickActions(
+                    "Cancel Exact" to {
+                        feedback = scheduler.cancel(exactPendingIntent).fold(
+                            onSuccess = { "Cancelled exact alarm" },
+                            onFailure = { "Cancel failed: ${it.message}" },
+                        )
+                    },
+                    "Cancel Clock" to {
+                        feedback = scheduler.cancel(alarmClockPendingIntent).fold(
+                            onSuccess = { "Cancelled AlarmClock" },
+                            onFailure = { "Cancel failed: ${it.message}" },
+                        )
+                    },
+                    style = LabActionStyle.OUTLINED,
+                )
+                feedback?.let { LabBanner(message = it, tone = LabTone.INFO) }
             }
         }
     }
 }
 
-/** Builds an immutable broadcast [PendingIntent] targeting this package for the given [action] and [requestCode]. */
+/**
+ * Builds an immutable broadcast [PendingIntent] targeting this package for [action] and [requestCode].
+ */
 private fun buildAlarmBroadcastPendingIntent(
     context: Context,
     requestCode: Int,
-    action: String
+    action: String,
 ): PendingIntent {
     val intent = Intent(action).setPackage(context.packageName)
     return PendingIntent.getBroadcast(
         context,
         requestCode,
         intent,
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 }

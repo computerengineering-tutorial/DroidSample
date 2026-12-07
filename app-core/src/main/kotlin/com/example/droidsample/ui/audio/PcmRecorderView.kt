@@ -231,7 +231,7 @@ fun PcmRecorderView(
                 LabKeyValueList("Routed Device" to routedDeviceName, "Audio Session" to "#${pcmRecorder.audioSessionId}", monospace = true)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     LabKeyValueRow("Preferred Input", preferredDevice?.productName?.toString() ?: "Auto")
-                    val deviceOptions: List<AudioRoutingManager.AudioDeviceDescriptor?> = remember(inputDevices) { listOf(null) + inputDevices }
+                    val deviceOptions: List<AudioRoutingManager.DeviceInfoSummary?> = remember(inputDevices) { listOf(null) + inputDevices }
                     LabChipSelector(
                         options = deviceOptions,
                         selected = deviceOptions.firstOrNull { it?.id == preferredDevice?.id },

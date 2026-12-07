@@ -235,7 +235,7 @@ fun SmsDiagnosticsView(
                                 statusReportRequested = statusReportRequested,
                             )
                         } else {
-                            diagnosticsHelper.buildSubmitPduPreview(pduDestInput.trim(), pduMessageInput, statusReportRequested)
+                            diagnosticsHelper.buildSubmitPduPreview(pduDestInput.trim(), pduMessageInput, statusReportRequested = statusReportRequested)
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -267,7 +267,7 @@ fun SmsDiagnosticsView(
                         pduActionStatus = if (bytes == null) {
                             "Invalid hex string"
                         } else {
-                            diagnosticsHelper.injectIncomingPdu(bytes, pduFormat, parsedSubId).fold(
+                            diagnosticsHelper.injectIncomingPdu(bytes, pduFormat, subscriptionId = parsedSubId).fold(
                                 onSuccess = { "PDU injected into framework" },
                                 onFailure = { "Inject failed: ${it.message}" },
                             )

@@ -1,21 +1,9 @@
 package com.example.droidsample.ui.systempro
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,16 +11,27 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.droidsample.systempro.DiagnosticOutcome
 import com.example.droidsample.systempro.ProcessAndExitDiagnostics
 import com.example.droidsample.systempro.ProcessExitRecord
 import com.example.droidsample.systempro.RunningProcessSummary
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabLabeledSlider
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import kotlin.math.roundToInt
 
 /**
@@ -42,7 +41,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun ProcessAndExitsTab(
     diagnostics: ProcessAndExitDiagnostics,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val memorySnapshot by diagnostics.memorySnapshot.collectAsStateWithLifecycle()
@@ -51,12 +50,7 @@ internal fun ProcessAndExitsTab(
     var maxExitRecords by remember { mutableFloatStateOf(20f) }
     var standbyInfo by remember { mutableStateOf(diagnostics.getAppStandbyBucket()) }
     var exitOutcome by remember {
-        mutableStateOf(
-            diagnostics.getHistoricalExitReasons(
-                packageName = context.packageName,
-                maxNum = 20
-            )
-        )
+        mutableStateOf(diagnostics.getHistoricalExitReasons(packageName = context.packageName, maxNum = 20))
     }
     var runningProcesses by remember { mutableStateOf(diagnostics.getRunningAppProcesses()) }
 
@@ -64,167 +58,90 @@ internal fun ProcessAndExitsTab(
         diagnostics.refreshMemorySnapshot()
         standbyInfo = diagnostics.getAppStandbyBucket()
         val pkg = packageFilter.trim().ifEmpty { null }
-        exitOutcome = diagnostics.getHistoricalExitReasons(
-            packageName = pkg,
-            maxNum = maxExitRecords.roundToInt().coerceIn(1, 50)
-        )
+        exitOutcome = diagnostics.getHistoricalExitReasons(packageName = pkg, maxNum = maxExitRecords.roundToInt().coerceIn(1, 50))
         runningProcesses = diagnostics.getRunningAppProcesses()
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    val total = memorySnapshot.totalMemBytes.coerceAtLeast(1L)
+    val usedFraction = ((total - memorySnapshot.availMemBytes).coerceAtLeast(0L).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    val exitRecords = (exitOutcome as? DiagnosticOutcome.Available)?.data.orEmpty()
+
+    LabTabPage(modifier = modifier) {
         item {
-            SystemProSectionCard(
+            LabSectionCard(
                 title = "Memory & Standby Bucket",
-                trailing = {
-                    SystemProStatusChip(
+                badge = {
+                    LabStatusBadge(
                         text = if (memorySnapshot.lowMemory) "LOW RAM" else "NORMAL",
-                        containerColor = if (memorySnapshot.lowMemory) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer
-                        },
-                        contentColor = if (memorySnapshot.lowMemory) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        }
+                        tone = if (memorySnapshot.lowMemory) LabTone.ERROR else LabTone.SUCCESS,
                     )
-                }
+                },
             ) {
-                val total = memorySnapshot.totalMemBytes.coerceAtLeast(1L)
-                val usedFraction = ((total - memorySnapshot.availMemBytes).coerceAtLeast(0L).toFloat() / total.toFloat())
-                    .coerceIn(0f, 1f)
-                LinearProgressIndicator(
-                    progress = { usedFraction },
-                    modifier = Modifier.fillMaxWidth()
+                LinearProgressIndicator(progress = { usedFraction }, modifier = Modifier.fillMaxWidth())
+                LabKeyValueList(
+                    "Available / Total" to "${LabFormatters.formatBytes(memorySnapshot.availMemBytes)} / ${LabFormatters.formatBytes(memorySnapshot.totalMemBytes)}",
+                    "Low-Memory Threshold" to LabFormatters.formatBytes(memorySnapshot.thresholdBytes),
+                    "isLowRamDevice()" to diagnostics.isLowRamDevice().toString(),
+                    "Standby Bucket (API 28+)" to "${standbyInfo.bucketName} (${standbyInfo.bucketCode})",
                 )
-                SystemProKeyValueRow(
-                    label = "Available / Total",
-                    value = "${formatSystemProBytes(memorySnapshot.availMemBytes)} / ${formatSystemProBytes(memorySnapshot.totalMemBytes)}"
-                )
-                SystemProKeyValueRow(
-                    label = "Low-Memory Threshold",
-                    value = formatSystemProBytes(memorySnapshot.thresholdBytes)
-                )
-                SystemProKeyValueRow(
-                    label = "isLowRamDevice()",
-                    value = diagnostics.isLowRamDevice().toString()
-                )
-                SystemProKeyValueRow(
-                    label = "Standby Bucket (API 28+)",
-                    value = "${standbyInfo.bucketName} (${standbyInfo.bucketCode})"
-                )
-                Button(
-                    onClick = { refreshAll() },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Refresh Memory, Standby & Processes")
-                }
+                LabActionRow(listOf(LabAction("Refresh Memory, Standby & Processes", ::refreshAll)))
             }
         }
 
         item {
-            SystemProSectionCard(
-                title = "Historical Exit Reasons (API 30+)"
-            ) {
-                OutlinedTextField(
+            LabSectionCard(title = "Historical Exit Reasons (API 30+)") {
+                LabTextField(
                     value = packageFilter,
                     onValueChange = { packageFilter = it },
-                    label = { Text("Package Filter (blank = all)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    label = "Package Filter (blank = all)",
                 )
-                Text(
-                    text = "Max Records: ${maxExitRecords.roundToInt()}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Slider(
+                LabLabeledSlider(
+                    label = "Max Records",
                     value = maxExitRecords,
                     onValueChange = { maxExitRecords = it },
-                    valueRange = 1f..50f
+                    valueText = "${maxExitRecords.roundToInt()}",
+                    valueRange = 1f..50f,
                 )
-                OutlinedButton(
-                    onClick = {
+                LabQuickActions(
+                    "Query ApplicationExitInfo" to {
                         val pkg = packageFilter.trim().ifEmpty { null }
                         exitOutcome = diagnostics.getHistoricalExitReasons(
                             packageName = pkg,
-                            maxNum = maxExitRecords.roundToInt().coerceIn(1, 50)
+                            maxNum = maxExitRecords.roundToInt().coerceIn(1, 50),
                         )
                     },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Query ApplicationExitInfo")
-                }
-
+                    style = LabActionStyle.OUTLINED,
+                )
                 when (val outcome = exitOutcome) {
-                    is DiagnosticOutcome.UnsupportedApi -> {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "${outcome.feature} requires Android API ${outcome.minApi}+.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-
-                    is DiagnosticOutcome.Error -> {
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = outcome.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-                    }
-
-                    is DiagnosticOutcome.Available -> {
-                        if (outcome.data.isEmpty()) {
-                            Text(
-                                text = "No historical exit reasons recorded for this filter.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            Text(
-                                text = "Showing ${outcome.data.size} record(s)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                    is DiagnosticOutcome.UnsupportedApi -> LabBanner(
+                        message = "${outcome.feature} requires Android API ${outcome.minApi}+.",
+                        tone = LabTone.WARNING,
+                    )
+                    is DiagnosticOutcome.Error -> LabBanner(message = outcome.message, tone = LabTone.ERROR)
+                    is DiagnosticOutcome.Available -> if (outcome.data.isEmpty()) {
+                        Text(
+                            text = "No historical exit reasons recorded for this filter.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LabStatusBadge("Showing ${outcome.data.size} record(s)", tone = LabTone.INFO)
                     }
                 }
             }
         }
 
-        val exitRecords = (exitOutcome as? DiagnosticOutcome.Available)?.data.orEmpty()
         items(exitRecords, key = { "${it.pid}_${it.timestampMs}_${it.reasonCode}" }) { record ->
             ExitRecordCard(record = record)
         }
 
         item {
-            SystemProSectionCard(
-                title = "Running App Processes (${runningProcesses.size})"
-            ) {
+            LabSectionCard(title = "Running App Processes (${runningProcesses.size})") {
                 if (runningProcesses.isEmpty()) {
                     Text(
                         text = "No running app processes reported.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -236,86 +153,36 @@ internal fun ProcessAndExitsTab(
     }
 }
 
-/** Card displaying details for a historical [ProcessExitRecord]. */
+/**
+ * Card displaying details for a historical [ProcessExitRecord].
+ */
 @Composable
 private fun ExitRecordCard(record: ProcessExitRecord) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth()
+    LabSectionCard(
+        title = record.processName,
+        subtitle = record.description,
+        tone = LabTone.NEUTRAL,
+        badge = { LabStatusBadge(record.reasonName, tone = LabTone.INFO) },
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = record.processName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                SystemProStatusChip(
-                    text = record.reasonName,
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-            }
-            SystemProKeyValueRow("PID / Status", "${record.pid} / ${record.status}")
-            SystemProKeyValueRow("PSS / RSS", "${record.pssKb} KB / ${record.rssKb} KB")
-            SystemProKeyValueRow("Timestamp", formatSystemProTimestamp(record.timestampMs))
-            if (!record.description.isNullOrBlank()) {
-                Text(
-                    text = record.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+        LabKeyValueList(
+            "PID / Status" to "${record.pid} / ${record.status}",
+            "PSS / RSS" to "${record.pssKb} KB / ${record.rssKb} KB",
+            "Timestamp" to LabFormatters.formatTimestamp(record.timestampMs, withDate = true),
+        )
     }
 }
 
-/** Card displaying details for a currently running [RunningProcessSummary]. */
+/**
+ * Card displaying details for a currently running [RunningProcessSummary].
+ */
 @Composable
 private fun RunningProcessCard(process: RunningProcessSummary) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth()
+    LabSectionCard(
+        title = process.processName.ifBlank { "(unnamed)" },
+        subtitle = process.pkgList.takeIf { it.isNotEmpty() }?.let { "Packages: ${it.joinToString()}" },
+        tone = LabTone.NEUTRAL,
+        badge = { LabStatusBadge(process.importanceName, tone = LabTone.PRIMARY) },
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = process.processName.ifBlank { "(unnamed)" },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                SystemProStatusChip(
-                    text = process.importanceName,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-            }
-            SystemProKeyValueRow("PID / Importance", "${process.pid} / ${process.importance}")
-            if (process.pkgList.isNotEmpty()) {
-                Text(
-                    text = "Packages: ${process.pkgList.joinToString()}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+        LabKeyValueRow("PID / Importance", "${process.pid} / ${process.importance}")
     }
 }

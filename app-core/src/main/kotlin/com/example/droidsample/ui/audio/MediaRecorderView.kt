@@ -156,9 +156,10 @@ fun MediaRecorderView(
                     color = if (stats.currentPeakDb > -3f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 )
                 stats.errorMessage?.let { LabBanner(message = it, tone = LabTone.ERROR) }
-                val startRecording = {
+                val startRecording: () -> Unit = {
                     recorder.prepare(MediaAudioRecorder.Config(selectedSource, selectedFormat, selectedEncoder, sampleRate, bitRate, channels))
                     recorder.start()
+                    Unit
                 }
                 val transportActions = when (state) {
                     MediaAudioRecorder.State.IDLE, MediaAudioRecorder.State.STOPPED, MediaAudioRecorder.State.ERROR ->
@@ -209,7 +210,7 @@ fun MediaRecorderView(
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     LabKeyValueRow("Preferred Input Device", preferredDevice?.productName?.toString() ?: "Auto / Default")
-                    val deviceOptions: List<AudioRoutingManager.AudioDeviceDescriptor?> = remember(inputDevices) { listOf(null) + inputDevices }
+                    val deviceOptions: List<AudioRoutingManager.DeviceInfoSummary?> = remember(inputDevices) { listOf(null) + inputDevices }
                     LabChipSelector(
                         options = deviceOptions,
                         selected = deviceOptions.firstOrNull { it?.id == preferredDevice?.id },

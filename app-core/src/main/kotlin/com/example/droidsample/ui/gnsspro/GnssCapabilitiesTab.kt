@@ -1,38 +1,19 @@
 package com.example.droidsample.ui.gnsspro
 
 import android.os.Build
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SatelliteAlt
 import androidx.compose.material.icons.filled.SettingsInputAntenna
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.SignalCellularAlt
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,329 +24,214 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.droidsample.gnsspro.AntennaSummary
 import com.example.droidsample.gnsspro.GnssCapabilitiesInspector
 import com.example.droidsample.gnsspro.GnssConstellation
 import com.example.droidsample.gnsspro.GnssHardwareCapabilities
 import com.example.droidsample.gnsspro.GnssSignalTypeSummary
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabInfoSection
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 import java.util.Locale
 
 /**
- * Tab displaying GNSS hardware capabilities, supported signal types, and antenna metadata.
+ * Tab displaying GNSS hardware capabilities, supported signal types, and antenna calibration metadata.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun GnssCapabilitiesTab(
     inspector: GnssCapabilitiesInspector,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     var capabilitiesResult by remember { mutableStateOf<Result<GnssHardwareCapabilities>?>(null) }
     var antennaResult by remember { mutableStateOf<Result<List<AntennaSummary>>?>(null) }
     var selectedConstellation by remember { mutableStateOf<GnssConstellation?>(null) }
 
-    fun refreshAll() {
+    LaunchedEffect(inspector) {
         capabilitiesResult = inspector.inspectCapabilities()
         antennaResult = inspector.inspectAntennaInfos()
     }
 
-    LaunchedEffect(inspector) {
-        refreshAll()
-    }
-
     val capabilities = capabilitiesResult?.getOrNull()
+    val antennas = antennaResult?.getOrNull()
     val filteredSignalTypes = remember(capabilities, selectedConstellation) {
         val all = capabilities?.supportedSignalTypes.orEmpty()
         if (selectedConstellation == null) all else all.filter { it.constellation == selectedConstellation }
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    LabTabPage(modifier = modifier) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = { capabilitiesResult = inspector.inspectCapabilities() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Inspect Capabilities")
-                }
-                OutlinedButton(
-                    onClick = { antennaResult = inspector.inspectAntennaInfos() },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SettingsInputAntenna,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Inspect Antennas")
-                }
+            LabSectionCard(title = "Inspection Controls", icon = Icons.Default.SatelliteAlt) {
+                LabActionRow(
+                    listOf(
+                        LabAction("Inspect Capabilities", { capabilitiesResult = inspector.inspectCapabilities() }, Icons.Default.Refresh, LabActionStyle.FILLED),
+                        LabAction("Inspect Antennas", { antennaResult = inspector.inspectAntennaInfos() }, Icons.Default.SettingsInputAntenna, LabActionStyle.OUTLINED),
+                    ),
+                )
             }
         }
 
         capabilitiesResult?.exceptionOrNull()?.let { error ->
             item {
-                ErrorCard(
+                LabBanner(
                     title = "Capability Inspection Failed",
                     message = error.message ?: "Unknown error",
-                    onRetry = { capabilitiesResult = inspector.inspectCapabilities() }
+                    tone = LabTone.ERROR,
+                    actionLabel = "Retry",
+                    onAction = { capabilitiesResult = inspector.inspectCapabilities() },
                 )
             }
         }
 
         if (capabilities != null) {
             item {
-                HardwareOverviewCard(capabilities = capabilities)
-            }
-
-            item {
-                CapabilityFlagsCard(capabilities = capabilities)
-            }
-
-            item {
-                SignalTypesHeaderCard(
-                    signalTypes = capabilities.supportedSignalTypes,
-                    selectedConstellation = selectedConstellation,
-                    onSelectConstellation = { selectedConstellation = it }
+                LabMetricCard(
+                    title = "GNSS Hardware Overview",
+                    icon = Icons.Default.Memory,
+                    metrics = listOf(
+                        LabMetric("GNSS Hardware", if (capabilities.isAvailable) "Available" else "Unavailable", Icons.Default.SatelliteAlt, if (capabilities.isAvailable) LabTone.SUCCESS else LabTone.ERROR),
+                        LabMetric("Signal Types", "${capabilities.supportedSignalTypes.size}", Icons.Default.SignalCellularAlt, LabTone.INFO),
+                        LabMetric("Antennas", "${antennas?.size ?: 0}", Icons.Default.SettingsInputAntenna, LabTone.PRIMARY),
+                        LabMetric("Android API", "${Build.VERSION.SDK_INT}", Icons.Default.Memory, LabTone.NEUTRAL),
+                    ),
                 )
             }
 
-            if (filteredSignalTypes.isNotEmpty()) {
-                items(
-                    items = filteredSignalTypes,
-                    key = { "${it.constellation}_${it.carrierFrequencyHz}_${it.codeType}" }
-                ) { signal ->
-                    SignalTypeRowCard(signal = signal)
+            item {
+                LabInfoSection(
+                    "GNSS Hardware Metadata",
+                    "GNSS Available" to if (capabilities.isAvailable) "Yes" else "No",
+                    "Hardware Model" to (capabilities.hardwareModelName ?: "Not reported"),
+                    "Hardware Year" to (capabilities.hardwareYear?.toString() ?: "Not reported"),
+                    "Android API Level" to Build.VERSION.SDK_INT.toString(),
+                    icon = Icons.Default.Memory,
+                    monospace = true,
+                )
+            }
+
+            item {
+                LabSectionCard(title = "Hardware Capabilities", icon = Icons.Default.Verified) {
+                    LabBooleanList(
+                        "Raw Measurements" to capabilities.hasMeasurements,
+                        "Navigation Messages" to capabilities.hasNavigationMessages,
+                        "Antenna Info" to capabilities.hasAntennaInfo,
+                        "Power Total (API 34+)" to capabilities.hasPowerTotal,
+                        "Single-Shot Fix (API 34+)" to capabilities.hasSingleShotFix,
+                        "Geofencing (API 34+)" to capabilities.hasGeofencing,
+                        "Low Power Mode (API 34+)" to capabilities.hasLowPowerMode,
+                    )
                 }
             }
-        }
 
-        item {
-            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-            Text(
-                text = "GNSS Antenna Calibration (API 30+)",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            item {
+                SignalTypesCard(
+                    signalTypes = capabilities.supportedSignalTypes,
+                    filteredSignals = filteredSignalTypes,
+                    selectedConstellation = selectedConstellation,
+                    onSelectConstellation = { selectedConstellation = it },
+                )
+            }
         }
 
         antennaResult?.exceptionOrNull()?.let { error ->
             item {
-                ErrorCard(
+                LabBanner(
                     title = "Antenna Inspection Failed",
                     message = error.message ?: "Unknown error",
-                    onRetry = { antennaResult = inspector.inspectAntennaInfos() }
+                    tone = LabTone.ERROR,
+                    actionLabel = "Retry",
+                    onAction = { antennaResult = inspector.inspectAntennaInfos() },
                 )
             }
         }
 
-        val antennas = antennaResult?.getOrNull()
         if (antennas != null) {
             if (antennas.isEmpty()) {
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                                    "Antenna calibration requires Android 11 (API 30+)."
-                                } else {
-                                    "No GNSS antenna calibration entries reported by this device."
-                                },
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = "Current API level: ${Build.VERSION.SDK_INT}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    LabEmptyState(
+                        icon = Icons.Default.SettingsInputAntenna,
+                        title = "GNSS Antenna Calibration (API 30+)",
+                        subtitle = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                            "Antenna calibration requires Android 11 (API 30+). Current API level: ${Build.VERSION.SDK_INT}."
+                        } else {
+                            "No GNSS antenna calibration entries reported by this device (API ${Build.VERSION.SDK_INT})."
+                        },
+                    )
                 }
             } else {
                 items(
                     items = antennas,
-                    key = { "${it.carrierFrequencyMHz}_${it.phaseCenterOffsetXMm}_${it.phaseCenterOffsetZMm}" }
-                ) { antenna ->
-                    AntennaSummaryCard(antenna = antenna)
-                }
+                    key = { "${it.carrierFrequencyMHz}_${it.phaseCenterOffsetXMm}_${it.phaseCenterOffsetZMm}" },
+                ) { antenna -> AntennaSummaryCard(antenna = antenna) }
             }
         }
     }
 }
 
 /**
- * Card summarizing GNSS hardware availability, model name, hardware year, and Android API level.
+ * Collapsible section filtering and displaying supported GNSS [signalTypes] by constellation.
  */
 @Composable
-private fun HardwareOverviewCard(capabilities: GnssHardwareCapabilities) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "GNSS Hardware Metadata",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            KeyValueRow(
-                label = "GNSS Available",
-                value = if (capabilities.isAvailable) "Yes" else "No"
-            )
-            KeyValueRow(
-                label = "Hardware Model",
-                value = capabilities.hardwareModelName ?: "Not reported"
-            )
-            KeyValueRow(
-                label = "Hardware Year",
-                value = capabilities.hardwareYear?.toString() ?: "Not reported"
-            )
-            KeyValueRow(
-                label = "Android API Level",
-                value = Build.VERSION.SDK_INT.toString()
-            )
-        }
-    }
-}
-
-/**
- * Card displaying boolean GNSS hardware capability flags reported by [capabilities].
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CapabilityFlagsCard(capabilities: GnssHardwareCapabilities) {
-    val flags = listOf(
-        "Raw Measurements" to capabilities.hasMeasurements,
-        "Navigation Messages" to capabilities.hasNavigationMessages,
-        "Antenna Info" to capabilities.hasAntennaInfo,
-        "Power Total (API 34+)" to capabilities.hasPowerTotal,
-        "Single-Shot Fix (API 34+)" to capabilities.hasSingleShotFix,
-        "Geofencing (API 34+)" to capabilities.hasGeofencing,
-        "Low Power Mode (API 34+)" to capabilities.hasLowPowerMode
-    )
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "Hardware Capabilities",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                flags.forEach { (label, supported) ->
-                    AssistChip(
-                        onClick = {},
-                        label = { Text(label) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (supported) Icons.Default.Check else Icons.Default.Close,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = if (supported) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            },
-                            labelColor = if (supported) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Header card with constellation filter controls for supported GNSS [signalTypes].
- */
-@Composable
-private fun SignalTypesHeaderCard(
+private fun SignalTypesCard(
     signalTypes: List<GnssSignalTypeSummary>,
+    filteredSignals: List<GnssSignalTypeSummary>,
     selectedConstellation: GnssConstellation?,
-    onSelectConstellation: (GnssConstellation?) -> Unit
+    onSelectConstellation: (GnssConstellation?) -> Unit,
 ) {
-    val availableConstellations = remember(signalTypes) {
-        signalTypes.map { it.constellation }.distinct()
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+    val availableConstellations = remember(signalTypes) { signalTypes.map { it.constellation }.distinct() }
+    LabCollapsibleSection(
+        title = "Supported Signal Types (${signalTypes.size})",
+        icon = Icons.Default.GraphicEq,
+        initialExpanded = true,
+        badge = { LabStatusBadge("${filteredSignals.size}", tone = LabTone.INFO) },
+    ) {
+        if (signalTypes.isEmpty()) {
             Text(
-                text = "Supported Signal Types (${signalTypes.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+                text = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    "Detailed GnssSignalType enumeration requires Android 14 (API 34+)."
+                } else {
+                    "No supported GNSS signal types reported."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (signalTypes.isEmpty()) {
-                Text(
-                    text = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        "Detailed GnssSignalType enumeration requires Android 14 (API 34+)."
-                    } else {
-                        "No supported GNSS signal types reported."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
+        } else {
+            LabChipSelector(
+                options = listOf<GnssConstellation?>(null) + availableConstellations,
+                selected = selectedConstellation,
+                onSelect = { onSelectConstellation(if (selectedConstellation == it && it != null) null else it) },
+                labelProvider = { c ->
+                    if (c == null) "All (${signalTypes.size})" else "${c.name} (${signalTypes.count { it.constellation == c }})"
+                },
+                scrollable = true,
+            )
+            filteredSignals.forEach { signal ->
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(
-                        selected = selectedConstellation == null,
-                        onClick = { onSelectConstellation(null) },
-                        label = { Text("All (${signalTypes.size})") }
+                    Text(
+                        text = "${signal.constellation.name} · ${signal.codeType}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
                     )
-                    availableConstellations.forEach { constellation ->
-                        val count = signalTypes.count { it.constellation == constellation }
-                        FilterChip(
-                            selected = selectedConstellation == constellation,
-                            onClick = {
-                                onSelectConstellation(
-                                    if (selectedConstellation == constellation) null else constellation
-                                )
-                            },
-                            label = { Text("${constellation.name} ($count)") }
-                        )
-                    }
+                    LabStatusBadge(
+                        text = String.format(Locale.US, "%.3f MHz", signal.carrierFrequencyHz / 1_000_000.0),
+                        tone = LabTone.PRIMARY,
+                    )
                 }
             }
         }
@@ -373,152 +239,25 @@ private fun SignalTypesHeaderCard(
 }
 
 /**
- * Card displaying a single GNSS [signal] constellation, code type, and carrier frequency in MHz.
- */
-@Composable
-private fun SignalTypeRowCard(signal: GnssSignalTypeSummary) {
-    val mhz = signal.carrierFrequencyHz / 1_000_000.0
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    text = signal.constellation.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Code: ${signal.codeType}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Text(
-                text = String.format(Locale.US, "%.3f MHz", mhz),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-    }
-}
-
-/**
- * Card displaying carrier frequency and phase center offset details for a GNSS [antenna].
+ * Card displaying carrier frequency, phase center offset, and PCV/gain details for a GNSS [antenna].
  */
 @Composable
 private fun AntennaSummaryCard(antenna: AntennaSummary) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = String.format(Locale.US, "Carrier: %.3f MHz", antenna.carrierFrequencyMHz),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            KeyValueRow(
-                label = "Phase Center Offset X",
-                value = String.format(
-                    Locale.US,
-                    "%.3f ± %.3f mm",
-                    antenna.phaseCenterOffsetXMm,
-                    antenna.phaseCenterOffsetXUncertaintyMm
-                )
-            )
-            KeyValueRow(
-                label = "Phase Center Offset Y",
-                value = String.format(
-                    Locale.US,
-                    "%.3f ± %.3f mm",
-                    antenna.phaseCenterOffsetYMm,
-                    antenna.phaseCenterOffsetYUncertaintyMm
-                )
-            )
-            KeyValueRow(
-                label = "Phase Center Offset Z",
-                value = String.format(
-                    Locale.US,
-                    "%.3f ± %.3f mm",
-                    antenna.phaseCenterOffsetZMm,
-                    antenna.phaseCenterOffsetZUncertaintyMm
-                )
-            )
-            KeyValueRow(
-                label = "PCV Corrections",
-                value = if (antenna.hasPhaseCenterVariationCorrections) "Available" else "None"
-            )
-            if (antenna.hasPhaseCenterVariationCorrections) {
-                KeyValueRow(
-                    label = "PCV Δθ / Δφ",
-                    value = String.format(
-                        Locale.US,
-                        "%.1f° / %.1f°",
-                        antenna.phaseCenterVariationDeltaThetaDeg ?: 0.0,
-                        antenna.phaseCenterVariationDeltaPhiDeg ?: 0.0
-                    )
-                )
-                antenna.phaseCenterVariationMeanCorrectionMm?.let { mean ->
-                    KeyValueRow(
-                        label = "PCV Mean Correction",
-                        value = String.format(Locale.US, "%.4f mm", mean)
-                    )
-                }
-            }
-            KeyValueRow(
-                label = "Signal Gain Corrections",
-                value = if (antenna.hasSignalGainCorrections) "Available" else "None"
-            )
+    val rows = buildList {
+        add("Phase Center Offset X" to String.format(Locale.US, "%.3f ± %.3f mm", antenna.phaseCenterOffsetXMm, antenna.phaseCenterOffsetXUncertaintyMm))
+        add("Phase Center Offset Y" to String.format(Locale.US, "%.3f ± %.3f mm", antenna.phaseCenterOffsetYMm, antenna.phaseCenterOffsetYUncertaintyMm))
+        add("Phase Center Offset Z" to String.format(Locale.US, "%.3f ± %.3f mm", antenna.phaseCenterOffsetZMm, antenna.phaseCenterOffsetZUncertaintyMm))
+        add("PCV Corrections" to if (antenna.hasPhaseCenterVariationCorrections) "Available" else "None")
+        if (antenna.hasPhaseCenterVariationCorrections) {
+            add("PCV Δθ / Δφ" to String.format(Locale.US, "%.1f° / %.1f°", antenna.phaseCenterVariationDeltaThetaDeg ?: 0.0, antenna.phaseCenterVariationDeltaPhiDeg ?: 0.0))
+            antenna.phaseCenterVariationMeanCorrectionMm?.let { add("PCV Mean Correction" to String.format(Locale.US, "%.4f mm", it)) }
         }
+        add("Signal Gain Corrections" to if (antenna.hasSignalGainCorrections) "Available" else "None")
     }
-}
-
-/**
- * Error card displaying a failure [title], [message], and retry action.
- */
-@Composable
-private fun ErrorCard(
-    title: String,
-    message: String,
-    onRetry: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer
-        )
+    LabSectionCard(
+        title = String.format(Locale.US, "Carrier: %.3f MHz", antenna.carrierFrequencyMHz),
+        icon = Icons.Default.SettingsInputAntenna,
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer
-            )
-            Button(onClick = onRetry) {
-                Text("Retry")
-            }
-        }
+        LabKeyValueList(items = rows, monospace = true)
     }
 }

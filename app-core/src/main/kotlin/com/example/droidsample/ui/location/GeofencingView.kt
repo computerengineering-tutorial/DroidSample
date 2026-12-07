@@ -1,38 +1,25 @@
 package com.example.droidsample.ui.location
 
-import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,21 +30,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.droidsample.location.DistanceCalculator
 import com.example.droidsample.location.GeofenceEvent
 import com.example.droidsample.location.GeofenceItem
 import com.example.droidsample.location.GeofenceManager
 import com.example.droidsample.location.GeofenceTransition
 import com.example.droidsample.location.NativeLocationManager
-import java.text.SimpleDateFormat
-import java.util.Date
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabKeyValueRow
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 import java.util.Locale
 
 /**
@@ -67,7 +65,7 @@ import java.util.Locale
 fun GeofencingView(
     geofenceManager: GeofenceManager,
     locationManager: NativeLocationManager,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val geofences by geofenceManager.geofences.collectAsState()
@@ -79,174 +77,66 @@ fun GeofencingView(
     var lonInput by remember { mutableStateOf("") }
     var radiusInput by remember { mutableStateOf("100") }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Geofencing Header
+    LabTabPage(modifier = modifier) {
         item {
-            ElevatedCard(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Native Proximity Alert Geofencing",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Powered by LocationManager.addProximityAlert() with real-time distance countdown.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline
-                    )
-                }
-            }
+            LabMetricCard(
+                title = "Native Proximity Alert Geofencing",
+                subtitle = "Powered by LocationManager.addProximityAlert() with real-time distance countdown.",
+                icon = Icons.Default.NearMe,
+                metrics = listOf(
+                    LabMetric("Active Fences", "${geofences.size}", Icons.Default.LocationOn, LabTone.PRIMARY),
+                    LabMetric("Transitions", "${events.size}", Icons.Default.History, LabTone.INFO),
+                ),
+            )
         }
-
-        // Add Geofence Form Card
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Create New Proximity Alert",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    OutlinedTextField(
-                        value = fenceName,
-                        onValueChange = { fenceName = it },
-                        label = { Text("Geofence Name") },
-                        placeholder = { Text("e.g. Office HQ or Home") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = latInput,
-                            onValueChange = { latInput = it },
-                            label = { Text("Latitude") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = lonInput,
-                            onValueChange = { lonInput = it },
-                            label = { Text("Longitude") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = radiusInput,
-                        onValueChange = { radiusInput = it },
-                        label = { Text("Radius (meters)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                currentLocation?.let {
-                                    latInput = String.format(Locale.US, "%.6f", it.latitude)
-                                    lonInput = String.format(Locale.US, "%.6f", it.longitude)
-                                } ?: Toast.makeText(context, "No location fix available", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Use Current Fix")
-                        }
-
-                        Button(
-                            onClick = {
-                                val lat = latInput.toDoubleOrNull()
-                                val lon = lonInput.toDoubleOrNull()
-                                val radius = radiusInput.toFloatOrNull()
-                                if (fenceName.isNotBlank() && lat != null && lon != null &&
-                                    DistanceCalculator.isValidCoordinate(lat, lon) &&
-                                    radius != null && radius > 0f
-                                ) {
-                                    val created = geofenceManager.addGeofence(
-                                        name = fenceName,
-                                        latitude = lat,
-                                        longitude = lon,
-                                        radiusMeters = radius
-                                    )
-                                    if (created != null) {
-                                        Toast.makeText(context, "Geofence registered!", Toast.LENGTH_SHORT).show()
-                                        fenceName = ""
-                                    } else {
-                                        Toast.makeText(context, "Failed to register geofence", Toast.LENGTH_SHORT).show()
-                                    }
-                                } else {
-                                    Toast.makeText(context, "Fill in all valid parameters", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add Fence")
-                        }
-                    }
+            LabSectionCard(title = "Create New Proximity Alert", icon = Icons.Default.Add) {
+                LabTextField(fenceName, { fenceName = it }, "Geofence Name", placeholder = "e.g. Office HQ or Home")
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LabTextField(latInput, { latInput = it }, "Latitude", modifier = Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
+                    LabTextField(lonInput, { lonInput = it }, "Longitude", modifier = Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
                 }
-            }
-        }
-
-        // Active Geofences Header
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Active Fences (${geofences.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                LabTextField(radiusInput, { radiusInput = it }, "Radius (meters)", keyboardType = KeyboardType.Number)
+                LabActionRow(
+                    listOf(
+                        LabAction("Use Current Fix", icon = Icons.Default.MyLocation, style = LabActionStyle.OUTLINED, onClick = {
+                            val loc = currentLocation
+                            if (loc != null) {
+                                latInput = String.format(Locale.US, "%.6f", loc.latitude)
+                                lonInput = String.format(Locale.US, "%.6f", loc.longitude)
+                            } else Toast.makeText(context, "No location fix available", Toast.LENGTH_SHORT).show()
+                        }),
+                        LabAction("Add Fence", icon = Icons.Default.Add, onClick = {
+                            val lat = latInput.toDoubleOrNull()
+                            val lon = lonInput.toDoubleOrNull()
+                            val radius = radiusInput.toFloatOrNull()
+                            if (fenceName.isNotBlank() && lat != null && lon != null &&
+                                DistanceCalculator.isValidCoordinate(lat, lon) && radius != null && radius > 0f
+                            ) {
+                                val created = geofenceManager.addGeofence(name = fenceName, latitude = lat, longitude = lon, radiusMeters = radius)
+                                if (created != null) { Toast.makeText(context, "Geofence registered!", Toast.LENGTH_SHORT).show(); fenceName = "" }
+                                else Toast.makeText(context, "Failed to register geofence", Toast.LENGTH_SHORT).show()
+                            } else Toast.makeText(context, "Fill in all valid parameters", Toast.LENGTH_SHORT).show()
+                        }),
+                    ),
                 )
-
+            }
+        }
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Active Fences", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    LabStatusBadge("${geofences.size}", tone = LabTone.NEUTRAL)
+                }
                 if (geofences.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = { geofenceManager.clearAllGeofences() },
-                        modifier = Modifier.height(32.dp)
-                    ) {
+                    OutlinedButton(onClick = { geofenceManager.clearAllGeofences() }, modifier = Modifier.height(32.dp)) {
                         Text("Clear All", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
         }
-
         if (geofences.isEmpty()) {
-            item {
-                Text(
-                    text = "No geofences active. Set up a proximity alert above.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.outline
-                )
-            }
+            item { LabEmptyState(Icons.Default.LocationOn, "No Active Geofences", "Set up a proximity alert above to monitor distance and transitions.") }
         } else {
             items(geofences, key = { it.id }) { fence ->
                 ActiveGeofenceCard(
@@ -254,35 +144,23 @@ fun GeofencingView(
                     geofenceManager = geofenceManager,
                     currentLat = currentLocation?.latitude,
                     currentLon = currentLocation?.longitude,
-                    onRemove = { geofenceManager.removeGeofence(fence.id) },
+                    onRemove = { geofenceManager.removeGeofence(fence.id); Unit },
                     onSimulateEnter = { geofenceManager.simulateTrigger(fence.id, true) },
-                    onSimulateExit = { geofenceManager.simulateTrigger(fence.id, false) }
+                    onSimulateExit = { geofenceManager.simulateTrigger(fence.id, false) },
                 )
             }
         }
-
-        // Transition Events History Header
         item {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Transition Events History (${events.size})",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Transition Events History", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                LabStatusBadge("${events.size}", tone = LabTone.NEUTRAL)
+            }
         }
-
         if (events.isEmpty()) {
-            item {
-                Text(
-                    text = "No enter/exit transitions recorded yet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.outline
-                )
-            }
+            item { LabEmptyState(Icons.Default.History, "No Transitions Recorded", "Trigger or simulate an ENTER / EXIT transition to inspect event logs.") }
         } else {
-            items(events, key = { it.id }) { event ->
-                GeofenceEventCard(event = event)
-            }
+            items(events, key = { it.id }) { event -> GeofenceEventCard(event = event) }
         }
     }
 }
@@ -298,117 +176,32 @@ private fun ActiveGeofenceCard(
     currentLon: Double?,
     onRemove: () -> Unit,
     onSimulateEnter: () -> Unit,
-    onSimulateExit: () -> Unit
+    onSimulateExit: () -> Unit,
 ) {
     val distanceMeters = remember(currentLat, currentLon, fence) {
-        if (currentLat != null && currentLon != null) {
-            geofenceManager.calculateDistance(currentLat, currentLon, fence).toDouble()
-        } else null
+        if (currentLat != null && currentLon != null) geofenceManager.calculateDistance(currentLat, currentLon, fence).toDouble() else null
     }
-
     val isInside = remember(currentLat, currentLon, fence) {
-        if (currentLat != null && currentLon != null) {
-            geofenceManager.isInsideGeofence(currentLat, currentLon, fence)
-        } else false
+        if (currentLat != null && currentLon != null) geofenceManager.isInsideGeofence(currentLat, currentLon, fence) else false
+    }
+    val distanceText = when {
+        distanceMeters == null -> "Waiting for GPS..."
+        distanceMeters >= 1000.0 -> String.format(Locale.US, "%.2f km", distanceMeters / 1000.0)
+        else -> String.format(Locale.US, "%.0f m", distanceMeters)
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isInside) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.surface
-        ),
-        shape = RoundedCornerShape(12.dp)
+    LabSectionCard(
+        title = fence.name,
+        subtitle = "Center: ${String.format(Locale.US, "%.5f", fence.latitude)}, ${String.format(Locale.US, "%.5f", fence.longitude)} | ${fence.radiusMeters.toInt()}m",
+        icon = Icons.Default.LocationOn,
+        tone = if (isInside) LabTone.SUCCESS else LabTone.PRIMARY,
+        badge = { LabStatusBadge(if (isInside) "INSIDE RADIUS" else "OUTSIDE", tone = if (isInside) LabTone.SUCCESS else LabTone.NEUTRAL) },
+        headerAction = {
+            IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error) }
+        },
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(if (isInside) Color(0xFF2E7D32) else Color(0xFF1565C0))
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = fence.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                IconButton(onClick = onRemove) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = "Center: ${String.format("%.5f", fence.latitude)}, ${String.format("%.5f", fence.longitude)} | Radius: ${fence.radiusMeters.toInt()}m",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Distance countdown & status
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val distanceText = when {
-                    distanceMeters == null -> "Distance: Waiting for GPS..."
-                    distanceMeters >= 1000.0 -> String.format("Distance: %.2f km", distanceMeters / 1000.0)
-                    else -> String.format("Distance: %.0f m", distanceMeters)
-                }
-
-                Text(
-                    text = distanceText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace
-                )
-
-                Surface(
-                    color = if (isInside) Color(0xFF2E7D32).copy(alpha = 0.15f) else Color.Gray.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(
-                        text = if (isInside) "INSIDE RADIUS" else "OUTSIDE",
-                        color = if (isInside) Color(0xFF2E7D32) else Color.Gray,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Simulation trigger buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onSimulateEnter,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Simulate ENTER", style = MaterialTheme.typography.labelSmall)
-                }
-                OutlinedButton(
-                    onClick = onSimulateExit,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Simulate EXIT", style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
+        LabKeyValueRow("Distance", distanceText, monospace = true, tone = if (isInside) LabTone.SUCCESS else null)
+        LabQuickActions("Simulate ENTER" to onSimulateEnter, "Simulate EXIT" to onSimulateExit, style = LabActionStyle.OUTLINED)
     }
 }
 
@@ -418,46 +211,25 @@ private fun ActiveGeofenceCard(
 @Composable
 private fun GeofenceEventCard(event: GeofenceEvent) {
     val isEnter = event.transition == GeofenceTransition.ENTER
-    val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(event.timestampMillis))
-
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(8.dp)
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(DroidSpacing.tileCorner),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(DroidSpacing.md),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    color = if (isEnter) Color(0xFF2E7D32) else Color(0xFFC62828),
-                    shape = RoundedCornerShape(4.dp)
-                ) {
-                    Text(
-                        text = if (isEnter) "ENTER" else "EXIT",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = event.geofenceName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LabStatusBadge(if (isEnter) "ENTER" else "EXIT", tone = if (isEnter) LabTone.SUCCESS else LabTone.ERROR)
+                Text(event.geofenceName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             }
-
             Text(
-                text = timeStr,
+                text = LabFormatters.formatTimestamp(event.timestampMillis),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.outline,
-                fontFamily = FontFamily.Monospace
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = FontFamily.Monospace,
             )
         }
     }

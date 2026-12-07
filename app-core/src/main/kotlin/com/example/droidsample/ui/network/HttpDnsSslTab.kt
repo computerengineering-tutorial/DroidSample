@@ -153,7 +153,7 @@ fun HttpDnsSslTab(modifier: Modifier = Modifier) {
                         LabAction("Run UrlRequest Probe", {
                             probeRunning = true
                             cancelNote = null
-                            lab.runHttpEngineProbe(probeUrlInput, uploadBodyInput.takeIf { it.isNotBlank() }, selectedPriorityIndex, directExecutorAllowed) {
+                            lab.runHttpEngineProbe(probeUrlInput, uploadBodyInput.takeIf { it.isNotBlank() }, selectedPriorityIndex, directExecutorAllowed = directExecutorAllowed) {
                                 probeResult = it; probeRunning = false
                             }
                         }, enabled = !probeRunning),

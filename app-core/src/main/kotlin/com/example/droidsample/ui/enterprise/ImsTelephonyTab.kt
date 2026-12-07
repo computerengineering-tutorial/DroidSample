@@ -1,28 +1,14 @@
 package com.example.droidsample.ui.enterprise
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,32 +19,40 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.enterprise.ImsDiagnosticsLab
 import com.example.droidsample.enterprise.ImsMmTelSnapshot
 import com.example.droidsample.enterprise.ImsRcsSnapshot
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabCodeBlock
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTextField
+import com.example.droidsample.ui.common.LabTone
 
 /**
  * Tab displaying subscription selection, [android.telephony.ims.ImsMmTelManager] VoLTE / VoWiFi / VT /
  * Cross-SIM / TTY settings and registration state, plus [android.telephony.ims.ImsRcsManager]
  * registration state and UCE capability info.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ImsTelephonyTab(
     lab: ImsDiagnosticsLab,
     onShowMessage: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     var subscriptions by remember(lab) { mutableStateOf(lab.loadSubscriptions()) }
     var selectedSubId by remember(subscriptions) {
         mutableIntStateOf(subscriptions.firstOrNull()?.subscriptionId ?: 1)
     }
     var customSubIdText by remember(selectedSubId) { mutableStateOf(selectedSubId.toString()) }
-
     var mmTelSnapshot by remember { mutableStateOf<ImsMmTelSnapshot?>(null) }
     var rcsSnapshot by remember { mutableStateOf<ImsRcsSnapshot?>(null) }
 
@@ -69,246 +63,125 @@ fun ImsTelephonyTab(
         }
     }
 
-    LaunchedEffect(selectedSubId) {
-        refreshIms(selectedSubId)
-    }
+    LaunchedEffect(selectedSubId) { refreshIms(selectedSubId) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Subscription Selector Card
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Call,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "Subscription Selector",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            subscriptions = lab.loadSubscriptions()
-                            refreshIms(selectedSubId)
-                            onShowMessage("Refreshed IMS diagnostics for subId=$selectedSubId")
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh IMS diagnostics"
-                        )
-                    }
+    LabTabPage(modifier = modifier) {
+        item {
+            LabMetricCard(
+                title = "IMS Overview (subId=$selectedSubId)",
+                icon = Icons.Default.Call,
+                columns = 2,
+                headerAction = {
+                    IconButton(onClick = {
+                        subscriptions = lab.loadSubscriptions()
+                        refreshIms(selectedSubId)
+                        onShowMessage("Refreshed IMS diagnostics for subId=$selectedSubId")
+                    }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh IMS diagnostics") }
+                },
+                metrics = listOf(
+                    LabMetric("MMTEL Reg", mmTelSnapshot?.registrationStateLabel ?: "Loading...", tone = LabTone.PRIMARY),
+                    LabMetric("MMTEL Transport", mmTelSnapshot?.transportTypeLabel ?: "—", tone = LabTone.INFO),
+                    LabMetric("RCS Reg", rcsSnapshot?.registrationStateLabel ?: "Loading...", tone = LabTone.PRIMARY),
+                    LabMetric("RCS Transport", rcsSnapshot?.transportTypeLabel ?: "—", tone = LabTone.INFO),
+                ),
+            )
+        }
+
+        item {
+            LabSectionCard(title = "Subscription Selector", icon = Icons.Default.Call) {
+                if (subscriptions.isNotEmpty()) {
+                    LabChipSelector(
+                        options = subscriptions.map { it.subscriptionId },
+                        selected = selectedSubId,
+                        onSelect = { selectedSubId = it },
+                        labelProvider = { id ->
+                            val opt = subscriptions.first { it.subscriptionId == id }
+                            "${opt.displayName} (ID ${opt.subscriptionId})${if (opt.isDefault) " • Default" else ""}"
+                        },
+                    )
                 }
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    subscriptions.forEach { option ->
-                        FilterChip(
-                            selected = selectedSubId == option.subscriptionId,
-                            onClick = { selectedSubId = option.subscriptionId },
-                            label = {
-                                val suffix = if (option.isDefault) " • Default" else ""
-                                Text("${option.displayName} (ID ${option.subscriptionId})$suffix")
-                            }
-                        )
-                    }
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedTextField(
+                    LabTextField(
                         value = customSubIdText,
                         onValueChange = { customSubIdText = it },
-                        label = { Text("Custom Subscription ID") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        label = "Custom Subscription ID",
+                        keyboardType = KeyboardType.Number,
+                        modifier = Modifier.weight(1f),
                     )
-                    OutlinedButton(
-                        onClick = {
-                            val parsed = customSubIdText.trim().toIntOrNull()
-                            if (parsed == null) {
-                                onShowMessage("Enter a valid integer subscription ID")
-                                return@OutlinedButton
-                            }
-                            selectedSubId = parsed
-                            refreshIms(parsed)
-                            onShowMessage("Inspecting subscription ID $parsed")
+                    OutlinedButton(onClick = {
+                        val parsed = customSubIdText.trim().toIntOrNull()
+                        if (parsed == null) {
+                            onShowMessage("Enter a valid integer subscription ID")
+                            return@OutlinedButton
                         }
-                    ) {
-                        Text("Inspect")
-                    }
+                        selectedSubId = parsed
+                        refreshIms(parsed)
+                        onShowMessage("Inspecting subscription ID $parsed")
+                    }) { Text("Inspect") }
                 }
             }
         }
 
-        // ImsMmTelManager Card
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        item {
+            LabSectionCard(
+                title = "ImsMmTelManager (VoLTE / VoWiFi / VT)",
+                badge = mmTelSnapshot?.let { { LabStatusBadge("Reg: ${it.registrationStateLabel}", LabTone.INFO) } },
             ) {
-                Text(
-                    text = "ImsMmTelManager (VoLTE / VoWiFi / VT)",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-
                 val mmTel = mmTelSnapshot
                 if (mmTel == null) {
-                    Text(
-                        text = "Loading MMTEL state...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    LabBanner("Loading MMTEL state...", tone = LabTone.INFO)
                 } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AssistChip(
-                            onClick = {},
-                            label = { Text("Reg: ${mmTel.registrationStateLabel}") }
-                        )
-                        AssistChip(
-                            onClick = {},
-                            label = { Text("Transport: ${mmTel.transportTypeLabel}") }
-                        )
-                    }
-
-                    HorizontalDivider()
-
-                    PolicyMetricRow("VoWiFi Mode", mmTel.voWiFiModeLabel)
-                    PolicyMetricRow(
-                        "Advanced Calling (VoLTE)",
-                        mmTel.advancedCallingEnabled.toDisplayString()
+                    LabKeyValueList(
+                        "Transport" to mmTel.transportTypeLabel,
+                        "VoWiFi Mode" to mmTel.voWiFiModeLabel,
+                        "Advanced Calling (VoLTE)" to mmTel.advancedCallingEnabled.toDisplayString(),
+                        "VoWiFi Setting" to mmTel.voWiFiSettingEnabled.toDisplayString(),
+                        "VoWiFi Roaming" to mmTel.voWiFiRoamingEnabled.toDisplayString(),
+                        "Video Telephony (VT)" to mmTel.vtSettingEnabled.toDisplayString(),
+                        "Cross-SIM Calling (API 33+)" to mmTel.crossSimCallingEnabled.toDisplayString(),
+                        "TTY over VoLTE" to mmTel.ttyOverVolteEnabled.toDisplayString(),
+                        "ProvisioningManager (API 33+)" to if (mmTel.provisioningManagerAvailable) "Available" else "Unavailable",
+                        "WFC Error Action" to mmTel.wfcErrorAction,
+                        monospace = true,
                     )
-                    PolicyMetricRow(
-                        "VoWiFi Setting",
-                        mmTel.voWiFiSettingEnabled.toDisplayString()
-                    )
-                    PolicyMetricRow(
-                        "VoWiFi Roaming",
-                        mmTel.voWiFiRoamingEnabled.toDisplayString()
-                    )
-                    PolicyMetricRow(
-                        "Video Telephony (VT)",
-                        mmTel.vtSettingEnabled.toDisplayString()
-                    )
-                    PolicyMetricRow(
-                        "Cross-SIM Calling (API 33+)",
-                        mmTel.crossSimCallingEnabled.toDisplayString()
-                    )
-                    PolicyMetricRow(
-                        "TTY over VoLTE",
-                        mmTel.ttyOverVolteEnabled.toDisplayString()
-                    )
-                    PolicyMetricRow(
-                        "ProvisioningManager (API 33+)",
-                        if (mmTel.provisioningManagerAvailable) "Available" else "Unavailable"
-                    )
-
-                    Text(
-                        text = "WFC Error Action: ${mmTel.wfcErrorAction}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
                     if (mmTel.diagnostics.isNotEmpty()) {
-                        DiagnosticsBanner(
+                        LabCollapsibleSection(
                             title = "MMTEL Diagnostics",
-                            messages = mmTel.diagnostics
-                        )
+                            badge = { LabStatusBadge("${mmTel.diagnostics.size}", LabTone.WARNING) },
+                        ) {
+                            LabCodeBlock(mmTel.diagnostics.joinToString("\n"))
+                        }
                     }
                 }
             }
         }
 
-        // ImsRcsManager Card
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        item {
+            LabSectionCard(
+                title = "ImsRcsManager & UCE Capabilities",
+                badge = rcsSnapshot?.let { { LabStatusBadge("RCS: ${it.registrationStateLabel}", LabTone.INFO) } },
             ) {
-                Text(
-                    text = "ImsRcsManager & UCE Capabilities",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-
                 val rcs = rcsSnapshot
                 if (rcs == null) {
-                    Text(
-                        text = "Loading RCS state...",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    LabBanner("Loading RCS state...", tone = LabTone.INFO)
                 } else {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AssistChip(
-                            onClick = {},
-                            label = { Text("RCS Reg: ${rcs.registrationStateLabel}") }
-                        )
-                        AssistChip(
-                            onClick = {},
-                            label = { Text("Transport: ${rcs.transportTypeLabel}") }
-                        )
-                    }
-
-                    HorizontalDivider()
-
-                    PolicyMetricRow(
-                        "UCE Setting Enabled (API 31+)",
-                        rcs.uceSettingEnabled.toDisplayString()
+                    LabKeyValueList(
+                        "Transport" to rcs.transportTypeLabel,
+                        "UCE Setting Enabled (API 31+)" to rcs.uceSettingEnabled.toDisplayString(),
+                        monospace = true,
                     )
-
-                    Text(
-                        text = "UCE Capability Types",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    rcs.capabilityTypesSummary.forEach { cap ->
-                        Text(
-                            text = "• $cap",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-
+                    LabCodeBlock(rcs.capabilityTypesSummary.joinToString("\n"), title = "UCE Capability Types")
                     if (rcs.diagnostics.isNotEmpty()) {
-                        DiagnosticsBanner(
+                        LabCollapsibleSection(
                             title = "RCS Diagnostics",
-                            messages = rcs.diagnostics
-                        )
+                            badge = { LabStatusBadge("${rcs.diagnostics.size}", LabTone.WARNING) },
+                        ) {
+                            LabCodeBlock(rcs.diagnostics.joinToString("\n"))
+                        }
                     }
                 }
             }

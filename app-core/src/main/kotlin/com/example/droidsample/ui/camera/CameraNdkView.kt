@@ -280,8 +280,11 @@ fun CameraNdkView(modifier: Modifier = Modifier) {
             )
         },
         extraOverlayContent = {
-            val quickButtons = listOf(
-                (if (torchOn) "Torch Off" else "Torch On") to { torchOn = !torchOn; bridge.setTorchMode(activeCameraId, torchOn) },
+            val quickButtons = listOf<Pair<String, () -> Unit>>(
+                (if (torchOn) "Torch Off" else "Torch On") to {
+                    torchOn = !torchOn
+                    bridge.setTorchMode(activeCameraId, torchOn)
+                },
                 "Cancel AF" to { bridge.cancelAf() },
                 "Ping" to { bridge.refreshCameraAvailability(); bridge.onNativeCameraAvailability(activeCameraId, true) },
                 (if (state is NdkCameraState.Idle) "Open" else "Close") to {
@@ -293,6 +296,7 @@ fun CameraNdkView(modifier: Modifier = Modifier) {
                         bridge.stopStreaming()
                         bridge.close()
                     }
+                    Unit
                 },
             )
             Surface(Modifier.padding(top = 64.dp, start = DroidSpacing.lg, end = DroidSpacing.lg).wrapContentSize(), color = droid.overlaySurface, shape = RoundedCornerShape(DroidSpacing.tileCorner)) {

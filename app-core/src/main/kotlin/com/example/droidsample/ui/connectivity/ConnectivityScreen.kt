@@ -332,9 +332,9 @@ fun GattServerAndCompanionTab(
 
                 val pattern = namePattern.ifBlank { null }
                 LabQuickActions(
-                    "Associate Classic" to { companionHelper.requestClassicBluetoothAssociation(companionLauncher, pattern, selectedProfile) },
-                    "Associate BLE" to { companionHelper.requestBleAssociation(companionLauncher, pattern, selectedProfile) },
-                    "Associate Wi-Fi" to { companionHelper.requestWifiAssociation(companionLauncher, pattern, selectedProfile) },
+                    "Associate Classic" to { companionHelper.requestClassicBluetoothAssociation(companionLauncher, pattern, profile = selectedProfile) },
+                    "Associate BLE" to { companionHelper.requestBleAssociation(companionLauncher, pattern, profile = selectedProfile) },
+                    "Associate Wi-Fi" to { companionHelper.requestWifiAssociation(companionLauncher, pattern, profile = selectedProfile) },
                     enabled = isCdmSupported,
                 )
 
@@ -403,7 +403,7 @@ fun GattServerAndCompanionTab(
             ) {
                 val pattern = namePattern.ifBlank { null }
                 val actions = buildList {
-                    add(LabAction("Inspect BLE Filter", { companionHelper.inspectBleDeviceFilter(pattern, byteArrayOf(0x02, 0x01), byteArrayOf(0xFF.toByte(), 0x01)) }, style = LabActionStyle.OUTLINED, enabled = isCdmSupported))
+                    add(LabAction("Inspect BLE Filter", { companionHelper.inspectBleDeviceFilter(pattern, rawDataFilter = byteArrayOf(0x02, 0x01), rawDataFilterMask = byteArrayOf(0xFF.toByte(), 0x01)) }, style = LabActionStyle.OUTLINED, enabled = isCdmSupported))
                     add(LabAction("Inspect Wi-Fi Filter", { companionHelper.inspectWifiDeviceFilter(pattern) }, style = LabActionStyle.OUTLINED, enabled = isCdmSupported))
                     add(LabAction("Notif Access", {
                         val has = companionHelper.hasNotificationAccess(listenerComp)

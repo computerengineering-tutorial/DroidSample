@@ -1,27 +1,18 @@
 package com.example.droidsample.ui.persistence
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -37,13 +28,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.paging.PagingSource
 import com.example.droidsample.persistence.DeviceEventDao
 import com.example.droidsample.persistence.DeviceEventEntity
 import com.example.droidsample.persistence.SyntheticLogPagingSource
 import com.example.droidsample.persistence.TelemetryPagingRepository
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
+import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricGrid
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,7 +53,10 @@ import kotlinx.coroutines.withContext
  * Paging source modes selectable in the Paging Logs tab.
  */
 private enum class PagingSourceMode(val label: String) {
+    /** Room DAO PagingSource backed by DeviceEventEntity. */
     ROOM_EVENTS("Room Events"),
+
+    /** In-memory synthetic log generator PagingSource. */
     SYNTHETIC_LOGS("SyntheticLogPagingSource"),
 }
 
@@ -64,7 +68,6 @@ private val SYNTHETIC_TOTAL_OPTIONS = listOf(100, 500, TelemetryPagingRepository
  * Interactive Paging 3 viewer supporting both Room-backed [DeviceEventEntity] pagination
  * and [SyntheticLogPagingSource] with configurable page sizes and explicit load-more controls.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PagingLogsTab(
     dao: DeviceEventDao,
@@ -78,16 +81,10 @@ internal fun PagingLogsTab(
     var pageSize by rememberSaveable { mutableIntStateOf(TelemetryPagingRepository.DEFAULT_PAGE_SIZE) }
     var syntheticTotal by rememberSaveable { mutableIntStateOf(TelemetryPagingRepository.DEFAULT_SYNTHETIC_TOTAL) }
 
-    val activePagerFlow = remember(repository, mode, selectedDomainFilter, pageSize, syntheticTotal) {
+    remember(repository, mode, selectedDomainFilter, pageSize, syntheticTotal) {
         when (mode) {
-            PagingSourceMode.ROOM_EVENTS -> repository.pagedEventsByDomain(
-                domain = selectedDomainFilter.takeUnless { it == "All" },
-                pageSize = pageSize,
-            )
-            PagingSourceMode.SYNTHETIC_LOGS -> repository.pagedSyntheticLogs(
-                totalItems = syntheticTotal,
-                pageSize = pageSize,
-            )
+            PagingSourceMode.ROOM_EVENTS -> repository.pagedEventsByDomain(selectedDomainFilter.takeUnless { it == "All" }, pageSize)
+            PagingSourceMode.SYNTHETIC_LOGS -> repository.pagedSyntheticLogs(syntheticTotal, pageSize)
         }
     }
 
@@ -95,344 +92,142 @@ internal fun PagingLogsTab(
     var syntheticItems by remember { mutableStateOf<List<String>>(emptyList()) }
     var activeRoomSource by remember { mutableStateOf<PagingSource<Int, DeviceEventEntity>?>(null) }
     var activeSyntheticSource by remember { mutableStateOf<SyntheticLogPagingSource?>(null) }
-
     var nextKey by remember { mutableStateOf<Int?>(null) }
     var pagesLoaded by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    suspend fun refresh() {
-        isLoading = true
-        errorMessage = null
-        when (mode) {
-            PagingSourceMode.ROOM_EVENTS -> {
-                val source = if (selectedDomainFilter == "All") {
-                    dao.pagingSourceAll()
+    suspend fun <T : Any> executeLoad(
+        source: PagingSource<Int, T>,
+        isRefresh: Boolean,
+        params: PagingSource.LoadParams<Int>,
+        onPage: (List<T>) -> Unit,
+    ): Boolean {
+        return when (val result = withContext(Dispatchers.IO) { source.load(params) }) {
+            is PagingSource.LoadResult.Page -> {
+                onPage(result.data)
+                nextKey = result.nextKey
+                pagesLoaded = if (isRefresh) 1 else pagesLoaded + 1
+                false
+            }
+            is PagingSource.LoadResult.Error -> {
+                errorMessage = result.throwable.message ?: "Failed to load page"
+                false
+            }
+            is PagingSource.LoadResult.Invalid -> {
+                if (isRefresh) {
+                    errorMessage = "PagingSource invalidated; tap Refresh to reload"
+                    false
                 } else {
-                    dao.pagingSourceByDomain(selectedDomainFilter)
-                }
-                activeRoomSource = source
-                activeSyntheticSource = null
-                val result = withContext(Dispatchers.IO) {
-                    source.load(
-                        PagingSource.LoadParams.Refresh(
-                            key = null,
-                            loadSize = pageSize,
-                            placeholdersEnabled = false,
-                        ),
-                    )
-                }
-                when (result) {
-                    is PagingSource.LoadResult.Page -> {
-                        roomItems = result.data
-                        syntheticItems = emptyList()
-                        nextKey = result.nextKey
-                        pagesLoaded = 1
-                    }
-                    is PagingSource.LoadResult.Error -> {
-                        errorMessage = result.throwable.message ?: "Failed to load Room page"
-                    }
-                    is PagingSource.LoadResult.Invalid -> {
-                        errorMessage = "PagingSource invalidated; tap Refresh to reload"
-                    }
-                }
-            }
-            PagingSourceMode.SYNTHETIC_LOGS -> {
-                val source = SyntheticLogPagingSource(totalItems = syntheticTotal)
-                activeSyntheticSource = source
-                activeRoomSource = null
-                val result = withContext(Dispatchers.IO) {
-                    source.load(
-                        PagingSource.LoadParams.Refresh(
-                            key = null,
-                            loadSize = pageSize,
-                            placeholdersEnabled = false,
-                        ),
-                    )
-                }
-                when (result) {
-                    is PagingSource.LoadResult.Page -> {
-                        syntheticItems = result.data
-                        roomItems = emptyList()
-                        nextKey = result.nextKey
-                        pagesLoaded = 1
-                    }
-                    is PagingSource.LoadResult.Error -> {
-                        errorMessage = result.throwable.message ?: "Failed to load synthetic page"
-                    }
-                    is PagingSource.LoadResult.Invalid -> {
-                        errorMessage = "Synthetic PagingSource invalidated"
-                    }
+                    true
                 }
             }
         }
-        isLoading = false
     }
 
-    suspend fun loadMore() {
-        val appendKey = nextKey ?: return
-        if (isLoading) return
+    suspend fun loadPage(isRefresh: Boolean) {
+        val appendKey = if (isRefresh) null else (nextKey ?: return)
+        if (!isRefresh && isLoading) return
         isLoading = true
         errorMessage = null
+        val params = if (isRefresh) {
+            PagingSource.LoadParams.Refresh(key = null, loadSize = pageSize, placeholdersEnabled = false)
+        } else {
+            PagingSource.LoadParams.Append(key = appendKey!!, loadSize = pageSize, placeholdersEnabled = false)
+        }
 
-        when (mode) {
+        val shouldRetryRefresh = when (mode) {
             PagingSourceMode.ROOM_EVENTS -> {
-                val source = activeRoomSource ?: run {
-                    isLoading = false
-                    return
+                val source = if (isRefresh) {
+                    (if (selectedDomainFilter == "All") dao.pagingSourceAll() else dao.pagingSourceByDomain(selectedDomainFilter))
+                        .also { activeRoomSource = it; activeSyntheticSource = null }
+                } else {
+                    activeRoomSource
                 }
-                val result = withContext(Dispatchers.IO) {
-                    source.load(
-                        PagingSource.LoadParams.Append(
-                            key = appendKey,
-                            loadSize = pageSize,
-                            placeholdersEnabled = false,
-                        ),
-                    )
-                }
-                when (result) {
-                    is PagingSource.LoadResult.Page -> {
+                if (source == null) false else executeLoad(source, isRefresh, params) { data ->
+                    if (isRefresh) {
+                        roomItems = data
+                        syntheticItems = emptyList()
+                    } else {
                         val existingIds = roomItems.mapTo(HashSet()) { it.id }
-                        roomItems = roomItems + result.data.filter { it.id !in existingIds }
-                        nextKey = result.nextKey
-                        pagesLoaded++
-                    }
-                    is PagingSource.LoadResult.Error -> {
-                        errorMessage = result.throwable.message ?: "Failed to append Room page"
-                    }
-                    is PagingSource.LoadResult.Invalid -> {
-                        // Room table changed; refresh seamlessly from page 0.
-                        isLoading = false
-                        refresh()
-                        return
+                        roomItems = roomItems + data.filter { it.id !in existingIds }
                     }
                 }
             }
             PagingSourceMode.SYNTHETIC_LOGS -> {
-                val source = activeSyntheticSource ?: run {
-                    isLoading = false
-                    return
+                val source = if (isRefresh) {
+                    SyntheticLogPagingSource(totalItems = syntheticTotal).also { activeSyntheticSource = it; activeRoomSource = null }
+                } else {
+                    activeSyntheticSource
                 }
-                val result = withContext(Dispatchers.IO) {
-                    source.load(
-                        PagingSource.LoadParams.Append(
-                            key = appendKey,
-                            loadSize = pageSize,
-                            placeholdersEnabled = false,
-                        ),
-                    )
-                }
-                when (result) {
-                    is PagingSource.LoadResult.Page -> {
-                        syntheticItems = syntheticItems + result.data
-                        nextKey = result.nextKey
-                        pagesLoaded++
-                    }
-                    is PagingSource.LoadResult.Error -> {
-                        errorMessage = result.throwable.message ?: "Failed to append synthetic page"
-                    }
-                    is PagingSource.LoadResult.Invalid -> {
-                        isLoading = false
-                        refresh()
-                        return
+                if (source == null) false else executeLoad(source, isRefresh, params) { data ->
+                    if (isRefresh) {
+                        syntheticItems = data
+                        roomItems = emptyList()
+                    } else {
+                        syntheticItems = syntheticItems + data
                     }
                 }
             }
         }
         isLoading = false
+        if (shouldRetryRefresh) loadPage(isRefresh = true)
     }
 
-    LaunchedEffect(mode, selectedDomainFilter, pageSize, syntheticTotal) {
-        refresh()
-    }
+    LaunchedEffect(mode, selectedDomainFilter, pageSize, syntheticTotal) { loadPage(isRefresh = true) }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    LabTabPage(modifier = modifier) {
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        text = "Paging 3 Source Configuration",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        PagingSourceMode.entries.forEach { option ->
-                            FilterChip(
-                                selected = mode == option,
-                                onClick = { mode = option },
-                                label = { Text(option.label) },
-                            )
-                        }
-                    }
-
-                    if (mode == PagingSourceMode.ROOM_EVENTS) {
-                        Text(
-                            text = "Domain Filter",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            ROOM_DOMAIN_FILTERS.forEach { domain ->
-                                FilterChip(
-                                    selected = selectedDomainFilter == domain,
-                                    onClick = { selectedDomainFilter = domain },
-                                    label = { Text(domain) },
-                                )
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = "Synthetic Dataset Size",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            SYNTHETIC_TOTAL_OPTIONS.forEach { total ->
-                                FilterChip(
-                                    selected = syntheticTotal == total,
-                                    onClick = { syntheticTotal = total },
-                                    label = { Text("$total items") },
-                                )
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = "Page Size",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        PAGE_SIZE_OPTIONS.forEach { size ->
-                            FilterChip(
-                                selected = pageSize == size,
-                                onClick = { pageSize = size },
-                                label = { Text("$size / page") },
-                            )
-                        }
-                    }
+            LabSectionCard(title = "Paging 3 Source Configuration") {
+                LabChipSelector(PagingSourceMode.entries, mode, { mode = it }, { it.label })
+                if (mode == PagingSourceMode.ROOM_EVENTS) {
+                    Text("Domain Filter", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LabChipSelector(ROOM_DOMAIN_FILTERS, selectedDomainFilter, { selectedDomainFilter = it }, { it })
+                } else {
+                    Text("Synthetic Dataset Size", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LabChipSelector(SYNTHETIC_TOTAL_OPTIONS, syntheticTotal, { syntheticTotal = it }, { "$it items" })
                 }
+                Text("Page Size", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LabChipSelector(PAGE_SIZE_OPTIONS, pageSize, { pageSize = it }, { "$it / page" })
             }
         }
 
         item {
-            val loadedCount = if (mode == PagingSourceMode.ROOM_EVENTS) {
-                roomItems.size
-            } else {
-                syntheticItems.size
-            }
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                ),
+            val loadedCount = if (mode == PagingSourceMode.ROOM_EVENTS) roomItems.size else syntheticItems.size
+            LabSectionCard(
+                title = "Pagination Telemetry",
+                headerAction = { if (isLoading) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) },
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Loaded: $loadedCount items • Pages: $pagesLoaded • nextKey: ${nextKey ?: "null (end)"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    errorMessage?.let { err ->
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedButton(
-                            onClick = { scope.launch { refresh() } },
-                            enabled = !isLoading,
-                        ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null)
-                            Spacer(Modifier.padding(horizontal = 4.dp))
-                            Text("Refresh")
-                        }
-                        Button(
-                            onClick = { scope.launch { loadMore() } },
-                            enabled = !isLoading && nextKey != null,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            if (isLoading) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Icon(Icons.Filled.Download, contentDescription = null)
-                            }
-                            Spacer(Modifier.padding(horizontal = 4.dp))
-                            Text(if (nextKey != null) "Load More (Page $nextKey)" else "All Loaded")
-                        }
-                    }
-                }
+                LabMetricGrid(
+                    metrics = listOf(
+                        LabMetric("Loaded", loadedCount.toString(), tone = LabTone.PRIMARY),
+                        LabMetric("Pages", pagesLoaded.toString(), tone = LabTone.INFO),
+                        LabMetric("Next Key", nextKey?.toString() ?: "End", tone = if (nextKey != null) LabTone.SUCCESS else LabTone.NEUTRAL),
+                    ),
+                    columns = 3,
+                )
+                errorMessage?.let { LabBanner(message = it, tone = LabTone.ERROR) }
+                LabActionRow(
+                    listOf(
+                        LabAction("Refresh", { scope.launch { loadPage(isRefresh = true) }; Unit }, Icons.Filled.Refresh, LabActionStyle.OUTLINED, !isLoading),
+                        LabAction(if (nextKey != null) "Load More (Page $nextKey)" else "All Loaded", { scope.launch { loadPage(isRefresh = false) }; Unit }, Icons.Filled.Download, enabled = !isLoading && nextKey != null),
+                    ),
+                )
             }
         }
 
         when (mode) {
             PagingSourceMode.ROOM_EVENTS -> {
                 if (roomItems.isEmpty() && !isLoading) {
-                    item {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            ),
-                        ) {
-                            Text(
-                                text = "No Room events match the current filter.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(16.dp),
-                            )
-                        }
-                    }
+                    item { LabEmptyState(Icons.Filled.Storage, "No Room events match the current filter", "Insert events in the Room & FTS4 tab or change the domain filter.") }
                 } else {
-                    items(roomItems, key = { it.id }) { event ->
-                        DeviceEventRowCard(event = event)
-                    }
+                    items(roomItems, key = { it.id }) { event -> DeviceEventRowCard(event = event) }
                 }
             }
             PagingSourceMode.SYNTHETIC_LOGS -> {
                 items(syntheticItems) { line ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        ),
-                    ) {
-                        Text(
-                            text = line,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
+                    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                     }
                 }
             }
@@ -440,19 +235,8 @@ internal fun PagingLogsTab(
 
         if (nextKey != null) {
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedButton(
-                        onClick = { scope.launch { loadMore() } },
-                        enabled = !isLoading,
-                    ) {
-                        Text("Load Next $pageSize Items")
-                    }
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { scope.launch { loadPage(isRefresh = false) } }, enabled = !isLoading) { Text("Load Next $pageSize Items") }
                 }
             }
         }

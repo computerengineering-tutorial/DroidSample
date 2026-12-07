@@ -103,7 +103,7 @@ fun RangingSessionTab(
             onToggleSensorFusion = manager::setSensorFusionEnabled,
             onToggleAoA = manager::setAngleOfArrivalNeeded,
             onSelectNotificationMode = { manager.updateDataNotificationConfig(it) },
-            onUpdateUwb = { ch, slot, provisioned -> manager.updateUwbParams(ch, slot, provisioned) },
+            onUpdateUwb = { ch, slot, provisioned -> manager.updateUwbParams(channel = ch, slotDurationMs = slot, provisionedKeyEnabled = provisioned) },
             onUpdateCs = { secOne, loc, sight -> manager.updateBleCsParams(secOne, loc, sight) },
             onToggleRttPeriodic = { manager.updateRttParams(periodicHwEnabled = it) },
             onUpdateOob = { mode, sec -> manager.updateOobParams(mode, sec) },

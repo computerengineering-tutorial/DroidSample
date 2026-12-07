@@ -1,23 +1,17 @@
 package com.example.droidsample.ui.location
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -31,14 +25,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,26 +54,33 @@ import com.example.droidsample.location.GnssStatusManager
 import com.example.droidsample.location.GnssTelemetryMonitor
 import com.example.droidsample.location.GnssTelemetryState
 import com.example.droidsample.location.SatelliteInfo
+import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.theme.droidColors
+import com.example.droidsample.ui.common.LabBooleanList
+import com.example.droidsample.ui.common.LabCollapsibleSection
+import com.example.droidsample.ui.common.LabEmptyState
+import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabMetric
+import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabSectionCard
+import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabTabPage
+import com.example.droidsample.ui.common.LabTone
+import java.util.Locale
 
 /**
  * Displays live GNSS engine status, hardware capabilities, raw telemetry streams,
  * constellation summaries, and tracked satellite details.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GnssSatellitesView(
     gnssStatusManager: GnssStatusManager,
     gnssTelemetryMonitor: GnssTelemetryMonitor,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val state by gnssStatusManager.gnssState.collectAsState()
-    val telemetryState: GnssTelemetryState by gnssTelemetryMonitor.telemetryState.collectAsState()
-    var hardwareInfo by remember { mutableStateOf<GnssHardwareInfo>(gnssStatusManager.getGnssHardwareInfo()) }
-
-    var measurementsActive by remember { mutableStateOf(false) }
-    var navigationActive by remember { mutableStateOf(false) }
-    var nmeaActive by remember { mutableStateOf(false) }
-    var antennaActive by remember { mutableStateOf(false) }
+    val telemetryState by gnssTelemetryMonitor.telemetryState.collectAsState()
+    var hardwareInfo by remember { mutableStateOf(gnssStatusManager.getGnssHardwareInfo()) }
 
     DisposableEffect(Unit) {
         gnssStatusManager.registerCallback()
@@ -91,138 +90,48 @@ fun GnssSatellitesView(
         }
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Status & Overview Card
+    LabTabPage(modifier = modifier) {
         item {
             GnssOverviewHeader(
                 state = state,
-                onStart = { gnssStatusManager.registerCallback() },
-                onStop = { gnssStatusManager.unregisterCallback() }
+                onStart = { gnssStatusManager.registerCallback(); Unit },
+                onStop = { gnssStatusManager.unregisterCallback() },
             )
         }
-
-        // Hardware Info & Capabilities Card
         item {
             GnssHardwareInfoCard(
                 hardwareInfo = hardwareInfo,
-                onRefresh = { hardwareInfo = gnssStatusManager.getGnssHardwareInfo() }
+                onRefresh = { hardwareInfo = gnssStatusManager.getGnssHardwareInfo() },
             )
         }
-
-        // Raw Telemetry Monitor Card
         item {
             GnssTelemetryMonitorCard(
+                telemetryMonitor = gnssTelemetryMonitor,
                 telemetryState = telemetryState,
-                measurementsActive = measurementsActive,
-                navigationActive = navigationActive,
-                nmeaActive = nmeaActive,
-                antennaActive = antennaActive,
-                onToggleMeasurements = {
-                    if (measurementsActive) {
-                        gnssTelemetryMonitor.stopMeasurements()
-                        measurementsActive = false
-                    } else {
-                        measurementsActive = gnssTelemetryMonitor.startMeasurements()
-                    }
-                },
-                onToggleNavigation = {
-                    if (navigationActive) {
-                        gnssTelemetryMonitor.stopNavigationMessages()
-                        navigationActive = false
-                    } else {
-                        navigationActive = gnssTelemetryMonitor.startNavigationMessages()
-                    }
-                },
-                onToggleNmea = {
-                    if (nmeaActive) {
-                        gnssTelemetryMonitor.stopNmeaUpdates()
-                        nmeaActive = false
-                    } else {
-                        nmeaActive = gnssTelemetryMonitor.startNmeaUpdates()
-                    }
-                },
-                onToggleAntenna = {
-                    if (antennaActive) {
-                        gnssTelemetryMonitor.stopAntennaInfoUpdates()
-                        antennaActive = false
-                    } else {
-                        antennaActive = gnssTelemetryMonitor.startAntennaInfoUpdates()
-                    }
-                },
-                onStopAll = {
-                    gnssTelemetryMonitor.stopAll()
-                    measurementsActive = false
-                    navigationActive = false
-                    nmeaActive = false
-                    antennaActive = false
-                }
             )
         }
-
-        // Constellation Summary FlowRow
-        item {
-            ConstellationSummaryCard(state = state)
+        if (state.constellationCounts.isNotEmpty()) {
+            item { ConstellationSummaryCard(state = state) }
         }
-
-        // Satellites List Header
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Tracked Satellites (${state.satellites.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Used in Fix: ${state.totalUsedInFix}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Tracked Satellites", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    LabStatusBadge("${state.satellites.size}", tone = LabTone.NEUTRAL)
+                }
+                LabStatusBadge("Used in Fix: ${state.totalUsedInFix}", tone = LabTone.PRIMARY)
             }
         }
-
         if (state.satellites.isEmpty()) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SatelliteAlt,
-                            contentDescription = null,
-                            modifier = Modifier.size(48.dp),
-                            tint = MaterialTheme.colorScheme.outline
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = if (state.isGnssActive) "Searching for GNSS satellites..." else "GNSS Callback Stopped",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.outline
-                        )
-                    }
-                }
+                LabEmptyState(
+                    icon = Icons.Default.SatelliteAlt,
+                    title = if (state.isGnssActive) "Searching for GNSS Satellites..." else "GNSS Callback Stopped",
+                    subtitle = if (state.isGnssActive) "Move near a window or outdoors for stronger sky visibility." else "Tap Start above to resume tracking satellite constellations.",
+                )
             }
         } else {
-            items(state.satellites, key = { "${it.constellationType}-${it.svid}" }) { sat ->
-                SatelliteCard(satellite = sat)
-            }
+            items(state.satellites, key = { "${it.constellationType}-${it.svid}" }) { sat -> SatelliteCard(satellite = sat) }
         }
     }
 }
@@ -231,93 +140,29 @@ fun GnssSatellitesView(
  * Displays the GNSS engine active status, start/stop toggle, and key satellite metrics.
  */
 @Composable
-private fun GnssOverviewHeader(
-    state: GnssState,
-    onStart: () -> Unit,
-    onStop: () -> Unit
-) {
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+private fun GnssOverviewHeader(state: GnssState, onStart: () -> Unit, onStop: () -> Unit) {
+    LabMetricCard(
+        title = if (state.isGnssActive) "GNSS Engine Active" else "GNSS Engine Idle",
+        icon = Icons.Default.SatelliteAlt,
+        badge = { LabStatusBadge(if (state.isGnssActive) "LIVE" else "IDLE", tone = if (state.isGnssActive) LabTone.SUCCESS else LabTone.NEUTRAL) },
+        headerAction = {
+            Button(
+                onClick = { if (state.isGnssActive) onStop() else onStart() },
+                colors = ButtonDefaults.buttonColors(containerColor = if (state.isGnssActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(if (state.isGnssActive) Color(0xFF2E7D32) else Color.Gray)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (state.isGnssActive) "GNSS Engine Active" else "GNSS Engine Idle",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Button(
-                    onClick = { if (state.isGnssActive) onStop() else onStart() },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (state.isGnssActive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                    )
-                ) {
-                    Icon(
-                        if (state.isGnssActive) Icons.Default.Stop else Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (state.isGnssActive) "Stop" else "Start")
-                }
+                Icon(if (state.isGnssActive) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(if (state.isGnssActive) "Stop" else "Start")
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                MetricPill(
-                    label = "IN VIEW",
-                    value = "${state.totalInView}"
-                )
-                MetricPill(
-                    label = "USED IN FIX",
-                    value = "${state.totalUsedInFix}"
-                )
-                MetricPill(
-                    label = "AVG C/N0",
-                    value = if (state.averageCn0 > 0) String.format("%.1f dB-Hz", state.averageCn0) else "--"
-                )
-                MetricPill(
-                    label = "TTFF",
-                    value = state.timeToFirstFixMillis?.let { "${it / 1000.0}s" } ?: "--"
-                )
-            }
-        }
-    }
-}
-
-/**
- * Renders a centered label and monospace value metric column.
- */
-@Composable
-private fun MetricPill(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
-        )
-    }
+        },
+        metrics = listOf(
+            LabMetric("IN VIEW", "${state.totalInView}", tone = LabTone.INFO),
+            LabMetric("USED IN FIX", "${state.totalUsedInFix}", tone = LabTone.SUCCESS),
+            LabMetric("AVG C/N0", if (state.averageCn0 > 0) String.format(Locale.US, "%.1f dB-Hz", state.averageCn0) else "--", tone = LabTone.PRIMARY),
+            LabMetric("TTFF", state.timeToFirstFixMillis?.let { "${it / 1000.0}s" } ?: "--", tone = LabTone.NEUTRAL),
+        ),
+        columns = 2,
+    )
 }
 
 /**
@@ -326,47 +171,18 @@ private fun MetricPill(label: String, value: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConstellationSummaryCard(state: GnssState) {
-    if (state.constellationCounts.isEmpty()) return
-
-    OutlinedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = "Constellation Breakdown",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.outline,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                state.constellationCounts.forEach { (name, total) ->
-                    val used = state.constellationUsedCounts[name] ?: 0
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(8.dp)
+    LabSectionCard(title = "Constellation Breakdown") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            state.constellationCounts.forEach { (name, total) ->
+                val used = state.constellationUsedCounts[name] ?: 0
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerHighest, shape = RoundedCornerShape(DroidSpacing.badgeCorner)) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = name,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "$used / $total",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                        Text(name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                        Text("$used / $total", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -379,96 +195,43 @@ private fun ConstellationSummaryCard(state: GnssState) {
  */
 @Composable
 private fun SatelliteCard(satellite: SatelliteInfo) {
+    val cn0Color = getCn0Color(satellite.cn0DbHz)
+    val badgeColor = getConstellationColor(satellite.constellationName)
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (satellite.usedInFix) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.surface
-            }
-        ),
-        shape = RoundedCornerShape(12.dp)
+        colors = CardDefaults.cardColors(containerColor = if (satellite.usedInFix) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(DroidSpacing.tileCorner),
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // SVID badge
-                    Surface(
-                        color = getConstellationColor(satellite.constellationName),
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
+        Column(modifier = Modifier.padding(DroidSpacing.md), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(color = badgeColor, shape = RoundedCornerShape(6.dp)) {
                         Text(
                             text = "${satellite.constellationName} #${satellite.svid}",
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.surface,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
-
                     if (satellite.usedInFix) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = "Used in Fix",
-                            tint = Color(0xFF2E7D32),
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Icon(Icons.Default.CheckCircle, contentDescription = "Used in Fix", tint = MaterialTheme.droidColors.success, modifier = Modifier.size(16.dp))
                     }
                 }
-
-                // C/N0 value
-                Text(
-                    text = String.format("%.1f dB-Hz", satellite.cn0DbHz),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = getCn0Color(satellite.cn0DbHz)
-                )
+                Text(String.format(Locale.US, "%.1f dB-Hz", satellite.cn0DbHz), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = cn0Color)
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // C/N0 visual strength bar (normalized 0 to 50 dB-Hz)
-            val normalizedProgress = (satellite.cn0DbHz / 50f).coerceIn(0f, 1f)
             LinearProgressIndicator(
-                progress = { normalizedProgress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)),
-                color = getCn0Color(satellite.cn0DbHz),
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                progress = { (satellite.cn0DbHz / 50f).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                color = cn0Color,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Angles & Metadata
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "El: ${String.format("%.0f°", satellite.elevationDegrees)}  Az: ${String.format("%.0f°", satellite.azimuthDegrees)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.outline
-                )
-
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("El: ${String.format(Locale.US, "%.0f°", satellite.elevationDegrees)}  Az: ${String.format(Locale.US, "%.0f°", satellite.azimuthDegrees)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (satellite.hasEphemeris) {
-                        MetaTag("EPH")
-                    }
-                    if (satellite.hasAlmanac) {
-                        MetaTag("ALM")
-                    }
-                    satellite.carrierFrequencyMhz?.let { freq ->
-                        MetaTag(String.format("%.1f MHz", freq))
-                    }
+                    if (satellite.hasEphemeris) MetaTag("EPH")
+                    if (satellite.hasAlmanac) MetaTag("ALM")
+                    satellite.carrierFrequencyMhz?.let { freq -> MetaTag(String.format(Locale.US, "%.1f MHz", freq)) }
                 }
             }
         }
@@ -480,100 +243,40 @@ private fun SatelliteCard(satellite: SatelliteInfo) {
  */
 @Composable
 private fun MetaTag(text: String) {
-    Surface(
-        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f),
-        shape = RoundedCornerShape(4.dp)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            fontSize = 10.sp,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-        )
+    Surface(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), shape = RoundedCornerShape(4.dp)) {
+        Text(text, style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
     }
 }
 
 /**
  * Displays GNSS receiver hardware metadata and capability flags from [GnssHardwareInfo].
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GnssHardwareInfoCard(
-    hardwareInfo: GnssHardwareInfo,
-    onRefresh: () -> Unit
-) {
-    OutlinedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Memory,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "GNSS Hardware & Capabilities",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                IconButton(onClick = onRefresh, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh Hardware Info", modifier = Modifier.size(16.dp))
-                }
+private fun GnssHardwareInfoCard(hardwareInfo: GnssHardwareInfo, onRefresh: () -> Unit) {
+    LabCollapsibleSection(
+        title = "GNSS Hardware & Capabilities",
+        subtitle = hardwareInfo.hardwareModelName ?: "Unknown Model",
+        icon = Icons.Default.Memory,
+        initialExpanded = false,
+        badge = {
+            IconButton(onClick = onRefresh, modifier = Modifier.size(28.dp)) {
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh Hardware Info", modifier = Modifier.size(16.dp))
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = "Model: ${hardwareInfo.hardwareModelName ?: "Unknown"}  •  Year: ${hardwareInfo.yearOfHardware ?: "N/A"}  •  Antennas: ${hardwareInfo.antennaCount}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                CapabilityBadge("Measurements", hardwareInfo.hasMeasurements)
-                CapabilityBadge("Nav Messages", hardwareInfo.hasNavigationMessages)
-                CapabilityBadge("Antenna Info", hardwareInfo.hasAntennaInfo)
-                CapabilityBadge("Blocklist", hardwareInfo.hasSatelliteBlocklist)
-                CapabilityBadge("Geofencing", hardwareInfo.hasGeofencing)
-                CapabilityBadge("Single-Shot Fix", hardwareInfo.hasSingleShotFix)
-                CapabilityBadge("Scheduling", hardwareInfo.hasScheduling)
-            }
-        }
-    }
-}
-
-/**
- * Renders a compact capability chip indicating whether a GNSS feature is supported.
- */
-@Composable
-private fun CapabilityBadge(label: String, supported: Boolean) {
-    val bgColor = if (supported) Color(0xFF2E7D32).copy(alpha = 0.14f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.10f)
-    val textColor = if (supported) Color(0xFF2E7D32) else MaterialTheme.colorScheme.outline
-    Surface(
-        color = bgColor,
-        shape = RoundedCornerShape(6.dp)
+        },
     ) {
-        Text(
-            text = "${if (supported) "✓" else "✕"} $label",
-            color = textColor,
-            style = MaterialTheme.typography.labelSmall,
-            fontSize = 10.sp,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+        LabKeyValueList(
+            "Model" to (hardwareInfo.hardwareModelName ?: "Unknown"),
+            "Hardware Year" to (hardwareInfo.yearOfHardware?.toString() ?: "N/A"),
+            "Antennas" to "${hardwareInfo.antennaCount}",
+        )
+        LabBooleanList(
+            "Measurements" to hardwareInfo.hasMeasurements,
+            "Nav Messages" to hardwareInfo.hasNavigationMessages,
+            "Antenna Info" to hardwareInfo.hasAntennaInfo,
+            "Blocklist" to hardwareInfo.hasSatelliteBlocklist,
+            "Geofencing" to hardwareInfo.hasGeofencing,
+            "Single-Shot Fix" to hardwareInfo.hasSingleShotFix,
+            "Scheduling" to hardwareInfo.hasScheduling,
         )
     }
 }
@@ -584,127 +287,87 @@ private fun CapabilityBadge(label: String, supported: Boolean) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GnssTelemetryMonitorCard(
+    telemetryMonitor: GnssTelemetryMonitor,
     telemetryState: GnssTelemetryState,
-    measurementsActive: Boolean,
-    navigationActive: Boolean,
-    nmeaActive: Boolean,
-    antennaActive: Boolean,
-    onToggleMeasurements: () -> Unit,
-    onToggleNavigation: () -> Unit,
-    onToggleNmea: () -> Unit,
-    onToggleAntenna: () -> Unit,
-    onStopAll: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
+    var measurementsActive by remember { mutableStateOf(false) }
+    var navigationActive by remember { mutableStateOf(false) }
+    var nmeaActive by remember { mutableStateOf(false) }
+    var antennaActive by remember { mutableStateOf(false) }
+    val anyActive = measurementsActive || navigationActive || nmeaActive || antennaActive
+
+    val streams = listOf(
+        Triple("Measurements", measurementsActive) {
+            measurementsActive = if (measurementsActive) { telemetryMonitor.stopMeasurements(); false } else telemetryMonitor.startMeasurements()
+        },
+        Triple("Nav Msgs", navigationActive) {
+            navigationActive = if (navigationActive) { telemetryMonitor.stopNavigationMessages(); false } else telemetryMonitor.startNavigationMessages()
+        },
+        Triple("NMEA", nmeaActive) {
+            nmeaActive = if (nmeaActive) { telemetryMonitor.stopNmeaUpdates(); false } else telemetryMonitor.startNmeaUpdates()
+        },
+        Triple("Antenna", antennaActive) {
+            antennaActive = if (antennaActive) { telemetryMonitor.stopAntennaInfoUpdates(); false } else telemetryMonitor.startAntennaInfoUpdates()
+        },
+    )
+
+    LabCollapsibleSection(
+        title = "Raw GNSS Telemetry Monitor",
+        subtitle = if (anyActive) "Streaming active raw callbacks" else "Measurements, Nav Messages, NMEA & Antenna",
+        icon = Icons.Default.Sensors,
+        initialExpanded = false,
+        badge = { LabStatusBadge(if (anyActive) "ON" else "OFF", tone = if (anyActive) LabTone.SUCCESS else LabTone.NEUTRAL) },
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Sensors,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Raw GNSS Telemetry Monitor",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                if (measurementsActive || navigationActive || nmeaActive || antennaActive) {
-                    OutlinedButton(
-                        onClick = onStopAll,
-                        modifier = Modifier.height(28.dp)
-                    ) {
-                        Text("Stop All", style = MaterialTheme.typography.labelSmall)
-                    }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                streams.forEach { (label, selected, onClick) ->
+                    FilterChip(selected = selected, onClick = onClick, label = { Text(label, style = MaterialTheme.typography.labelSmall) })
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                FilterChip(
-                    selected = measurementsActive,
-                    onClick = onToggleMeasurements,
-                    label = { Text("Measurements", style = MaterialTheme.typography.labelSmall) }
-                )
-                FilterChip(
-                    selected = navigationActive,
-                    onClick = onToggleNavigation,
-                    label = { Text("Nav Msgs", style = MaterialTheme.typography.labelSmall) }
-                )
-                FilterChip(
-                    selected = nmeaActive,
-                    onClick = onToggleNmea,
-                    label = { Text("NMEA", style = MaterialTheme.typography.labelSmall) }
-                )
-                FilterChip(
-                    selected = antennaActive,
-                    onClick = onToggleAntenna,
-                    label = { Text("Antenna", style = MaterialTheme.typography.labelSmall) }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Measurements: ${telemetryState.measurementCount} (Status: ${telemetryState.measurementsStatus ?: "--"}, Clock: ${telemetryState.lastMeasurementTimestampNanos ?: "--"})",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace
-                )
-                Text(
-                    text = "Nav Msg Type: ${telemetryState.lastNavigationMessageType ?: "--"} (Status: ${telemetryState.navigationStatus ?: "--"})  •  Antennas: ${telemetryState.antennaInfoCount}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace
-                )
-                Text(
-                    text = "NMEA (${telemetryState.lastNmeaTimestampMillis ?: "--"}): ${telemetryState.lastNmeaSentence?.trim() ?: "--"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 2
-                )
+            if (anyActive) {
+                OutlinedButton(
+                    onClick = {
+                        telemetryMonitor.stopAll()
+                        measurementsActive = false; navigationActive = false; nmeaActive = false; antennaActive = false
+                    },
+                    modifier = Modifier.height(30.dp),
+                ) { Text("Stop All", style = MaterialTheme.typography.labelSmall) }
             }
         }
+        LabKeyValueList(
+            "Measurements" to "${telemetryState.measurementCount} (Status: ${telemetryState.measurementsStatus ?: "--"})",
+            "Last Clock (ns)" to "${telemetryState.lastMeasurementTimestampNanos ?: "--"}",
+            "Nav Msg Type" to "${telemetryState.lastNavigationMessageType ?: "--"} (Status: ${telemetryState.navigationStatus ?: "--"})",
+            "Antenna Count" to "${telemetryState.antennaInfoCount}",
+            "NMEA (${telemetryState.lastNmeaTimestampMillis ?: "--"})" to (telemetryState.lastNmeaSentence?.trim() ?: "--"),
+            monospace = true,
+        )
     }
 }
 
 /**
- * Returns a status color representing GNSS carrier-to-noise density (C/N0) signal strength.
+ * Returns a theme-aware status color representing GNSS carrier-to-noise density (C/N0) signal strength.
  */
-private fun getCn0Color(cn0: Float): Color {
-    return when {
-        cn0 >= 35f -> Color(0xFF2E7D32) // Strong green
-        cn0 >= 25f -> Color(0xFFF57F17) // Moderate amber
-        else -> Color(0xFFC62828)       // Weak red
-    }
+@Composable
+private fun getCn0Color(cn0: Float): Color = when {
+    cn0 >= 35f -> MaterialTheme.droidColors.success
+    cn0 >= 25f -> MaterialTheme.droidColors.warning
+    else -> MaterialTheme.colorScheme.error
 }
 
 /**
- * Returns the badge color associated with the given GNSS constellation name.
+ * Returns the theme-aware badge color associated with the given GNSS constellation name.
  */
+@Composable
 private fun getConstellationColor(name: String): Color {
+    val palette = MaterialTheme.droidColors.chartPalette
     return when (name) {
-        "GPS" -> Color(0xFF1565C0)
-        "GLONASS" -> Color(0xFFC2185B)
-        "Galileo" -> Color(0xFF00796B)
-        "BeiDou" -> Color(0xFF7B1FA2)
-        "QZSS" -> Color(0xFFE65100)
-        "SBAS" -> Color(0xFF455A64)
-        else -> Color(0xFF424242)
+        "GPS" -> palette.getOrElse(0) { MaterialTheme.colorScheme.primary }
+        "GLONASS" -> palette.getOrElse(5) { MaterialTheme.colorScheme.error }
+        "Galileo" -> palette.getOrElse(4) { MaterialTheme.colorScheme.tertiary }
+        "BeiDou" -> palette.getOrElse(3) { MaterialTheme.colorScheme.secondary }
+        "QZSS" -> palette.getOrElse(2) { MaterialTheme.droidColors.warning }
+        "SBAS" -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 }

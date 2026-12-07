@@ -183,9 +183,9 @@ internal fun DynamicsProcessingTab(
                     options = DynamicsPreset.entries,
                     selected = activePreset,
                     onSelect = { preset ->
-                        preset?.let {
-                            engine.applyPreset(it)
-                                .onSuccess { onActionFeedback("Applied ${it.label} preset") }
+                        preset?.let { selectedPreset ->
+                            engine.applyPreset(selectedPreset)
+                                .onSuccess { onActionFeedback("Applied ${selectedPreset.label} preset") }
                                 .onFailure { err -> onActionFeedback(err.message ?: "Preset failed") }
                         }
                     },

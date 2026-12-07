@@ -1,23 +1,10 @@
 package com.example.droidsample.ui.persistence
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -28,21 +15,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.example.droidsample.persistence.AppPreferencesDataStore
 import com.example.droidsample.persistence.DroidSampleDatabase
 import com.example.droidsample.persistence.TelemetryPagingRepository
+import com.example.droidsample.ui.common.DroidLabScaffold
+import com.example.droidsample.ui.common.LabTab
 import kotlinx.coroutines.launch
 
 /**
  * Navigation tabs for the Persistence & Room lab screen.
  */
-private enum class PersistenceTab(
-    val title: String,
-    val icon: ImageVector,
-) {
+private enum class PersistenceTab(val title: String, val icon: ImageVector) {
+    /** Room telemetry storage and FTS4 full-text search. */
     ROOM_FTS("Room & FTS4", Icons.Filled.Storage),
+
+    /** Preferences DataStore state inspector and editor. */
     DATASTORE("DataStore", Icons.Filled.Tune),
+
+    /** Paging 3 Room & synthetic log viewer. */
     PAGING_LOGS("Paging 3 Logs", Icons.AutoMirrored.Filled.ViewList),
 }
 
@@ -50,10 +40,9 @@ private enum class PersistenceTab(
  * Interactive Phase 2 screen for exploring DroidSample's persistence stack:
  * Room + FTS4 full-text search, Preferences DataStore, and Paging 3 log sources.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PersistenceRoomScreen(
-    onBack: () -> Unit,
+    onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current.applicationContext
@@ -63,6 +52,7 @@ fun PersistenceRoomScreen(
     val preferencesDataStore = remember(context) { AppPreferencesDataStore(context) }
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val tabs = PersistenceTab.entries
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -75,58 +65,19 @@ fun PersistenceRoomScreen(
         }
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = { Text("Persistence & Room") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                        )
-                    }
-                },
-            )
-        },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            PrimaryScrollableTabRow(
-                selectedTabIndex = selectedTabIndex,
-                edgePadding = 12.dp,
-            ) {
-                PersistenceTab.entries.forEachIndexed { index, tab ->
-                    Tab(
-                        selected = selectedTabIndex == index,
-                        onClick = { selectedTabIndex = index },
-                        text = { Text(tab.title) },
-                        icon = { Icon(tab.icon, contentDescription = null) },
-                    )
-                }
-            }
-
-            when (PersistenceTab.entries[selectedTabIndex]) {
-                PersistenceTab.ROOM_FTS -> RoomFtsTab(
-                    repository = repository,
-                    onShowMessage = showMessage,
-                    modifier = Modifier.weight(1f),
-                )
-                PersistenceTab.DATASTORE -> PreferencesDataStoreTab(
-                    preferencesDataStore = preferencesDataStore,
-                    onShowMessage = showMessage,
-                    modifier = Modifier.weight(1f),
-                )
-                PersistenceTab.PAGING_LOGS -> PagingLogsTab(
-                    dao = dao,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+    DroidLabScaffold(
+        title = "Persistence & Room",
+        onBack = onBack,
+        modifier = modifier,
+        tabs = tabs.map { LabTab(it.title, it.icon) },
+        selectedTabIndex = selectedTabIndex,
+        onSelectTab = { selectedTabIndex = it },
+        snackbarHostState = snackbarHostState,
+    ) {
+        when (tabs[selectedTabIndex]) {
+            PersistenceTab.ROOM_FTS -> RoomFtsTab(repository = repository, onShowMessage = showMessage)
+            PersistenceTab.DATASTORE -> PreferencesDataStoreTab(preferencesDataStore = preferencesDataStore, onShowMessage = showMessage)
+            PersistenceTab.PAGING_LOGS -> PagingLogsTab(dao = dao)
         }
     }
 }

@@ -349,7 +349,7 @@ internal fun WifiDirectTab(modifier: Modifier = Modifier) {
                     "Add Approver" to { actionFeedback = manager.addExternalApprover(targetMacInput.trim()).fold(onSuccess = { "External approver added" }, onFailure = { it.message ?: "Add approver failed" }) },
                     "Remove Approver" to { launchFeedback("Remove approver failed", { "External approver removed" }) { manager.removeExternalApprover(targetMacInput.trim()) } },
                     "Accept Conn Req" to { launchFeedback("Set conn result failed", { "Connection request result set" }) { manager.setConnectionRequestResult(targetMacInput.trim()) } },
-                    "Enable WFD" to { launchFeedback("Set WFD failed", { "WFD info enabled" }) { manager.setWfdInfo(true, wfdContentProtection, wfdCoupledSrc, wfdCoupledSink) } },
+                    "Enable WFD" to { launchFeedback("Set WFD failed", { "WFD info enabled" }) { manager.setWfdInfo(enabled = true, contentProtectionSupported = wfdContentProtection, coupledSinkAtSource = wfdCoupledSrc, coupledSinkAtSink = wfdCoupledSink) } },
                     "Disable WFD" to { launchFeedback("Disable WFD failed", { "WFD info disabled" }) { manager.setWfdInfo(enabled = false) } },
                     "Set Vendor IEs" to {
                         launchFeedback("Set vendor elements failed", { "Vendor elements updated" }) {

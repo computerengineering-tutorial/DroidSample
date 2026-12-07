@@ -85,7 +85,7 @@ import com.example.droidsample.camera.CameraMediaStoreHelper
 import com.example.droidsample.camera.CameraXAudioStreamConfig
 import com.example.droidsample.camera.ExifMetadata
 import com.example.droidsample.camera.FrameworkExtensionSessionHelper
-import com.example.droidsample.camera.HighSpeedConfigInfo
+import com.example.droidsample.camera.HighSpeedConfig
 import com.example.droidsample.camera.MlKitBarcodeScannerHook
 import com.example.droidsample.camera.MlKitFaceDetectorHook
 import com.example.droidsample.camera.MlKitTextRecognizerHook
@@ -629,7 +629,7 @@ private fun probeHighSpeedSession(
     context: Context,
     cameraManager: CameraManager,
     cameraId: String,
-    optimalHs: HighSpeedConfigInfo,
+    optimalHs: HighSpeedConfig,
     onStatus: (String) -> Unit,
 ) = openCameraSurfaceProbe(context, cameraManager, cameraId, optimalHs.size.width, optimalHs.size.height, "HS probe", onStatus) { device, surf, cleanup ->
     Camera2HighSpeedManager.startHighSpeedSession(
@@ -721,7 +721,7 @@ private fun ExifAndMediaStoreLabTab() {
                             val bmp = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).apply { eraseColor(AndroidColor.DKGRAY) }
                             val tempFile = File(context.cacheDir, "exif_lab_${System.currentTimeMillis()}.jpg")
                             FileOutputStream(tempFile).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-                            CameraExifHelper.writeExif(tempFile.absolutePath, ExifMetadata(Build.MANUFACTURER, Build.MODEL, 200, 1.8, 0.01, 24.0, 37.7749, -122.4194, 15.0))
+                            CameraExifHelper.writeExif(tempFile.absolutePath, ExifMetadata(make = Build.MANUFACTURER, model = Build.MODEL, iso = 200, fNumber = 1.8, exposureTimeSec = 0.01, focalLengthMm = 24.0, latitude = 37.7749, longitude = -122.4194, altitude = 15.0))
                             PlatformExifInspector.updateOrientationAndSave(tempFile.absolutePath, ExifInterface.ORIENTATION_ROTATE_90)
                             report = PlatformExifInspector.inspectFile(tempFile)
                             streamReport = tempFile.inputStream().use { PlatformExifInspector.inspectStream(it, exifDataOnly = true) }
@@ -773,7 +773,7 @@ private fun CameraXAudioAndShaderLabTab() {
     var watermarkPos by remember { mutableStateOf(WatermarkPosition.BOTTOM_RIGHT) }
     var includeGps by remember { mutableStateOf(true) }
     val watermarkConfig = remember(watermarkPos, includeGps) {
-        WatermarkConfig("DroidSample", showTimestamp = true, coordinates = if (includeGps) "37.4220, -122.0841" else null, position = watermarkPos)
+        WatermarkConfig(customText = "DroidSample", showTimestamp = true, coordinates = if (includeGps) "37.4220, -122.0841" else null, position = watermarkPos)
     }
 
     LabTabPage {
@@ -868,7 +868,7 @@ private fun LegacyAndNdkLabTab() {
 
         item {
             val sampleErr = NdkCameraConstants.getErrorMessage(NdkCameraConstants.ACAMERA_ERROR_CAMERA_DISCONNECTED)
-            val sampleStats = NdkCaptureStats(30.0f, 120L, 100, 16_000_000L, listOf(NdkFaceRect(10, 20, 110, 120, 95)))
+            val sampleStats = NdkCaptureStats(fps = 30.0f, frameCount = 120L, lastIso = 100, lastExposureDurationNs = 16_000_000L, faceRectangles = listOf(NdkFaceRect(10, 20, 110, 120, 95)))
             val sampleSettings = NdkCameraControlSettings()
             val holder = NativeMetadataHolder()
             LabInfoSection(

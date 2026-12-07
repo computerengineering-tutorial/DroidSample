@@ -81,7 +81,7 @@ internal fun AudioTrackExtendedTab(
                 tone = if (state.isInitialized) LabTone.SUCCESS else LabTone.NEUTRAL,
                 badge = {
                     LabStatusBadge(
-                        text = if (state.isInitialized) state.trackState else "Uninitialized",
+                        text = if (state.isInitialized) "State ${state.trackState}" else "Uninitialized",
                         tone = if (state.isInitialized) LabTone.SUCCESS else LabTone.NEUTRAL,
                     )
                 },
@@ -129,7 +129,7 @@ internal fun AudioTrackExtendedTab(
                 subtitle = "Format, buffer, offload, dual-mono, and routing properties",
             ) {
                 LabKeyValueRow("Channel Config", "${state.channelCount} ch (mask ${state.channelConfiguration})")
-                LabKeyValueRow("Audio Format", state.audioFormat, monospace = true)
+                LabKeyValueRow("Audio Format", "${state.audioFormat}", monospace = true)
                 LabKeyValueRow("Buffer (Size / Cap)", "${state.bufferSizeInFrames} / ${state.bufferCapacityInFrames} frames")
                 LabKeyValueRow("PerfMode / StreamType", "${state.performanceMode} / ${state.streamType}")
                 LabKeyValueRow("Volume Range", "${state.minVolume}..${state.maxVolume}")
