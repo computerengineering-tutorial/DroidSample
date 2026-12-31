@@ -274,6 +274,51 @@ class ApiDatabase:
                 queue.append(iface)
         return None
 
+    # Known Android SDK classes where api-versions.xml retains a pre-insertion <extends>
+    # even though a superclass was inserted in a later API level.
+    KNOWN_SUPERCLASS_FALLBACKS: Dict[str, Tuple[str, ...]] = {
+        "android/os/Bundle": ("android/os/BaseBundle",),
+        "android/view/accessibility/AccessibilityEvent": ("android/view/accessibility/AccessibilityRecord",),
+        "android/database/CursorWindow": ("android/database/sqlite/SQLiteClosable",),
+    }
+
+    def find_active_member_on_super(
+        self, owner: str, kind: str, member_key: str
+    ) -> Optional[str]:
+        """Return superclass/interface internal name if a non-removed member exists there.
+
+        Handles Android SDK APIs marked `removed="N"` on a subclass solely because
+        they were hoisted to a superclass (e.g. `Bundle.getString` -> `BaseBundle`,
+        `AccessibilityEvent.getText` -> `AccessibilityRecord`,
+        `CursorWindow.close` -> `SQLiteClosable`).
+        """
+        start_ci = self.classes.get(owner)
+        if not start_ci:
+            return None
+        queue: List[str] = list(self.KNOWN_SUPERCLASS_FALLBACKS.get(owner, ()))
+        if start_ci.extends:
+            queue.append(start_ci.extends)
+        queue.extend(start_ci.implements)
+        visited: Set[str] = {owner}
+        while queue:
+            cur = queue.pop(0)
+            if cur in visited:
+                continue
+            visited.add(cur)
+            ci = self.classes.get(cur)
+            if not ci:
+                continue
+            members = ci.methods if kind == "method" else ci.fields
+            mi = members.get(member_key)
+            if mi is not None and mi.removed is None and ci.removed is None:
+                return cur
+            queue.extend(self.KNOWN_SUPERCLASS_FALLBACKS.get(cur, ()))
+            if ci.extends:
+                queue.append(ci.extends)
+            for iface in ci.implements:
+                queue.append(iface)
+        return None
+
 
 def parse_return_type(descriptor: str) -> Optional[str]:
     """Extract internal JVM class name of a method descriptor's return type.

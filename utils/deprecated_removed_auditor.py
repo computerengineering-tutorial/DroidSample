@@ -40,6 +40,7 @@ def run_audit(jar_path: Path, target_sdk: int = 34) -> Dict:
     db = ApiDatabase()
     deprecated_calls: List[Dict] = []
     removed_calls: List[Dict] = []
+    hoisted_skipped = 0
     seen_dep: Set[Tuple[str, str, str]] = set()
     seen_rem: Set[Tuple[str, str, str]] = set()
 
@@ -59,18 +60,26 @@ def run_audit(jar_path: Path, target_sdk: int = 34) -> Dict:
             if not res:
                 continue
             _req, _resolved_owner, info = res
-            member_display = format_method_signature(f"{call.name}{call.descriptor}")
+            member_key = f"{call.name}{call.descriptor}"
+            member_display = format_method_signature(member_key)
         else:
             res = db.lookup_field_since(call.owner, call.name)
             if not res:
                 continue
             _req, _resolved_owner, info = res
+            member_key = call.name
             member_display = call.name
 
-        dep_api = info.deprecated if info.deprecated is not None else ci.deprecated
-        rem_api = info.removed if info.removed is not None else ci.removed
+        resolved_ci = db.classes.get(_resolved_owner, ci)
+        dep_api = info.deprecated if info.deprecated is not None else resolved_ci.deprecated
+        rem_api = info.removed if info.removed is not None else resolved_ci.removed
 
         if rem_api is not None:
+            # Skip false positives where the member was hoisted to a superclass/interface
+            # (e.g. Bundle.getString -> BaseBundle.getString in API 21).
+            if db.find_active_member_on_super(_resolved_owner, call.kind, member_key) is not None:
+                hoisted_skipped += 1
+                continue
             dk = (owner_fqn, member_display, call.source_file)
             if dk not in seen_rem:
                 seen_rem.add(dk)
@@ -111,6 +120,7 @@ def run_audit(jar_path: Path, target_sdk: int = 34) -> Dict:
         "summary": {
             "target_sdk": target_sdk,
             "removed_calls": len(removed_calls),
+            "hoisted_to_super_skipped": hoisted_skipped,
             "deprecated_calls": len(deprecated_calls),
             "deprecated_le_target_sdk": sum(1 for x in deprecated_calls if x["at_or_before_target_sdk"]),
             "deprecated_gt_target_sdk": sum(1 for x in deprecated_calls if not x["at_or_before_target_sdk"]),
@@ -172,7 +182,7 @@ def main() -> None:
     s = report["summary"]
     print("=== DroidSample Deprecated & Removed API Audit ===")
     print(f"targetSdk                : {s['target_sdk']}")
-    print(f"Removed API calls        : {s['removed_calls']}")
+    print(f"Removed API calls        : {s['removed_calls']} (hoisted-to-super skipped: {s['hoisted_to_super_skipped']})")
     print(f"Deprecated API calls     : {s['deprecated_calls']} (<=targetSdk: {s['deprecated_le_target_sdk']}, >targetSdk: {s['deprecated_gt_target_sdk']})")
 
     if args.json:
