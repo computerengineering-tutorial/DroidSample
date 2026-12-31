@@ -1,8 +1,6 @@
 package com.example.droidsample.ui.calling
 
 import android.Manifest
-import android.database.MatrixCursor
-import android.provider.CallLog
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -102,7 +100,18 @@ fun CallLogView(modifier: Modifier = Modifier) {
         }
     }
 
-    LaunchedEffect(Unit) { refreshLogs() }
+    LaunchedEffect(hasPermission) {
+        if (hasPermission) {
+            isLoading = true
+            CallLogRepository.observeCallLogs(context).collect { entries ->
+                rawLogs = entries
+                isLoading = false
+            }
+        } else {
+            rawLogs = emptyList()
+            isLoading = false
+        }
+    }
 
     val readPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasPermission = granted
@@ -178,16 +187,6 @@ fun CallLogView(modifier: Modifier = Modifier) {
                 )
                 LabQuickActions(
                     "Refresh" to { refreshLogs() },
-                    "Add Sample Row" to {
-                        MatrixCursor(CallLogRepository.PROJECTION).apply {
-                            addRow(arrayOf<Any?>(999L, "+1 (555) 010-9988", "Sample Telecom Contact", System.currentTimeMillis(), 95L, CallLog.Calls.INCOMING_TYPE))
-                        }.use { c ->
-                            if (c.moveToFirst()) {
-                                val parsed = CallLogRepository.parseCursorRow(c)
-                                rawLogs = listOf(parsed) + rawLogs.filterNot { it.id == parsed.id }
-                            }
-                        }
-                    },
                     style = LabActionStyle.OUTLINED,
                 )
             }
@@ -218,42 +217,27 @@ private fun CallLogItemCard(
     onCallClick: () -> Unit,
 ) {
     val (icon, tone) = getCallTypeIconAndTone(log.type)
-    val toneColors = resolveLabToneColors(tone)
 
-    OutlinedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(DroidSpacing.tileCorner),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(DroidSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(modifier = Modifier.size(40.dp), shape = CircleShape, color = toneColors.container) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(icon, contentDescription = log.type.displayName, tint = toneColors.accent, modifier = Modifier.size(20.dp))
-                }
+    LabSectionCard(
+        title = log.displayName,
+        subtitle = buildString {
+            if (!log.cachedName.isNullOrBlank()) {
+                append(log.number)
+                append(" • ")
             }
-            Spacer(modifier = Modifier.width(DroidSpacing.md))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(log.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
-                    LabStatusBadge(log.type.displayName, tone = tone)
-                }
-                if (!log.cachedName.isNullOrBlank()) {
-                    Text(log.number, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text(
-                    text = "${LabFormatters.formatTimestamp(log.dateEpochMillis, withDate = true)} • ${log.formattedDuration} (${log.durationSeconds}s)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            append(LabFormatters.formatTimestamp(log.dateEpochMillis, withDate = true))
+            append(" • ")
+            append(log.formattedDuration)
+        },
+        icon = icon,
+        tone = tone,
+        badge = { LabStatusBadge(log.type.displayName, tone = tone) },
+        headerAction = {
             IconButton(onClick = onCallClick) {
                 Icon(Icons.Default.Call, contentDescription = "Call", tint = MaterialTheme.colorScheme.primary)
             }
-        }
-    }
+        },
+    ) {}
 }
 
 /**

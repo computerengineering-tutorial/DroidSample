@@ -27,6 +27,7 @@ import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabQuickActions
@@ -44,37 +45,52 @@ fun TelecomDiagnosticsCard(
 ) {
     val context = LocalContext.current
     var diagnostics by remember { mutableStateOf(TelecomManagerHelper.getTelecomDiagnostics(context)) }
+    val ownHandle = remember(context) { TelecomManagerHelper.getPhoneAccountHandle(context) }
+    val defaultOutgoing = remember(diagnostics) {
+        TelecomManagerHelper.getDefaultOutgoingPhoneAccount(context, PhoneAccount.SCHEME_TEL)
+    }
+    val userSelectedOutgoing = remember(diagnostics) {
+        TelecomManagerHelper.getUserSelectedOutgoingPhoneAccount(context)
+    }
+    val hasReadPhoneState = remember(diagnostics) {
+        TelecomManagerHelper.hasReadPhoneStatePermission(context)
+    }
     var voicemailStatus by remember { mutableStateOf<String?>(null) }
 
     LabCollapsibleSection(
         title = "Telecom Diagnostics & Actions",
-        subtitle = "Feature: ${diagnostics.hasTelecomFeature} • Accounts: ${diagnostics.callCapableAccountCount} • Self-Managed: ${diagnostics.ownSelfManagedAccountCount}",
+        subtitle = "Accounts: ${diagnostics.callCapableAccountCount} • Self-Managed: ${diagnostics.ownSelfManagedAccountCount}",
         icon = Icons.Default.Info,
         initialExpanded = false,
-        badge = { LabStatusBadge(if (diagnostics.telecomServiceAvailable) "Ready" else "Unavailable", if (diagnostics.telecomServiceAvailable) LabTone.SUCCESS else LabTone.ERROR) },
+        badge = {
+            LabStatusBadge(
+                if (diagnostics.telecomServiceAvailable) "Ready" else "Unavailable",
+                if (diagnostics.telecomServiceAvailable) LabTone.SUCCESS else LabTone.ERROR,
+            )
+        },
         modifier = modifier,
     ) {
-        val telecomAvailable = TelecomManagerHelper.getTelecomManager(context) != null
-        val ownHandle = TelecomManagerHelper.getPhoneAccountHandle(context)
-        val callCapableAccounts = TelecomManagerHelper.getCallCapablePhoneAccounts(context)
-        val ownSelfManagedAccounts = TelecomManagerHelper.getOwnSelfManagedPhoneAccounts(context)
-        val allSelfManagedAccounts = TelecomManagerHelper.getSelfManagedPhoneAccounts(context)
-        val defaultOutgoing = TelecomManagerHelper.getDefaultOutgoingPhoneAccount(context, PhoneAccount.SCHEME_TEL)
-        val userSelectedOutgoing = TelecomManagerHelper.getUserSelectedOutgoingPhoneAccount(context)
+        LabBooleanList(
+            "Telecom Service" to diagnostics.telecomServiceAvailable,
+            "Hardware Telecom Feature" to diagnostics.hasTelecomFeature,
+            "READ_PHONE_STATE" to hasReadPhoneState,
+            "MANAGE_OWN_CALLS" to diagnostics.hasManageOwnCallsPermission,
+            "MANAGE_ONGOING_CALLS" to diagnostics.hasManageOngoingCallsPermission,
+            "Default Dialer Role" to diagnostics.isDefaultDialer,
+            "In Call / Managed Call" to (diagnostics.isInCall || diagnostics.isInManagedCall),
+            "TTY Supported" to diagnostics.isTtySupported,
+            "Incoming Call Permitted" to diagnostics.isIncomingCallPermitted,
+            "Outgoing Call Permitted" to diagnostics.isOutgoingCallPermitted,
+            trueLabel = "YES",
+            falseLabel = "NO",
+        )
 
+        HorizontalDivider()
         LabKeyValueList(
             items = listOf(
-                "Telecom Service" to if (telecomAvailable && diagnostics.telecomServiceAvailable) "Available" else "Unavailable",
-                "Hardware Telecom Feature" to TelecomManagerHelper.hasTelecomFeature(context).toString(),
-                "System Dialer Package" to (TelecomManagerHelper.getSystemDialerPackage(context) ?: "None"),
-                "READ_PHONE_STATE" to TelecomManagerHelper.hasReadPhoneStatePermission(context).toString(),
-                "MANAGE_OWN_CALLS" to TelecomManagerHelper.hasManageOwnCallsPermission(context).toString(),
-                "MANAGE_ONGOING_CALLS" to TelecomManagerHelper.hasManageOngoingCallsPermission(context).toString(),
-                "In Call / Managed Call" to "${TelecomManagerHelper.isInCall(context)} / ${TelecomManagerHelper.isInManagedCall(context)}",
-                "TTY Supported" to TelecomManagerHelper.isTtySupported(context).toString(),
-                "Incoming / Outgoing Permitted" to "${TelecomManagerHelper.isIncomingCallPermitted(context, ownHandle)} / ${TelecomManagerHelper.isOutgoingCallPermitted(context, ownHandle)}",
+                "System Dialer Package" to (diagnostics.systemDialerPackage ?: "None"),
                 "Own Handle ID" to ownHandle.id,
-                "Accounts (Capable / Own / All Self)" to "${callCapableAccounts.size} / ${ownSelfManagedAccounts.size} / ${allSelfManagedAccounts.size}",
+                "Call-Capable / Own Self-Managed" to "${diagnostics.callCapableAccountCount} / ${diagnostics.ownSelfManagedAccountCount}",
                 "Registered PhoneAccounts (API 35+)" to "${diagnostics.registeredPhoneAccountCount}",
                 "Default Outgoing (tel)" to (defaultOutgoing?.id ?: "None"),
                 "User Selected Outgoing" to (userSelectedOutgoing?.id ?: "Ask Every Time"),
@@ -83,22 +99,16 @@ fun TelecomDiagnosticsCard(
                 "ADN URI" to (diagnostics.adnUri ?: "N/A"),
             ),
             monospace = true,
+            copyable = true,
         )
 
-        voicemailStatus?.let { LabBanner(message = it, title = "Voicemail Check", tone = LabTone.INFO) }
+        voicemailStatus?.let { LabBanner(message = it, title = "Diagnostic Check", tone = LabTone.INFO) }
 
         HorizontalDivider()
         Text("Telecom Controls & Settings", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
 
         LabQuickActions(
             "Refresh" to { diagnostics = TelecomManagerHelper.getTelecomDiagnostics(context) },
-            "Inspect Accounts" to {
-                val registered = TelecomManagerHelper.getRegisteredPhoneAccounts(context)
-                val simMgr = TelecomManagerHelper.getSimCallManagerForSubscription(context)
-                val line1 = TelecomManagerHelper.getLine1Number(context, defaultOutgoing)
-                val adn = TelecomManagerHelper.getAdnUriForPhoneAccount(context, defaultOutgoing)
-                voicemailStatus = "Registered=${registered.size}, SimCallMgr=${simMgr?.id ?: "None"}, Line1=${line1 ?: "N/A"}, ADN=${adn ?: "N/A"}"
-            },
             "Check Voicemail" to {
                 val acct: PhoneAccountHandle? = defaultOutgoing
                 val vmNumber = TelecomManagerHelper.getVoiceMailNumber(context, acct)
@@ -119,7 +129,7 @@ fun TelecomDiagnosticsCard(
                     .onSuccess { showToast(context, "Missed-call notifications cleared") }
                     .onFailure { showToast(context, "cancelMissedCalls: ${it.message}") }
             },
-            "Test Handover" to {
+            "Request Handover" to {
                 val src = Uri.fromParts("tel", numberToCheck.ifBlank { "1000" }, null)
                 TelecomManagerHelper.acceptHandover(context = context, srcAddr = src, videoState = VideoProfile.STATE_AUDIO_ONLY, destAcct = ownHandle)
                     .onFailure { showToast(context, "acceptHandover: ${it.message}") }

@@ -7,24 +7,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.telephony.PhoneNumberHelper
 import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabKeyValueList
+import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabTabPage
@@ -43,7 +39,6 @@ fun PhoneNumberView(
     detectedCountryIso: String,
     modifier: Modifier = Modifier,
 ) {
-    val clipboardManager = LocalClipboardManager.current
     var inputNumber by remember { mutableStateOf("6502530000") }
     var selectedIso by remember { mutableStateOf(detectedCountryIso) }
     var compareNum1 by remember { mutableStateOf("+1 650 253 0000") }
@@ -66,18 +61,24 @@ fun PhoneNumberView(
     LabTabPage(modifier = modifier) {
         item {
             LabSectionCard(
-                title = deviceLine1Number ?: "Not Provisioned / Restricted",
-                subtitle = "Device Line 1 Phone Number",
+                title = "Device Line 1 Number",
+                subtitle = if (deviceLine1Number != null) "Tap the number row to copy" else "Carrier may restrict or omit MSISDN",
                 icon = Icons.Default.Phone,
-                tone = LabTone.PRIMARY,
-                headerAction = deviceLine1Number?.let { num ->
-                    {
-                        IconButton(onClick = { clipboardManager.setText(AnnotatedString(num)) }) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy Number")
-                        }
-                    }
+                tone = if (deviceLine1Number != null) LabTone.PRIMARY else LabTone.NEUTRAL,
+                badge = {
+                    LabStatusBadge(
+                        text = if (deviceLine1Number != null) "Provisioned" else "Unavailable",
+                        tone = if (deviceLine1Number != null) LabTone.SUCCESS else LabTone.NEUTRAL,
+                    )
                 },
-            ) {}
+            ) {
+                LabKeyValueRow(
+                    label = "MSISDN / Line 1",
+                    value = deviceLine1Number ?: "Not Provisioned / Restricted",
+                    monospace = true,
+                    copyable = deviceLine1Number != null,
+                )
+            }
         }
 
         item {

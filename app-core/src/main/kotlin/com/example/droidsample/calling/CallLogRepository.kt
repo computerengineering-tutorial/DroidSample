@@ -4,14 +4,21 @@ import android.Manifest
 import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.database.Cursor
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.BlockedNumberContract
 import android.provider.CallLog
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -328,16 +335,42 @@ object CallLogRepository {
     }
 
     /**
-     * Instantiates [CallLog.Calls] for diagnostics.
+     * Observes the device call log reactively using a [ContentObserver] on [CallLog.Calls.CONTENT_URI].
+     *
+     * Emits the latest list immediately and refreshes automatically whenever a call ends
+     * or the system call log changes.
      */
-    fun createCallLogCallsDiagnostic(): String {
-        return try {
-            val callsContract = CallLog.Calls()
-            "CallLog.Calls=${callsContract::class.java.simpleName}"
-        } catch (e: SecurityException) {
-            "CallLog.Calls=SecurityException(${e.message})"
-        } catch (e: IllegalStateException) {
-            "CallLog.Calls=IllegalStateException(${e.message})"
+    fun observeCallLogs(
+        context: Context,
+        limit: Int = 100,
+    ): Flow<List<CallLogEntry>> = callbackFlow {
+        val appContext = context.applicationContext
+        val refresh: () -> Unit = {
+            launch(Dispatchers.IO) {
+                val entries = queryCallLogs(appContext, limit).getOrDefault(emptyList())
+                trySend(entries)
+            }
+        }
+
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                refresh()
+            }
+        }
+
+        refresh()
+        if (hasReadCallLogPermission(appContext)) {
+            runCatching {
+                appContext.contentResolver.registerContentObserver(
+                    CallLog.Calls.CONTENT_URI,
+                    true,
+                    observer,
+                )
+            }
+        }
+
+        awaitClose {
+            runCatching { appContext.contentResolver.unregisterContentObserver(observer) }
         }
     }
 

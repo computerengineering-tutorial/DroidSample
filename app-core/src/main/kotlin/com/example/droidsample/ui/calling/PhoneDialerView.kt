@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
-import android.telecom.Call
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -121,10 +120,22 @@ fun PhoneDialerView(modifier: Modifier = Modifier) {
         }
     }
 
+    var pendingCallAction by remember { mutableStateOf<String?>(null) }
+
     val callPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val action = pendingCallAction
+        pendingCallAction = null
         if (granted && inputNumber.isNotBlank()) {
-            CallTriggerHelper.makeDirectCall(context, inputNumber).onFailure {
-                Toast.makeText(context, "Error placing direct call: ${it.message}", Toast.LENGTH_SHORT).show()
+            when (action) {
+                "telecom" -> {
+                    val accountHandle = TelecomManagerHelper.getDefaultOutgoingPhoneAccount(context)
+                    CallTriggerHelper.placeTelecomCall(context, inputNumber, accountHandle).onFailure {
+                        Toast.makeText(context, "Telecom placeCall failed: ${it.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                else -> CallTriggerHelper.makeDirectCall(context, inputNumber).onFailure {
+                    Toast.makeText(context, "Error placing direct call: ${it.message}", Toast.LENGTH_SHORT).show()
+                }
             }
         } else if (!granted) {
             Toast.makeText(context, "CALL_PHONE permission is required for direct calling", Toast.LENGTH_LONG).show()
@@ -278,15 +289,24 @@ fun PhoneDialerView(modifier: Modifier = Modifier) {
                         CallTriggerHelper.hasCallPhonePermission(context) -> CallTriggerHelper.makeDirectCall(context, inputNumber).onFailure {
                             Toast.makeText(context, "Call failed: ${it.message}", Toast.LENGTH_SHORT).show()
                         }
-                        else -> callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                        else -> {
+                            pendingCallAction = "direct"
+                            callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+                        }
                     }
                 }, Icons.Default.Call, LabActionStyle.FILLED),
                 LabAction("Telecom Call", {
-                    if (inputNumber.isBlank()) Toast.makeText(context, "Please enter a phone number first", Toast.LENGTH_SHORT).show()
-                    else {
-                        val accountHandle = TelecomManagerHelper.getDefaultOutgoingPhoneAccount(context)
-                        CallTriggerHelper.placeTelecomCall(context, inputNumber, accountHandle).onFailure {
-                            Toast.makeText(context, "Telecom placeCall failed: ${it.message}", Toast.LENGTH_SHORT).show()
+                    when {
+                        inputNumber.isBlank() -> Toast.makeText(context, "Please enter a phone number first", Toast.LENGTH_SHORT).show()
+                        CallTriggerHelper.hasCallPhonePermission(context) -> {
+                            val accountHandle = TelecomManagerHelper.getDefaultOutgoingPhoneAccount(context)
+                            CallTriggerHelper.placeTelecomCall(context, inputNumber, accountHandle).onFailure {
+                                Toast.makeText(context, "Telecom placeCall failed: ${it.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        else -> {
+                            pendingCallAction = "telecom"
+                            callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
                         }
                     }
                 }, Icons.Default.PhoneInTalk, LabActionStyle.OUTLINED),
@@ -330,8 +350,6 @@ private fun InCallSessionCard(
     onPreviewDialog: () -> Unit,
     onLaunchActivity: () -> Unit,
 ) {
-    val activeService: AppInCallService? = null
-    val activeTelecomCall: Call? = null
     val stateLabel = callInfo?.state?.name ?: InCallSessionState.IDLE.name
 
     LabSectionCard(
@@ -339,33 +357,24 @@ private fun InCallSessionCard(
         subtitle = if (callInfo != null) {
             "${callInfo.displayName} (${callInfo.number}) • $stateLabel • Muted=${callInfo.isMuted}"
         } else {
-            "State: $stateLabel (no active system or simulated call)"
+            "No active system or simulated call"
         },
+        icon = Icons.Default.PhoneInTalk,
         badge = { LabStatusBadge(stateLabel, if (callInfo != null) LabTone.INFO else LabTone.NEUTRAL) },
     ) {
         if (callInfo != null) {
             LabKeyValueRow("Call ID", callInfo.callId, monospace = true)
+            LabQuickActions(
+                "Answer" to { InCallManager.answerCall() },
+                "Reject" to { InCallManager.rejectCall() },
+                "Hold/Resume" to { InCallManager.toggleHold() },
+                (if (callInfo.isMuted) "Unmute" else "Mute") to { InCallManager.setMute(!callInfo.isMuted) },
+                "DTMF 1" to { InCallManager.playDtmf('1') },
+                "Disconnect" to { InCallManager.disconnectCall() },
+                "Clear" to { InCallManager.clearCall() },
+                style = LabActionStyle.TONAL,
+            )
         }
-        LabQuickActions(
-            "Answer" to { InCallManager.answerCall() },
-            "Reject" to { InCallManager.rejectCall() },
-            "Hold/Resume" to { InCallManager.toggleHold() },
-            (if (callInfo?.isMuted == true) "Unmute" else "Mute") to { InCallManager.setMute(!(callInfo?.isMuted ?: false)) },
-            "DTMF 1" to { InCallManager.playDtmf('1') },
-            "Disconnect" to { InCallManager.disconnectCall() },
-            "Clear" to {
-                if (activeService != null) {
-                    InCallManager.registerService(activeService)
-                    InCallManager.unregisterService()
-                }
-                if (activeTelecomCall != null) {
-                    InCallManager.onCallAdded(activeTelecomCall)
-                    InCallManager.onCallRemoved(activeTelecomCall)
-                }
-                InCallManager.clearCall()
-            },
-            style = LabActionStyle.TONAL,
-        )
         LabQuickActions(
             "Inline InCallScreen" to onPreviewDialog,
             "Open InCallActivity" to onLaunchActivity,

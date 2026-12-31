@@ -23,16 +23,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PhoneDisabled
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material3.Button
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +62,6 @@ import com.example.droidsample.ui.common.LabSwitchRow
 import com.example.droidsample.ui.common.LabTabPage
 import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
-import com.example.droidsample.ui.common.resolveLabToneColors
 
 /** Descriptor for a toggleable call-screening policy rule. */
 private data class ScreeningPolicyOption(
@@ -80,6 +77,7 @@ private data class ScreeningPolicyOption(
 @Composable
 fun CallScreeningConfigView(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    LaunchedEffect(context) { CallScreeningRepository.ensureLoaded(context) }
     val rules: CallScreeningRules by CallScreeningRepository.rules.collectAsState()
     val history by CallScreeningRepository.history.collectAsState()
 
@@ -91,25 +89,25 @@ fun CallScreeningConfigView(modifier: Modifier = Modifier) {
 
     val policyOptions = listOf(
         ScreeningPolicyOption("Block Spam Patterns", "Auto-reject numbers matching known toll-free spam patterns", rules.blockSpamNumbers) {
-            CallScreeningRepository.updateRules { r -> r.copy(blockSpamNumbers = it) }
+            CallScreeningRepository.updateRules(context) { r -> r.copy(blockSpamNumbers = it) }
         },
         ScreeningPolicyOption("Silence Unknown Callers", "Silence ringer if caller is not in your device contacts", rules.silenceUnknownNumbers) {
-            CallScreeningRepository.updateRules { r -> r.copy(silenceUnknownNumbers = it) }
+            CallScreeningRepository.updateRules(context) { r -> r.copy(silenceUnknownNumbers = it) }
         },
         ScreeningPolicyOption("Block Hidden / Private Caller IDs", "Reject calls with restricted or empty phone numbers", rules.blockUnknownNumbersWithoutCallerId) {
-            CallScreeningRepository.updateRules { r -> r.copy(blockUnknownNumbersWithoutCallerId = it) }
+            CallScreeningRepository.updateRules(context) { r -> r.copy(blockUnknownNumbersWithoutCallerId = it) }
         },
         ScreeningPolicyOption("Skip Spam from Call Log", "Keep call history clean by not logging blocked spam", rules.skipCallLogInSpam) {
-            CallScreeningRepository.updateRules { r -> r.copy(skipCallLogInSpam = it) }
+            CallScreeningRepository.updateRules(context) { r -> r.copy(skipCallLogInSpam = it) }
         },
         ScreeningPolicyOption("Skip Missed Call Notifications", "Do not show system notifications for filtered spam calls", rules.skipNotificationInSpam) {
-            CallScreeningRepository.updateRules { r -> r.copy(skipNotificationInSpam = it) }
+            CallScreeningRepository.updateRules(context) { r -> r.copy(skipNotificationInSpam = it) }
         },
         ScreeningPolicyOption("Block Failed STIR/SHAKEN Verification", "Reject calls that fail carrier caller-ID verification", rules.blockFailedVerification) {
-            CallScreeningRepository.updateRules { r -> r.copy(blockFailedVerification = it) }
+            CallScreeningRepository.updateRules(context) { r -> r.copy(blockFailedVerification = it) }
         },
         ScreeningPolicyOption("Show Call Composer Attachments", "Allow picture, location, subject, and priority attachments", rules.showCallComposerAttachments) {
-            CallScreeningRepository.updateRules { r -> r.copy(showCallComposerAttachments = it) }
+            CallScreeningRepository.updateRules(context) { r -> r.copy(showCallComposerAttachments = it) }
         },
     )
 
@@ -128,7 +126,7 @@ fun CallScreeningConfigView(modifier: Modifier = Modifier) {
         item {
             LabSectionCard(
                 title = "Screening Policies",
-                headerAction = { TextButton(onClick = { CallScreeningRepository.updateRules { CallScreeningRules() } }) { Text("Reset Defaults") } },
+                headerAction = { TextButton(onClick = { CallScreeningRepository.resetRules(context) }) { Text("Reset Defaults") } },
             ) {
                 policyOptions.forEachIndexed { index, option ->
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -147,26 +145,34 @@ fun CallScreeningConfigView(modifier: Modifier = Modifier) {
                 initialExpanded = true,
                 badge = { LabStatusBadge("${rules.customBlacklist.size}", if (rules.customBlacklist.isNotEmpty()) LabTone.WARNING else LabTone.NEUTRAL) },
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
-                    LabTextField(value = newBlacklistNumber, onValueChange = { newBlacklistNumber = it }, label = "Number to block", placeholder = "e.g. +14155550999", modifier = Modifier.weight(1f))
-                    Button(onClick = {
-                        if (newBlacklistNumber.isNotBlank()) {
-                            CallScreeningRepository.addBlockedNumber(newBlacklistNumber)
-                            newBlacklistNumber = ""
-                        }
-                    }) {
-                        Icon(Icons.Default.Add, contentDescription = "Add", modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Block")
-                    }
-                }
+                LabTextField(
+                    value = newBlacklistNumber,
+                    onValueChange = { newBlacklistNumber = it },
+                    label = "Number to block",
+                    placeholder = "e.g. +14155550999",
+                )
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Add to Blacklist",
+                            icon = Icons.Default.Add,
+                            enabled = newBlacklistNumber.isNotBlank(),
+                            onClick = {
+                                if (newBlacklistNumber.isNotBlank()) {
+                                    CallScreeningRepository.addBlockedNumber(newBlacklistNumber, context)
+                                    newBlacklistNumber = ""
+                                }
+                            },
+                        ),
+                    ),
+                )
                 rules.customBlacklist.forEach { num ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Default.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                             Text(num, style = MaterialTheme.typography.bodyMedium)
                         }
-                        IconButton(onClick = { CallScreeningRepository.removeBlockedNumber(num) }) {
+                        IconButton(onClick = { CallScreeningRepository.removeBlockedNumber(num, context) }) {
                             Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -272,31 +278,13 @@ private fun ScreenedHistoryItemCard(entry: ScreenedCallLogEntry) {
         entry.isSilenced -> LabTone.WARNING to Icons.AutoMirrored.Filled.VolumeOff
         else -> LabTone.SUCCESS to Icons.Default.CheckCircle
     }
-    val colors = resolveLabToneColors(tone)
 
-    OutlinedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(DroidSpacing.tileCorner),
-        colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(DroidSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DroidSpacing.md),
-        ) {
-            Icon(imageVector = icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(24.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (!entry.callerName.isNullOrBlank()) "${entry.callerName} (${entry.handle})" else entry.handle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "${entry.reason} • ${entry.verificationStatus} • ${LabFormatters.formatTimestamp(entry.timestamp)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+    LabSectionCard(
+        title = if (!entry.callerName.isNullOrBlank()) "${entry.callerName} (${entry.handle})" else entry.handle,
+        subtitle = "${entry.reason} • ${entry.verificationStatus} • ${LabFormatters.formatTimestamp(entry.timestamp)}",
+        icon = icon,
+        tone = tone,
+        badge = {
             LabStatusBadge(
                 text = when {
                     entry.isBlocked -> "Blocked"
@@ -305,6 +293,6 @@ private fun ScreenedHistoryItemCard(entry: ScreenedCallLogEntry) {
                 },
                 tone = tone,
             )
-        }
-    }
+        },
+    ) {}
 }

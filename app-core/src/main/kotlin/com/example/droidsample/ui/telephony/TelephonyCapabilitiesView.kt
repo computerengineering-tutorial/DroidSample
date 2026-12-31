@@ -129,6 +129,7 @@ fun TelephonyCapabilitiesView(
                     "Allowed Net Types (User)" to "0x${snapshot.allowedNetworkTypesUser.toString(16)}",
                     "Allowed Net Types (Carrier)" to "0x${snapshot.allowedNetworkTypesCarrier.toString(16)}",
                     monospace = true,
+                    copyable = true,
                 )
             }
         }

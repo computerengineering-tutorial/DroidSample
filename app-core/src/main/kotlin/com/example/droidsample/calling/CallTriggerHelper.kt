@@ -92,4 +92,45 @@ object CallTriggerHelper {
 
         telecomManager.placeCall(createTelUri(phoneNumber), extras)
     }
+
+    /**
+     * Typed variant of [placeTelecomCall] returning [TelecomResult] so callers can handle
+     * missing permissions or unavailable services explicitly.
+     */
+    fun placeTelecomCallTyped(
+        context: Context,
+        phoneNumber: String,
+        phoneAccountHandle: PhoneAccountHandle? = null,
+    ): TelecomResult<Unit> {
+        if (phoneNumber.isBlank()) {
+            return TelecomResult.Error("Phone number cannot be blank.")
+        }
+        if (!hasCallPhonePermission(context)) {
+            return TelecomResult.PermissionMissing(
+                permission = Manifest.permission.CALL_PHONE,
+                rationale = "CALL_PHONE permission is required to place calls via TelecomManager.placeCall().",
+            )
+        }
+        val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            ?: return TelecomResult.Error("TelecomManager service is unavailable on this device.")
+
+        return try {
+            val extras = Bundle().apply {
+                if (phoneAccountHandle != null) {
+                    putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, phoneAccountHandle)
+                }
+                putBoolean(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, false)
+                putBoolean(TelecomManager.EXTRA_START_CALL_WITH_VIDEO_STATE, false)
+            }
+            telecomManager.placeCall(createTelUri(phoneNumber), extras)
+            TelecomResult.Success(Unit)
+        } catch (se: SecurityException) {
+            TelecomResult.PermissionMissing(
+                permission = Manifest.permission.CALL_PHONE,
+                rationale = se.message ?: "Permission denied by TelecomManager.",
+            )
+        } catch (e: Exception) {
+            TelecomResult.Error(e.message ?: "Unable to place Telecom call.", e)
+        }
+    }
 }

@@ -26,8 +26,6 @@ import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Voicemail
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,6 +69,7 @@ import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabLogConsole
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
+import com.example.droidsample.ui.common.LabMultiChipSelector
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
@@ -173,25 +172,26 @@ fun CallingExtendedTab(
                         }, Icons.Default.NotificationsOff, LabActionStyle.OUTLINED),
                     ),
                 )
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
-                    LabTextField(value = voicemailInput, onValueChange = { voicemailInput = it }, label = "Check Voicemail Number", modifier = Modifier.weight(1f))
-                    Button(
-                        onClick = {
-                            proControls.checkIsVoiceMailNumber(voicemailInput)
-                                .onSuccess { isVm ->
-                                    voicemailResult = if (isVm) "Yes, voicemail number" else "Not voicemail"
-                                    onShowMessage("isVoiceMailNumber(\"$voicemailInput\") = $isVm")
-                                }
-                                .onFailure {
-                                    voicemailResult = "Denied: ${it.message}"
-                                    onShowMessage("Voicemail check failed: ${it.message}")
-                                }
-                        },
-                    ) {
-                        Icon(Icons.Default.Voicemail, contentDescription = null)
-                        Text("Check")
-                    }
-                }
+                LabTextField(value = voicemailInput, onValueChange = { voicemailInput = it }, label = "Check Voicemail Number")
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Check Voicemail",
+                            icon = Icons.Default.Voicemail,
+                            onClick = {
+                                proControls.checkIsVoiceMailNumber(voicemailInput)
+                                    .onSuccess { isVm ->
+                                        voicemailResult = if (isVm) "Yes, voicemail number" else "Not voicemail"
+                                        onShowMessage("isVoiceMailNumber(\"$voicemailInput\") = $isVm")
+                                    }
+                                    .onFailure {
+                                        voicemailResult = "Denied: ${it.message}"
+                                        onShowMessage("Voicemail check failed: ${it.message}")
+                                    }
+                            },
+                        ),
+                    ),
+                )
                 voicemailResult?.let { LabBanner(it, tone = LabTone.INFO) }
             }
         }
@@ -242,18 +242,20 @@ fun CallingExtendedTab(
         // 3. CallAudioState Route Decoder
         item {
             LabSectionCard(title = "CallAudioState Route Decoder", subtitle = "Toggle route flags to inspect CallAudioState.audioRouteToString(mask)", icon = Icons.Default.Hearing) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm), verticalArrangement = Arrangement.spacedBy(DroidSpacing.xs)) {
-                    audioRouteOptions.forEach { option ->
-                        val selected = (selectedAudioRouteMask and option.routeMask) == option.routeMask
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                selectedAudioRouteMask = if (selected) selectedAudioRouteMask and option.routeMask.inv() else selectedAudioRouteMask or option.routeMask
-                            },
-                            label = { Text("${option.routeName} [${option.systemLabel}] (${option.routeMask})") },
-                        )
-                    }
-                }
+                val selectedOptions = audioRouteOptions.filter { (selectedAudioRouteMask and it.routeMask) == it.routeMask }.toSet()
+                LabMultiChipSelector(
+                    options = audioRouteOptions,
+                    selected = selectedOptions,
+                    onToggle = { option ->
+                        val isSelected = (selectedAudioRouteMask and option.routeMask) == option.routeMask
+                        selectedAudioRouteMask = if (isSelected) {
+                            selectedAudioRouteMask and option.routeMask.inv()
+                        } else {
+                            selectedAudioRouteMask or option.routeMask
+                        }
+                    },
+                    labelProvider = { "${it.routeName} [${it.systemLabel}] (${it.routeMask})" },
+                )
                 LabCodeBlock(
                     title = "Bitmask: $selectedAudioRouteMask (0x${selectedAudioRouteMask.toString(16)})",
                     text = "audioRouteToString() -> ${proControls.decodeAudioRouteMask(selectedAudioRouteMask)}",
@@ -362,32 +364,37 @@ fun CallingExtendedTab(
                     style = LabActionStyle.OUTLINED,
                 )
                 if (redirectionRules.redirectMap.isNotEmpty() || redirectionRules.canceledPrefixes.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val ruleActions = buildList {
                         redirectionRules.redirectMap.forEach { (src, dst) ->
-                            FilterChip(selected = true, onClick = { CallRedirectionRepository.removeRedirectRule(src) }, label = { Text("$src -> $dst (x)") })
+                            add("$src -> $dst (remove)" to { CallRedirectionRepository.removeRedirectRule(src) })
                         }
                         redirectionRules.canceledPrefixes.forEach { prefix ->
-                            FilterChip(selected = true, onClick = { CallRedirectionRepository.removeCanceledPrefix(prefix) }, label = { Text("Cancel: $prefix (x)") })
+                            add("Cancel: $prefix (remove)" to { CallRedirectionRepository.removeCanceledPrefix(prefix) })
                         }
                     }
+                    LabQuickActions(*ruleActions.toTypedArray(), style = LabActionStyle.OUTLINED)
                 }
                 HorizontalDivider()
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
-                    LabTextField(value = simulateNumberInput, onValueChange = { simulateNumberInput = it }, label = "Simulate Outgoing #", modifier = Modifier.weight(1f))
-                    Button(
-                        onClick = {
-                            val fallbackHandle = PhoneAccountHandle(ComponentName(context, AppConnectionService::class.java), "droidsample_sim")
-                            val decision = CallRedirectionRepository.simulateEvaluation(simulateNumberInput, fallbackHandle)
-                            onShowMessage(
-                                when (decision) {
-                                    is CallRedirectionDecision.PlaceUnmodified -> decision.reason
-                                    is CallRedirectionDecision.Redirect -> decision.reason
-                                    is CallRedirectionDecision.Cancel -> decision.reason
-                                },
-                            )
-                        },
-                    ) { Text("Simulate") }
-                }
+                LabTextField(value = simulateNumberInput, onValueChange = { simulateNumberInput = it }, label = "Simulate Outgoing #")
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Simulate Redirection",
+                            icon = Icons.AutoMirrored.Filled.CallSplit,
+                            onClick = {
+                                val fallbackHandle = PhoneAccountHandle(ComponentName(context, AppConnectionService::class.java), "droidsample_sim")
+                                val decision = CallRedirectionRepository.simulateEvaluation(simulateNumberInput, fallbackHandle)
+                                onShowMessage(
+                                    when (decision) {
+                                        is CallRedirectionDecision.PlaceUnmodified -> decision.reason
+                                        is CallRedirectionDecision.Redirect -> decision.reason
+                                        is CallRedirectionDecision.Cancel -> decision.reason
+                                    },
+                                )
+                            },
+                        ),
+                    ),
+                )
                 LabLogConsole(
                     title = "Redirection Logs",
                     logs = redirectionLogs.take(5).map { "[${LabFormatters.formatTimestamp(it.timestamp)}] ${it.action}: ${it.originalHandle} -> ${it.targetHandle ?: it.reason}" },
@@ -459,15 +466,30 @@ fun CallingExtendedTab(
                     remoteConfStatus = rcSummary
                     onShowMessage(rcSummary)
                 })
-                add("Telecom Actions" to {
+                add("Check SIM Call Mgr" to {
                     val simMgr = proControls.getSimCallManagerHandle()?.id ?: "none"
-                    val mmi = proControls.handleMmiCode("*#06#").getOrNull()
-                    val acceptRes = proControls.acceptRingingCallCompat().getOrElse { it.message }
-                    val endRes = proControls.endCallCompat().getOrElse { it.message }
+                    onShowMessage("SIM Call Manager: $simMgr")
+                })
+                add("Handle MMI (*#06#)" to {
+                    val mmi = proControls.handleMmiCode("*#06#").getOrElse { it.message }
+                    onShowMessage("handleMmiCode(*#06#): $mmi")
+                })
+                add("Accept Ringing" to {
+                    val res = proControls.acceptRingingCallCompat().getOrElse { it.message }
+                    onShowMessage("acceptRingingCall: $res")
+                })
+                add("End Active Call" to {
+                    val res = proControls.endCallCompat().getOrElse { it.message }
+                    onShowMessage("endCall: $res")
+                })
+                add("Start Conference" to {
+                    val res = proControls.startConferenceCompat(listOf(Uri.parse("tel:+15550101"))).getOrElse { it.message }
+                    onShowMessage("startConference: $res")
+                })
+                add("Incoming Conference" to {
                     val handle = PhoneAccountHandle(ComponentName(context, AppConnectionService::class.java), "droidsample_conf")
-                    val startConf = proControls.startConferenceCompat(listOf(Uri.parse("tel:+15550101"))).getOrElse { it.message }
-                    val inConf = proControls.addNewIncomingConferenceCompat(handle).getOrElse { it.message }
-                    onShowMessage("SIMMgr=$simMgr • MMI=$mmi • Accept=$acceptRes • End=$endRes • StartConf=$startConf • InConf=$inConf")
+                    val res = proControls.addNewIncomingConferenceCompat(handle).getOrElse { it.message }
+                    onShowMessage("addNewIncomingConference: $res")
                 })
             }
 

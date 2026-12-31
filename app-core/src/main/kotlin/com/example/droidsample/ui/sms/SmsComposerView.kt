@@ -31,6 +31,8 @@ import com.example.droidsample.sms.SimSubscription
 import com.example.droidsample.sms.SmsDispatchRecord
 import com.example.droidsample.sms.SmsEncodingInfo
 import com.example.droidsample.sms.SmsSenderHelper
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabChipSelector
@@ -40,7 +42,6 @@ import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
-import com.example.droidsample.ui.common.LabPermissionBanner
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
@@ -92,7 +93,13 @@ fun SmsComposerView(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
-    val simCards = remember { smsSenderHelper.getAvailableSimCards() }
+    val permissionState = rememberLabPermissionState(
+        listOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE),
+    )
+    val hasSendPermission = Manifest.permission.SEND_SMS !in permissionState.missingPermissions
+    val hasPhoneStatePermission = Manifest.permission.READ_PHONE_STATE !in permissionState.missingPermissions
+
+    val simCards = remember(hasPhoneStatePermission) { smsSenderHelper.getAvailableSimCards() }
     val dispatchHistory by smsSenderHelper.dispatchHistory.collectAsState()
     val resolvedManagerSubId = remember(selectedSim) {
         smsSenderHelper.getSmsManager(selectedSim?.subscriptionId).subscriptionId
@@ -109,18 +116,13 @@ fun SmsComposerView(
         SmsSenderHelper.calculateNativeSmsLength(messageText, use7BitOnly = use7BitOnlyNative)
     }
 
-    val permissionState = rememberLabPermissionState(
-        listOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_PHONE_STATE),
-    )
-    val hasSendPermission = Manifest.permission.SEND_SMS !in permissionState.missingPermissions
-
     LabTabPage(modifier = modifier) {
         if (!hasSendPermission) {
             item {
-                LabPermissionBanner(
-                    state = permissionState,
-                    title = "SEND_SMS Permission Required",
-                    description = "Grant SEND_SMS and READ_PHONE_STATE to dispatch SMS and inspect SIM slots.",
+                LabBanner(
+                    title = "SEND_SMS Permission Missing",
+                    message = "Use the permission banner above to grant SEND_SMS before dispatching messages.",
+                    tone = LabTone.WARNING,
                 )
             }
         }
@@ -192,48 +194,49 @@ fun SmsComposerView(
                 if (dispatchMode == SmsDispatchMode.DATA) {
                     LabTextField(dataPortInput, { dataPortInput = it.filter(Char::isDigit) }, "Destination Port (Binary Data SMS)", placeholder = "2948", keyboardType = KeyboardType.Number)
                 }
-                Button(
-                    onClick = {
-                        if (recipient.isBlank()) {
-                            statusMessage = "Please enter a valid recipient phone number"
-                            isError = true
-                            return@Button
-                        }
-                        if (messageText.isBlank()) {
-                            statusMessage = "Please enter a message"
-                            isError = true
-                            return@Button
-                        }
-                        val result = when (dispatchMode) {
-                            SmsDispatchMode.STANDARD -> smsSenderHelper.sendSms(recipient.trim(), messageText, selectedSim?.subscriptionId)
-                            SmsDispatchMode.TRANSIENT -> smsSenderHelper.sendTextMessageTransient(recipient.trim(), messageText, selectedSim?.subscriptionId)
-                            SmsDispatchMode.DATA -> smsSenderHelper.sendDataSms(
-                                destinationAddress = recipient.trim(),
-                                destinationPort = (dataPortInput.toIntOrNull() ?: 2948).toShort(),
-                                data = messageText.toByteArray(Charsets.UTF_8),
-                                subscriptionId = selectedSim?.subscriptionId,
-                            )
-                        }
-                        if (result.isSuccess) {
-                            statusMessage = "${dispatchMode.label} dispatched to cellular network!"
-                            isError = false
-                        } else {
-                            statusMessage = "Failed: ${result.exceptionOrNull()?.message}"
-                            isError = true
-                        }
-                    },
-                    enabled = hasSendPermission && recipient.isNotBlank() && messageText.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
-                    Text(
-                        when (dispatchMode) {
-                            SmsDispatchMode.STANDARD -> " Send SMS (${encodingInfo.segmentCount} ${if (encodingInfo.segmentCount == 1) "part" else "parts"})"
-                            SmsDispatchMode.TRANSIENT -> " Send Transient SMS (No DB Persist)"
-                            SmsDispatchMode.DATA -> " Send Data SMS (Port ${dataPortInput.ifBlank { "2948" }})"
-                        },
-                    )
-                }
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = when (dispatchMode) {
+                                SmsDispatchMode.STANDARD -> "Send SMS (${encodingInfo.segmentCount} ${if (encodingInfo.segmentCount == 1) "part" else "parts"})"
+                                SmsDispatchMode.TRANSIENT -> "Send Transient SMS"
+                                SmsDispatchMode.DATA -> "Send Data SMS (Port ${dataPortInput.ifBlank { "2948" }})"
+                            },
+                            icon = Icons.AutoMirrored.Filled.Send,
+                            style = LabActionStyle.FILLED,
+                            enabled = hasSendPermission && recipient.isNotBlank() && messageText.isNotBlank(),
+                            onClick = {
+                                if (recipient.isBlank()) {
+                                    statusMessage = "Please enter a valid recipient phone number"
+                                    isError = true
+                                    return@LabAction
+                                }
+                                if (messageText.isBlank()) {
+                                    statusMessage = "Please enter a message"
+                                    isError = true
+                                    return@LabAction
+                                }
+                                val result = when (dispatchMode) {
+                                    SmsDispatchMode.STANDARD -> smsSenderHelper.sendSms(recipient.trim(), messageText, selectedSim?.subscriptionId)
+                                    SmsDispatchMode.TRANSIENT -> smsSenderHelper.sendTextMessageTransient(recipient.trim(), messageText, selectedSim?.subscriptionId)
+                                    SmsDispatchMode.DATA -> smsSenderHelper.sendDataSms(
+                                        destinationAddress = recipient.trim(),
+                                        destinationPort = (dataPortInput.toIntOrNull() ?: 2948).toShort(),
+                                        data = messageText.toByteArray(Charsets.UTF_8),
+                                        subscriptionId = selectedSim?.subscriptionId,
+                                    )
+                                }
+                                if (result.isSuccess) {
+                                    statusMessage = "${dispatchMode.label} dispatched to cellular network!"
+                                    isError = false
+                                } else {
+                                    statusMessage = "Failed: ${result.exceptionOrNull()?.message}"
+                                    isError = true
+                                }
+                            },
+                        ),
+                    ),
+                )
                 statusMessage?.let { LabBanner(it, tone = if (isError) LabTone.ERROR else LabTone.SUCCESS) }
             }
         }

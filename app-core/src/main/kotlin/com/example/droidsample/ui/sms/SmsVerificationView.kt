@@ -74,7 +74,9 @@ fun SmsVerificationView(
     val isRetrieverActive by retrieverHelper.isRetrieverActive.collectAsState()
     val isConsentActive by retrieverHelper.isConsentActive.collectAsState()
     val appSignatures = remember { SmsRetrieverHelper.getAppSignatures(context) }
-    val displayHash = appSignatures.firstOrNull() ?: "FA+9qCX9VSu"
+    val realAppHash = appSignatures.firstOrNull()
+    val displayHash = realAppHash ?: "Unavailable (debug/unsigned build)"
+    val simulationHash = realAppHash ?: "SAMPLEHASH1"
 
     LaunchedEffect(retrieverHelper) {
         retrieverHelper.otpEvents.collectLatest { event ->
@@ -124,7 +126,7 @@ fun SmsVerificationView(
                                 retrieverHelper.simulateVerificationSms(
                                     otpCode = (100000..999999).random().toString(),
                                     serviceName = "DroidAuth",
-                                    hash = displayHash,
+                                    hash = simulationHash,
                                 )
                             },
                             icon = Icons.Default.Autorenew,
@@ -163,10 +165,16 @@ fun SmsVerificationView(
                             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Button(
-                            onClick = { if (active) retrieverHelper.stopRetriever() else startAction() },
-                            colors = if (active) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error) else ButtonDefaults.buttonColors(),
-                        ) { Text(if (active) "Active (Stop)" else "Start") }
+                        LabActionRow(
+                            modifier = Modifier.weight(0.45f),
+                            actions = listOf(
+                                LabAction(
+                                    label = if (active) "Stop" else "Start",
+                                    style = if (active) LabActionStyle.DESTRUCTIVE else LabActionStyle.FILLED,
+                                    onClick = { if (active) retrieverHelper.stopRetriever() else startAction() },
+                                ),
+                            ),
+                        )
                     }
                 }
             }

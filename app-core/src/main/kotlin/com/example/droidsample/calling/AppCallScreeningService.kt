@@ -53,20 +53,50 @@ object CallScreeningRepository {
     private val _history = MutableStateFlow<List<ScreenedCallLogEntry>>(emptyList())
     val history: StateFlow<List<ScreenedCallLogEntry>> = _history.asStateFlow()
 
-    fun updateRules(transform: (CallScreeningRules) -> CallScreeningRules) {
-        _rules.update(transform)
-    }
+    @Volatile
+    private var initializedFromPrefs = false
 
-    fun addBlockedNumber(number: String) {
-        _rules.update { current ->
-            current.copy(customBlacklist = current.customBlacklist + number.trim())
+    /**
+     * Hydrates in-memory screening rules from [CallScreeningPreferences] once per process.
+     * Safe to call from both `Application`/`Activity` UI and `CallScreeningService.onCreate()`.
+     */
+    fun ensureLoaded(context: Context) {
+        if (!initializedFromPrefs) {
+            _rules.value = CallScreeningPreferences.load(context)
+            initializedFromPrefs = true
         }
     }
 
-    fun removeBlockedNumber(number: String) {
+    fun updateRules(context: Context? = null, transform: (CallScreeningRules) -> CallScreeningRules) {
         _rules.update { current ->
-            current.copy(customBlacklist = current.customBlacklist - number.trim())
+            transform(current).also { updated ->
+                if (context != null) CallScreeningPreferences.save(context, updated)
+            }
         }
+    }
+
+    fun addBlockedNumber(number: String, context: Context? = null) {
+        val cleaned = number.trim()
+        if (cleaned.isEmpty()) return
+        updateRules(context) { current ->
+            current.copy(customBlacklist = current.customBlacklist + cleaned)
+        }
+    }
+
+    fun removeBlockedNumber(number: String, context: Context? = null) {
+        val cleaned = number.trim()
+        updateRules(context) { current ->
+            current.copy(customBlacklist = current.customBlacklist - cleaned)
+        }
+    }
+
+    fun resetRules(context: Context? = null) {
+        val defaults = if (context != null) {
+            CallScreeningPreferences.reset(context)
+        } else {
+            CallScreeningRules()
+        }
+        _rules.value = defaults
     }
 
     fun recordScreenedCall(entry: ScreenedCallLogEntry) {
@@ -198,6 +228,11 @@ data class ScreeningDecision(
  * Manifest declared with BIND_SCREENING_SERVICE.
  */
 class AppCallScreeningService : CallScreeningService() {
+
+    override fun onCreate() {
+        super.onCreate()
+        CallScreeningRepository.ensureLoaded(applicationContext)
+    }
 
     override fun onBind(intent: Intent): IBinder? {
         Log.d("CallScreening", "onBind: action=${intent.action}")

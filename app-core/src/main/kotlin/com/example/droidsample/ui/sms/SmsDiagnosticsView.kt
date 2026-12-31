@@ -15,11 +15,9 @@ import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SimCard
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +42,8 @@ import com.example.droidsample.sms.SmsPduDiagnostics
 import com.example.droidsample.sms.SmsSenderHelper
 import com.example.droidsample.sms.SubmitPduPreview
 import com.example.droidsample.sms.SubscriptionManagerOverview
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
@@ -215,24 +215,29 @@ fun SmsDiagnosticsView(
                 smscUpdateStatus?.let { LabBanner(it, tone = if (it.startsWith("Failed")) LabTone.ERROR else LabTone.INFO) }
                 HorizontalDivider()
                 LabTextField(prefixInput, { prefixInput = it }, "Optional Sender Prefix Filter (API 29+)", placeholder = "AUTH,BANK")
-                Button(
-                    onClick = {
-                        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                        } else {
-                            PendingIntent.FLAG_UPDATE_CURRENT
-                        }
-                        val pendingIntent = PendingIntent.getBroadcast(
-                            context, 4041, Intent("com.example.droidsample.sms.VERIFICATION_TOKEN").setPackage(context.packageName), flags,
-                        )
-                        tokenResult = diagnosticsHelper.createVerificationToken(
-                            callbackIntent = pendingIntent,
-                            prefixes = prefixInput.trim().ifBlank { null },
-                            subscriptionId = parsedSubId,
-                        ).fold(onSuccess = { "Token: ${it ?: "(null)"}" }, onFailure = { "Error: ${it.message}" })
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Create App-Specific Verification Token") }
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Create App-Specific Verification Token",
+                            icon = Icons.Default.Key,
+                            onClick = {
+                                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                                } else {
+                                    PendingIntent.FLAG_UPDATE_CURRENT
+                                }
+                                val pendingIntent = PendingIntent.getBroadcast(
+                                    context, 4041, Intent("com.example.droidsample.sms.VERIFICATION_TOKEN").setPackage(context.packageName), flags,
+                                )
+                                tokenResult = diagnosticsHelper.createVerificationToken(
+                                    callbackIntent = pendingIntent,
+                                    prefixes = prefixInput.trim().ifBlank { null },
+                                    subscriptionId = parsedSubId,
+                                ).fold(onSuccess = { "Token: ${it ?: "(null)"}" }, onFailure = { "Error: ${it.message}" })
+                            },
+                        ),
+                    ),
+                )
                 tokenResult?.let { LabCodeBlock(it, title = "Verification Token") }
             }
         }
@@ -247,21 +252,26 @@ fun SmsDiagnosticsView(
                 if (isDataPdu) {
                     LabTextField(pduPortInput, { pduPortInput = it.filter(Char::isDigit) }, "Destination Port", keyboardType = KeyboardType.Number)
                 }
-                Button(
-                    onClick = {
-                        submitPduPreview = if (isDataPdu) {
-                            diagnosticsHelper.buildDataSubmitPduPreview(
-                                destinationAddress = pduDestInput.trim(),
-                                destinationPort = (pduPortInput.toIntOrNull() ?: 2948).toShort(),
-                                data = pduMessageInput.toByteArray(Charsets.UTF_8),
-                                statusReportRequested = statusReportRequested,
-                            )
-                        } else {
-                            diagnosticsHelper.buildSubmitPduPreview(pduDestInput.trim(), pduMessageInput, statusReportRequested = statusReportRequested)
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Build SubmitPdu Preview") }
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = "Build SubmitPdu Preview",
+                            icon = Icons.Default.Build,
+                            onClick = {
+                                submitPduPreview = if (isDataPdu) {
+                                    diagnosticsHelper.buildDataSubmitPduPreview(
+                                        destinationAddress = pduDestInput.trim(),
+                                        destinationPort = (pduPortInput.toIntOrNull() ?: 2948).toShort(),
+                                        data = pduMessageInput.toByteArray(Charsets.UTF_8),
+                                        statusReportRequested = statusReportRequested,
+                                    )
+                                } else {
+                                    diagnosticsHelper.buildSubmitPduPreview(pduDestInput.trim(), pduMessageInput, statusReportRequested = statusReportRequested)
+                                }
+                            },
+                        ),
+                    ),
+                )
                 submitPduPreview?.let { preview ->
                     LabKeyValueList(
                         "TP Layer Length" to "${preview.tpLayerLength} bytes",

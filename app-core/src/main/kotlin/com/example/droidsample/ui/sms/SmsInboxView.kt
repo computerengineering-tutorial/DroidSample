@@ -31,15 +31,11 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,19 +57,20 @@ import com.example.droidsample.sms.SmsDatabaseRepository
 import com.example.droidsample.sms.SmsMessageItem
 import com.example.droidsample.sms.SmsSenderHelper
 import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
+import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabEmptyState
-import com.example.droidsample.ui.common.LabPermissionBanner
+import com.example.droidsample.ui.common.LabFormatters
+import com.example.droidsample.ui.common.LabQuickActions
+import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
+import com.example.droidsample.ui.common.LabSwitchRow
 import com.example.droidsample.ui.common.LabTextField
 import com.example.droidsample.ui.common.LabTone
 import com.example.droidsample.ui.common.rememberLabPermissionState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 /**
  * Composable view for browsing SMS conversation threads, viewing and replying within a thread,
@@ -107,9 +104,14 @@ fun SmsInboxView(
 
     val refreshConversations: () -> Unit = {
         scope.launch {
-            if (useMockData || !hasReadPermission) {
+            if (useMockData) {
                 conversations = repository.getMockConversations()
                 allMessages = conversations.flatMap { repository.getMockMessagesForThread(it.threadId) }
+                errorMessage = null
+            } else if (!hasReadPermission) {
+                conversations = emptyList()
+                allMessages = emptyList()
+                errorMessage = "READ_SMS permission is required to read real messages. Enable Mock Mode to preview sample threads."
             } else {
                 loadConversations(repository, false) { list, err ->
                     conversations = list
@@ -122,8 +124,10 @@ fun SmsInboxView(
 
     val refreshThread: (Long) -> Unit = { threadId ->
         scope.launch {
-            threadMessages = if (useMockData || !hasReadPermission) {
+            threadMessages = if (useMockData) {
                 repository.getMockMessagesForThread(threadId)
+            } else if (!hasReadPermission) {
+                emptyList()
             } else {
                 repository.getMessagesForThread(threadId).getOrDefault(emptyList())
             }
@@ -133,17 +137,36 @@ fun SmsInboxView(
 
     LaunchedEffect(hasReadPermission, useMockData) {
         isLoading = true
-        if (useMockData || !hasReadPermission) {
+        if (useMockData) {
             conversations = repository.getMockConversations()
             allMessages = conversations.flatMap { repository.getMockMessagesForThread(it.threadId) }
+            errorMessage = null
+            isLoading = false
+        } else if (!hasReadPermission) {
+            conversations = emptyList()
+            allMessages = emptyList()
+            errorMessage = "READ_SMS permission is required to read real messages. Enable Mock Mode to preview sample threads."
             isLoading = false
         } else {
-            loadConversations(repository, false) { list, err ->
+            errorMessage = null
+            repository.observeConversations(limit = 50).collect { list ->
                 conversations = list
-                errorMessage = err
+                allMessages = repository.getAllMessages(limit = 100).getOrDefault(emptyList())
                 isLoading = false
             }
-            allMessages = repository.getAllMessages(limit = 100).getOrDefault(emptyList())
+        }
+    }
+
+    LaunchedEffect(selectedThread?.threadId, hasReadPermission, useMockData) {
+        val activeThread = selectedThread ?: return@LaunchedEffect
+        if (useMockData) {
+            threadMessages = repository.getMockMessagesForThread(activeThread.threadId)
+        } else if (hasReadPermission) {
+            repository.observeThread(activeThread.threadId).collect { msgs ->
+                threadMessages = msgs
+            }
+        } else {
+            threadMessages = emptyList()
         }
     }
 
@@ -170,34 +193,41 @@ fun SmsInboxView(
             } else null,
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LabStatusBadge(
-                text = if (useMockData || !hasReadPermission) "Mock Simulator" else "Telephony Provider",
-                tone = if (useMockData || !hasReadPermission) LabTone.WARNING else LabTone.SUCCESS,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                IconButton(onClick = refreshConversations) { Icon(Icons.Default.Refresh, "Refresh") }
-                FilterChip(
-                    selected = showAllMessagesMode,
-                    onClick = { showAllMessagesMode = !showAllMessagesMode },
-                    label = { Text(if (showAllMessagesMode) "All Msgs" else "Threads") },
+        LabSectionCard(
+            title = "Inbox Controls",
+            icon = Icons.Default.Forum,
+            badge = {
+                LabStatusBadge(
+                    text = when {
+                        useMockData -> "Mock Simulator"
+                        !hasReadPermission -> "Permission Needed"
+                        else -> "Telephony Provider"
+                    },
+                    tone = when {
+                        useMockData -> LabTone.WARNING
+                        !hasReadPermission -> LabTone.ERROR
+                        else -> LabTone.SUCCESS
+                    },
                 )
-                Text("Mock", style = MaterialTheme.typography.labelSmall)
-                Switch(checked = useMockData, onCheckedChange = { useMockData = it })
-            }
+            },
+            headerAction = {
+                IconButton(onClick = refreshConversations) { Icon(Icons.Default.Refresh, "Refresh") }
+            },
+        ) {
+            LabChipSelector(
+                options = listOf(false, true),
+                selected = showAllMessagesMode,
+                onSelect = { showAllMessagesMode = it },
+                labelProvider = { if (it) "All Messages" else "Threads" },
+            )
+            LabSwitchRow(
+                title = "Mock Simulator Mode",
+                subtitle = "Preview sample conversations without reading the device SMS database",
+                checked = useMockData,
+                onCheckedChange = { useMockData = it },
+            )
         }
 
-        if (!hasReadPermission && !useMockData) {
-            LabPermissionBanner(
-                state = permissionState,
-                title = "READ_SMS Permission Required",
-                description = "Grant READ_SMS to query the device database, or toggle Mock Mode.",
-            )
-        }
         errorMessage?.let { LabBanner(it, tone = LabTone.WARNING) }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -207,18 +237,12 @@ fun SmsInboxView(
                     LabEmptyState(Icons.Default.Forum, "No Messages Found", "Try clearing your search filter or enabling Mock Mode.")
                 showAllMessagesMode -> LazyColumn(verticalArrangement = Arrangement.spacedBy(DroidSpacing.sm)) {
                     items(filteredMessages) { msg ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(DroidSpacing.tileCorner),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        LabSectionCard(
+                            title = msg.address,
+                            subtitle = "${msg.typeLabel} (status=${msg.status}) · ${LabFormatters.formatTimestamp(msg.date, withDate = true)}",
+                            badge = { LabStatusBadge(msg.typeLabel, if (msg.type == 2) LabTone.INFO else LabTone.PRIMARY) },
                         ) {
-                            Column(modifier = Modifier.padding(DroidSpacing.md), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(msg.address, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text("${msg.typeLabel} (status=${msg.status}) · ${formatTime(msg.date)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                                }
-                                Text(msg.body, style = MaterialTheme.typography.bodySmall)
-                            }
+                            Text(msg.body, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -303,7 +327,7 @@ fun SmsInboxView(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = if (!msg.read && !isSent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                             )
-                                            Text(formatTime(msg.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                                            Text(LabFormatters.formatTimestamp(msg.date, withDate = true), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
                                         }
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                             IconButton(
@@ -332,13 +356,23 @@ fun SmsInboxView(
                         IconButton(
                             onClick = {
                                 if (replyText.isNotBlank()) {
-                                    val textToSend = replyText
-                                    senderHelper.sendSms(thread.address, textToSend)
-                                    replyText = ""
-                                    scope.launch {
-                                        repository.insertSentMessage(thread.address, textToSend)
-                                        delay(1000)
-                                        refreshThread(thread.threadId)
+                                    val textToSend = replyText.trim()
+                                    if (useMockData) {
+                                        Toast.makeText(context, "Mock mode: reply not sent over cellular network", Toast.LENGTH_SHORT).show()
+                                        replyText = ""
+                                    } else {
+                                        senderHelper.sendSms(thread.address, textToSend)
+                                            .onSuccess {
+                                                replyText = ""
+                                                scope.launch {
+                                                    repository.insertSentMessage(thread.address, textToSend)
+                                                    delay(800)
+                                                    refreshThread(thread.threadId)
+                                                }
+                                            }
+                                            .onFailure { err ->
+                                                Toast.makeText(context, "Reply failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                                            }
                                     }
                                 }
                             },
@@ -424,10 +458,9 @@ private suspend fun loadConversations(
     }
     val res = repository.getConversations()
     if (res.isSuccess) {
-        val list = res.getOrDefault(emptyList())
-        onResult(list.ifEmpty { repository.getMockConversations() }, null)
+        onResult(res.getOrDefault(emptyList()), null)
     } else {
-        onResult(repository.getMockConversations(), res.exceptionOrNull()?.message)
+        onResult(emptyList(), res.exceptionOrNull()?.message ?: "Failed to query SMS conversations")
     }
 }
 
@@ -442,61 +475,39 @@ fun ConversationItemCard(
     onMarkReadToggle: () -> Unit = {},
     onDeleteClick: () -> Unit = {},
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        shape = RoundedCornerShape(DroidSpacing.tileCorner),
-        colors = CardDefaults.cardColors(
-            containerColor = if (conversation.unreadCount > 0) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    ) {
-        Row(modifier = Modifier.padding(DroidSpacing.md).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(conversation.address.firstOrNull()?.uppercase() ?: "#", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(conversation.address, style = MaterialTheme.typography.titleSmall, fontWeight = if (conversation.unreadCount > 0) FontWeight.Bold else FontWeight.SemiBold)
-                    Text("${conversation.messageCount} msg(s) · ${formatTime(conversation.date)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                }
-                Text(
-                    text = conversation.snippet,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = if (conversation.unreadCount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+    LabSectionCard(
+        title = conversation.address,
+        subtitle = "${conversation.messageCount} msg(s) · ${LabFormatters.formatTimestamp(conversation.date, withDate = true)}",
+        icon = Icons.Default.Forum,
+        tone = if (conversation.unreadCount > 0) LabTone.PRIMARY else LabTone.NEUTRAL,
+        modifier = Modifier.clickable(onClick = onClick),
+        badge = {
             if (conversation.unreadCount > 0) {
-                Spacer(modifier = Modifier.width(6.dp))
-                LabStatusBadge("${conversation.unreadCount}", LabTone.PRIMARY)
+                LabStatusBadge("${conversation.unreadCount} unread", LabTone.PRIMARY)
             }
-            IconButton(onClick = onMarkReadToggle, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = if (conversation.unreadCount > 0) Icons.Default.MarkEmailRead else Icons.Default.MarkEmailUnread,
-                    contentDescription = "Toggle Read Status",
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
+        },
+        headerAction = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onMarkReadToggle, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = if (conversation.unreadCount > 0) Icons.Default.MarkEmailRead else Icons.Default.MarkEmailUnread,
+                        contentDescription = "Toggle Read Status",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                IconButton(onClick = onDeleteClick, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.Delete, "Delete Thread", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                }
             }
-            IconButton(onClick = onDeleteClick, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Delete, "Delete Thread", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
-            }
-        }
+        },
+    ) {
+        Text(
+            text = conversation.snippet,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            color = if (conversation.unreadCount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
-}
-
-/**
- * Formats an epoch timestamp in milliseconds as time (`hh:mm a`) if it falls on today's date,
- * or as month and day (`MMM dd`) otherwise.
- */
-private fun formatTime(millis: Long): String {
-    val date = Date(millis)
-    val now = Calendar.getInstance()
-    val msgTime = Calendar.getInstance().apply { time = date }
-    val pattern = if (now.get(Calendar.DATE) == msgTime.get(Calendar.DATE)) "hh:mm a" else "MMM dd"
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(date)
 }

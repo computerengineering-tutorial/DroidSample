@@ -27,10 +27,8 @@ import com.example.droidsample.ui.common.LabCollapsibleSection
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabFormatters
 import com.example.droidsample.ui.common.LabKeyValueList
-import com.example.droidsample.ui.common.LabKeyValueRow
 import com.example.droidsample.ui.common.LabMetric
 import com.example.droidsample.ui.common.LabMetricCard
-import com.example.droidsample.ui.common.LabPermissionBanner
 import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
@@ -38,7 +36,6 @@ import com.example.droidsample.ui.common.LabTab
 import com.example.droidsample.ui.common.LabTabBar
 import com.example.droidsample.ui.common.LabTabPage
 import com.example.droidsample.ui.common.LabTone
-import com.example.droidsample.ui.common.rememberLabPermissionState
 
 /**
  * Composable view that monitors incoming SMS broadcasts and WAP Push MMS notifications in real
@@ -53,10 +50,6 @@ fun SmsMonitorView(
     val mmsNotifications by mmsHelper.mmsNotifications.collectAsState()
     var showMmsTab by remember { mutableStateOf(false) }
 
-    val permissionState = rememberLabPermissionState(
-        listOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.RECEIVE_WAP_PUSH),
-    )
-
     LabTabPage(modifier = modifier) {
         item {
             LabMetricCard(
@@ -69,15 +62,6 @@ fun SmsMonitorView(
                     LabMetric("MMS WAP Push", "${mmsNotifications.size}", Icons.Default.Attachment, LabTone.INFO),
                 ),
             )
-        }
-        if (Manifest.permission.RECEIVE_SMS in permissionState.missingPermissions) {
-            item {
-                LabPermissionBanner(
-                    state = permissionState,
-                    title = "RECEIVE_SMS Permission Needed",
-                    description = "Required to catch incoming SMS broadcasts from other phones.",
-                )
-            }
         }
         item {
             LabSectionCard("Simulation & Injector Tools", icon = Icons.Default.Sensors) {

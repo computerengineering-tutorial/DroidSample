@@ -1,10 +1,6 @@
 package com.example.droidsample.ui.calling
 
-import android.content.ComponentName
-import android.net.Uri
 import android.os.Bundle
-import android.telecom.ConnectionRequest
-import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.widget.Toast
 import androidx.compose.foundation.clickable
@@ -22,6 +18,8 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.PlayArrow
@@ -46,14 +44,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.calling.ActiveVoipCall
-import com.example.droidsample.calling.AppConference
 import com.example.droidsample.calling.AppConnectionService
 import com.example.droidsample.calling.CallRecordingAuditReport
 import com.example.droidsample.calling.CallRecordingAuditor
-import com.example.droidsample.calling.ConferenceDiagnostics
 import com.example.droidsample.calling.TelecomManagerHelper
 import com.example.droidsample.calling.VoipCallManager
-import com.example.droidsample.calling.VoipConnection
 import com.example.droidsample.calling.VoipConnectionDiagnostics
 import com.example.droidsample.calling.VoipState
 import com.example.droidsample.theme.droidColors
@@ -103,6 +98,13 @@ fun VoipCallSimulatorView(modifier: Modifier = Modifier) {
                     onReject = { VoipCallManager.reject() },
                     onDisconnect = { VoipCallManager.disconnect() },
                     onHoldToggle = { VoipCallManager.setHold(call.state != VoipState.ON_HOLD) },
+                    onMuteToggle = {
+                        VoipCallManager.updateAudio(
+                            isMuted = !call.isMuted,
+                            isSpeaker = call.isSpeakerOn,
+                            routeName = call.audioRoute,
+                        )
+                    },
                     onSpeakerToggle = { VoipCallManager.setSpeakerphone(!call.isSpeakerOn) },
                     onSendDtmf = { VoipCallManager.sendDtmf(it) },
                 )
@@ -142,16 +144,16 @@ fun VoipCallSimulatorView(modifier: Modifier = Modifier) {
                                 Toast.makeText(context, "VoIP PhoneAccount Unregistered", Toast.LENGTH_SHORT).show()
                             }, style = LabActionStyle.OUTLINED)
                         },
-                        LabAction("Incoming Call", {
-                            val testNum = "+1 (800) 424-9355"
-                            val testName = "Apollo Central Dispatch"
+                        LabAction("Simulate Incoming", {
+                            val testNum = "+1 (555) 010-0199"
+                            val testName = "Simulated Incoming Caller"
                             TelecomManagerHelper.simulateIncomingVoipCall(context, testNum, testName).onFailure {
                                 VoipCallManager.simulateLocalCall(testNum, testName, incoming = true)
                             }
                         }, Icons.Default.PhoneInTalk, LabActionStyle.FILLED),
-                        LabAction("Outgoing Call", {
+                        LabAction("Simulate Outgoing", {
                             val targetNum = "+1 (555) 019-2834"
-                            val targetName = "Client Operations"
+                            val targetName = "Simulated Outgoing Call"
                             TelecomManagerHelper.startOutgoingVoipCall(context, targetNum, targetName).onFailure {
                                 VoipCallManager.simulateLocalCall(targetNum, targetName, incoming = false)
                             }
@@ -175,13 +177,12 @@ private fun VoipConnectionDiagnosticsCard(activeCall: ActiveVoipCall?) {
     val context = LocalContext.current
     var voipAudioMode by remember { mutableStateOf(true) }
     var diagnostics by remember(activeCall) { mutableStateOf<VoipConnectionDiagnostics?>(VoipCallManager.getActiveConnectionDiagnostics()) }
-    var conferenceDiagnostics by remember { mutableStateOf<ConferenceDiagnostics?>(null) }
-    var localSummary by remember { mutableStateOf<String?>(null) }
+    var eventStatus by remember { mutableStateOf<String?>(null) }
 
     LabCollapsibleSection(
         title = "VoipConnection Diagnostics",
         icon = Icons.Default.Info,
-        initialExpanded = true,
+        initialExpanded = activeCall != null,
         badge = { LabStatusBadge(diagnostics?.stateString ?: "Unbound", if (diagnostics != null) LabTone.INFO else LabTone.NEUTRAL) },
     ) {
         val diag = diagnostics
@@ -203,35 +204,19 @@ private fun VoipConnectionDiagnosticsCard(activeCall: ActiveVoipCall?) {
             }
             LabKeyValueList(items = rows, monospace = true)
         } else {
-            LabBanner("No live Telecom VoipConnection bound. Use 'Inspect Local Connection' to test.", tone = LabTone.NEUTRAL)
-        }
-
-        localSummary?.let { LabBanner(message = it, title = "Connection Probe", tone = LabTone.INFO) }
-
-        conferenceDiagnostics?.let { confDiag ->
-            LabKeyValueList(
-                items = listOf(
-                    "Conference State" to confDiag.stateLabel,
-                    "Connections / Confable" to "${confDiag.connectionCount} / ${confDiag.conferenceableCount}",
-                    "Properties Mask" to "0x${confDiag.connectionProperties.toString(16)}",
-                    "Connect Time" to LabFormatters.formatTimestamp(confDiag.connectionTimeMillis, withDate = true),
-                    "Elapsed Realtime" to LabFormatters.formatDurationMs(confDiag.startElapsedRealtimeMillis),
-                    "Audio Route" to (confDiag.audioRouteLabel ?: "Default"),
-                    "Status Hints" to (confDiag.statusHintsLabel ?: "None"),
-                ),
-                monospace = true,
-            )
-            LabBooleanRow(
-                label = "Conference Ringback",
-                enabled = confDiag.isRingbackRequested,
-                trueLabel = "Requested",
-                falseLabel = "Idle",
+            LabBanner(
+                "No live Telecom VoipConnection is currently bound. Start a simulated or Telecom VoIP call above to inspect live connection state.",
+                tone = LabTone.NEUTRAL,
             )
         }
+
+        eventStatus?.let { LabBanner(message = it, title = "Connection Event", tone = LabTone.INFO) }
 
         LabSwitchRow(
             title = "VoIP Audio Mode",
+            subtitle = "Route active Telecom connection through VoIP audio pipeline",
             checked = voipAudioMode,
+            enabled = activeCall != null,
             onCheckedChange = { enabled ->
                 voipAudioMode = enabled
                 VoipCallManager.setVoipAudioMode(enabled)
@@ -239,60 +224,29 @@ private fun VoipConnectionDiagnosticsCard(activeCall: ActiveVoipCall?) {
             },
         )
 
-        LabQuickActions(
-            "Update Caller Name" to {
-                VoipCallManager.updateCallerDisplayName(name = "Verified VoIP Agent", presentation = TelecomManager.PRESENTATION_ALLOWED)
-                diagnostics = VoipCallManager.getActiveConnectionDiagnostics()
-            },
-            "Send Custom Event" to {
-                VoipCallManager.sendCustomEvent(event = "EVENT_QUALITY_PING", extras = Bundle().apply { putInt("rtt_ms", 24) })
-                Toast.makeText(context, "Sent custom connection event", Toast.LENGTH_SHORT).show()
-            },
-            "Sync Audio & #" to {
-                val muted = !(activeCall?.isMuted ?: false)
-                VoipCallManager.updateAudio(isMuted = muted, isSpeaker = activeCall?.isSpeakerOn ?: false, routeName = activeCall?.audioRoute ?: "EARPIECE")
-                VoipCallManager.appendDtmf('#')
-            },
-            "Inspect Local Connection" to {
-                val conn = VoipConnection().apply {
-                    updateCallerDisplayName("Sandbox VoIP Peer", TelecomManager.PRESENTATION_ALLOWED)
-                    applyStatusHintsAndExtras("HD VoIP Session", Bundle().apply { putString("codec", "EVS_WB") })
-                }
-                VoipCallManager.registerConnection(conn, incoming = false, number = "1001", name = "Sandbox VoIP Peer")
-                VoipCallManager.updateCallState(VoipState.ACTIVE, null)
-                val snap = conn.toDiagnostics()
-                diagnostics = VoipCallManager.getActiveConnectionDiagnostics() ?: snap
-                localSummary = "State=${conn.describeState()} | Caps=${conn.describeCapabilities()} | Props=${conn.describeProperties()}"
-                VoipCallManager.unregisterConnection()
-            },
-            "Test Canceled Connection" to { localSummary = VoipCallManager.createCanceledConnectionSample() },
-            "Test Conference & Service" to {
-                val handle = PhoneAccountHandle(ComponentName(context, AppConnectionService::class.java), "droidsample_voip_account")
-                val conf = AppConference(handle)
-                val conn = VoipConnection()
-                val attached = conf.attachConnection(conn)
-                conf.emitConferenceEvent("EVENT_CONF_PROBE", Bundle().apply { putString("temp_probe", "1") })
-                conferenceDiagnostics = conf.toDiagnostics()
-                conf.detachConnection(conn)
-                val service = AppConnectionService()
-                val confCount = runCatching { service.registerLocalConference(handle) }.getOrDefault(0)
-                val connCount = runCatching { service.registerExistingVoipConnection(handle, conn) }.getOrDefault(0)
-                val req = ConnectionRequest(handle, Uri.parse("tel:+15550101234"), Bundle())
-                runCatching { service.mergeRemoteConnections(handle, req, req) }
-                runCatching { service.releaseServiceFocus() }
-                localSummary = "Conference attached=$attached • confs=$confCount • conns=$connCount"
-            },
-            "Test RTT & VideoProvider" to {
-                val conn = VoipConnection()
-                localSummary = "${conn.triggerRttInitiationResult(success = true)} • ${conn.inspectAndBindVideoProvider(null)}"
-            },
-            style = LabActionStyle.TONAL,
-        )
+        if (activeCall != null) {
+            LabQuickActions(
+                "Update Caller Name" to {
+                    VoipCallManager.updateCallerDisplayName(name = "Verified VoIP Agent", presentation = TelecomManager.PRESENTATION_ALLOWED)
+                    diagnostics = VoipCallManager.getActiveConnectionDiagnostics()
+                    eventStatus = "Updated caller display name to 'Verified VoIP Agent'"
+                },
+                "Send Quality Ping" to {
+                    VoipCallManager.sendCustomEvent(event = "EVENT_QUALITY_PING", extras = Bundle().apply { putInt("rtt_ms", 24) })
+                    eventStatus = "Dispatched EVENT_QUALITY_PING (rtt_ms=24)"
+                    Toast.makeText(context, "Sent custom connection event", Toast.LENGTH_SHORT).show()
+                },
+                "Refresh State" to {
+                    diagnostics = VoipCallManager.getActiveConnectionDiagnostics()
+                },
+                style = LabActionStyle.TONAL,
+            )
+        }
     }
 }
 
 /**
- * In-call UI card for an [ActiveVoipCall] with answer/reject, hold, speakerphone, DTMF, and disconnect controls.
+ * In-call UI card for an [ActiveVoipCall] with answer/reject, mute, hold, speakerphone, DTMF, and disconnect controls.
  */
 @Composable
 private fun ActiveCallInterface(
@@ -301,6 +255,7 @@ private fun ActiveCallInterface(
     onReject: () -> Unit,
     onDisconnect: () -> Unit,
     onHoldToggle: () -> Unit,
+    onMuteToggle: () -> Unit,
     onSpeakerToggle: () -> Unit,
     onSendDtmf: (Char) -> Unit,
 ) {
@@ -324,6 +279,7 @@ private fun ActiveCallInterface(
         LabKeyValueList(
             "Call ID" to call.callId,
             "Direction" to if (call.isIncoming) "Incoming" else "Outgoing",
+            "Audio Route" to "${call.audioRoute}${if (call.isMuted) " (Muted)" else ""}",
             monospace = true,
         )
         Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -341,6 +297,13 @@ private fun ActiveCallInterface(
                 }
             } else if (call.state == VoipState.ACTIVE || call.state == VoipState.ON_HOLD || call.state == VoipState.DIALING) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onMuteToggle) {
+                        Icon(
+                            if (call.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                            contentDescription = if (call.isMuted) "Unmute" else "Mute",
+                            tint = if (call.isMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     IconButton(onClick = onSpeakerToggle) {
                         Icon(if (call.isSpeakerOn) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeDown, "Speaker", tint = if (call.isSpeakerOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }

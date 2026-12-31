@@ -3,30 +3,20 @@ package com.example.droidsample.ui.telephony
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.NetworkCell
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SignalCellularAlt
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.telephony.CellScanResult
 import com.example.droidsample.telephony.CellTowerData
@@ -36,6 +26,9 @@ import com.example.droidsample.telephony.CellularServiceState
 import com.example.droidsample.telephony.CellularSignalInfo
 import com.example.droidsample.telephony.NetworkGeneration
 import com.example.droidsample.theme.droidColors
+import com.example.droidsample.ui.common.LabAction
+import com.example.droidsample.ui.common.LabActionRow
+import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabFormatters
@@ -64,25 +57,28 @@ fun CellularSignalView(
         item { CellularParametersCard(signalInfo) }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            LabSectionCard(
+                title = "Visible Cell Towers (${scanResult.towers.size})",
+                subtitle = if (isScanning) "Scanning radio neighbors..." else "Physical tower identities (PCI, TAC, CI/NCI)",
+                icon = Icons.Default.CellTower,
+                badge = {
+                    LabStatusBadge(
+                        text = if (isScanning) "Scanning" else "${scanResult.towers.size} found",
+                        tone = if (isScanning) LabTone.INFO else if (scanResult.towers.isNotEmpty()) LabTone.SUCCESS else LabTone.NEUTRAL,
+                    )
+                },
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.CellTower, contentDescription = "Cell Towers", tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Visible Cell Towers (${scanResult.towers.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                Button(onClick = onScanTowers, enabled = !isScanning) {
-                    if (isScanning) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Default.Refresh, contentDescription = "Scan", modifier = Modifier.size(16.dp))
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Scan")
-                }
+                LabActionRow(
+                    listOf(
+                        LabAction(
+                            label = if (isScanning) "Scanning..." else "Scan Cell Towers",
+                            icon = Icons.Default.Refresh,
+                            style = LabActionStyle.FILLED,
+                            enabled = !isScanning,
+                            onClick = onScanTowers,
+                        ),
+                    ),
+                )
             }
         }
 

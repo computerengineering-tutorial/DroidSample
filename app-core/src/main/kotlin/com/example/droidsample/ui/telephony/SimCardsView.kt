@@ -17,6 +17,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,10 +29,11 @@ import androidx.compose.ui.unit.dp
 import com.example.droidsample.telephony.CarrierConfigHelper
 import com.example.droidsample.telephony.CarrierConfigSummary
 import com.example.droidsample.telephony.NrCarrierConfig
+import com.example.droidsample.telephony.SimSlotMonitor
 import com.example.droidsample.telephony.SimSubscriptionData
 import com.example.droidsample.telephony.SubscriptionsState
+import com.example.droidsample.telephony.TelephonyCapabilityChecker
 import com.example.droidsample.telephony.VoiceAndWifiCallingConfig
-import com.example.droidsample.ui.common.LabBanner
 import com.example.droidsample.ui.common.LabBooleanList
 import com.example.droidsample.ui.common.LabChipSelector
 import com.example.droidsample.ui.common.LabCollapsibleSection
@@ -73,6 +75,13 @@ fun SimCardsView(
     subscriptionDetailsById: Map<Int, SimSubscriptionDetails> = emptyMap(),
 ) {
     val context = LocalContext.current
+    val simSlotMonitor = remember(context) { SimSlotMonitor(context) }
+    val slotSnapshots by remember(simSlotMonitor, hasPhoneStatePermission) {
+        simSlotMonitor.observeSimSlots()
+    }.collectAsState(initial = emptyList())
+    val capabilityMatrix = remember(context, hasPhoneStatePermission, hasPhoneNumbersPermission) {
+        TelephonyCapabilityChecker.inspect(context)
+    }
 
     LabTabPage(modifier = modifier) {
         item {
@@ -106,6 +115,51 @@ fun SimCardsView(
         }
 
         item {
+            LabCollapsibleSection(
+                title = "Telephony Capability Matrix",
+                subtitle = "API ${capabilityMatrix.apiLevel} • Live permissions, roles & hardware",
+                initialExpanded = false,
+            ) {
+                LabBooleanList(
+                    "Telephony Hardware" to capabilityMatrix.hasTelephonyHardware,
+                    "eSIM (eUICC)" to capabilityMatrix.hasEuiccFeature,
+                    "Can Inspect SIMs" to capabilityMatrix.canInspectSubscriptions,
+                    "Can Scan Cell Towers" to capabilityMatrix.canScanCellTowers,
+                    "Can Place Direct Calls" to capabilityMatrix.canPlaceDirectCalls,
+                    "Can Write SMS DB (Default SMS)" to capabilityMatrix.canWriteSmsDatabase,
+                    "Default Dialer Role" to capabilityMatrix.isDefaultDialer,
+                    "Default SMS Role" to capabilityMatrix.isDefaultSmsApp,
+                    "Carrier Privileges" to capabilityMatrix.hasCarrierPrivileges,
+                    "Restricted IDs (IMEI/IMSI)" to capabilityMatrix.canReadRestrictedIdentifiers,
+                    trueLabel = "YES",
+                    falseLabel = "NO",
+                )
+            }
+        }
+
+        if (slotSnapshots.isNotEmpty()) {
+            item {
+                LabCollapsibleSection(
+                    title = "Live SIM Slot Snapshots (${slotSnapshots.size})",
+                    subtitle = "SubscriptionInfo + scoped TelephonyManager",
+                    initialExpanded = false,
+                ) {
+                    slotSnapshots.forEachIndexed { idx, snap ->
+                        if (idx > 0) HorizontalDivider()
+                        LabKeyValueList(
+                            "Slot" to "${snap.subscription.displaySlotNumber} (SubId ${snap.subscription.subscriptionId})",
+                            "SIM Ready" to if (snap.isSimReady) "READY" else "State ${snap.simState}",
+                            "Network Operator" to (snap.scopedNetworkOperatorName ?: "N/A"),
+                            "Network PLMN" to (snap.scopedNetworkOperatorNumeric ?: "N/A"),
+                            "Default Role Assigned" to if (snap.hasAnyDefaultRole) "Yes" else "No",
+                            monospace = true,
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
             LabCollapsibleSection(title = "Default Subscription Routing & Limits", initialExpanded = false) {
                 LabKeyValueList(
                     "Max Subscription Slots" to "${subscriptionsState.maxSubscriptionCount}",
@@ -121,10 +175,10 @@ fun SimCardsView(
 
         if (!subscriptionsState.hasPermission) {
             item {
-                LabBanner(
-                    title = "Permission Required",
-                    message = "READ_PHONE_STATE permission is required to inspect active SIM subscriptions, carrier details, and slot allocations.",
-                    tone = LabTone.ERROR,
+                LabEmptyState(
+                    icon = Icons.Default.SimCard,
+                    title = "READ_PHONE_STATE Required",
+                    subtitle = "Grant phone state permission to inspect active SIM subscriptions, carrier details, and slot allocations.",
                     actionLabel = "Grant Permission",
                     onAction = onRequestPermission,
                 )

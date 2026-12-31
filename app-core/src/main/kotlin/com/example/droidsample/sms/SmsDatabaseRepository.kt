@@ -5,12 +5,19 @@ import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -151,6 +158,54 @@ class SmsDatabaseRepository(private val context: Context) {
         }.sortedByDescending { it.date }.take(limit)
 
         Result.success(conversations)
+    }
+
+    /**
+     * Observes grouped SMS conversations reactively via a [ContentObserver] on
+     * [Telephony.Sms.CONTENT_URI]. Emits immediately and updates whenever messages arrive,
+     * are sent, read, or deleted.
+     */
+    fun observeConversations(limit: Int = 50): Flow<List<SmsConversation>> = callbackFlow {
+        val refresh: () -> Unit = {
+            launch(Dispatchers.IO) {
+                trySend(getConversations(limit).getOrDefault(emptyList()))
+            }
+        }
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) = refresh()
+        }
+        refresh()
+        if (hasReadSmsPermission()) {
+            runCatching {
+                contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
+            }
+        }
+        awaitClose {
+            runCatching { contentResolver.unregisterContentObserver(observer) }
+        }
+    }
+
+    /**
+     * Observes messages within a single [threadId] reactively via a [ContentObserver].
+     */
+    fun observeThread(threadId: Long): Flow<List<SmsMessageItem>> = callbackFlow {
+        val refresh: () -> Unit = {
+            launch(Dispatchers.IO) {
+                trySend(getMessagesForThread(threadId).getOrDefault(emptyList()))
+            }
+        }
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) = refresh()
+        }
+        refresh()
+        if (hasReadSmsPermission()) {
+            runCatching {
+                contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
+            }
+        }
+        awaitClose {
+            runCatching { contentResolver.unregisterContentObserver(observer) }
+        }
     }
 
     /**

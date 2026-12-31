@@ -14,8 +14,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.example.droidsample.calling.TelecomManagerHelper
 import com.example.droidsample.ui.common.DroidLabScaffold
 import com.example.droidsample.ui.common.LabPermissionBanner
 import com.example.droidsample.ui.common.LabTab
@@ -31,6 +34,7 @@ fun CallingScreen(
     onBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val requiredPermissions = remember {
         buildList {
             add(Manifest.permission.CALL_PHONE)
@@ -42,7 +46,8 @@ fun CallingScreen(
     val permissionState = rememberLabPermissionState(requiredPermissions)
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val isDefaultDialer = remember(selectedTabIndex) { TelecomManagerHelper.isDefaultDialer(context) }
 
     val tabs = remember {
         listOf(
@@ -56,6 +61,7 @@ fun CallingScreen(
 
     DroidLabScaffold(
         title = "Calling & Telecom",
+        subtitle = if (isDefaultDialer) "Role: Default Phone App (Custom In-Call Active)" else "Dialer, Call Log, Screening & Self-Managed VoIP",
         onBack = onBack,
         modifier = modifier,
         tabs = tabs,
@@ -65,8 +71,8 @@ fun CallingScreen(
         topBanner = {
             LabPermissionBanner(
                 state = permissionState,
-                title = "Telecom Permissions Optional",
-                description = "Enable CALL_PHONE and READ_CALL_LOG for full hardware features.",
+                title = "Telecom Permissions Needed",
+                description = "Grant CALL_PHONE, READ_PHONE_STATE, and READ_CALL_LOG for live calling features.",
                 optional = true,
             )
         },
