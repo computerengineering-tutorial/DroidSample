@@ -162,7 +162,7 @@ class PrintPipelineAdapter {
             }
             PrintJobSummary(
                 id = job.id?.toString() ?: info.id?.toString() ?: "unknown",
-                label = info.label ?: "Print Job",
+                label = info.label,
                 stateLabel = stateLabel,
                 isBlocked = job.isBlocked,
                 isCancelled = job.isCancelled,

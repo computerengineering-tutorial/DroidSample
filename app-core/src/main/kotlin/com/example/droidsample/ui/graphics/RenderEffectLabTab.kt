@@ -63,7 +63,6 @@ import com.example.droidsample.ui.common.LabQuickActions
 import com.example.droidsample.ui.common.LabSectionCard
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabSwitchRow
-import com.example.droidsample.ui.common.LabTone
 import com.example.droidsample.ui.common.LabTabPage
 import com.example.droidsample.ui.common.LabTone
 import java.util.Locale

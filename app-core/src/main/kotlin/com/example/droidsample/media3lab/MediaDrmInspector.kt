@@ -295,11 +295,17 @@ class MediaDrmInspector(context: Context) {
         return runWithDrm("inspectDrmConstantsAndProperties", schemeUuid) { drm ->
             val algorithms = runCatching { drm.getPropertyString(MediaDrm.PROPERTY_ALGORITHMS) }.getOrNull() ?: "N/A"
             val description = runCatching { drm.getPropertyString(MediaDrm.PROPERTY_DESCRIPTION) }.getOrNull() ?: "N/A"
+            @Suppress("DEPRECATION")
+            val eventsSummary = "KEY_REQUIRED=${MediaDrm.EVENT_KEY_REQUIRED}, " +
+                "KEY_EXPIRED=${MediaDrm.EVENT_KEY_EXPIRED}, " +
+                "PROVISION_REQUIRED=${MediaDrm.EVENT_PROVISION_REQUIRED}, " +
+                "SESSION_RECLAIMED=${MediaDrm.EVENT_SESSION_RECLAIMED}, " +
+                "VENDOR_DEFINED=${MediaDrm.EVENT_VENDOR_DEFINED}"
             val details = mutableListOf(
                 "PROPERTY_ALGORITHMS" to algorithms,
                 "PROPERTY_DESCRIPTION" to description,
                 "KeyTypes" to "STREAMING=${MediaDrm.KEY_TYPE_STREAMING}, OFFLINE=${MediaDrm.KEY_TYPE_OFFLINE}, RELEASE=${MediaDrm.KEY_TYPE_RELEASE}",
-                "Events" to "KEY_REQUIRED=${MediaDrm.EVENT_KEY_REQUIRED}, KEY_EXPIRED=${MediaDrm.EVENT_KEY_EXPIRED}, PROVISION_REQUIRED=${MediaDrm.EVENT_PROVISION_REQUIRED}, SESSION_RECLAIMED=${MediaDrm.EVENT_SESSION_RECLAIMED}, VENDOR_DEFINED=${MediaDrm.EVENT_VENDOR_DEFINED}"
+                "Events" to eventsSummary
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 details.add(

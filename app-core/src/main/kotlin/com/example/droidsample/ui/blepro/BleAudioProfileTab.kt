@@ -38,10 +38,12 @@ import com.example.droidsample.blepro.HidDeviceConnectionInfo
 import com.example.droidsample.blepro.HidErrorResponseOption
 import com.example.droidsample.blepro.HidQosSummary
 import com.example.droidsample.blepro.HidReportTypeOption
+import com.example.droidsample.blepro.HidSdpSummary
 import com.example.droidsample.blepro.HidSubclassOption
 import com.example.droidsample.blepro.LeAudioBitsOption
 import com.example.droidsample.blepro.LeAudioChannelOption
 import com.example.droidsample.blepro.LeAudioCodecConfigSummary
+import com.example.droidsample.blepro.LeAudioCodecStatusSummary
 import com.example.droidsample.blepro.LeAudioDeviceInfo
 import com.example.droidsample.blepro.LeAudioFrameDurationOption
 import com.example.droidsample.blepro.LeAudioSampleRateOption

@@ -55,10 +55,11 @@ class RichTextAndSpellCheckLab {
      * Linkify mask presets exposed to the UI.
      */
     enum class LinkifyPreset(val label: String, val mask: Int) {
-        ALL("All Links", Linkify.ALL),
+        ALL("All Links", Linkify.WEB_URLS or Linkify.EMAIL_ADDRESSES or Linkify.PHONE_NUMBERS),
         WEB_URLS("Web URLs", Linkify.WEB_URLS),
         EMAIL("Email", Linkify.EMAIL_ADDRESSES),
         PHONE("Phone", Linkify.PHONE_NUMBERS),
+        @Suppress("DEPRECATION")
         MAP("Map", Linkify.MAP_ADDRESSES),
     }
 
@@ -233,9 +234,6 @@ class RichTextAndSpellCheckLab {
 
         val textInfos = words.map { TextInfo(it) }.toTypedArray()
         session.getSentenceSuggestions(textInfos, 5)
-        if (words.size == 1) {
-            session.getSuggestions(textInfos.first(), 5)
-        }
     }
 
     private fun summarizeSuggestions(
@@ -468,12 +466,12 @@ class RichTextAndSpellCheckLab {
                 .setValue(ViewTranslationRequest.ID_TEXT, TranslationRequestValue.forText(text))
                 .build()
             val respVal = TranslationResponseValue.Builder(TranslationResponseValue.STATUS_SUCCESS)
-                .setText(req.getValue(ViewTranslationRequest.ID_TEXT)?.text ?: text)
+                .setText(req.getValue(ViewTranslationRequest.ID_TEXT).text ?: text)
                 .build()
             val resp = ViewTranslationResponse.Builder(autofillId)
                 .setValue(ViewTranslationRequest.ID_TEXT, respVal)
                 .build()
-            "Req keys=${req.keys}, Resp keys=${resp.keys}, text='${resp.getValue(ViewTranslationRequest.ID_TEXT)?.text}'"
+            "Req keys=${req.keys}, Resp keys=${resp.keys}, text='${resp.getValue(ViewTranslationRequest.ID_TEXT).text}'"
         }.getOrElse { "ViewTranslation error: ${it.message}" }
 
     @RequiresApi(Build.VERSION_CODES.S)

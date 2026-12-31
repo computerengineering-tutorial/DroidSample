@@ -552,7 +552,10 @@ class MediaPipelineProcessor(private val context: Context) {
                 val firstSystemId = casInfos.firstOrNull()?.systemId
                 if (firstSystemId != null) {
                     runCatching {
-                        MediaCas(firstSystemId).use { cas -> extractor.setMediaCas(cas) }
+                        MediaCas(firstSystemId).use { cas ->
+                            @Suppress("DEPRECATION")
+                            extractor.setMediaCas(cas)
+                        }
                         parts.add("setMediaCas=applied(sysId=$firstSystemId)")
                     }.onFailure {
                         parts.add("setMediaCas=${it.javaClass.simpleName}")

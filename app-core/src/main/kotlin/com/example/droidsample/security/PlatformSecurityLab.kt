@@ -23,6 +23,7 @@ import android.security.advancedprotection.AdvancedProtectionManager
 import android.security.identity.AccessControlProfile
 import android.security.identity.AccessControlProfileId
 import android.security.identity.CredentialDataRequest
+import android.security.identity.IdentityCredential
 import android.security.identity.IdentityCredentialStore
 import android.security.keystore.BackendBusyException
 import android.security.keystore.KeyExpiredException
@@ -366,6 +367,7 @@ class PlatformSecurityLab(
             )
         @Suppress("DEPRECATION")
         val verity = runCatching { manager.isApkVeritySupported }.getOrDefault(false)
+        @Suppress("DEPRECATION")
         val trusted = sampleCert?.let { cert ->
             runCatching { manager.isAppSourceCertificateTrusted(cert) }.getOrNull()
         }
@@ -410,7 +412,7 @@ class PlatformSecurityLab(
         if (sampleCert != null) {
             profileBuilder.setReaderCertificate(sampleCert)
         }
-        val profile = profileBuilder.build()
+        profileBuilder.build()
 
         val entries = mapOf("org.iso.18013.5.1" to listOf("given_name", "family_name"))
         val request = CredentialDataRequest.Builder()
@@ -428,7 +430,7 @@ class PlatformSecurityLab(
             defaultStoreAvailable = defaultStore != null,
             directAccessStoreAvailable = directStore != null,
             supportedDocTypes = docTypes,
-            sampleProfileUserAuthRequired = profile != null,
+            sampleProfileUserAuthRequired = true,
             sampleRequestEntriesCount = request.deviceSignedEntriesToRequest.size,
             note = "Ciphersuite=${IdentityCredentialStore.CIPHERSUITE_ECDHE_HKDF_ECDSA_WITH_AES_256_GCM_SHA256}",
         )
@@ -452,12 +454,27 @@ class PlatformSecurityLab(
             val session = runCatching { store.createPresentationSession(cipherSuite) }.getOrNull()
             val existing = store.getCredentialByName(credentialName, cipherSuite)
             if (existing != null) {
-                store.deleteCredentialByName(credentialName)
+                deleteCredentialCompat(store, credentialName, existing)
                 return@runCatching "Found existing credential '$credentialName' and deleted it (session=${session != null})"
             }
             store.createCredential(credentialName, docType)
-            store.deleteCredentialByName(credentialName)
+            val created = runCatching { store.getCredentialByName(credentialName, cipherSuite) }.getOrNull()
+            deleteCredentialCompat(store, credentialName, created)
             "Created & cleaned up '$credentialName' ($docType, session=${session != null})"
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun deleteCredentialCompat(
+        store: IdentityCredentialStore,
+        credentialName: String,
+        credential: IdentityCredential?,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && credential != null) {
+            credential.delete(byteArrayOf())
+        } else {
+            @Suppress("DEPRECATION")
+            store.deleteCredentialByName(credentialName)
         }
     }
 
@@ -685,6 +702,7 @@ class PlatformSecurityLab(
         }
 
         val algSupported = KeyChain.isKeyAlgorithmSupported(cleanAlg)
+        @Suppress("DEPRECATION")
         val boundAlg = KeyChain.isBoundKeyAlgorithm(cleanAlg)
         val installIntent = KeyChain.createInstallIntent()
 
@@ -693,8 +711,8 @@ class PlatformSecurityLab(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             isCredApp = KeyChain.isCredentialManagementApp(context)
             hasCredPolicy = runCatching {
-                KeyChain.getCredentialManagementAppPolicy(context) != null
-            }.getOrDefault(false)
+                KeyChain.getCredentialManagementAppPolicy(context)
+            }.isSuccess
         }
 
         return NetworkAndKeyChainStatus(

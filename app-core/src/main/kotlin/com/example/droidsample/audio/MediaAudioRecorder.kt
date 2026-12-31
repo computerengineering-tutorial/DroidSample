@@ -536,20 +536,16 @@ class MediaAudioRecorder(
             "audio/mp4",
             byteArrayOf(0x01, 0x02, 0x03, 0x04),
         )
-        val probeDrm = fileDrm ?: object : DrmInitData() {
-            override fun get(schemeUuid: UUID): SchemeInitData? =
-                if (schemeUuid == sampleScheme.uuid) sampleScheme else null
-        }
-
-        val count = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            probeDrm.schemeInitDataCount
+        val count = if (fileDrm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            fileDrm.schemeInitDataCount
         } else {
             0
         }
-        val firstAt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && count > 0) {
-            probeDrm.getSchemeInitDataAt(0)
+        val firstAt = if (fileDrm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (count > 0) fileDrm.getSchemeInitDataAt(0) else sampleScheme
         } else {
-            probeDrm.get(DrmInitData.SchemeInitData.UUID_NIL) ?: sampleScheme
+            @Suppress("DEPRECATION")
+            fileDrm?.get(DrmInitData.SchemeInitData.UUID_NIL) ?: sampleScheme
         }
         val sourceLabel = if (fileDrm != null) "MediaExtractor" else "SchemeInitData Probe"
         val summary = "$sourceLabel: uuid=${firstAt.uuid}, mime=${firstAt.mimeType}, dataSize=${firstAt.data.size}B"

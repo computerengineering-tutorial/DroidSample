@@ -425,7 +425,7 @@ class EmbeddedPhotoPickerBridge(
             runCatching { MediaStore.getVolumeName(uri) }.onSuccess { parts.add("vol=$it") }
             runCatching { MediaStore.getRequireOriginal(uri) }.onSuccess { parts.add("reqOrig=$it") }
             runCatching { MediaStore.setRequireOriginal(uri) }.onSuccess { parts.add("origUri=ok") }
-            runCatching { MediaStore.setIncludePending(uri) }.onSuccess { parts.add("pendingUri=ok") }
+            runCatching { @Suppress("DEPRECATION") MediaStore.setIncludePending(uri) }.onSuccess { parts.add("pendingUri=ok") }
             runCatching { MediaStore.getMediaUri(appContext, uri) }.onSuccess { if (it != null) parts.add("mediaUri=ok") }
             runCatching { MediaStore.getDocumentUri(appContext, uri) }.onSuccess { if (it != null) parts.add("docUri=ok") }
         }
@@ -479,12 +479,11 @@ class EmbeddedPhotoPickerBridge(
         val client = object : EmbeddedPhotoPickerClient {
             override fun onSessionOpened(session: EmbeddedPhotoPickerSession) {
                 activeSession = session
-                val hasSurface = session.surfacePackage != null
                 _embeddedState.update {
                     it.copy(
                         providerCreated = true,
                         sessionStateLabel = "OPENED",
-                        surfacePackageAvailable = hasSurface,
+                        surfacePackageAvailable = true,
                         lastError = null
                     )
                 }

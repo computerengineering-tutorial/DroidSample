@@ -264,6 +264,7 @@ class DirectChannelLab(private val context: Context) {
                     val zeroInit = ByteArray(64)
                     mf.writeBytes(zeroInit, 0, 0, zeroInit.size)
                     try {
+                        @Suppress("DEPRECATION")
                         mf.allowPurging(false)
                     } catch (_: IOException) {
                         // Some devices disallow changing purging state; non-fatal.
@@ -381,9 +382,11 @@ class DirectChannelLab(private val context: Context) {
         val hex = slice.chunked(16).joinToString("\n") { row ->
             row.joinToString(" ") { b -> String.format(Locale.US, "%02X", b.toInt() and 0xFF) }
         }
+        @Suppress("DEPRECATION")
+        val purgingAllowed = mf.isPurgingAllowed
         return MemoryFileProbeInfo(
             lengthBytes = mf.length(),
-            isPurgingAllowed = mf.isPurgingAllowed,
+            isPurgingAllowed = purgingAllowed,
             nonZeroByteCount = nonZero,
             headerPreviewHex = hex.ifEmpty { "(empty)" },
         )

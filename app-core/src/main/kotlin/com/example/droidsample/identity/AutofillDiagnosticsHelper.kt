@@ -12,10 +12,8 @@ import android.service.autofill.LuhnChecksumValidator
 import android.service.autofill.RegexValidator
 import android.service.autofill.SaveInfo
 import android.service.autofill.UserData
-import android.util.SparseArray
 import android.view.View
 import android.view.autofill.AutofillManager
-import android.view.autofill.VirtualViewFillInfo
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -176,13 +174,14 @@ class AutofillDiagnosticsHelper(
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     fun showAutofillDialog(view: View): Boolean {
         val manager = autofillManager ?: return false
+        @Suppress("DEPRECATION")
         val shown = runCatching { manager.showAutofillDialog(view) }.getOrDefault(false)
         appendEvent("showAutofillDialog() -> $shown")
         return shown
     }
 
     /**
-     * Notifies [AutofillManager] of view enter, value change, click, exit, visibility, and virtual views.
+     * Notifies [AutofillManager] of view enter, value change, click, exit, and visibility.
      */
     fun notifyViewLifecycleSample(view: View, isVisible: Boolean): Boolean {
         val manager = autofillManager ?: return false
@@ -191,10 +190,6 @@ class AutofillDiagnosticsHelper(
         manager.notifyValueChanged(view)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             manager.notifyViewVisibilityChanged(view, isVisible)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val virtuals = SparseArray<VirtualViewFillInfo>()
-            manager.notifyVirtualViewsReady(view, virtuals)
         }
         manager.notifyViewExited(view)
         appendEvent("notifyViewEntered/Clicked/ValueChanged/Visibility/Exited dispatched")

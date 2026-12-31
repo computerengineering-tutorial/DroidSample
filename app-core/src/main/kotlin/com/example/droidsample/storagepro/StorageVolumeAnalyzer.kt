@@ -227,9 +227,12 @@ class StorageVolumeAnalyzer(
      */
     fun refreshObbStatus(obbPath: String): ObbStatusSnapshot {
         val manager = storageManager
-        val mounted = manager != null && obbPath.isNotBlank() &&
+        val mounted = if (manager != null && obbPath.isNotBlank()) {
             runCatching { manager.isObbMounted(obbPath) }.getOrDefault(false)
-        val mountedPath = if (mounted && manager != null) {
+        } else {
+            false
+        }
+        val mountedPath = if (manager != null && mounted) {
             runCatching { manager.getMountedObbPath(obbPath) }.getOrNull()
         } else {
             null
@@ -506,7 +509,7 @@ class StorageVolumeAnalyzer(
         }
 
         val hasOwner = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { volume.owner != null }.getOrDefault(false)
+            runCatching { volume.owner }.isSuccess
         } else {
             false
         }

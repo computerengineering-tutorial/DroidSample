@@ -181,12 +181,14 @@ class GestureImeLab(context: Context) {
             emptyList()
         }
         val formattedSubtypes = enabledSubtypes.map { formatSubtype(it) }
+        @Suppress("DEPRECATION")
+        val backDispositions = "DEFAULT=${InputMethodService.BACK_DISPOSITION_DEFAULT}, " +
+            "DISMISS=${InputMethodService.BACK_DISPOSITION_WILL_DISMISS}, " +
+            "KEEP=${InputMethodService.BACK_DISPOSITION_WILL_NOT_DISMISS}, " +
+            "NONE=${InputMethodService.BACK_DISPOSITION_ADJUST_NOTHING}"
         val imsSummary = buildString {
             append("${InputMethodService::class.java.simpleName} ")
-            append("(back=[DEFAULT=${InputMethodService.BACK_DISPOSITION_DEFAULT}, ")
-            append("DISMISS=${InputMethodService.BACK_DISPOSITION_WILL_DISMISS}, ")
-            append("KEEP=${InputMethodService.BACK_DISPOSITION_WILL_NOT_DISMISS}, ")
-            append("NONE=${InputMethodService.BACK_DISPOSITION_ADJUST_NOTHING}]) | ")
+            append("(back=[$backDispositions]) | ")
             append("${ExtractEditText::class.java.simpleName}: fullscreen extract host ")
             append("(isInputMethodTarget, startInternalChanges/finishInternalChanges, setExtractedText)")
         }

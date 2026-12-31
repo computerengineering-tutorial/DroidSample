@@ -136,7 +136,7 @@ class AppSearchAdvancedLab(
         val scratchBuilder = SearchSpec.Builder()
             .addFilterDocumentIds("note-appsearch-1")
             .addFilterPackageNames(context.packageName)
-            .addProjection(SearchSpec.PROJECTION_SCHEMA_TYPE_WILDCARD, listOf("title"))
+            .addProjection(SearchSpec.SCHEMA_TYPE_WILDCARD, listOf("title"))
             .setPropertyWeights(AppSearchAiManager.SCHEMA_TYPE_NOTE, mapOf("title" to 2.0))
             .setResultGrouping(SearchSpec.GROUPING_TYPE_PER_NAMESPACE, 2)
             .clearProjections()
@@ -168,7 +168,7 @@ class AppSearchAdvancedLab(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             specBuilder
                 .addProjectionPaths(
-                    SearchSpec.PROJECTION_SCHEMA_TYPE_WILDCARD,
+                    SearchSpec.SCHEMA_TYPE_WILDCARD,
                     listOf(PropertyPath("title")),
                 )
                 .setPropertyWeights(AppSearchAiManager.SCHEMA_TYPE_NOTE, mapOf("title" to 2.5, "body" to 1.0))

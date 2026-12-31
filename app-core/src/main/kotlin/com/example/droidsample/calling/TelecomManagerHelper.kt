@@ -14,6 +14,7 @@ import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.example.droidsample.R
@@ -608,7 +609,8 @@ object TelecomManagerHelper {
     }
 
     /**
-     * Returns the line 1 phone number for [accountHandle] via [TelecomManager.getLine1Number].
+     * Returns the line 1 phone number for [accountHandle] via [SubscriptionManager.getPhoneNumber]
+     * on API 33+ or [TelecomManager.getLine1Number] on older API levels.
      */
     fun getLine1Number(
         context: Context,
@@ -616,7 +618,25 @@ object TelecomManagerHelper {
     ): String? {
         val telecomManager = getTelecomManager(context) ?: return null
         return try {
-            telecomManager.getLine1Number(accountHandle)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val telephonyManager =
+                    context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+                val subscriptionManager =
+                    context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
+                val subId = if (accountHandle != null && telephonyManager != null) {
+                    telephonyManager.getSubscriptionId(accountHandle)
+                } else {
+                    SubscriptionManager.getDefaultSubscriptionId()
+                }
+                if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                    subscriptionManager?.getPhoneNumber(subId)?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                telecomManager.getLine1Number(accountHandle)
+            }
         } catch (_: SecurityException) {
             null
         } catch (_: Throwable) {

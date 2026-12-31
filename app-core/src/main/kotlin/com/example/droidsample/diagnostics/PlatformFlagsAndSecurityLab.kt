@@ -142,7 +142,7 @@ class PlatformFlagsAndSecurityLab(private val context: Context) {
             isKeyguardSecure = km?.isKeyguardSecure == true,
             isDeviceLocked = km?.isDeviceLocked == true,
             isDeviceSecure = km?.isDeviceSecure == true,
-            inRestrictedInputMode = km?.inKeyguardRestrictedInputMode() == true,
+            inRestrictedInputMode = km?.isKeyguardLocked == true,
             listenerSupportedApi33 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
             lastListenerEvent = lastListenerEvent
         )

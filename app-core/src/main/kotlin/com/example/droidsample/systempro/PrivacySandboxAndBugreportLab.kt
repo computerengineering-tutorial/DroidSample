@@ -78,8 +78,8 @@ class PrivacySandboxAndBugreportLab(private val context: Context) {
         onComplete: (PrivacySandboxSnapshot) -> Unit,
     ) {
         val stateEnabled = runCatching { AdServicesState.isAdServicesStateEnabled() }.getOrDefault(false)
-        val adSelectionOk = runCatching { AdSelectionManager.get(context) != null }.getOrDefault(false)
-        val customAudienceOk = runCatching { CustomAudienceManager.get(context) != null }.getOrDefault(false)
+        val adSelectionOk = runCatching { AdSelectionManager.get(context) }.isSuccess
+        val customAudienceOk = runCatching { CustomAudienceManager.get(context) }.isSuccess
         val protectedSignalsOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             probeProtectedSignalsApi35()
         } else {
@@ -141,7 +141,7 @@ class PrivacySandboxAndBugreportLab(private val context: Context) {
 
     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     private fun probeProtectedSignalsApi35(): Boolean =
-        runCatching { ProtectedSignalsManager.get(context) != null }.getOrDefault(false)
+        runCatching { ProtectedSignalsManager.get(context) }.isSuccess
 
     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     private fun probeOnDevicePersonalizationApi35(): Boolean =

@@ -192,7 +192,7 @@ fun PhoneDialerView(modifier: Modifier = Modifier) {
         }
         LabInfoSection(
             title = "Device Line State",
-            items = lineStateItems,
+            *lineStateItems.toTypedArray(),
             icon = Icons.Default.PhoneInTalk,
             tone = when (currentState) {
                 is CallState.Idle -> LabTone.PRIMARY

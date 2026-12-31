@@ -528,6 +528,7 @@ private fun cookiesAndHistoryActions(
     },
     WebApiAction("SafeBrowsingResponse Demo (27+)", requiresWebView = false) { _ ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            @Suppress("DEPRECATION")
             val demoResponse = object : SafeBrowsingResponse() {
                 override fun showInterstitial(allowReporting: Boolean) {}
                 override fun proceed(report: Boolean) {}

@@ -3,7 +3,6 @@ package com.example.droidsample.systempro
 import android.app.Activity
 import android.app.sdksandbox.AppOwnedSdkSandboxInterface
 import android.app.sdksandbox.LoadSdkException
-import android.app.sdksandbox.RequestSurfacePackageException
 import android.app.sdksandbox.SandboxedSdk
 import android.app.sdksandbox.SdkSandboxManager
 import android.app.sdksandbox.sdkprovider.SdkSandboxActivityHandler
@@ -196,7 +195,7 @@ class SandboxAndPreferencesLab(private val context: Context) {
                 mainExecutor,
                 object : OutcomeReceiver<SandboxedSdk, LoadSdkException> {
                     override fun onResult(result: SandboxedSdk) {
-                        val libName = result.sharedLibraryInfo?.name ?: sdkName
+                        val libName = result.sharedLibraryInfo.name ?: sdkName
                         onComplete("Loaded SDK: $libName")
                     }
 
@@ -252,6 +251,7 @@ class SandboxAndPreferencesLab(private val context: Context) {
         requestSurfacePackageApi34(trimmed, hostToken, displayId, widthPx, heightPx, onComplete)
     }
 
+    @Suppress("DEPRECATION")
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun requestSurfacePackageApi34(
         sdkName: String,
@@ -277,13 +277,13 @@ class SandboxAndPreferencesLab(private val context: Context) {
                 sdkName,
                 params,
                 mainExecutor,
-                object : OutcomeReceiver<Bundle, RequestSurfacePackageException> {
+                object : OutcomeReceiver<Bundle, android.app.sdksandbox.RequestSurfacePackageException> {
                     override fun onResult(result: Bundle) {
                         val hasPkg = result.containsKey(SdkSandboxManager.EXTRA_SURFACE_PACKAGE)
                         onComplete("SurfacePackage bundle received (hasPackage=$hasPkg)")
                     }
 
-                    override fun onError(error: RequestSurfacePackageException) {
+                    override fun onError(error: android.app.sdksandbox.RequestSurfacePackageException) {
                         onComplete("RequestSurfacePackageException(${error.requestSurfacePackageErrorCode}): ${error.message}")
                     }
                 },

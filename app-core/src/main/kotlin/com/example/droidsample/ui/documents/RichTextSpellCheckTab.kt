@@ -5,7 +5,7 @@ import android.widget.TextView
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FormatTextdirectionRToL
+import androidx.compose.material.icons.automirrored.filled.FormatTextdirectionRToL
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Spellcheck
 import androidx.compose.material.icons.filled.TextFormat
@@ -250,7 +250,7 @@ internal fun RichTextSpellCheckTab(
             LabSectionCard(
                 title = "BidiFormatter Inspector",
                 subtitle = "RTL/LTR detection and Unicode directional wrapping",
-                icon = Icons.Filled.FormatTextdirectionRToL,
+                icon = Icons.AutoMirrored.Filled.FormatTextdirectionRToL,
             ) {
                 LabTextField(
                     value = bidiInput,

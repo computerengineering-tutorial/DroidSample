@@ -1,7 +1,6 @@
 package com.example.droidsample.identity
 
 import android.app.PendingIntent
-import android.app.slice.Slice
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -106,7 +105,12 @@ class AppCredentialProviderService : CredentialProviderService() {
         callback.onResult(null)
     }
 
-    private fun buildProviderSlice(title: String, subtitle: String, actionId: String): Slice {
+    @Suppress("DEPRECATION")
+    private fun buildProviderSlice(
+        title: String,
+        subtitle: String,
+        actionId: String,
+    ): android.app.slice.Slice {
         val pendingIntent = PendingIntent.getActivity(
             this,
             actionId.hashCode(),
@@ -114,11 +118,21 @@ class AppCredentialProviderService : CredentialProviderService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val icon = Icon.createWithResource(this, android.R.drawable.ic_lock_idle_lock)
-        return Slice.Builder(Uri.parse("content://$packageName/credential/$actionId"), null)
+        return android.app.slice.Slice.Builder(
+            Uri.parse("content://$packageName/credential/$actionId"),
+            null,
+        )
             .addText(title, null, listOf("title"))
             .addText(subtitle, null, listOf("subtitle"))
             .addIcon(icon, null, listOf("icon"))
-            .addAction(pendingIntent, Slice.Builder(Uri.parse("content://$packageName/act/$actionId"), null).build(), null)
+            .addAction(
+                pendingIntent,
+                android.app.slice.Slice.Builder(
+                    Uri.parse("content://$packageName/act/$actionId"),
+                    null,
+                ).build(),
+                null,
+            )
             .build()
     }
 

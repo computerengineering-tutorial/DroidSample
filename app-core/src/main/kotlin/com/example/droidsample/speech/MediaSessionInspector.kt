@@ -439,7 +439,7 @@ class MediaSessionInspector(context: Context) {
                 val root = browser.root
                 val connected = browser.isConnected
                 val svc = browser.serviceComponent.flattenToShortString()
-                val tokenPresent = browser.sessionToken != null
+                val tokenPresent = runCatching { browser.sessionToken }.isSuccess
                 appendLog("MediaBrowser connected ($svc, root=$root, token=$tokenPresent)")
                 _state.update {
                     it.copy(

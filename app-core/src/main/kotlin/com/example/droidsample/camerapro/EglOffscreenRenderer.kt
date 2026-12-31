@@ -325,6 +325,7 @@ class EglOffscreenRenderer : Closeable {
             } else null
             val pixmapSurf = if (cfg != null) {
                 runCatching {
+                    @Suppress("DEPRECATION")
                     EGL14.eglCreatePixmapSurface(eglDisplay, cfg, 0, emptyAttribs, 0)
                 }.getOrNull()
             } else null

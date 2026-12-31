@@ -517,7 +517,11 @@ class MediaPlayerController(private val context: Context) {
             if (keys.isEmpty()) {
                 "Metrics bundle is empty"
             } else {
-                keys.joinToString { k -> "$k=${metrics.get(k)}" }
+                keys.joinToString { k ->
+                    @Suppress("DEPRECATION")
+                    val value = metrics.get(k)
+                    "$k=$value"
+                }
             }
         } catch (t: Throwable) {
             "getMetrics error: ${t.message}"

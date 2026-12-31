@@ -408,11 +408,11 @@ class MediaEffectAndQualityLab(context: Context) {
                 callbackEvents.add("PicRemoved($id:${profile.name})")
             }
 
-            override fun onParameterCapabilitiesChanged(id: String, caps: List<ParameterCapability>) {
+            override fun onParameterCapabilitiesChanged(id: String?, caps: List<ParameterCapability>) {
                 callbackEvents.add("PicCaps($id:${caps.size})")
             }
 
-            override fun onError(id: String, errorCode: Int) {
+            override fun onError(id: String?, errorCode: Int) {
                 callbackEvents.add("PicError($id:$errorCode)")
             }
         }
@@ -430,11 +430,11 @@ class MediaEffectAndQualityLab(context: Context) {
                 callbackEvents.add("SndRemoved($id:${profile.name})")
             }
 
-            override fun onParameterCapabilitiesChanged(id: String, caps: List<ParameterCapability>) {
+            override fun onParameterCapabilitiesChanged(id: String?, caps: List<ParameterCapability>) {
                 callbackEvents.add("SndCaps($id:${caps.size})")
             }
 
-            override fun onError(id: String, errorCode: Int) {
+            override fun onError(id: String?, errorCode: Int) {
                 callbackEvents.add("SndError($id:$errorCode)")
             }
         }

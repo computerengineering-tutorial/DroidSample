@@ -249,6 +249,7 @@ object JobSchedulerLab {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             builder.setEstimatedNetworkBytes(32_768L, 8_192L)
             builder.setPrefetch(prefetch)
+            @Suppress("DEPRECATION")
             builder.setImportantWhileForeground(importantWhileForeground)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isExpedited) {
@@ -355,7 +356,7 @@ object JobSchedulerLab {
             ?: return "JobScheduler unavailable"
         val pendingJob = scheduler.getPendingJob(jobId)
         val lines = mutableListOf<String>()
-        lines += "PendingJob #$jobId: ${if (pendingJob != null) "found (network=${pendingJob.networkType})" else "not pending"}"
+        lines += "PendingJob #$jobId: ${if (pendingJob != null) "found (network=${describeNetworkConstraint(pendingJob)})" else "not pending"}"
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val reason = scheduler.getPendingJobReason(jobId)
@@ -420,7 +421,7 @@ object JobSchedulerLab {
         val job = scheduler.getPendingJob(jobId) ?: return "No pending JobInfo found for #$jobId (ns=${namespace ?: "default"})"
         val lines = mutableListOf(
             "JobInfo #$jobId (${job.service.shortClassName})",
-            "  networkType=${job.networkType}, persisted=${job.isPersisted}, charging=${job.isRequireCharging}",
+            "  networkType=${describeNetworkConstraint(job)}, persisted=${job.isPersisted}, charging=${job.isRequireCharging}",
             "  backoffPolicy=${job.backoffPolicy}, initialBackoffMs=${job.initialBackoffMillis}",
             "  triggerContentUris=${job.triggerContentUris?.joinToString { "${it.uri} (flags=${it.flags})" } ?: "none"}",
             "  triggerContentUpdateDelayMs=${job.triggerContentUpdateDelay}, maxDelayMs=${job.triggerContentMaxDelay}",
@@ -429,7 +430,9 @@ object JobSchedulerLab {
             lines += "  clipData=${job.clipData?.description?.label ?: "none"}, clipGrantFlags=${job.clipGrantFlags}"
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            lines += "  importantWhileForeground=${job.isImportantWhileForeground}, prefetch=${job.isPrefetch}"
+            @Suppress("DEPRECATION")
+            val importantWhileForeground = job.isImportantWhileForeground
+            lines += "  importantWhileForeground=$importantWhileForeground, prefetch=${job.isPrefetch}"
             lines += "  requiredNetwork=${job.requiredNetwork ?: "default"}"
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -477,19 +480,33 @@ object JobSchedulerLab {
         }
     }
 
-    private fun JobInfo.toSummary(namespace: String): PendingJobSummary {
-        val netLabel = when (networkType) {
+    private fun describeNetworkConstraint(job: JobInfo): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val req = job.requiredNetwork ?: return "NONE"
+            return when {
+                req.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) -> "UNMETERED"
+                req.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING) -> "NOT_ROAMING"
+                req.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "CELLULAR"
+                req.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> "ANY"
+                else -> req.toString()
+            }
+        }
+        @Suppress("DEPRECATION")
+        return when (val netType = job.networkType) {
             JobInfo.NETWORK_TYPE_NONE -> "NONE"
             JobInfo.NETWORK_TYPE_ANY -> "ANY"
             JobInfo.NETWORK_TYPE_UNMETERED -> "UNMETERED"
             JobInfo.NETWORK_TYPE_NOT_ROAMING -> "NOT_ROAMING"
             JobInfo.NETWORK_TYPE_CELLULAR -> "CELLULAR"
-            else -> "TYPE_$networkType"
+            else -> "TYPE_$netType"
         }
+    }
+
+    private fun JobInfo.toSummary(namespace: String): PendingJobSummary {
         return PendingJobSummary(
             jobId = id,
             namespace = namespace,
-            networkType = netLabel,
+            networkType = describeNetworkConstraint(this),
             isPersisted = isPersisted,
             isExpedited = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) isExpedited else false,
             isUserInitiated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) isUserInitiated else false,

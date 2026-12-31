@@ -730,7 +730,6 @@ class Platform36ExtendedLab(context: Context) {
         val orientationLabel = when (current.orientation) {
             Configuration.ORIENTATION_LANDSCAPE -> "LANDSCAPE"
             Configuration.ORIENTATION_PORTRAIT -> "PORTRAIT"
-            Configuration.ORIENTATION_SQUARE -> "SQUARE"
             else -> "UNDEFINED"
         }
         val nightActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -761,7 +760,7 @@ class Platform36ExtendedLab(context: Context) {
         } else {
             false
         }
-        val langScriptMatch = LocaleList.matchesLanguageAndScript(Locale.US, Locale("en", "GB"))
+        val langScriptMatch = LocaleList.matchesLanguageAndScript(Locale.US, Locale.UK)
         // Exercise indexOf & isEmpty
         val hasUs = !defaultList.isEmpty && defaultList.indexOf(Locale.US) >= 0
 
@@ -970,13 +969,13 @@ class Platform36ExtendedLab(context: Context) {
             pm.requestChecksums(
                 appContext.packageName,
                 true,
-                Checksum.TYPE_WHOLE_SHA256 or Checksum.TYPE_WHOLE_SHA512,
+                Checksum.TYPE_WHOLE_MERKLE_ROOT_4K_SHA256 or Checksum.TYPE_PARTIAL_MERKLE_ROOT_1M_SHA512,
                 emptyList()
             ) { list ->
                 if (cont.isActive) cont.resume(list)
             }
         }
-        val sha256Hex = checksums.firstOrNull { it.type == Checksum.TYPE_WHOLE_SHA256 }
+        val sha256Hex = checksums.firstOrNull { it.type == Checksum.TYPE_WHOLE_MERKLE_ROOT_4K_SHA256 }
             ?.value
             ?.joinToString("") { "%02x".format(it) }
             ?: checksums.firstOrNull()?.value?.joinToString("") { "%02x".format(it) }

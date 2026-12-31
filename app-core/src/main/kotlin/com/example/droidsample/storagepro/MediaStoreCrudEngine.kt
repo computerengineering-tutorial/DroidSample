@@ -168,6 +168,7 @@ class MediaStoreCrudEngine(
                     runCatching { MediaStore.getRequireOriginal(it) }.getOrNull()
                 }
                 append(" • requireOriginal=$reqOrigFlag")
+                @Suppress("DEPRECATION")
                 val includePending = runCatching { MediaStore.setIncludePending(mediaUri) }.getOrNull()
                 append(" • pendingUri=${includePending != null}")
             }
@@ -545,7 +546,7 @@ class MediaStoreCrudEngine(
         }
 
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-    private fun openMediaFdApi36(uri: Uri): ParcelFileDescriptor =
+    private fun openMediaFdApi36(uri: Uri): ParcelFileDescriptor? =
         MediaStore.openFileDescriptor(contentResolver, uri, "r", CancellationSignal())
 
     @RequiresApi(Build.VERSION_CODES.S)
@@ -560,7 +561,7 @@ class MediaStoreCrudEngine(
         }
 
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-    private fun openTypedMediaAssetFdApi36(uri: Uri): AssetFileDescriptor =
+    private fun openTypedMediaAssetFdApi36(uri: Uri): AssetFileDescriptor? =
         MediaStore.openTypedAssetFileDescriptor(contentResolver, uri, "*/*", null, CancellationSignal())
 
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)

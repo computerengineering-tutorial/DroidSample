@@ -46,6 +46,7 @@ import com.example.droidsample.network.TlsKeyingMaterialResult
 import com.example.droidsample.network.VcnLifecycleAction
 import com.example.droidsample.network.VcnLifecycleResult
 import com.example.droidsample.network.VpnManagerProvisionResult
+import com.example.droidsample.network.VpnTunnelStatus
 import com.example.droidsample.theme.DroidSpacing
 import com.example.droidsample.ui.common.LabAction
 import com.example.droidsample.ui.common.LabActionRow

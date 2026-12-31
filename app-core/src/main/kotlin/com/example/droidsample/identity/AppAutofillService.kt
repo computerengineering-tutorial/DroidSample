@@ -2,7 +2,6 @@ package com.example.droidsample.identity
 
 import android.app.PendingIntent
 import android.app.assist.AssistStructure
-import android.app.slice.Slice
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -42,6 +41,9 @@ import androidx.annotation.RequiresApi
  */
 @RequiresApi(Build.VERSION_CODES.O)
 class AppAutofillService : AutofillService() {
+
+    @Volatile
+    private var lastSessionEventCount: Int = 0
 
     /**
      * Called when the system binds to this [AutofillService].
@@ -85,8 +87,7 @@ class AppAutofillService : AutofillService() {
         val flags = request.flags
         val isManual = (flags and FillRequest.FLAG_MANUAL_REQUEST) != 0
         val isCompat = (flags and FillRequest.FLAG_COMPATIBILITY_MODE_REQUEST) != 0
-        val supportsDialog = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            (flags and FillRequest.FLAG_SUPPORTS_FILL_DIALOG) != 0
+        val supportsDialog = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         val hintsSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             request.hints.joinToString(",")
         } else {
@@ -99,6 +100,7 @@ class AppAutofillService : AutofillService() {
             putBoolean("compat", isCompat)
             putBoolean("supports_dialog", supportsDialog)
             putString("hints", hintsSummary)
+            putInt("history_events", lastSessionEventCount)
         }
 
         val inlinePresentation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -160,11 +162,6 @@ class AppAutofillService : AutofillService() {
             responseBuilder.setFillDialogTriggerIds(usernameId)
         }
 
-        val history: FillEventHistory? = fillEventHistory
-        if (history != null) {
-            clientState.putInt("history_events", history.events?.size ?: 0)
-        }
-
         callback.onSuccess(responseBuilder.build())
     }
 
@@ -194,6 +191,7 @@ class AppAutofillService : AutofillService() {
     @RequiresApi(Build.VERSION_CODES.P)
     override fun onSessionDestroyed(history: FillEventHistory?) {
         super.onSessionDestroyed(history)
+        lastSessionEventCount = history?.events?.size ?: 0
     }
 
     private fun buildSampleDataset(
@@ -231,24 +229,32 @@ class AppAutofillService : AutofillService() {
                 }
             }
         } else {
-            Dataset.Builder(presentation).also { b ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlinePresentation != null) {
-                    usernameId?.let {
-                        b.setValue(it, AutofillValue.forText("demo@droidsample.dev"), presentation, inlinePresentation)
-                    }
-                    passwordId?.let {
-                        b.setValue(it, AutofillValue.forText("demo-pass-123"), presentation, inlinePresentation)
-                    }
-                } else {
-                    usernameId?.let { b.setValue(it, AutofillValue.forText("demo@droidsample.dev")) }
-                    passwordId?.let { b.setValue(it, AutofillValue.forText("demo-pass-123")) }
-                }
-            }
+            buildLegacyDatasetBuilder(usernameId, passwordId, presentation, inlinePresentation)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             builder.setId("droidsample-demo-dataset")
         }
         return builder.build()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun buildLegacyDatasetBuilder(
+        usernameId: AutofillId?,
+        passwordId: AutofillId?,
+        presentation: RemoteViews,
+        inlinePresentation: InlinePresentation?,
+    ): Dataset.Builder = Dataset.Builder(presentation).also { b ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlinePresentation != null) {
+            usernameId?.let {
+                b.setValue(it, AutofillValue.forText("demo@droidsample.dev"), presentation, inlinePresentation)
+            }
+            passwordId?.let {
+                b.setValue(it, AutofillValue.forText("demo-pass-123"), presentation, inlinePresentation)
+            }
+        } else {
+            usernameId?.let { b.setValue(it, AutofillValue.forText("demo@droidsample.dev")) }
+            passwordId?.let { b.setValue(it, AutofillValue.forText("demo-pass-123")) }
+        }
     }
 
     private fun collectAutofillIds(structure: AssistStructure): Pair<AutofillId?, AutofillId?> {
@@ -292,7 +298,7 @@ class AppAutofillService : AutofillService() {
                 .build()
 
         /**
-         * Builds a sample [InlinePresentation] (API 30+) from a [Slice] and [InlinePresentationSpec].
+         * Builds a sample [InlinePresentation] (API 30+) from an [android.app.slice.Slice] and [InlinePresentationSpec].
          */
         @RequiresApi(Build.VERSION_CODES.R)
         fun buildSampleInlinePresentation(
@@ -306,11 +312,18 @@ class AppAutofillService : AutofillService() {
                 Intent().setPackage(context.packageName),
                 PendingIntent.FLAG_IMMUTABLE,
             )
-            val slice = Slice.Builder(Uri.parse("content://${context.packageName}/autofill/inline"), null)
+            @Suppress("DEPRECATION")
+            val slice = android.app.slice.Slice.Builder(
+                Uri.parse("content://${context.packageName}/autofill/inline"),
+                null,
+            )
                 .addText(label, null, listOf("title"))
                 .addAction(
                     pendingIntent,
-                    Slice.Builder(Uri.parse("content://${context.packageName}/autofill/act"), null).build(),
+                    android.app.slice.Slice.Builder(
+                        Uri.parse("content://${context.packageName}/autofill/act"),
+                        null,
+                    ).build(),
                     null,
                 )
                 .build()

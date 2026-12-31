@@ -691,11 +691,15 @@ object NotificationHelper {
         val conditionId = Uri.parse("condition://com.example.droidsample/focus")
         val ownerComponent = ComponentName(context, MainActivity::class.java)
 
-        val rule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            val zenPolicy = ZenPolicy.Builder()
+        val zenPolicy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ZenPolicy.Builder()
                 .allowAlarms(true)
                 .allowMedia(true)
                 .build()
+        } else {
+            null
+        }
+        val rule = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             val deviceEffects = ZenDeviceEffects.Builder()
                 .setShouldDimWallpaper(false)
                 .build()
@@ -710,9 +714,20 @@ object NotificationHelper {
                 .setOwner(ownerComponent)
                 .setTriggerDescription("DroidSample Lab Trigger")
                 .setType(AutomaticZenRule.TYPE_OTHER)
-                .setZenPolicy(zenPolicy)
+                .setZenPolicy(requireNotNull(zenPolicy))
                 .build()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            AutomaticZenRule(
+                ruleName,
+                ownerComponent,
+                ownerComponent,
+                conditionId,
+                requireNotNull(zenPolicy),
+                NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+                true,
+            )
         } else {
+            @Suppress("DEPRECATION")
             AutomaticZenRule(
                 ruleName,
                 ownerComponent,

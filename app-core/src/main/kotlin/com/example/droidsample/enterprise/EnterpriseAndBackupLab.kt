@@ -454,6 +454,7 @@ class EnterpriseAndBackupLab(private val context: Context) {
         } ?: false
 
         val allowDeviceProv = guardDpmCall("isProvisioningAllowed(MANAGED_DEVICE)", diagnostics) {
+            @Suppress("DEPRECATION")
             dpm.isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE)
         } ?: false
 
@@ -732,7 +733,11 @@ class EnterpriseAndBackupLab(private val context: Context) {
         return RestrictionsSnapshot(
             hasRestrictionsProvider = hasProvider,
             appRestrictionsCount = appBundle.size(),
-            appRestrictionsSummary = appBundle.keySet().map { "$it=${appBundle.get(it)}" },
+            appRestrictionsSummary = appBundle.keySet().map { key ->
+                @Suppress("DEPRECATION")
+                val value = appBundle.get(key)
+                "$key=$value"
+            },
             perAdminBundlesCount = perAdminCount,
             manifestRestrictionsCount = manifestEntries.size,
             manifestRestrictionsSummary = manifestEntries.map { "${it.key}: ${it.title ?: "Untitled"} (type=${it.type})" },

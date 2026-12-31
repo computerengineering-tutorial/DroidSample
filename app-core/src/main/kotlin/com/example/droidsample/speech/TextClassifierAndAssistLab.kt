@@ -213,6 +213,7 @@ class TextClassifierAndAssistLab(context: Context) {
             val actions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 classification.actions.map { it.title.toString() }
             } else {
+                @Suppress("DEPRECATION")
                 listOfNotNull(classification.label?.toString())
             }
 

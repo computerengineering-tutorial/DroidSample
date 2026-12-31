@@ -370,7 +370,7 @@ class SqliteEngineLab(context: Context) {
                 val nowMs = System.currentTimeMillis()
                 db.execSQL(
                     "INSERT INTO $TABLE_TELEMETRY (tag, metric_value, payload, created_at_ms) VALUES (?, ?, ?, ?)",
-                    arrayOf("raw_fallback", 3.14, "compat_stmt", nowMs),
+                    arrayOf<Any>("raw_fallback", 3.14, "compat_stmt", nowMs),
                 )
                 val rows = mutableListOf<String>()
                 var colCount = 0

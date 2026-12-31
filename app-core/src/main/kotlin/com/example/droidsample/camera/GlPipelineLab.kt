@@ -682,6 +682,7 @@ object GlPipelineLab {
         var hasHostToken = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             hasControl = surfaceView.surfaceControl != null
+            @Suppress("DEPRECATION")
             hasHostToken = surfaceView.hostToken != null
         }
 

@@ -300,7 +300,7 @@ class DisplayCapabilitiesEngine(context: Context) {
         }
 
         val shapeSummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            runCatching { display.shape?.toString()?.take(48) ?: "Default" }.getOrDefault("Unavailable")
+            runCatching { display.shape.toString().take(48) }.getOrDefault("Unavailable")
         } else {
             "Requires API 34+"
         }
@@ -318,8 +318,7 @@ class DisplayCapabilitiesEngine(context: Context) {
         val overlaySummary = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             runCatching {
                 val props = display.overlaySupport
-                if (props == null) "None"
-                else "MixedColor=${props.isMixedColorSpacesSupported}, LUTs=${props.lutProperties.size}"
+                "MixedColor=${props.isMixedColorSpacesSupported}, LUTs=${props.lutProperties.size}"
             }.getOrDefault("Unavailable")
         } else {
             "Requires API 35+"

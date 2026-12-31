@@ -21,8 +21,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.ranging.CsCapabilityInfo
 import com.example.droidsample.ranging.RangingLabManager
 import com.example.droidsample.ranging.RangingTech
+import com.example.droidsample.ranging.RttCapabilityInfo
 import com.example.droidsample.ranging.TechAvailability
 import com.example.droidsample.ranging.UwbCapabilityInfo
 import com.example.droidsample.ui.common.LabAction

@@ -477,7 +477,7 @@ class AccessibilityDiagnostics(context: Context) {
             settingsActivityName = info.settingsActivityName.orEmpty(),
             tileServiceName = tileService,
             isAccessibilityTool = isA11yTool,
-            canRetrieveWindowContent = info.canRetrieveWindowContent,
+            canRetrieveWindowContent = (info.capabilities and AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT) != 0,
         )
     }
 

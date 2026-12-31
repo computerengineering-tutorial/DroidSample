@@ -328,7 +328,7 @@ class PasskeyCredentialEngine(
                         cont.resume(
                             PlatformCredentialPrepReport(
                                 isApiSupported = true,
-                                hasPendingHandle = handle != null,
+                                hasPendingHandle = true,
                                 hasAuthenticationResults = hasAuth,
                                 hasRemoteResults = hasRemote,
                                 hasPasskeyResults = hasPasskey,
@@ -514,6 +514,7 @@ class PasskeyCredentialEngine(
     fun togglePlatformCredentialDescription(register: Boolean): Boolean {
         val manager = appContext.getSystemService(android.credentials.CredentialManager::class.java)
             ?: return false
+        @Suppress("DEPRECATION")
         val slice = android.app.slice.Slice.Builder(
             android.net.Uri.parse("content://${appContext.packageName}/credential/demo"),
             null,

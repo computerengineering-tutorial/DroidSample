@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import com.example.droidsample.localnet.WifiAwareChannelSummary
 import com.example.droidsample.localnet.WifiAwareDiscoveredService
 import com.example.droidsample.localnet.WifiAwareInstantBand
 import com.example.droidsample.localnet.WifiAwareMessage
