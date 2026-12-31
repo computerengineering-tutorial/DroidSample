@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.example.droidsample.crash.CrashManager
 import com.example.droidsample.crash.CrashReportActivity
 import com.example.droidsample.theme.DroidSampleTheme
+import com.example.droidsample.theme.DroidThemeConfig
 
 /**
  * Main entrance activity for DroidSample.
@@ -45,6 +46,7 @@ import com.example.droidsample.theme.DroidSampleTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DroidThemeConfig.loadSaved(this)
         enableEdgeToEdge()
         val initialPendingCrash = CrashManager.consumePendingCrashReport(this)
         setContent {

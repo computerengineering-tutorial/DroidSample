@@ -4,6 +4,14 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
@@ -84,7 +92,8 @@ fun rememberLabPermissionState(
 }
 
 /**
- * Standardized banner shown when one or more permissions in [state] are not yet granted.
+ * Standardized banner shown when one or more permissions in [state] are not yet granted,
+ * smoothly animating in and collapsing away once granted.
  */
 @Composable
 fun LabPermissionBanner(
@@ -95,19 +104,39 @@ fun LabPermissionBanner(
     optional: Boolean = false,
     actionLabel: String = "Grant",
 ) {
-    if (state.allGranted) return
-    val missingNote = if (state.missingPermissions.isNotEmpty()) {
-        "\nMissing: ${state.missingPermissions.joinToString { it.substringAfterLast('.') }}"
-    } else {
-        ""
+    var lastMissing by remember { mutableStateOf(state.missingPermissions) }
+    if (state.missingPermissions.isNotEmpty()) {
+        lastMissing = state.missingPermissions
     }
-    LabBanner(
-        title = title,
-        message = "$description$missingNote",
-        tone = if (optional) LabTone.WARNING else LabTone.ERROR,
-        icon = if (optional) Icons.Default.Security else Icons.Default.Lock,
-        actionLabel = actionLabel,
-        onAction = { state.launchRequest() },
-        modifier = modifier.padding(horizontal = DroidSpacing.lg, vertical = DroidSpacing.sm),
-    )
+
+    AnimatedVisibility(
+        visible = !state.allGranted,
+        enter = expandVertically(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        ) + fadeIn(animationSpec = tween(220)),
+        exit = shrinkVertically(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        ) + fadeOut(animationSpec = tween(180)),
+    ) {
+        val missingNote = if (lastMissing.isNotEmpty()) {
+            "\nMissing: ${lastMissing.joinToString { it.substringAfterLast('.') }}"
+        } else {
+            ""
+        }
+        LabBanner(
+            title = title,
+            message = "$description$missingNote",
+            tone = if (optional) LabTone.WARNING else LabTone.ERROR,
+            icon = if (optional) Icons.Default.Security else Icons.Default.Lock,
+            actionLabel = actionLabel,
+            onAction = { state.launchRequest() },
+            modifier = modifier.padding(horizontal = DroidSpacing.lg, vertical = DroidSpacing.sm),
+        )
+    }
 }

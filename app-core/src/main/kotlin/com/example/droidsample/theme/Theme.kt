@@ -89,8 +89,23 @@ val DroidShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
+/** Default geometry and border specification for [AppThemeStyle.MATERIAL]. */
+private val DefaultDroidThemeSpec = DroidThemeSpec(
+    style = AppThemeStyle.MATERIAL,
+    cardCorner = DroidSpacing.cardCorner,
+    tileCorner = DroidSpacing.tileCorner,
+    badgeCorner = DroidSpacing.badgeCorner,
+    buttonCorner = 12.dp,
+    cardBorderWidth = 0.75.dp,
+    cardBorderAlpha = 0.45f,
+    cardElevation = 1.dp,
+)
+
 /** CompositionLocal providing [DroidExtendedColors] for the active light or dark theme. */
 val LocalDroidColors = staticCompositionLocalOf { LightDroidExtendedColors }
+
+/** CompositionLocal providing [DroidThemeSpec] (corners, border widths, elevation) for the active theme. */
+val LocalDroidThemeSpec = staticCompositionLocalOf { DefaultDroidThemeSpec }
 
 /**
  * Convenience accessor for DroidSample semantic telemetry and status colors via [MaterialTheme].
@@ -100,29 +115,54 @@ val MaterialTheme.droidColors: DroidExtendedColors
     @ReadOnlyComposable
     get() = LocalDroidColors.current
 
-/** Material 3 theme wrapper supporting light, dark, and Android 12+ dynamic color schemes. */
+/**
+ * Convenience accessor for active theme geometry, border, and elevation tokens via [MaterialTheme].
+ */
+val MaterialTheme.droidSpec: DroidThemeSpec
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalDroidThemeSpec.current
+
+/**
+ * Theme wrapper driven live by [DroidThemeConfig].
+ * Supports all 8 [AppThemeStyle] themes, light/dark modes, and Android 12+ dynamic colors
+ * (when [style] is [AppThemeStyle.MATERIAL]).
+ */
 @Composable
 fun DroidSampleTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    darkTheme: Boolean = DroidThemeConfig.darkModeOverride ?: isSystemInDarkTheme(),
+    dynamicColor: Boolean = DroidThemeConfig.useDynamicColor,
+    style: AppThemeStyle = DroidThemeConfig.currentTheme,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+    val context = LocalContext.current
+    val materialLight = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        dynamicLightColorScheme(context)
+    } else {
+        LightColorScheme
     }
-    val extendedColors = if (darkTheme) DarkDroidExtendedColors else LightDroidExtendedColors
+    val materialDark = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        dynamicDarkColorScheme(context)
+    } else {
+        DarkColorScheme
+    }
 
-    CompositionLocalProvider(LocalDroidColors provides extendedColors) {
+    val resolved = resolveAppTheme(
+        style = style,
+        darkTheme = darkTheme,
+        materialLight = materialLight,
+        materialDark = materialDark,
+    )
+
+    CompositionLocalProvider(
+        LocalDroidColors provides resolved.extendedColors,
+        LocalDroidThemeSpec provides resolved.spec,
+    ) {
         MaterialTheme(
-            colorScheme = colorScheme,
-            typography = Typography,
-            shapes = DroidShapes,
-            content = content
+            colorScheme = resolved.colorScheme,
+            typography = resolved.typography,
+            shapes = resolved.shapes,
+            content = content,
         )
     }
 }

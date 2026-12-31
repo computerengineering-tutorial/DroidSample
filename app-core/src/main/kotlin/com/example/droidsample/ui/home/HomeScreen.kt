@@ -1,8 +1,18 @@
 package com.example.droidsample.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,17 +29,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,22 +54,32 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.AppNavKey
 import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.theme.DroidThemeConfig
+import com.example.droidsample.theme.LabDensity
+import com.example.droidsample.theme.droidSpec
 import com.example.droidsample.ui.common.LabEmptyState
 import com.example.droidsample.ui.common.LabStatusBadge
 import com.example.droidsample.ui.common.LabTone
+import com.example.droidsample.ui.common.ThemeConfigSheet
+import com.example.droidsample.ui.common.themeCardDecoration
+import com.example.droidsample.ui.common.themeScreenBackground
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -71,6 +96,11 @@ fun HomeScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf(FeatureCategory.ALL) }
     var compactMode by rememberSaveable { mutableStateOf(false) }
+    var showThemeSheet by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val showScrollToTop by remember { derivedStateOf { listState.firstVisibleItemIndex > 2 } }
+    val isCompact = compactMode || DroidThemeConfig.density == LabDensity.COMPACT
 
     val filteredModules = remember(searchQuery, selectedCategory) {
         FeatureCatalog.search(searchQuery, selectedCategory)
@@ -92,6 +122,26 @@ fun HomeScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            AnimatedVisibility(
+                visible = showScrollToTop,
+                enter = scaleIn(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + fadeIn(),
+                exit = scaleOut() + fadeOut(),
+            ) {
+                FloatingActionButton(
+                    onClick = { scope.launch { listState.animateScrollToItem(0) } },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = RoundedCornerShape(MaterialTheme.droidSpec.buttonCorner),
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowUp,
+                        contentDescription = "Scroll to top",
+                    )
+                }
+            }
+        },
         topBar = {
             Column {
                 TopAppBar(
@@ -127,6 +177,13 @@ fun HomeScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showThemeSheet = true }) {
+                            Icon(
+                                imageVector = Icons.Default.Palette,
+                                contentDescription = "Theme Config",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         IconButton(onClick = { compactMode = !compactMode }) {
                             Icon(
                                 imageVector = if (compactMode) Icons.Default.ViewAgenda else Icons.Default.ViewStream,
@@ -144,11 +201,13 @@ fun HomeScreen(
         },
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(DroidSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(DroidSpacing.md),
+                .padding(innerPadding)
+                .themeScreenBackground(),
+            contentPadding = PaddingValues(if (isCompact) DroidSpacing.md else DroidSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) DroidSpacing.sm else DroidSpacing.md),
         ) {
             item { CapabilitySummaryCard() }
 
@@ -184,7 +243,7 @@ fun HomeScreen(
                         ModuleCatalogCard(
                             module = module,
                             searchQuery = searchQuery,
-                            compact = compactMode,
+                            compact = isCompact,
                             onClick = { onNavigate(module.navKey) },
                         )
                     }
@@ -194,7 +253,7 @@ fun HomeScreen(
                     ModuleCatalogCard(
                         module = module,
                         searchQuery = searchQuery,
-                        compact = compactMode,
+                        compact = isCompact,
                         onClick = { onNavigate(module.navKey) },
                     )
                 }
@@ -202,6 +261,10 @@ fun HomeScreen(
 
             item { Spacer(modifier = Modifier.height(DroidSpacing.sm)) }
         }
+    }
+
+    if (showThemeSheet) {
+        ThemeConfigSheet(onDismiss = { showThemeSheet = false })
     }
 }
 
@@ -251,18 +314,40 @@ private fun ModuleCatalogCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val spec = MaterialTheme.droidSpec
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.985f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "catalogCardScale",
+    )
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(DroidSpacing.cardCorner))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(DroidSpacing.cardCorner),
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .themeCardDecoration(spec.cardCorner)
+            .clip(RoundedCornerShape(spec.cardCorner))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick,
+            ),
+        shape = RoundedCornerShape(spec.cardCorner),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
+        elevation = CardDefaults.cardElevation(defaultElevation = spec.cardElevation),
         border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            width = spec.cardBorderWidth,
+            color = (if (spec.useStrongBorder) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant)
+                .copy(alpha = spec.cardBorderAlpha),
         ),
     ) {
         Column(
@@ -278,7 +363,7 @@ private fun ModuleCatalogCard(
                 Box(
                     modifier = Modifier
                         .size(if (compact) 40.dp else 44.dp)
-                        .clip(RoundedCornerShape(DroidSpacing.tileCorner))
+                        .clip(RoundedCornerShape(spec.tileCorner))
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {

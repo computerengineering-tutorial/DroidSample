@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.droidsample.theme.DroidSpacing
+import com.example.droidsample.theme.droidSpec
 
 /**
  * Interactive search and category filter bar across all cataloged DroidSample modules and native APIs.
@@ -69,7 +70,7 @@ fun SearchFilterBar(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(DroidSpacing.cardCorner),
+            shape = RoundedCornerShape(MaterialTheme.droidSpec.cardCorner),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                 unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -89,6 +90,7 @@ fun SearchFilterBar(
                 FilterChip(
                     selected = selectedCategory == category,
                     onClick = { onCategoryChange(category) },
+                    shape = RoundedCornerShape(MaterialTheme.droidSpec.badgeCorner),
                     label = { Text(category.displayName) },
                     leadingIcon = {
                         Icon(
