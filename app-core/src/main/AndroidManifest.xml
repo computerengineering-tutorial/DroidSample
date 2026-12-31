@@ -16,8 +16,10 @@
 
     <!-- Telephony, SIM, Calling & SMS Permissions -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.READ_BASIC_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
@@ -428,6 +430,32 @@
         <service
             android:name="com.example.droidsample.media3lab.AppCameraPrewarmService"
             android:exported="false" />
+
+        <!-- Visual Voicemail Service (API 26+) -->
+        <service
+            android:name="com.example.droidsample.sms.AppVisualVoicemailService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VISUAL_VOICEMAIL_SERVICE"
+            tools:targetApi="o">
+            <intent-filter>
+                <action android:name="android.telephony.VisualVoicemailService" />
+            </intent-filter>
+        </service>
+
+        <!-- MBMS Download Receiver (API 28+) -->
+        <receiver
+            android:name="com.example.droidsample.telephonypro.AppMbmsDownloadReceiver"
+            android:enabled="true"
+            android:exported="false"
+            tools:targetApi="p" />
+
+        <!-- Dedicated Crash Report Activity (separate :crash process) -->
+        <activity
+            android:name="com.example.droidsample.crash.CrashReportActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":crash"
+            android:theme="@style/Theme.DroidSample" />
 
     </application>
 

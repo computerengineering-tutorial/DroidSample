@@ -6,7 +6,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
 import android.telephony.SubscriptionInfo
@@ -643,6 +645,242 @@ class SmsSenderHelper(private val context: Context) {
             )
 
             Result.success(dispatchRecord)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Sends a single text SMS with an explicit [messageId] for platform diagnostics/logging
+     * via [SmsManager.sendTextMessage] (API 30+).
+     */
+    fun sendTextMessageWithId(
+        destinationAddress: String,
+        scAddress: String? = null,
+        text: String,
+        sentIntent: PendingIntent? = null,
+        deliveryIntent: PendingIntent? = null,
+        messageId: Long,
+        subscriptionId: Int? = null
+    ): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return Result.failure(
+                UnsupportedOperationException("sendTextMessage(..., messageId) requires API 30+")
+            )
+        }
+        return try {
+            val smsManager = getSmsManager(subscriptionId)
+            smsManager.sendTextMessage(
+                destinationAddress,
+                scAddress,
+                text,
+                sentIntent,
+                deliveryIntent,
+                messageId
+            )
+            Result.success(Unit)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Sends a multipart text SMS with an explicit [messageId] for platform diagnostics/logging
+     * via [SmsManager.sendMultipartTextMessage] (API 30+).
+     */
+    fun sendMultipartTextMessageWithId(
+        destinationAddress: String,
+        scAddress: String? = null,
+        parts: MutableList<String>,
+        sentIntents: MutableList<PendingIntent>? = null,
+        deliveryIntents: MutableList<PendingIntent>? = null,
+        messageId: Long,
+        subscriptionId: Int? = null
+    ): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return Result.failure(
+                UnsupportedOperationException("sendMultipartTextMessage(..., messageId) requires API 30+")
+            )
+        }
+        return try {
+            val smsManager = getSmsManager(subscriptionId)
+            smsManager.sendMultipartTextMessage(
+                destinationAddress,
+                scAddress,
+                parts,
+                sentIntents,
+                deliveryIntents,
+                messageId
+            )
+            Result.success(Unit)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Sends a multipart text SMS attributed to [packageName] and optional [attributionTag]
+     * via [SmsManager.sendMultipartTextMessage] (API 30+).
+     */
+    fun sendMultipartTextMessageWithAttribution(
+        destinationAddress: String,
+        scAddress: String? = null,
+        parts: MutableList<String>,
+        sentIntents: MutableList<PendingIntent>? = null,
+        deliveryIntents: MutableList<PendingIntent>? = null,
+        packageName: String,
+        attributionTag: String? = null,
+        subscriptionId: Int? = null
+    ): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return Result.failure(
+                UnsupportedOperationException(
+                    "sendMultipartTextMessage(..., packageName, attributionTag) requires API 30+"
+                )
+            )
+        }
+        return try {
+            val smsManager = getSmsManager(subscriptionId)
+            smsManager.sendMultipartTextMessage(
+                destinationAddress,
+                scAddress,
+                parts,
+                sentIntents,
+                deliveryIntents,
+                packageName,
+                attributionTag
+            )
+            Result.success(Unit)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Sends an MMS message via [SmsManager.sendMultimediaMessage] (API 21+).
+     * When [messageId] is provided and the device runs API 31+, dispatches using the
+     * `messageId` overload for platform logging/correlation.
+     */
+    fun sendMultimediaMessage(
+        contentUri: Uri,
+        locationUrl: String? = null,
+        configOverrides: Bundle? = null,
+        sentIntent: PendingIntent? = null,
+        subscriptionId: Int? = null
+    ): Result<Unit> {
+        return try {
+            val smsManager = getSmsManager(subscriptionId)
+            smsManager.sendMultimediaMessage(
+                context,
+                contentUri,
+                locationUrl,
+                configOverrides,
+                sentIntent
+            )
+            Result.success(Unit)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Sends an MMS message with an explicit [messageId] via [SmsManager.sendMultimediaMessage] (API 31+).
+     */
+    fun sendMultimediaMessageWithId(
+        contentUri: Uri,
+        locationUrl: String? = null,
+        configOverrides: Bundle? = null,
+        sentIntent: PendingIntent? = null,
+        messageId: Long,
+        subscriptionId: Int? = null
+    ): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return Result.failure(
+                UnsupportedOperationException("sendMultimediaMessage(..., messageId) requires API 31+")
+            )
+        }
+        return try {
+            val smsManager = getSmsManager(subscriptionId)
+            smsManager.sendMultimediaMessage(
+                context,
+                contentUri,
+                locationUrl,
+                configOverrides,
+                sentIntent,
+                messageId
+            )
+            Result.success(Unit)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Downloads an MMS message via [SmsManager.downloadMultimediaMessage] (API 21+).
+     */
+    fun downloadMultimediaMessage(
+        locationUrl: String,
+        contentUri: Uri,
+        configOverrides: Bundle? = null,
+        downloadedIntent: PendingIntent? = null,
+        subscriptionId: Int? = null
+    ): Result<Unit> {
+        return try {
+            val smsManager = getSmsManager(subscriptionId)
+            smsManager.downloadMultimediaMessage(
+                context,
+                locationUrl,
+                contentUri,
+                configOverrides,
+                downloadedIntent
+            )
+            Result.success(Unit)
+        } catch (e: SecurityException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Downloads an MMS message with an explicit [messageId] via [SmsManager.downloadMultimediaMessage] (API 31+).
+     */
+    fun downloadMultimediaMessageWithId(
+        locationUrl: String,
+        contentUri: Uri,
+        configOverrides: Bundle? = null,
+        downloadedIntent: PendingIntent? = null,
+        messageId: Long,
+        subscriptionId: Int? = null
+    ): Result<Unit> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return Result.failure(
+                UnsupportedOperationException("downloadMultimediaMessage(..., messageId) requires API 31+")
+            )
+        }
+        return try {
+            val smsManager = getSmsManager(subscriptionId)
+            smsManager.downloadMultimediaMessage(
+                context,
+                locationUrl,
+                contentUri,
+                configOverrides,
+                downloadedIntent,
+                messageId
+            )
+            Result.success(Unit)
         } catch (e: SecurityException) {
             Result.failure(e)
         } catch (e: Exception) {

@@ -283,6 +283,65 @@ class AppCallRedirectionService : CallRedirectionService() {
         }
     }
 
+    override fun onRedirectionTimeout() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            super.onRedirectionTimeout()
+        }
+        Log.w(TAG, "Call redirection timed out")
+        CallRedirectionRepository.recordLog(
+            CallRedirectionLogEntry(
+                originalHandle = "unknown",
+                action = "TIMEOUT",
+                targetHandle = null,
+                confirmFirst = false,
+                reason = "System call redirection timeout"
+            )
+        )
+    }
+
+    /**
+     * Exercises all `<= API 34` [CallRedirectionService] methods (API 29+) in a guarded diagnostic pass.
+     */
+    fun exerciseAllRedirectionServiceMethods(
+        targetHandle: Uri,
+        accountHandle: PhoneAccountHandle,
+        confirmFirst: Boolean
+    ): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return "CallRedirectionService requires API 29+"
+        }
+        val results = mutableListOf<String>()
+
+        try {
+            cancelCall()
+            results += "cancelCall=ok"
+        } catch (e: SecurityException) {
+            results += "cancelCall=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "cancelCall=IllegalStateException(${e.message})"
+        }
+
+        try {
+            placeCallUnmodified()
+            results += "placeCallUnmodified=ok"
+        } catch (e: SecurityException) {
+            results += "placeCallUnmodified=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "placeCallUnmodified=IllegalStateException(${e.message})"
+        }
+
+        try {
+            redirectCall(targetHandle, accountHandle, confirmFirst)
+            results += "redirectCall=ok"
+        } catch (e: SecurityException) {
+            results += "redirectCall=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "redirectCall=IllegalStateException(${e.message})"
+        }
+
+        return results.joinToString(", ")
+    }
+
     companion object {
         private const val TAG = "AppCallRedirection"
 

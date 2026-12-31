@@ -169,6 +169,16 @@ class SimApduChannelLab(private val context: Context) {
         tm: TelephonyManager,
         ussdRequest: String
     ): Result<UssdResponse> = suspendCancellableCoroutine { cont ->
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            if (cont.isActive) {
+                cont.resume(
+                    Result.failure(
+                        UnsupportedOperationException("sendUssdRequest requires Android O (API 26+).")
+                    )
+                )
+            }
+            return@suspendCancellableCoroutine
+        }
         val callback = object : TelephonyManager.UssdResponseCallback() {
             override fun onReceiveUssdResponse(
                 telephonyManager: TelephonyManager,
@@ -268,6 +278,16 @@ class SimApduChannelLab(private val context: Context) {
         incrementalResults: Boolean,
         incrementalResultsPeriodicitySec: Int
     ): Flow<NetworkScanSnapshot> = callbackFlow {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            trySend(
+                NetworkScanSnapshot(
+                    status = NetworkScanStatus.UNAVAILABLE,
+                    errorMessage = "Network scan requires Android P (API 28+)."
+                )
+            )
+            close()
+            return@callbackFlow
+        }
         val specifiers = buildList {
             add(
                 RadioAccessSpecifier(
@@ -382,10 +402,12 @@ class SimApduChannelLab(private val context: Context) {
         }
 
         awaitClose {
-            try {
-                networkScan.stopScan()
-            } catch (_: Throwable) {
-                // Ignore stop errors if scan already completed or modem reset.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    networkScan.stopScan()
+                } catch (_: Throwable) {
+                    // Ignore stop errors if scan already completed or modem reset.
+                }
             }
         }
     }

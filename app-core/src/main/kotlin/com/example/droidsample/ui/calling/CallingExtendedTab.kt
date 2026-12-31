@@ -6,8 +6,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.ParcelUuid
 import android.telecom.CallEndpoint
+import android.telecom.CallEndpointException
 import android.telecom.DisconnectCause
 import android.telecom.PhoneAccountHandle
+import android.telecom.QueryLocationException
 import android.telecom.VideoProfile
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -50,6 +52,8 @@ import com.example.droidsample.calling.CallRedirectionRepository
 import com.example.droidsample.calling.CallingProControls
 import com.example.droidsample.calling.InCallManager
 import com.example.droidsample.calling.PhoneAccountInfo
+import com.example.droidsample.calling.RemoteConnectionAndConferenceLab
+import com.example.droidsample.calling.TelecomManagerHelper
 import com.example.droidsample.calling.TransactionalVoipLab
 import com.example.droidsample.calling.VoipCallManager
 import com.example.droidsample.theme.DroidSpacing
@@ -115,6 +119,7 @@ fun CallingExtendedTab(
     val inCallDiag by InCallManager.diagnostics.collectAsState()
     var remoteConfStatus by remember { mutableStateOf(proControls.controlRemoteConference(null, "STATUS")) }
     val audioCodecs = remember { VoipCallManager.getAudioCodecReferenceNames() }
+    var advancedLabOutput by remember { mutableStateOf("Tap a button below to inspect Telecom & VoIP lab APIs.") }
 
     val refreshAll = {
         telecomState = proControls.getTelecomStateSnapshot()
@@ -486,6 +491,53 @@ fun CallingExtendedTab(
                     message = audioCodecs.take(8).joinToString(),
                     tone = LabTone.NEUTRAL,
                 )
+            }
+        }
+
+        // 9. Advanced Telecom & VoIP Labs
+        item {
+            LabCollapsibleSection(
+                title = "Advanced Telecom & VoIP Labs",
+                subtitle = "Telecom actions catalog, RemoteConnection/VideoProvider & API 34+ exceptions",
+                initialExpanded = false,
+            ) {
+                LabQuickActions(
+                    "Telecom Actions" to {
+                        val catalog = TelecomManagerHelper.getAllTelecomActionsCatalog()
+                        advancedLabOutput = buildString {
+                            append("TelecomManager ACTION_* (${catalog.size}):\n")
+                            catalog.forEach { (key, value) -> append("$key = $value\n") }
+                        }.trimEnd()
+                    },
+                    "Remote & VideoProvider" to {
+                        val logs = mutableListOf<String>()
+                        val provider = RemoteConnectionAndConferenceLab.AppConnectionVideoProvider { logs.add(it) }
+                        provider.onRequestCameraCapabilities()
+                        provider.onRequestConnectionDataUsage()
+                        val diag = TelecomManagerHelper.getTelecomDiagnostics(context)
+                        advancedLabOutput = buildString {
+                            append("AppConnectionVideoProvider instantiated & probed (${logs.size} events):\n")
+                            logs.forEach { append("• $it\n") }
+                            append("RemoteConnection/RemoteConference: ready for live callback attach\n")
+                            append("Telecom diag: accounts=${diag.callCapableAccountCount}, selfManaged=${diag.ownSelfManagedAccountCount}, registered35+=${diag.registeredPhoneAccountCount}")
+                        }
+                    },
+                    "VoIP Exceptions (34+)" to {
+                        advancedLabOutput = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            val endpointErr = transactionalLab.describeCallEndpointException(
+                                CallEndpointException("Probe timeout", CallEndpointException.ERROR_REQUEST_TIME_OUT),
+                            )
+                            val locationErr = transactionalLab.describeQueryLocationException(
+                                QueryLocationException("Probe unavailable", QueryLocationException.ERROR_SERVICE_UNAVAILABLE),
+                            )
+                            "CallEndpointException -> $endpointErr\nQueryLocationException -> $locationErr"
+                        } else {
+                            "Requires API 34+ (CallEndpointException / QueryLocationException)"
+                        }
+                    },
+                    style = LabActionStyle.OUTLINED,
+                )
+                LabCodeBlock(text = advancedLabOutput, title = "Lab Inspection Output")
             }
         }
     }

@@ -258,7 +258,7 @@ class AppCallScreeningService : CallScreeningService() {
         }
 
         val response = buildCallResponse(decision, attachmentsMask)
-        respondToCall(callDetails, response)
+        respondToCallSafely(callDetails, response)
 
         CallScreeningRepository.recordScreenedCall(
             ScreenedCallLogEntry(
@@ -273,6 +273,22 @@ class AppCallScreeningService : CallScreeningService() {
         )
 
         Log.i("CallScreening", "Screened $callDirectionLabel call from $rawNumber (verified=$verificationLabel) -> ${decision.reason}")
+    }
+
+    /**
+     * Invokes [respondToCall] with [SecurityException] and [IllegalStateException] guards.
+     */
+    fun respondToCallSafely(callDetails: Call.Details, response: CallResponse): Boolean {
+        return try {
+            respondToCall(callDetails, response)
+            true
+        } catch (e: SecurityException) {
+            Log.w("CallScreening", "respondToCall SecurityException: ${e.message}")
+            false
+        } catch (e: IllegalStateException) {
+            Log.w("CallScreening", "respondToCall IllegalStateException: ${e.message}")
+            false
+        }
     }
 
     companion object {
@@ -304,6 +320,25 @@ class AppCallScreeningService : CallScreeningService() {
             }
 
             return responseBuilder.build()
+        }
+
+        /**
+         * Summarizes all fields exposed on a [CallResponse] instance.
+         */
+        fun describeCallResponse(response: CallResponse): String {
+            val silence = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                response.silenceCall.toString()
+            } else {
+                "N/A (API 29+)"
+            }
+            val attachments = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                response.callComposerAttachmentsToShow.toString()
+            } else {
+                "N/A (API 31+)"
+            }
+            return "disallow=${response.disallowCall}, reject=${response.rejectCall}, " +
+                "skipCallLog=${response.skipCallLog}, skipNotification=${response.skipNotification}, " +
+                "silence=$silence, attachments=$attachments"
         }
     }
 }

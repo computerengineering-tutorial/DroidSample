@@ -67,6 +67,15 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
         private val scope = CoroutineScope(Dispatchers.Default)
 
         /**
+         * Returns all [Telephony.Sms.Intents] broadcast action constants supported by this receiver helper.
+         */
+        fun getAllSmsIntentActions(): List<String> = listOf(
+            Telephony.Sms.Intents.SMS_RECEIVED_ACTION,
+            Telephony.Sms.Intents.ACTION_DEFAULT_SMS_PACKAGE_CHANGED,
+            Telephony.Sms.Intents.ACTION_EXTERNAL_PROVIDER_CHANGE
+        )
+
+        /**
          * Clears the in-memory log of received broadcasts.
          */
         fun clearHistory() {
@@ -164,7 +173,11 @@ class SmsBroadcastReceiver : BroadcastReceiver() {
         val emailFrom = firstMsg.emailFrom
         val emailBody = firstMsg.emailBody
         val pseudoSubject = firstMsg.pseudoSubject
-        val recipientAddress = firstMsg.recipientAddress
+        val recipientAddress = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            firstMsg.recipientAddress
+        } else {
+            null
+        }
         val statusOnIcc = firstMsg.statusOnIcc
         val indexOnIcc = firstMsg.indexOnIcc
 

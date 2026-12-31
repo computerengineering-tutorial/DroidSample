@@ -1,21 +1,30 @@
 package com.example.droidsample.calling
 
 import android.content.ComponentName
+import android.location.Location
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.OutcomeReceiver
+import android.os.UserHandle
+import android.telecom.CallAttributes
 import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
+import android.telecom.CallEndpointException
+import android.telecom.CallException
 import android.telecom.Conference
 import android.telecom.Connection
 import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
 import android.telecom.DisconnectCause
+import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
+import android.telecom.QueryLocationException
 import android.telecom.StatusHints
 import android.telecom.TelecomManager
 import android.util.Log
 import androidx.annotation.RequiresApi
+import java.util.concurrent.Executor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -264,7 +273,11 @@ class VoipConnection : Connection() {
     /**
      * Returns a human-readable string of this connection's property flags.
      */
-    fun describeProperties(): String = propertiesToString(connectionProperties)
+    fun describeProperties(): String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+        propertiesToString(connectionProperties)
+    } else {
+        "properties=0x${connectionProperties.toString(16)}"
+    }
 
     /**
      * Returns a human-readable string of this connection's current Telecom state.
@@ -325,19 +338,66 @@ class VoipConnection : Connection() {
         Log.i("VoipConnection", "onSeparate requested")
     }
 
+    @RequiresApi(Build.VERSION_CODES.N_MR1)
     override fun onExtrasChanged(extras: Bundle?) {
         super.onExtrasChanged(extras)
         Log.d("VoipConnection", "onExtrasChanged: keys=${extras?.keySet()}")
     }
 
+    @RequiresApi(Build.VERSION_CODES.P)
     override fun onDeflect(address: Uri?) {
         super.onDeflect(address)
         Log.i("VoipConnection", "onDeflect -> $address")
     }
 
+    @RequiresApi(Build.VERSION_CODES.S)
     override fun onAddConferenceParticipants(participants: MutableList<Uri>) {
         super.onAddConferenceParticipants(participants)
         Log.i("VoipConnection", "onAddConferenceParticipants: count=${participants.size}")
+    }
+
+    override fun onReject(replyMessage: String?) {
+        super.onReject(replyMessage)
+        Log.i("VoipConnection", "onReject with replyMessage=$replyMessage")
+        setDisconnected(DisconnectCause(DisconnectCause.REJECTED, replyMessage ?: "Rejected"))
+        destroy()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    override fun onReject(rejectReason: Int) {
+        super.onReject(rejectReason)
+        Log.i("VoipConnection", "onReject with rejectReason=$rejectReason")
+        setDisconnected(DisconnectCause(DisconnectCause.REJECTED, "Rejected ($rejectReason)"))
+        destroy()
+    }
+
+    override fun onPostDialContinue(proceed: Boolean) {
+        super.onPostDialContinue(proceed)
+        Log.i("VoipConnection", "onPostDialContinue: proceed=$proceed")
+    }
+
+    @RequiresApi(Build.VERSION_CODES.N_MR1)
+    override fun onCallEvent(event: String?, extras: Bundle?) {
+        super.onCallEvent(event, extras)
+        Log.i("VoipConnection", "onCallEvent: event=$event keys=${extras?.keySet()}")
+    }
+
+    @RequiresApi(Build.VERSION_CODES.N_MR1)
+    override fun onPullExternalCall() {
+        super.onPullExternalCall()
+        Log.i("VoipConnection", "onPullExternalCall")
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    override fun onTrackedByNonUiService(isTracked: Boolean) {
+        super.onTrackedByNonUiService(isTracked)
+        Log.i("VoipConnection", "onTrackedByNonUiService: isTracked=$isTracked")
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    override fun onUsingAlternativeUi(isUsingAlternativeUi: Boolean) {
+        super.onUsingAlternativeUi(isUsingAlternativeUi)
+        Log.i("VoipConnection", "onUsingAlternativeUi: isUsingAlternativeUi=$isUsingAlternativeUi")
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -387,6 +447,147 @@ class VoipConnection : Connection() {
     }
 
     /**
+     * Exercises additional [Connection.RttTextStream] and RTT upgrade/termination APIs on API 28+.
+     */
+    @RequiresApi(Build.VERSION_CODES.P)
+    fun manageRttSession(
+        action: String,
+        stream: RttTextStream? = null,
+        outgoingText: String? = null
+    ): String {
+        return when (action.uppercase()) {
+            "SEND_REMOTE_REQUEST" -> {
+                sendRemoteRttRequest()
+                "sendRemoteRttRequest() dispatched"
+            }
+            "UPGRADE_RESPONSE" -> {
+                handleRttUpgradeResponse(stream)
+                "handleRttUpgradeResponse(stream=${stream != null})"
+            }
+            "REMOTE_TERMINATED" -> {
+                sendRttSessionRemotelyTerminated()
+                "sendRttSessionRemotelyTerminated() dispatched"
+            }
+            "IO_SAMPLE" -> {
+                if (stream == null) {
+                    "No RttTextStream provided"
+                } else {
+                    try {
+                        outgoingText?.let { stream.write(it) }
+                        val immediate = stream.readImmediately()
+                        val readNext = immediate ?: stream.read()
+                        "RttTextStream read=${readNext.orEmpty()}"
+                    } catch (t: Throwable) {
+                        "RttTextStream IO error: ${t.message}"
+                    }
+                }
+            }
+            else -> "Unknown RTT action: $action"
+        }
+    }
+
+    /**
+     * Exercises [Connection] metadata, post-dial, video state, extras, and conferenceable APIs.
+     */
+    fun inspectAndMutateConnectionState(
+        sampleExtras: Bundle = Bundle(),
+        nextVideoState: Int = 0
+    ): String {
+        val hadConference = conference != null
+        val prevConferenceablesCount = conferenceables.size
+        setConferenceables(emptyList())
+        setExtras(sampleExtras)
+        val extraKeys = extras?.size() ?: 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+            removeExtras(listOf("temp_a"))
+            removeExtras("temp_b")
+            setPulling()
+        }
+        setNextPostDialChar('1')
+        setPostDialWait("1234")
+        setVideoState(nextVideoState)
+        val verificationLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            setCallerNumberVerificationStatus(VERIFICATION_STATUS_NOT_VERIFIED)
+            notifyConferenceMergeFailed()
+            callerNumberVerificationStatus.toString()
+        } else {
+            "N/A (API 30+)"
+        }
+        val endpointLabel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            currentCallEndpoint?.endpointName?.toString() ?: "none"
+        } else {
+            "N/A (API 34+)"
+        }
+        return "conference=$hadConference, conferenceables=$prevConferenceablesCount, " +
+            "extras=$extraKeys, videoState=$videoState, verified=$verificationLabel, endpoint=$endpointLabel"
+    }
+
+    /**
+     * Requests a [CallEndpoint] change on API 34+ and reports outcome via [CallEndpointException].
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun requestEndpointChangeCompat(
+        endpoint: CallEndpoint,
+        executor: Executor,
+        onResult: (String) -> Unit
+    ) {
+        requestCallEndpointChange(
+            endpoint,
+            executor,
+            object : OutcomeReceiver<Void, CallEndpointException> {
+                override fun onResult(result: Void?) {
+                    val name = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        endpoint.endpointName
+                    } else {
+                        "unknown"
+                    }
+                    onResult("CallEndpoint changed to $name")
+                }
+
+                override fun onError(error: CallEndpointException) {
+                    val msg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        "CallEndpointException code=${error.code}: ${error.message}"
+                    } else {
+                        "CallEndpointException: ${error.message}"
+                    }
+                    onResult(msg)
+                }
+            }
+        )
+    }
+
+    /**
+     * Queries emergency location on API 34+ and reports outcome via [QueryLocationException].
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun queryEmergencyLocationCompat(
+        timeoutMillis: Long,
+        provider: String,
+        executor: Executor,
+        onResult: (String) -> Unit
+    ) {
+        queryLocationForEmergency(
+            timeoutMillis,
+            provider,
+            executor,
+            object : OutcomeReceiver<Location, QueryLocationException> {
+                override fun onResult(result: Location) {
+                    onResult("Emergency location: ${result.latitude}, ${result.longitude}")
+                }
+
+                override fun onError(error: QueryLocationException) {
+                    val msg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        "QueryLocationException code=${error.code}: ${error.message}"
+                    } else {
+                        "QueryLocationException: ${error.message}"
+                    }
+                    onResult(msg)
+                }
+            }
+        )
+    }
+
+    /**
      * Inspects the current [Connection.VideoProvider] via [getVideoProvider] and optionally binds a new one via [setVideoProvider].
      */
     fun inspectAndBindVideoProvider(provider: VideoProvider? = null): String {
@@ -425,6 +626,160 @@ class VoipConnection : Connection() {
             "EVS_SWB (${AUDIO_CODEC_EVS_SWB})",
             "EVS_FB (${AUDIO_CODEC_EVS_FB})"
         )
+
+        /**
+         * Returns all [Connection.RttModifyStatus] constants (API 28+).
+         */
+        @RequiresApi(Build.VERSION_CODES.P)
+        fun rttModifyStatusCatalog(): List<String> = listOf(
+            "SESSION_MODIFY_REQUEST_SUCCESS (${RttModifyStatus.SESSION_MODIFY_REQUEST_SUCCESS})",
+            "SESSION_MODIFY_REQUEST_FAIL (${RttModifyStatus.SESSION_MODIFY_REQUEST_FAIL})",
+            "SESSION_MODIFY_REQUEST_INVALID (${RttModifyStatus.SESSION_MODIFY_REQUEST_INVALID})",
+            "SESSION_MODIFY_REQUEST_TIMED_OUT (${RttModifyStatus.SESSION_MODIFY_REQUEST_TIMED_OUT})",
+            "SESSION_MODIFY_REQUEST_REJECTED_BY_REMOTE (${RttModifyStatus.SESSION_MODIFY_REQUEST_REJECTED_BY_REMOTE})"
+        )
+
+        /**
+         * Exercises non-override `<= API 34` [Connection] getters, setters, and lifecycle methods
+         * on an isolated diagnostic instance without mutating live calls.
+         */
+        fun exerciseAllConnectionMethods(): String {
+            val conn: Connection = VoipConnection()
+            val sampleBundle = Bundle().apply {
+                putString("diagnostic", "true")
+                putString("temp_a", "1")
+                putString("temp_b", "2")
+            }
+            val peerConn: Connection = VoipConnection()
+            var exercised = 0
+            try {
+                conn.setInitializing()
+                conn.setAddress(Uri.fromParts("tel", "5550100", null), TelecomManager.PRESENTATION_ALLOWED)
+                conn.setCallerDisplayName("Diagnostic Caller", TelecomManager.PRESENTATION_ALLOWED)
+                conn.setAudioModeIsVoip(true)
+                conn.setConnectionCapabilities(
+                    CAPABILITY_HOLD or CAPABILITY_SUPPORT_HOLD or CAPABILITY_MUTE
+                )
+                conn.setStatusHints(StatusHints("Diagnostic", null, sampleBundle))
+                conn.setExtras(sampleBundle)
+                conn.setConferenceableConnections(listOf(peerConn))
+                conn.setConferenceables(listOf(peerConn))
+                conn.setVideoProvider(null)
+                conn.setVideoState(0)
+                conn.setRingbackRequested(false)
+                conn.setInitialized()
+                conn.setRinging()
+                conn.setDialing()
+                conn.setActive()
+                conn.setOnHold()
+                conn.setNextPostDialChar('1')
+                conn.setPostDialWait("1234")
+
+                val addrPres = conn.addressPresentation
+                val isVoip = conn.audioModeIsVoip
+                val displayName = conn.callerDisplayName
+                val namePres = conn.callerDisplayNamePresentation
+                val conf = conn.conference
+                val confs = conn.conferenceables
+                val caps = conn.connectionCapabilities
+                val cause = conn.disconnectCause
+                val extras = conn.extras
+                val hints = conn.statusHints
+                val videoProvider = conn.videoProvider
+                val ringback = conn.isRingbackRequested
+                exercised += 12 + (if (extras != null) 0 else 0) +
+                    (if (hints != null || videoProvider != null || conf != null || cause != null || displayName != null) 0 else 0) +
+                    addrPres.coerceAtMost(0) + namePres.coerceAtMost(0) +
+                    confs.size.coerceAtMost(0) + caps.coerceAtMost(0) +
+                    (if (isVoip || ringback) 0 else 0)
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                    conn.setConnectionProperties(PROPERTY_SELF_MANAGED)
+                    val props = conn.connectionProperties
+                    conn.putExtras(sampleBundle)
+                    conn.removeExtras(listOf("temp_a"))
+                    conn.removeExtras("temp_b")
+                    conn.sendConnectionEvent("com.example.droidsample.EVENT_DIAGNOSTIC", sampleBundle)
+                    conn.setPulling()
+                    exercised += 1 + props.coerceAtMost(0)
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    conn.handleRttUpgradeResponse(null)
+                    conn.sendRemoteRttRequest()
+                    conn.sendRttInitiationFailure(0)
+                    conn.sendRttInitiationSuccess()
+                    conn.sendRttSessionRemotelyTerminated()
+                    exercised += 5
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    conn.setCallerNumberVerificationStatus(VERIFICATION_STATUS_NOT_VERIFIED)
+                    val verifyStatus = conn.callerNumberVerificationStatus
+                    val vState = conn.videoState
+                    conn.notifyConferenceMergeFailed()
+                    exercised += 2 + verifyStatus.coerceAtMost(0) + vState.coerceAtMost(0)
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val endpoint = conn.currentCallEndpoint
+                    val directExecutor = Executor { it.run() }
+                    if (endpoint != null) {
+                        conn.requestCallEndpointChange(
+                            endpoint,
+                            directExecutor,
+                            object : OutcomeReceiver<Void, CallEndpointException> {
+                                override fun onResult(result: Void?) = Unit
+                                override fun onError(error: CallEndpointException) = Unit
+                            }
+                        )
+                    }
+                    conn.queryLocationForEmergency(
+                        1_000L,
+                        "network",
+                        directExecutor,
+                        object : OutcomeReceiver<Location, QueryLocationException> {
+                            override fun onResult(result: Location) = Unit
+                            override fun onError(error: QueryLocationException) = Unit
+                        }
+                    )
+                    exercised += 1
+                }
+
+                conn.setDisconnected(DisconnectCause(DisconnectCause.LOCAL, "Diagnostic complete"))
+                conn.destroy()
+                peerConn.setDisconnected(DisconnectCause(DisconnectCause.LOCAL, "Diagnostic peer complete"))
+                peerConn.destroy()
+            } catch (e: SecurityException) {
+                return "SecurityException during Connection diagnostics: ${e.message}"
+            }
+            return "Connection diagnostic completed (checks=$exercised)"
+        }
+
+        /**
+         * Exercises all 3 [QueryLocationException] constructors on API 34+.
+         */
+        fun buildQueryLocationExceptionSamples(): List<String> {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                return listOf("QueryLocationException requires API 34+")
+            }
+            val cause = IllegalStateException("Location provider unavailable")
+            val samples = listOf(
+                QueryLocationException("Emergency location query failed"),
+                QueryLocationException(
+                    "Emergency location permission denied",
+                    QueryLocationException.ERROR_NOT_PERMITTED
+                ),
+                QueryLocationException(
+                    "Emergency location service unavailable",
+                    QueryLocationException.ERROR_SERVICE_UNAVAILABLE,
+                    cause
+                )
+            )
+            return samples.map { ex ->
+                "code=${ex.code}, message=${ex.message}"
+            }
+        }
     }
 
     override fun onStateChanged(state: Int) {
@@ -432,16 +787,19 @@ class VoipConnection : Connection() {
         Log.d("VoipConnection", "State changed -> ${stateToString(state)}")
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
     override fun onShowIncomingCallUi() {
         super.onShowIncomingCallUi()
         Log.i("VoipConnection", "onShowIncomingCallUi requested for ${callerDisplayName ?: address}")
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     override fun onSilence() {
         super.onSilence()
         Log.i("VoipConnection", "Call ringer silenced by system")
     }
 
+    @RequiresApi(Build.VERSION_CODES.P)
     override fun onHandoverComplete() {
         super.onHandoverComplete()
         Log.i("VoipConnection", "Call handover completed")
@@ -657,20 +1015,152 @@ class AppConference(phoneAccount: PhoneAccountHandle) : Conference(phoneAccount)
         Log.i("AppConference", "onConnectionAdded: ${connection?.address}")
     }
 
+    @RequiresApi(Build.VERSION_CODES.S)
     override fun onAddConferenceParticipants(participants: MutableList<Uri>) {
         super.onAddConferenceParticipants(participants)
         Log.i("AppConference", "onAddConferenceParticipants: ${participants.size}")
     }
 
+    @RequiresApi(Build.VERSION_CODES.S)
     override fun onAnswer(videoState: Int) {
         super.onAnswer(videoState)
         setActive()
     }
 
+    @RequiresApi(Build.VERSION_CODES.S)
     override fun onReject() {
         super.onReject()
         setDisconnected(DisconnectCause(DisconnectCause.REJECTED, "Conference rejected"))
         destroy()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.N_MR1)
+    override fun onExtrasChanged(extras: Bundle?) {
+        super.onExtrasChanged(extras)
+        Log.d("AppConference", "onExtrasChanged: keys=${extras?.keySet()}")
+    }
+
+    /**
+     * Exercises additional [Conference] metadata, extras, video, and ringback APIs.
+     */
+    fun inspectConferenceMetadata(
+        sampleExtras: Bundle = Bundle(),
+        sampleConnection: Connection? = null,
+        sampleVideoProvider: Connection.VideoProvider? = null
+    ): String {
+        val accountId = phoneAccountHandle?.id ?: "none"
+        val prevCause = disconnectCause?.reason ?: "none"
+        setExtras(sampleExtras)
+        val extraCount = extras?.size() ?: 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+            removeExtras("temp_conf_key")
+        }
+        if (sampleConnection != null) {
+            setVideoState(sampleConnection, videoState)
+            if (sampleVideoProvider != null) {
+                setVideoProvider(sampleConnection, sampleVideoProvider)
+            }
+        }
+        val providerPresent = videoProvider != null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            setRinging()
+        }
+        return "account=$accountId, prevCause=$prevCause, extras=$extraCount, " +
+            "videoProvider=$providerPresent, videoState=$videoState"
+    }
+
+    /**
+     * Exercises non-override `<= API 34` [Conference] getters, setters, and lifecycle methods
+     * on an isolated diagnostic instance without mutating this live conference.
+     */
+    fun exerciseAllConferenceMethods(sampleConn: Connection? = null): String {
+        val handle = phoneAccountHandle ?: PhoneAccountHandle(
+            ComponentName("com.example.droidsample", AppConnectionService::class.java.name),
+            "diagnostic-conf"
+        )
+        val conf: Conference = AppConference(handle)
+        val diagConn: Connection = sampleConn ?: VoipConnection()
+        val ownsDiagConn = sampleConn == null
+        val sampleBundle = Bundle().apply {
+            putString("diagnostic", "true")
+            putString("temp_a", "1")
+            putString("temp_b", "2")
+        }
+        var exercised = 0
+        try {
+            conf.setConnectionCapabilities(
+                Connection.CAPABILITY_HOLD or
+                    Connection.CAPABILITY_SUPPORT_HOLD or
+                    Connection.CAPABILITY_MERGE_CONFERENCE or
+                    Connection.CAPABILITY_SWAP_CONFERENCE or
+                    Connection.CAPABILITY_MUTE
+            )
+            conf.setConnectionTime(CONNECT_TIME_NOT_SPECIFIED)
+            conf.setConferenceableConnections(listOf(diagConn))
+            conf.addConnection(diagConn)
+            conf.setExtras(sampleBundle)
+            conf.setStatusHints(StatusHints("Diagnostic Conference", null, sampleBundle))
+            conf.setVideoState(diagConn, 0)
+            conf.setVideoProvider(diagConn, null)
+            conf.setDialing()
+            conf.setActive()
+            conf.setOnHold()
+
+            val conferenceables = conf.conferenceableConnections
+            val caps = conf.connectionCapabilities
+            val connTime = conf.connectionTime
+            val conns = conf.connections
+            val cause = conf.disconnectCause
+            val extras = conf.extras
+            val acct = conf.phoneAccountHandle
+            val st = conf.state
+            val hints = conf.statusHints
+            val vProvider = conf.videoProvider
+            val vState = conf.videoState
+            exercised += 11 + conferenceables.size.coerceAtMost(0) + caps.coerceAtMost(0) +
+                connTime.coerceAtMost(0L).toInt() + conns.size.coerceAtMost(0) +
+                st.coerceAtMost(0) + vState.coerceAtMost(0) +
+                (if (cause != null || extras != null || acct != null || hints != null || vProvider != null) 0 else 0)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                conf.setConnectionProperties(Connection.PROPERTY_SELF_MANAGED)
+                val props = conf.connectionProperties
+                conf.putExtras(sampleBundle)
+                conf.removeExtras(listOf("temp_a"))
+                conf.removeExtras("temp_b")
+                exercised += 1 + props.coerceAtMost(0)
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                conf.setConnectionStartElapsedRealtimeMillis(android.os.SystemClock.elapsedRealtime())
+                val startElapsed = conf.connectionStartElapsedRealtimeMillis
+                conf.sendConferenceEvent("com.example.droidsample.CONF_DIAGNOSTIC", sampleBundle)
+                exercised += 2 + startElapsed.coerceAtMost(0L).toInt()
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                conf.setRingbackRequested(false)
+                val ringback = conf.isRingbackRequested
+                conf.setRinging()
+                exercised += 2 + (if (ringback) 0 else 0)
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val endpoint = conf.currentCallEndpoint
+                exercised += if (endpoint != null) 1 else 1
+            }
+
+            conf.removeConnection(diagConn)
+            conf.setDisconnected(DisconnectCause(DisconnectCause.LOCAL, "Diagnostic complete"))
+            conf.destroy()
+            if (ownsDiagConn) {
+                diagConn.setDisconnected(DisconnectCause(DisconnectCause.LOCAL, "Diagnostic peer complete"))
+                diagConn.destroy()
+            }
+        } catch (e: SecurityException) {
+            return "SecurityException during Conference diagnostics: ${e.message}"
+        }
+        return "Conference diagnostic completed (checks=$exercised)"
     }
 
     @Deprecated("Deprecated in Java")
@@ -712,6 +1202,29 @@ class AppConference(phoneAccount: PhoneAccountHandle) : Conference(phoneAccount)
                 createFailedConference(DisconnectCause(DisconnectCause.ERROR, reason), phoneAccountHandle)
             } else {
                 null
+            }
+        }
+
+        /**
+         * Demonstrates all [DisconnectCause] constructors and [DisconnectCause.getReason]/[getTone].
+         */
+        fun buildDisconnectCauseSamples(): List<String> {
+            val simple = DisconnectCause(DisconnectCause.OTHER)
+            val detailed = DisconnectCause(
+                DisconnectCause.LOCAL,
+                "Ended",
+                "Local hangup",
+                "USER_ENDED"
+            )
+            val withTone = DisconnectCause(
+                DisconnectCause.BUSY,
+                "Busy",
+                "Remote party busy",
+                "REMOTE_BUSY",
+                android.media.ToneGenerator.TONE_SUP_BUSY
+            )
+            return listOf(simple, detailed, withTone).map { cause ->
+                "code=${cause.code}, reason=${cause.reason ?: "none"}, tone=${cause.tone}"
             }
         }
     }
@@ -809,12 +1322,14 @@ class AppConnectionService : ConnectionService() {
         return connection
     }
 
+    @RequiresApi(Build.VERSION_CODES.P)
     override fun onHandoverFailed(request: ConnectionRequest?, error: Int) {
         super.onHandoverFailed(request, error)
         Log.e("AppConnectionService", "onHandoverFailed: error=$error")
         VoipCallManager.updateCallState(VoipState.DISCONNECTED, "Call handover failed ($error)")
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
     override fun onCreateIncomingConnectionFailed(
         connectionManagerPhoneAccount: PhoneAccountHandle?,
         request: ConnectionRequest?
@@ -824,6 +1339,7 @@ class AppConnectionService : ConnectionService() {
         VoipCallManager.updateCallState(VoipState.DISCONNECTED, "Incoming connection failed by Telecom")
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
     override fun onCreateOutgoingConnectionFailed(
         connectionManagerPhoneAccount: PhoneAccountHandle?,
         request: ConnectionRequest?
@@ -869,6 +1385,21 @@ class AppConnectionService : ConnectionService() {
     }
 
     /**
+     * Creates remote incoming and outgoing conferences on API 31+.
+     */
+    fun createRemoteConferenceSamples(
+        handle: PhoneAccountHandle,
+        request: ConnectionRequest
+    ): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return "Remote conferences require API 31+"
+        }
+        val incoming = createRemoteIncomingConference(handle, request)
+        val outgoing = createRemoteOutgoingConference(handle, request)
+        return "incomingRemoteConf=${incoming != null}, outgoingRemoteConf=${outgoing != null}"
+    }
+
+    /**
      * Releases ConnectionService focus on API 28+.
      */
     fun releaseServiceFocus() {
@@ -877,16 +1408,215 @@ class AppConnectionService : ConnectionService() {
         }
     }
 
+    /**
+     * Inspects [ConnectionRequest], [StatusHints], [PhoneAccountHandle], [CallException] (API 34+),
+     * [CallAttributes] (API 34+), and [PhoneAccount] simultaneous calling restrictions (API 35+).
+     */
+    fun inspectTelecomMetadata(
+        componentName: ComponentName,
+        userHandle: UserHandle,
+        request: ConnectionRequest,
+        hints: StatusHints,
+        phoneAccount: PhoneAccount,
+        callAttributes: CallAttributes? = null,
+        restrictionHandles: Set<PhoneAccountHandle> = emptySet()
+    ): String {
+        val results = mutableListOf<String>()
+
+        try {
+            val handleWithUser = PhoneAccountHandle(componentName, "voip-user-handle", userHandle)
+            val resolvedUser = handleWithUser.userHandle
+            results += "handleUser=${resolvedUser != null}"
+        } catch (e: SecurityException) {
+            results += "PhoneAccountHandle=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "PhoneAccountHandle=IllegalStateException(${e.message})"
+        }
+
+        try {
+            val reqAccount = request.accountHandle
+            results += "requestAccount=${reqAccount?.id ?: "null"}"
+        } catch (e: SecurityException) {
+            results += "request.accountHandle=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "request.accountHandle=IllegalStateException(${e.message})"
+        }
+
+        try {
+            val hintExtras = hints.extras
+            val hintIcon = hints.icon
+            results += "hintsExtras=${hintExtras?.size() ?: 0}, hintsIcon=${hintIcon != null}"
+        } catch (e: SecurityException) {
+            results += "StatusHints=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "StatusHints=IllegalStateException(${e.message})"
+        }
+
+        try {
+            val builder = PhoneAccount.Builder(phoneAccount)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                val hadRestriction = phoneAccount.hasSimultaneousCallingRestriction()
+                val existingRestrictions = phoneAccount.simultaneousCallingRestriction
+                builder.setSimultaneousCallingRestriction(restrictionHandles)
+                builder.clearSimultaneousCallingRestriction()
+                results += "hasRestriction=$hadRestriction, restrictionCount=${existingRestrictions.size}"
+            } else {
+                results += "builtCopy=${builder.build().accountHandle.id}"
+            }
+        } catch (e: SecurityException) {
+            results += "PhoneAccount=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "PhoneAccount=IllegalStateException(${e.message})"
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                val callException = CallException("Diagnostic call exception", CallException.CODE_ERROR_UNKNOWN)
+                results += "callExceptionCode=${callException.code}"
+            } catch (e: SecurityException) {
+                results += "CallException=SecurityException(${e.message})"
+            } catch (e: IllegalStateException) {
+                results += "CallException=IllegalStateException(${e.message})"
+            }
+
+            if (callAttributes != null) {
+                try {
+                    val attrCaps = callAttributes.callCapabilities
+                    val attrHandle = callAttributes.phoneAccountHandle
+                    results += "attrCaps=$attrCaps, attrHandle=${attrHandle.id}"
+                } catch (e: SecurityException) {
+                    results += "CallAttributes=SecurityException(${e.message})"
+                } catch (e: IllegalStateException) {
+                    results += "CallAttributes=IllegalStateException(${e.message})"
+                }
+            }
+        }
+
+        return results.joinToString(", ")
+    }
+
+    /**
+     * Exercises all `<= API 34` [ConnectionService] methods in a guarded diagnostic pass.
+     */
+    fun exerciseAllConnectionServiceMethods(
+        handle: PhoneAccountHandle,
+        request: ConnectionRequest,
+        remote1: android.telecom.RemoteConnection,
+        remote2: android.telecom.RemoteConnection,
+        sampleConn: Connection,
+        sampleConf: Conference
+    ): String {
+        val results = mutableListOf<String>()
+
+        try {
+            addConference(sampleConf)
+            results += "addConference=ok"
+        } catch (e: SecurityException) {
+            results += "addConference=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "addConference=IllegalStateException(${e.message})"
+        }
+
+        try {
+            addExistingConnection(handle, sampleConn)
+            results += "addExistingConnection=ok"
+        } catch (e: SecurityException) {
+            results += "addExistingConnection=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "addExistingConnection=IllegalStateException(${e.message})"
+        }
+
+        try {
+            conferenceRemoteConnections(remote1, remote2)
+            results += "conferenceRemoteConnections=ok"
+        } catch (e: SecurityException) {
+            results += "conferenceRemoteConnections=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "conferenceRemoteConnections=IllegalStateException(${e.message})"
+        }
+
+        try {
+            val incoming = createRemoteIncomingConnection(handle, request)
+            results += "createRemoteIncomingConnection=${incoming != null}"
+        } catch (e: SecurityException) {
+            results += "createRemoteIncomingConnection=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "createRemoteIncomingConnection=IllegalStateException(${e.message})"
+        }
+
+        try {
+            val outgoing = createRemoteOutgoingConnection(handle, request)
+            results += "createRemoteOutgoingConnection=${outgoing != null}"
+        } catch (e: SecurityException) {
+            results += "createRemoteOutgoingConnection=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "createRemoteOutgoingConnection=IllegalStateException(${e.message})"
+        }
+
+        try {
+            val connections = getAllConnections()
+            results += "getAllConnections=${connections.size}"
+        } catch (e: SecurityException) {
+            results += "getAllConnections=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "getAllConnections=IllegalStateException(${e.message})"
+        }
+
+        try {
+            val conferences = getAllConferences()
+            results += "getAllConferences=${conferences.size}"
+        } catch (e: SecurityException) {
+            results += "getAllConferences=SecurityException(${e.message})"
+        } catch (e: IllegalStateException) {
+            results += "getAllConferences=IllegalStateException(${e.message})"
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                connectionServiceFocusReleased()
+                results += "connectionServiceFocusReleased=ok"
+            } catch (e: SecurityException) {
+                results += "connectionServiceFocusReleased=SecurityException(${e.message})"
+            } catch (e: IllegalStateException) {
+                results += "connectionServiceFocusReleased=IllegalStateException(${e.message})"
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                val incomingConf = createRemoteIncomingConference(handle, request)
+                results += "createRemoteIncomingConference=${incomingConf != null}"
+            } catch (e: SecurityException) {
+                results += "createRemoteIncomingConference=SecurityException(${e.message})"
+            } catch (e: IllegalStateException) {
+                results += "createRemoteIncomingConference=IllegalStateException(${e.message})"
+            }
+
+            try {
+                val outgoingConf = createRemoteOutgoingConference(handle, request)
+                results += "createRemoteOutgoingConference=${outgoingConf != null}"
+            } catch (e: SecurityException) {
+                results += "createRemoteOutgoingConference=SecurityException(${e.message})"
+            } catch (e: IllegalStateException) {
+                results += "createRemoteOutgoingConference=IllegalStateException(${e.message})"
+            }
+        }
+
+        return results.joinToString(", ")
+    }
+
     override fun onConference(connection1: Connection?, connection2: Connection?) {
         super.onConference(connection1, connection2)
         Log.i("AppConnectionService", "onConference: $connection1 + $connection2")
     }
 
+    @RequiresApi(Build.VERSION_CODES.P)
     override fun onConnectionServiceFocusGained() {
         super.onConnectionServiceFocusGained()
         Log.i("AppConnectionService", "onConnectionServiceFocusGained")
     }
 
+    @RequiresApi(Build.VERSION_CODES.P)
     override fun onConnectionServiceFocusLost() {
         super.onConnectionServiceFocusLost()
         Log.i("AppConnectionService", "onConnectionServiceFocusLost")

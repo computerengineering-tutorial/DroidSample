@@ -2,12 +2,14 @@ package com.example.droidsample.ui.telephony
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,7 +18,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.telephony.CellInfoScanner
+import com.example.droidsample.telephony.TelephonyCapabilitiesInspector
 import com.example.droidsample.telephony.TelephonyExtendedApiManager
+import com.example.droidsample.telephony.TelephonyListenersAndCallbacksLab
 import com.example.droidsample.ui.common.LabActionStyle
 import com.example.droidsample.ui.common.LabCodeBlock
 import com.example.droidsample.ui.common.LabCollapsibleSection
@@ -43,6 +48,20 @@ fun TelephonyExtendedApiView(
     var emergencyQuery by remember { mutableStateOf("911") }
     var dialerCode by remember { mutableStateOf("4636") }
     var manualPlmn by remember { mutableStateOf("310260") }
+
+    val listenersLab = remember(context) { TelephonyListenersAndCallbacksLab(context) }
+    val capabilitiesInspector = remember(context) { TelephonyCapabilitiesInspector(context) }
+    val cellInfoScanner = remember(context) { CellInfoScanner(context) }
+    var listenersRegistered by remember { mutableStateOf(false) }
+    var listenersLabOutput by remember { mutableStateOf("Tap any button below to run listener, action, feature flag, or constant probes.") }
+
+    DisposableEffect(listenersLab) {
+        onDispose {
+            listenersLab.unregisterCompositeTelephonyListener()
+            listenersLab.unregisterCarrierConfigChangeListener()
+            listenersLab.stopNetworkScan()
+        }
+    }
 
     LabTabPage(modifier = modifier) {
         item {
@@ -202,6 +221,81 @@ fun TelephonyExtendedApiView(
                     },
                     style = LabActionStyle.OUTLINED,
                 )
+            }
+        }
+
+        item {
+            LabSectionCard(title = "Listeners, Actions & Feature Flags") {
+                LabQuickActions(
+                    (if (listenersRegistered) "Unregister Listeners" else "Register Listeners") to {
+                        if (!listenersRegistered) {
+                            val cbStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                listenersLab.registerCompositeTelephonyListener { event ->
+                                    listenersLabOutput = "[${event.source}] ${event.detail}"
+                                }
+                            } else {
+                                "CompositeTelephonyListener: Requires API 31+"
+                            }
+                            val ccStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                listenersLab.registerCarrierConfigChangeListener { event ->
+                                    listenersLabOutput = "[${event.source}] ${event.detail}"
+                                }
+                            } else {
+                                "CarrierConfigChangeListener: Requires API 34+"
+                            }
+                            val satStatus = listenersLab.probeSatelliteStateChangeListener { event ->
+                                listenersLabOutput = "[${event.source}] ${event.detail}"
+                            }
+                            val scanProbe = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                listenersLab.buildAndInspectNetworkScanRequest()
+                            } else {
+                                "NetworkScanRequest: Requires API 28+"
+                            }
+                            listenersRegistered =
+                                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && cbStatus.startsWith("Registered")) ||
+                                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && ccStatus.startsWith("Registered"))
+                            listenersLabOutput = "$cbStatus\n$ccStatus\n$satStatus\n$scanProbe"
+                        } else {
+                            val cbStatus = listenersLab.unregisterCompositeTelephonyListener()
+                            val ccStatus = listenersLab.unregisterCarrierConfigChangeListener()
+                            listenersRegistered = false
+                            listenersLabOutput = "$cbStatus\n$ccStatus"
+                        }
+                    },
+                    "Action Catalog" to {
+                        val catalog = manager.getTelephonyActionCatalog()
+                        listenersLabOutput = buildString {
+                            append("TelephonyManager ACTION_* (${catalog.size}):\n")
+                            catalog.forEach { (key, value) -> append("$key = $value\n") }
+                        }.trimEnd()
+                    },
+                    "Feature Flags" to {
+                        val flags = capabilitiesInspector.inspectTelephonyFeatureFlags()
+                        val supported = flags.count { it.value }
+                        listenersLabOutput = buildString {
+                            append("FEATURE_TELEPHONY_* ($supported/${flags.size} supported):\n")
+                            flags.forEach { (key, value) -> append("$key = $value\n") }
+                        }.trimEnd()
+                    },
+                    "Constants & State" to {
+                        val serviceState = cellInfoScanner.inspectServiceStateApis()
+                        val accessTypes = cellInfoScanner.accessNetworkTypeConstants().size
+                        val eutranBands = cellInfoScanner.eutranBandConstants().size
+                        val geranBands = cellInfoScanner.geranBandConstants().size
+                        val utranBands = cellInfoScanner.utranBandConstants().size
+                        val ngranBands = cellInfoScanner.ngranBandConstants().size
+                        val failCauses = cellInfoScanner.dataFailCauseConstants().size
+                        val api28Note = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) "" else " (Requires API 28+)"
+                        val api30Note = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "" else " (Requires API 30+)"
+                        listenersLabOutput = buildString {
+                            append("$serviceState\n")
+                            append("AccessNetworkTypes=$accessTypes, EutranBands=$eutranBands, GeranBands=$geranBands, UtranBands=$utranBands$api28Note\n")
+                            append("NgranBands=$ngranBands, DataFailCauses=$failCauses$api30Note")
+                        }
+                    },
+                    style = LabActionStyle.OUTLINED,
+                )
+                LabCodeBlock(text = listenersLabOutput, title = "Lab Output")
             }
         }
     }

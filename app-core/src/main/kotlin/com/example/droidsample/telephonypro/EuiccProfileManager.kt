@@ -114,6 +114,18 @@ class EuiccProfileManager(private val context: Context) {
         inspectEuiccInfo(manager)?.osVersion
 
     /**
+     * Constructs an [EuiccInfo] snapshot with the given [osVersion] string (API 28+).
+     */
+    fun createEuiccInfoSnapshot(osVersion: String): EuiccInfo? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        return try {
+            EuiccInfo(osVersion)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
      * Builds and inspects a [DownloadableSubscription] from an LPA [activationCode]
      * using [DownloadableSubscription.forActivationCode].
      */
@@ -162,6 +174,59 @@ class EuiccProfileManager(private val context: Context) {
             }
         } else {
             createManageEmbeddedSubscriptionsIntent()
+        }
+    }
+
+    /**
+     * Creates an [Intent] with [EuiccManager.ACTION_NOTIFY_CARRIER_SETUP_INCOMPLETE] (API 28+).
+     */
+    fun createNotifyCarrierSetupIncompleteIntent(): Intent =
+        Intent(EuiccManager.ACTION_NOTIFY_CARRIER_SETUP_INCOMPLETE)
+
+    /**
+     * Builds and updates a [DownloadableSubscription] using [DownloadableSubscription.Builder]
+     * (API 31+), falling back to [DownloadableSubscription.forActivationCode] on older APIs.
+     */
+    fun buildDownloadableSubscription(
+        activationCode: String,
+        confirmationCode: String? = null
+    ): DownloadableSubscriptionPreview {
+        val trimmed = activationCode.trim()
+        if (trimmed.isEmpty()) {
+            return DownloadableSubscriptionPreview(
+                encodedActivationCode = null,
+                confirmationCode = confirmationCode,
+                isValid = false,
+                errorMessage = "Activation code cannot be empty."
+            )
+        }
+        return try {
+            val subscription = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val initial = DownloadableSubscription.Builder(trimmed)
+                    .apply {
+                        if (!confirmationCode.isNullOrBlank()) {
+                            setConfirmationCode(confirmationCode)
+                        }
+                    }
+                    .build()
+                DownloadableSubscription.Builder(initial)
+                    .setEncodedActivationCode(trimmed)
+                    .build()
+            } else {
+                DownloadableSubscription.forActivationCode(trimmed)
+            }
+            DownloadableSubscriptionPreview(
+                encodedActivationCode = subscription.encodedActivationCode,
+                confirmationCode = subscription.confirmationCode,
+                isValid = !subscription.encodedActivationCode.isNullOrBlank()
+            )
+        } catch (t: Throwable) {
+            DownloadableSubscriptionPreview(
+                encodedActivationCode = null,
+                confirmationCode = confirmationCode,
+                isValid = false,
+                errorMessage = t.message ?: "Failed to build DownloadableSubscription."
+            )
         }
     }
 
@@ -246,7 +311,7 @@ class EuiccProfileManager(private val context: Context) {
     }
 
     /**
-     * Updates an eSIM profile nickname via [EuiccManager.updateSubscriptionNickname].
+     * Updates an eSIM profile nickname via [EuiccManager.updateSubscriptionNickname] (API 29+).
      */
     @SuppressLint("MissingPermission")
     fun updateSubscriptionNicknameCompat(
@@ -254,6 +319,11 @@ class EuiccProfileManager(private val context: Context) {
         nickname: String,
         callbackIntent: PendingIntent
     ): Result<String> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return Result.failure(
+                UnsupportedOperationException("updateSubscriptionNickname requires Android 10 (API 29+)")
+            )
+        }
         val manager = euiccManager ?: return Result.failure(IllegalStateException("EuiccManager unavailable"))
         if (!manager.isEnabled) return Result.failure(IllegalStateException("eUICC is not enabled"))
         return runCatching {

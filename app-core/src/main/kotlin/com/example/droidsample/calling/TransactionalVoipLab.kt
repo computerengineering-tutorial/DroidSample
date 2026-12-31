@@ -11,11 +11,13 @@ import android.telecom.CallAttributes
 import android.telecom.CallControl
 import android.telecom.CallControlCallback
 import android.telecom.CallEndpoint
+import android.telecom.CallEndpointException
 import android.telecom.CallEventCallback
 import android.telecom.CallException
 import android.telecom.DisconnectCause
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
+import android.telecom.QueryLocationException
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 import androidx.annotation.RequiresApi
@@ -170,15 +172,20 @@ class TransactionalVoipLab(private val context: Context) {
             )
             .build()
 
-        val outcomeReceiver = object : OutcomeReceiver<CallControl, CallException> {
+        val outcomeReceiver = @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        object : OutcomeReceiver<CallControl, CallException> {
             override fun onResult(control: CallControl) {
                 activeCallControl = control
-                onEvent("addCall succeeded: callId=${control.callId}")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    onEvent("addCall succeeded: callId=${control.callId}")
+                }
             }
 
             override fun onError(error: CallException) {
                 activeCallControl = null
-                onEvent("addCall rejected (code=${error.code}): ${error.message}")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    onEvent("addCall rejected (code=${error.code}): ${error.message}")
+                }
             }
         }
 
@@ -210,14 +217,19 @@ class TransactionalVoipLab(private val context: Context) {
             }
         }
 
-        val eventCallback = object : CallEventCallback {
+        val eventCallback = @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        object : CallEventCallback {
             override fun onCallEndpointChanged(newCallEndpoint: CallEndpoint) {
-                onEvent("Endpoint changed: ${newCallEndpoint.endpointName} (type=${newCallEndpoint.endpointType})")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    onEvent("Endpoint changed: ${newCallEndpoint.endpointName} (type=${newCallEndpoint.endpointType})")
+                }
             }
 
             override fun onAvailableCallEndpointsChanged(availableEndpoints: List<CallEndpoint>) {
                 latestEndpoints = availableEndpoints
-                onEvent("Available endpoints: ${availableEndpoints.joinToString { it.endpointName.toString() }}")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    onEvent("Available endpoints: ${availableEndpoints.joinToString { it.endpointName.toString() }}")
+                }
             }
 
             override fun onMuteStateChanged(isMuted: Boolean) {
@@ -288,11 +300,11 @@ class TransactionalVoipLab(private val context: Context) {
     }
 
     /**
-     * Requests mute state change on the active transactional call via [CallControl.requestMuteState] (API 34+).
+     * Requests mute state change on the active transactional call via [CallControl.requestMuteState] (API 35+).
      */
     fun requestMute(muted: Boolean, onResult: (String) -> Unit) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            onResult("CallControl requires API 34+")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            onResult("CallControl.requestMuteState requires API 35+")
             return
         }
         val control = activeCallControl ?: run {
@@ -353,11 +365,11 @@ class TransactionalVoipLab(private val context: Context) {
     }
 
     /**
-     * Requests a video state transition via [CallControl.requestVideoState] (API 34+).
+     * Requests a video state transition via [CallControl.requestVideoState] (API 35+).
      */
     fun requestVideoState(videoState: Int, onResult: (String) -> Unit) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            onResult("CallControl requires API 34+")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            onResult("CallControl.requestVideoState requires API 35+")
             return
         }
         val control = activeCallControl ?: run {
@@ -440,6 +452,39 @@ class TransactionalVoipLab(private val context: Context) {
             .build()
     }
 
+    /**
+     * Describes a [CallEndpointException] code on API 34+.
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun describeCallEndpointException(error: CallEndpointException): String {
+        val label = when (error.code) {
+            CallEndpointException.ERROR_ENDPOINT_DOES_NOT_EXIST -> "ERROR_ENDPOINT_DOES_NOT_EXIST"
+            CallEndpointException.ERROR_REQUEST_TIME_OUT -> "ERROR_REQUEST_TIME_OUT"
+            CallEndpointException.ERROR_ANOTHER_REQUEST -> "ERROR_ANOTHER_REQUEST"
+            CallEndpointException.ERROR_UNSPECIFIED -> "ERROR_UNSPECIFIED"
+            else -> "CODE_${error.code}"
+        }
+        return "$label: ${error.message.orEmpty()}"
+    }
+
+    /**
+     * Describes a [QueryLocationException] code on API 34+.
+     */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun describeQueryLocationException(error: QueryLocationException): String {
+        val label = when (error.code) {
+            QueryLocationException.ERROR_REQUEST_TIME_OUT -> "ERROR_REQUEST_TIME_OUT"
+            QueryLocationException.ERROR_PREVIOUS_REQUEST_EXISTS -> "ERROR_PREVIOUS_REQUEST_EXISTS"
+            QueryLocationException.ERROR_NOT_PERMITTED -> "ERROR_NOT_PERMITTED"
+            QueryLocationException.ERROR_NOT_ALLOWED_FOR_NON_EMERGENCY_CONNECTIONS ->
+                "ERROR_NOT_ALLOWED_FOR_NON_EMERGENCY_CONNECTIONS"
+            QueryLocationException.ERROR_SERVICE_UNAVAILABLE -> "ERROR_SERVICE_UNAVAILABLE"
+            QueryLocationException.ERROR_UNSPECIFIED -> "ERROR_UNSPECIFIED"
+            else -> "CODE_${error.code}"
+        }
+        return "$label: ${error.message.orEmpty()}"
+    }
+
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun simpleOutcome(
         onResult: (String) -> Unit,
@@ -450,7 +495,9 @@ class TransactionalVoipLab(private val context: Context) {
         }
 
         override fun onError(error: CallException) {
-            onResult("$actionName failed (${error.code}): ${error.message}")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                onResult("$actionName failed (${error.code}): ${error.message}")
+            }
         }
     }
 }

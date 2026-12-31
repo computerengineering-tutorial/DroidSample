@@ -2,6 +2,7 @@ package com.example.droidsample.telephony
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
@@ -70,7 +71,11 @@ class RestrictedTelephonyAuditor(private val context: Context) {
     fun auditRestrictedIdentifiers(): TelephonySecurityReport {
         val tm = telephonyManager
         val carrierPrivileges = tm?.hasCarrierPrivileges() ?: false
-        val isEuiccEnabled = euiccManager?.isEnabled ?: false
+        val isEuiccEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            euiccManager?.isEnabled ?: false
+        } else {
+            false
+        }
 
         val results = mutableListOf<IdentifierAuditResult>()
 
@@ -379,6 +384,34 @@ class RestrictedTelephonyAuditor(private val context: Context) {
                 severity = RestrictionSeverity.CARRIER_PRIVILEGE_REQUIRED
             )
         }
+    }
+
+    /**
+     * Checks all [PackageManager] `FEATURE_TELEPHONY_*` system feature flags relevant to
+     * telephony privacy and capability auditing.
+     */
+    fun inspectTelephonyFeatures(): Map<String, Boolean> {
+        val pm = context.packageManager
+        val result = linkedMapOf<String, Boolean>()
+        result["FEATURE_TELEPHONY"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+        result["FEATURE_TELEPHONY_CDMA"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CDMA)
+        result["FEATURE_TELEPHONY_GSM"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_GSM)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            result["FEATURE_TELEPHONY_EUICC"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC)
+            result["FEATURE_TELEPHONY_MBMS"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_MBMS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            result["FEATURE_TELEPHONY_IMS"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_IMS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            result["FEATURE_TELEPHONY_CALLING"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CALLING)
+            result["FEATURE_TELEPHONY_DATA"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_DATA)
+            result["FEATURE_TELEPHONY_EUICC_MEP"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC_MEP)
+            result["FEATURE_TELEPHONY_MESSAGING"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_MESSAGING)
+            result["FEATURE_TELEPHONY_RADIO_ACCESS"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS)
+            result["FEATURE_TELEPHONY_SUBSCRIPTION"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_SUBSCRIPTION)
+        }
+        return result
     }
 
     private fun maskIdentifier(raw: String): String {

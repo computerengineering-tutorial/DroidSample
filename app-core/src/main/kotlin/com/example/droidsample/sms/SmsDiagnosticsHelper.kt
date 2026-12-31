@@ -435,7 +435,11 @@ class SmsDiagnosticsHelper(private val context: Context) {
             emailBody = msg.emailBody,
             pseudoSubject = msg.pseudoSubject,
             originatingAddress = msg.displayOriginatingAddress ?: msg.originatingAddress,
-            recipientAddress = msg.recipientAddress,
+            recipientAddress = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                msg.recipientAddress
+            } else {
+                null
+            },
             serviceCenterAddress = msg.serviceCenterAddress,
             messageBody = msg.displayMessageBody ?: msg.messageBody,
             userDataSizeBytes = msg.userData?.size ?: 0,
@@ -747,6 +751,24 @@ class SmsDiagnosticsHelper(private val context: Context) {
             isNetworkRoaming = roaming,
             hasIconBitmap = hasIcon,
         )
+    }
+
+    /**
+     * Calculates SMS segment metrics using [SmsMessage.calculateLength] (String, Boolean) and
+     * inspects [SmsMessage.MessageClass] enum helpers (`values()` and `valueOf("CLASS_1")`).
+     */
+    fun inspectSmsLengthAndMessageClasses(
+        messageBody: String,
+        use7bitOnly: Boolean = false
+    ): String {
+        val metrics = try {
+            SmsMessage.calculateLength(messageBody, use7bitOnly)
+        } catch (_: Throwable) {
+            intArrayOf(0, 0, 0, 0)
+        }
+        val allClasses = SmsMessage.MessageClass.values().joinToString(",") { it.name }
+        val class1 = SmsMessage.MessageClass.valueOf("CLASS_1").name
+        return "metrics=${metrics.joinToString(",")}, classes=[$allClasses], lookup=$class1"
     }
 
     private fun ByteArray.toHexString(): String =

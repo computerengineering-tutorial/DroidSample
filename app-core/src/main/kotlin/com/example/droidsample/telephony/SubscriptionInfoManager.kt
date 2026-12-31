@@ -113,6 +113,7 @@ class SubscriptionInfoManager(private val context: Context) {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             telephonyManager?.isMultiSimSupported == TelephonyManager.MULTISIM_ALLOWED
         } else {
+            // [LEGACY - API 30] minSdk 24 fallback for TelephonyManager.phoneCount. Modern equivalent: isMultiSimSupported [29+] / activeModemCount [30+].
             @Suppress("DEPRECATION")
             val phoneCount = telephonyManager?.phoneCount ?: 1
             phoneCount > 1
@@ -210,7 +211,13 @@ class SubscriptionInfoManager(private val context: Context) {
         }
 
         try {
-            subManager.addOnSubscriptionsChangedListener(context.mainExecutor, listener)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                subManager.addOnSubscriptionsChangedListener(context.mainExecutor, listener)
+            } else {
+                // [LEGACY - API 31] minSdk 24 fallback. Modern equivalent: addOnSubscriptionsChangedListener(executor, listener) [30+].
+                @Suppress("DEPRECATION")
+                subManager.addOnSubscriptionsChangedListener(listener)
+            }
         } catch (se: SecurityException) {
             trySend(SubscriptionsState(hasPermission = false))
         } catch (e: Exception) {
@@ -240,6 +247,7 @@ class SubscriptionInfoManager(private val context: Context) {
             mcc = info.mccString
             mnc = info.mncString
         } else {
+            // [LEGACY - API 29] minSdk 24 fallback for SubscriptionInfo.mcc/mnc. Modern equivalent: mccString/mncString [29+].
             @Suppress("DEPRECATION")
             mcc = if (info.mcc > 0) info.mcc.toString() else null
             @Suppress("DEPRECATION")
@@ -369,6 +377,7 @@ class SubscriptionInfoManager(private val context: Context) {
         val subManager = subscriptionManager ?: return emptyList()
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                // [LEGACY - API 34] API 29-33 fallback for SubscriptionManager.getSubscriptionIds(slotIndex). Modern equivalent: getSubscriptionId(slotIndex) [34+].
                 subManager.getSubscriptionIds(slotIndex)?.toList() ?: emptyList()
             } else if (hasReadPhoneStatePermission()) {
                 val info = subManager.getActiveSubscriptionInfoForSimSlotIndex(slotIndex)
@@ -485,6 +494,7 @@ class SubscriptionInfoManager(private val context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 subscriptionManager?.getPhoneNumber(subId)?.takeIf { it.isNotBlank() }
             } else {
+                // [LEGACY - API 33] minSdk 24 fallback for SubscriptionInfo.number. Modern equivalent: SubscriptionManager.getPhoneNumber(subId) [33+].
                 @Suppress("DEPRECATION")
                 info.number?.takeIf { it.isNotBlank() }
             }
@@ -501,7 +511,7 @@ class SubscriptionInfoManager(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun getAllSubscriptionInfoListSafe(): List<SimSubscriptionData> {
         val subManager = subscriptionManager ?: return emptyList()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !hasReadPhoneStatePermission()) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || !hasReadPhoneStatePermission()) {
             return emptyList()
         }
         return try {
@@ -628,6 +638,7 @@ class SubscriptionInfoManager(private val context: Context) {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
+                // [LEGACY - API 33] Legacy comparison demo. Modern equivalent: setSubscriptionPlans(subId, plans, expirationDurationMillis) [33+].
                 @Suppress("DEPRECATION")
                 subManager.setSubscriptionPlans(subId, plans)
                 sb.append("setSubscriptionPlans: OK\n")
@@ -676,6 +687,7 @@ class SubscriptionInfoManager(private val context: Context) {
                 sb.append("setDeviceToDeviceStatusSharingContacts: ${t.javaClass.simpleName}\n")
             }
             try {
+                // [LEGACY - API 34] Legacy comparison demo. Modern equivalent: EuiccManager.switchToSubscription(subId, callbackIntent) [28+].
                 @Suppress("DEPRECATION")
                 subManager.switchToSubscription(subId, callbackIntent)
                 sb.append("switchToSubscription: dispatched\n")
@@ -693,5 +705,180 @@ class SubscriptionInfoManager(private val context: Context) {
             }
         }
         return sb.toString().trim().ifEmpty { "Requires API 28+" }
+    }
+
+    /**
+     * Marks [subId] as opportunistic (API 29+). Requires carrier privileges or MODIFY_PHONE_STATE.
+     */
+    @SuppressLint("MissingPermission")
+    fun setSubscriptionOpportunistic(opportunistic: Boolean, subId: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val subManager = subscriptionManager ?: return false
+        return try {
+            subManager.setOpportunistic(opportunistic, subId)
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Overrides the unmetered status for [subId] and specific [networkTypes] (API 31+).
+     * Requires carrier privileges.
+     */
+    @SuppressLint("MissingPermission")
+    fun setSubscriptionOverrideUnmeteredForNetworks(
+        subId: Int,
+        overrideUnmetered: Boolean,
+        networkTypes: IntArray,
+        expirationMillis: Long
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val subManager = subscriptionManager ?: return false
+        return try {
+            subManager.setSubscriptionOverrideUnmetered(
+                subId,
+                overrideUnmetered,
+                networkTypes,
+                expirationMillis
+            )
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Retrieves the phone number for [subId] from a specific [source] (API 33+).
+     */
+    @SuppressLint("MissingPermission")
+    fun getPhoneNumberFromSource(
+        subId: Int,
+        source: Int
+    ): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        if (!hasReadPhoneNumbersPermission()) return null
+        val subManager = subscriptionManager ?: return null
+        return try {
+            subManager.getPhoneNumber(subId, source)?.takeIf { it.isNotBlank() }
+        } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Updates carrier-defined [SubscriptionPlan] records with an explicit [expirationDurationMillis]
+     * (API 33+). Requires carrier privileges.
+     */
+    @SuppressLint("MissingPermission")
+    fun setSubscriptionPlansWithExpiration(
+        subId: Int,
+        plans: List<SubscriptionPlan>,
+        expirationDurationMillis: Long
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val subManager = subscriptionManager ?: return false
+        return try {
+            subManager.setSubscriptionPlans(subId, plans, expirationDurationMillis)
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Resolves the subscription ID for a physical SIM [slotIndex] using
+     * [SubscriptionManager.getSubscriptionId] (API 34+).
+     */
+    fun getSubscriptionIdForSlotApi34(slotIndex: Int): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                SubscriptionManager.getSubscriptionId(slotIndex)
+            } catch (_: Exception) {
+                SubscriptionManager.INVALID_SUBSCRIPTION_ID
+            }
+        } else {
+            getSubscriptionIdsForSlot(slotIndex).firstOrNull()
+                ?: SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        }
+    }
+
+    /**
+     * Builds and exercises [SubscriptionPlan.Builder] APIs (recurring, nonrecurring, title,
+     * summary, data limit/usage, network types, resetNetworkTypes, and subscription status on API 36+).
+     */
+    fun buildSampleSubscriptionPlans(): List<SubscriptionPlan> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return emptyList()
+        return buildSampleSubscriptionPlansApi28()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private fun buildSampleSubscriptionPlansApi28(): List<SubscriptionPlan> {
+        val now = java.time.ZonedDateTime.now()
+        val recurringBuilder = SubscriptionPlan.Builder
+            .createRecurring(now, java.time.Period.ofMonths(1))
+            .setTitle("Monthly Unlimited")
+            .setSummary("Sample recurring carrier plan")
+            .setDataLimit(50L * 1024L * 1024L * 1024L, SubscriptionPlan.LIMIT_BEHAVIOR_THROTTLED)
+            .setDataUsage(10L * 1024L * 1024L * 1024L, System.currentTimeMillis())
+
+        val nonrecurringBuilder = SubscriptionPlan.Builder
+            .createNonrecurring(now, now.plusDays(7))
+            .setTitle("Travel Pass")
+            .setSummary("Sample non-recurring carrier plan")
+            .setDataLimit(5L * 1024L * 1024L * 1024L, SubscriptionPlan.LIMIT_BEHAVIOR_BILLED)
+            .setDataUsage(512L * 1024L * 1024L, System.currentTimeMillis())
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            recurringBuilder.setNetworkTypes(intArrayOf(TelephonyManager.NETWORK_TYPE_LTE))
+            nonrecurringBuilder
+                .setNetworkTypes(intArrayOf(TelephonyManager.NETWORK_TYPE_NR))
+                .resetNetworkTypes()
+        }
+
+        if (Build.VERSION.SDK_INT >= 36) {
+            recurringBuilder.setSubscriptionStatus(SubscriptionPlan.SUBSCRIPTION_STATUS_ACTIVE)
+        }
+
+        return listOf(recurringBuilder.build(), nonrecurringBuilder.build())
+    }
+
+    /**
+     * Inspects metadata on a [SubscriptionPlan] (API 28+), including `getDataUsageTime()` (28+),
+     * `getNetworkTypes()` (30+), and `getPlanEndDate()` (36+).
+     */
+    fun inspectSubscriptionPlanDetails(plan: SubscriptionPlan): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return "Requires API 28+"
+        val usageTime = try {
+            plan.dataUsageTime
+        } catch (_: Throwable) {
+            SubscriptionPlan.TIME_UNKNOWN
+        }
+        val networkTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                plan.networkTypes.joinToString(",")
+            } catch (_: Throwable) {
+                ""
+            }
+        } else {
+            "API 30+"
+        }
+        val planEndDate = if (Build.VERSION.SDK_INT >= 36) {
+            try {
+                plan.planEndDate?.toString()
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
+            null
+        }
+        return "dataUsageTime=$usageTime, networkTypes=[$networkTypes], planEndDate=$planEndDate"
     }
 }

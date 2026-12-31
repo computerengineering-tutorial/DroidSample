@@ -3,6 +3,7 @@ package com.example.droidsample.telephony
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.PhoneNumberUtils
@@ -400,7 +401,11 @@ object PhoneNumberHelper {
             bcdFragmentRoundTrip = bcdFragmentRoundTrip,
             ttsSpanSummary = ttsSummary,
             isWellFormedSmsAddress = PhoneNumberUtils.isWellFormedSmsAddress(networkPortion),
-            isWpsCallNumber = PhoneNumberUtils.isWpsCallNumber(rawNumber),
+            isWpsCallNumber = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                PhoneNumberUtils.isWpsCallNumber(rawNumber)
+            } else {
+                false
+            },
             isFirstCharDialable = PhoneNumberUtils.isDialable(firstChar),
             isFirstChar12Key = PhoneNumberUtils.is12Key(firstChar),
             isFirstCharIsoDigit = PhoneNumberUtils.isISODigit(firstChar),
@@ -410,5 +415,72 @@ object PhoneNumberHelper {
             areSameNumberApi31 = areSamePhoneNumber(rawNumber, compareWith, iso),
             dialConstantsSummary = dialConstants
         )
+    }
+
+    /**
+     * Extracts a phone number from the given [intent] via [PhoneNumberUtils.getNumberFromIntent].
+     * Wraps the underlying [android.content.ContentResolver] lookup in [SecurityException] handling.
+     */
+    fun getNumberFromIntent(intent: Intent, context: Context): String? {
+        return try {
+            PhoneNumberUtils.getNumberFromIntent(intent, context)
+        } catch (_: SecurityException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    /**
+     * Formats a dial string using its Type-of-Address (TOA) indicator via
+     * [PhoneNumberUtils.stringFromStringAndTOA].
+     */
+    fun stringFromStringAndTOA(rawNumber: String, toa: Int): String? {
+        return PhoneNumberUtils.stringFromStringAndTOA(rawNumber, toa)
+    }
+
+    /**
+     * Returns the Type-of-Address (TOA) integer (`TOA_International` or `TOA_Unknown`) for [rawNumber]
+     * via [PhoneNumberUtils.toaFromString].
+     */
+    fun toaFromString(rawNumber: String): Int {
+        return PhoneNumberUtils.toaFromString(rawNumber)
+    }
+
+    /**
+     * Formats [phoneNumber] using an explicit E.164 representation and default ISO country code via
+     * [PhoneNumberUtils.formatNumber].
+     */
+    fun formatNumber(
+        phoneNumber: String,
+        phoneNumberE164: String,
+        defaultCountryIso: String
+    ): String? {
+        return PhoneNumberUtils.formatNumber(
+            phoneNumber,
+            phoneNumberE164,
+            defaultCountryIso.uppercase(Locale.ROOT)
+        )
+    }
+
+    /**
+     * Checks whether [number] matches the device voicemail number via
+     * [PhoneNumberUtils.isVoiceMailNumber].
+     */
+    @Suppress("DEPRECATION")
+    fun isVoiceMailNumber(number: String): Boolean {
+        return try {
+            PhoneNumberUtils.isVoiceMailNumber(number)
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /**
+     * Safely references the public [PhoneNumberUtils] constructor for API diagnostics.
+     */
+    fun describePhoneNumberUtilsInstance(): String {
+        val utils = PhoneNumberUtils()
+        return utils.javaClass.name
     }
 }

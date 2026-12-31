@@ -333,9 +333,11 @@ object TelecomManagerHelper {
     }
 
     /**
-     * Returns the user-selected outgoing [PhoneAccountHandle], or null if the user chose "Ask every time".
+     * Returns the user-selected outgoing [PhoneAccountHandle], or null if the user chose "Ask every time"
+     * or running below API 29.
      */
     fun getUserSelectedOutgoingPhoneAccount(context: Context): PhoneAccountHandle? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val telecomManager = getTelecomManager(context) ?: return null
         return try {
             telecomManager.userSelectedOutgoingPhoneAccount
@@ -347,9 +349,11 @@ object TelecomManagerHelper {
     }
 
     /**
-     * Returns the package name of the system's built-in dialer app, or null if unavailable.
+     * Returns the package name of the system's built-in dialer app, or null if unavailable
+     * or running below API 29.
      */
     fun getSystemDialerPackage(context: Context): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val telecomManager = getTelecomManager(context) ?: return null
         return try {
             telecomManager.systemDialerPackage
@@ -390,9 +394,10 @@ object TelecomManagerHelper {
     }
 
     /**
-     * Returns true if the device supports TTY (Teletypewriter) for hearing-impaired users.
+     * Returns true if the device supports TTY (Teletypewriter) for hearing-impaired users (API 28+).
      */
     fun isTtySupported(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
         val telecomManager = getTelecomManager(context) ?: return false
         if (!hasReadPhoneStatePermission(context) && !isDefaultDialer(context)) return false
         return try {
@@ -560,6 +565,34 @@ object TelecomManagerHelper {
      */
     fun createShowCallAccessibilitySettingsIntent(): Intent {
         return Intent(TelecomManager.ACTION_SHOW_CALL_ACCESSIBILITY_SETTINGS)
+    }
+
+    /**
+     * Catalog of all [TelecomManager] `ACTION_*` constants for intent diagnostics and reference.
+     */
+    fun getAllTelecomActionsCatalog(): Map<String, String> {
+        val actions = linkedMapOf(
+            "ACTION_CHANGE_DEFAULT_DIALER" to TelecomManager.ACTION_CHANGE_DEFAULT_DIALER,
+            "ACTION_CHANGE_PHONE_ACCOUNTS" to TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS,
+            "ACTION_CONFIGURE_PHONE_ACCOUNT" to TelecomManager.ACTION_CONFIGURE_PHONE_ACCOUNT,
+            "ACTION_DEFAULT_DIALER_CHANGED" to TelecomManager.ACTION_DEFAULT_DIALER_CHANGED,
+            "ACTION_SHOW_CALL_ACCESSIBILITY_SETTINGS" to TelecomManager.ACTION_SHOW_CALL_ACCESSIBILITY_SETTINGS,
+            "ACTION_SHOW_CALL_SETTINGS" to TelecomManager.ACTION_SHOW_CALL_SETTINGS,
+            "ACTION_SHOW_MISSED_CALLS_NOTIFICATION" to TelecomManager.ACTION_SHOW_MISSED_CALLS_NOTIFICATION,
+            "ACTION_SHOW_RESPOND_VIA_SMS_SETTINGS" to TelecomManager.ACTION_SHOW_RESPOND_VIA_SMS_SETTINGS
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            actions["ACTION_PHONE_ACCOUNT_REGISTERED"] = TelecomManager.ACTION_PHONE_ACCOUNT_REGISTERED
+            actions["ACTION_PHONE_ACCOUNT_UNREGISTERED"] = TelecomManager.ACTION_PHONE_ACCOUNT_UNREGISTERED
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            actions["ACTION_DEFAULT_CALL_SCREENING_APP_CHANGED"] =
+                TelecomManager.ACTION_DEFAULT_CALL_SCREENING_APP_CHANGED
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            actions["ACTION_POST_CALL"] = TelecomManager.ACTION_POST_CALL
+        }
+        return actions
     }
 
     /**

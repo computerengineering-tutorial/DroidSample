@@ -175,10 +175,14 @@ class CallingProControls(private val context: Context) {
             null
         }
 
-        val ttySupported = try {
-            tm.isTtySupported
-        } catch (se: SecurityException) {
-            errorMsg = errorMsg ?: se.message
+        val ttySupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                tm.isTtySupported
+            } catch (se: SecurityException) {
+                errorMsg = errorMsg ?: se.message
+                false
+            }
+        } else {
             false
         }
 
@@ -199,9 +203,13 @@ class CallingProControls(private val context: Context) {
             null
         }
 
-        val outgoingHandle = try {
-            tm.userSelectedOutgoingPhoneAccount
-        } catch (_: SecurityException) {
+        val outgoingHandle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                tm.userSelectedOutgoingPhoneAccount
+            } catch (_: SecurityException) {
+                null
+            }
+        } else {
             null
         }
 
@@ -366,9 +374,13 @@ class CallingProControls(private val context: Context) {
     fun checkIsVoiceMailNumber(number: String): Result<Boolean> {
         val tm = telecomManager ?: return Result.failure(IllegalStateException("TelecomManager unavailable"))
         return try {
-            val accountHandle = try {
-                tm.userSelectedOutgoingPhoneAccount
-            } catch (_: SecurityException) {
+            val accountHandle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    tm.userSelectedOutgoingPhoneAccount
+                } catch (_: SecurityException) {
+                    null
+                }
+            } else {
                 null
             }
             Result.success(tm.isVoiceMailNumber(accountHandle, number))

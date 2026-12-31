@@ -150,6 +150,7 @@ class TelephonyCapabilitiesInspector(private val context: Context) {
         val activeModems = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             safeCall(1) { tm.activeModemCount }
         } else {
+            // [LEGACY - API 30] minSdk 24 fallback for TelephonyManager.phoneCount. Modern equivalent: activeModemCount [30+].
             safeCall(1) { tm.phoneCount }
         }
 
@@ -175,6 +176,7 @@ class TelephonyCapabilitiesInspector(private val context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 safeCall(TelephonyManager.CALL_STATE_IDLE) { tm.callStateForSubscription }
             } else {
+                // [LEGACY - API 31] minSdk 24 fallback for TelephonyManager.callState. Modern equivalent: callStateForSubscription [31+].
                 safeCall(TelephonyManager.CALL_STATE_IDLE) { tm.callState }
             }
         } else {
@@ -218,6 +220,7 @@ class TelephonyCapabilitiesInspector(private val context: Context) {
         }
 
         val isTtySupported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // [LEGACY - API 28] Legacy comparison demo. Modern equivalent: TelecomManager.isTtySupported [23+/28+].
             safeCall(false) { tm.isTtyModeSupported }
         } else {
             false
@@ -266,6 +269,7 @@ class TelephonyCapabilitiesInspector(private val context: Context) {
         }
 
         val mfrCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // [LEGACY - API 36] Deprecated above targetSdk 34. Modern equivalent: none (restricted identifier).
             safeCall<String?>(null) { tm.manufacturerCode }
         } else {
             null
@@ -277,7 +281,7 @@ class TelephonyCapabilitiesInspector(private val context: Context) {
             0
         }
 
-        val allowedUser = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasPhoneState) {
+        val allowedUser = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hasPhoneState) {
             safeCall(0L) {
                 tm.getAllowedNetworkTypesForReason(TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_USER)
             }
@@ -285,7 +289,7 @@ class TelephonyCapabilitiesInspector(private val context: Context) {
             0L
         }
 
-        val allowedCarrier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasPhoneState) {
+        val allowedCarrier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && hasPhoneState) {
             safeCall(0L) {
                 tm.getAllowedNetworkTypesForReason(TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_CARRIER)
             }
@@ -295,6 +299,7 @@ class TelephonyCapabilitiesInspector(private val context: Context) {
 
         return TelephonyCapabilitiesSnapshot(
             hasTelephonyHardware = hasHardware,
+            // [LEGACY - API 35] isVoiceCapable/isSmsCapable deprecated above targetSdk 34. Modern equivalent: PackageManager.FEATURE_TELEPHONY_CALLING/MESSAGING [33+] (isDeviceVoiceCapable/isDeviceSmsCapable [35+]).
             isVoiceCapable = safeCall(false) { tm.isVoiceCapable },
             isSmsCapable = safeCall(false) { tm.isSmsCapable },
             isDataCapable = isDataCapable,
@@ -366,6 +371,34 @@ class TelephonyCapabilitiesInspector(private val context: Context) {
         } catch (_: Exception) {
             onResult("Unknown")
         }
+    }
+
+    /**
+     * Checks whether the device supports all [PackageManager] `FEATURE_TELEPHONY_*` flags
+     * applicable to the current OS version.
+     */
+    fun inspectTelephonyFeatureFlags(): Map<String, Boolean> {
+        val pm = context.packageManager
+        val features = linkedMapOf<String, Boolean>()
+        features["FEATURE_TELEPHONY"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+        features["FEATURE_TELEPHONY_CDMA"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CDMA)
+        features["FEATURE_TELEPHONY_GSM"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_GSM)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            features["FEATURE_TELEPHONY_EUICC"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC)
+            features["FEATURE_TELEPHONY_MBMS"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_MBMS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            features["FEATURE_TELEPHONY_IMS"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_IMS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            features["FEATURE_TELEPHONY_CALLING"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_CALLING)
+            features["FEATURE_TELEPHONY_DATA"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_DATA)
+            features["FEATURE_TELEPHONY_EUICC_MEP"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_EUICC_MEP)
+            features["FEATURE_TELEPHONY_MESSAGING"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_MESSAGING)
+            features["FEATURE_TELEPHONY_RADIO_ACCESS"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS)
+            features["FEATURE_TELEPHONY_SUBSCRIPTION"] = pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_SUBSCRIPTION)
+        }
+        return features
     }
 
     private fun phoneTypeToLabel(phoneType: Int): String = when (phoneType) {

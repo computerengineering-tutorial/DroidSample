@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
+import android.telephony.VisualVoicemailSmsFilterSettings
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
@@ -30,14 +31,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.droidsample.sms.AppVisualVoicemailService
 import com.example.droidsample.sms.MmsArchitectureDocumentation
 import com.example.droidsample.sms.MmsAttachmentMetadata
 import com.example.droidsample.sms.MmsWapPushReceiver
 import com.example.droidsample.sms.RespondViaMessageService
+import com.example.droidsample.sms.SmsBroadcastReceiver
 import com.example.droidsample.sms.SmsCarrierConfig
 import com.example.droidsample.sms.SmsDiagnosticsHelper
 import com.example.droidsample.sms.SmsManagerDiagnostics
 import com.example.droidsample.sms.SmsPduDiagnostics
+import com.example.droidsample.sms.SmsSenderHelper
 import com.example.droidsample.sms.SubmitPduPreview
 import com.example.droidsample.sms.SubscriptionManagerOverview
 import com.example.droidsample.ui.common.LabActionStyle
@@ -102,6 +106,7 @@ fun SmsDiagnosticsView(
     var smsErrorSummary by remember { mutableStateOf<String?>(null) }
     var financialSmsStatus by remember { mutableStateOf<String?>(null) }
     var subOverview by remember { mutableStateOf<SubscriptionManagerOverview?>(diagnosticsHelper.inspectSubscriptions()) }
+    var smsActionsLabOutput by remember { mutableStateOf("Tap a button below to inspect SMS intent actions, VVM filter settings, or API 30/31 capabilities.") }
 
     DisposableEffect(diagnosticsHelper) {
         val listener = diagnosticsHelper.registerSubscriptionListener {
@@ -425,6 +430,52 @@ fun SmsDiagnosticsView(
                     monospace = true,
                 )
                 LabCodeBlock(MmsArchitectureDocumentation.SPECIFICATION_OVERVIEW.trim(), title = "MMS Architecture Spec", maxHeight = 240.dp)
+            }
+        }
+        item {
+            LabSectionCard(title = "SMS Actions, MMS & Visual Voicemail", icon = Icons.Default.Terminal) {
+                LabQuickActions(
+                    "SMS Intent Actions" to {
+                        val actions = SmsBroadcastReceiver.getAllSmsIntentActions()
+                        smsActionsLabOutput = buildString {
+                            append("Telephony.Sms.Intents (${actions.size}):\n")
+                            actions.forEach { append("• $it\n") }
+                        }.trimEnd()
+                    },
+                    "VVM Filter Preview" to {
+                        smsActionsLabOutput = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            val settings = AppVisualVoicemailService.buildSmsFilterSettings(
+                                clientPrefix = "//VZWVVM",
+                                originatingNumbers = listOf("900080006200"),
+                                destinationPort = VisualVoicemailSmsFilterSettings.DESTINATION_PORT_ANY,
+                            )
+                            buildString {
+                                append("VisualVoicemailSmsFilterSettings (API 26+):\n")
+                                append("clientPrefix = ${settings.clientPrefix}\n")
+                                append("originatingNumbers = ${settings.originatingNumbers}\n")
+                                append("destinationPort = ${settings.destinationPort}")
+                            }
+                        } else {
+                            "Requires API 26+ (AppVisualVoicemailService / VisualVoicemailSmsFilterSettings)"
+                        }
+                    },
+                    "API 30/31 Status" to {
+                        val api30 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                        val api31 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                        val lenInfo = SmsSenderHelper.calculateNativeSmsLength("DroidSample MMS/SMS probe")
+                        smsActionsLabOutput = buildString {
+                            append("Device SDK: API ${Build.VERSION.SDK_INT}\n")
+                            append("API 30+ (messageId / attribution): ${if (api30) "Available" else "Requires API 30+"}\n")
+                            append("  • sendTextMessageWithId / sendMultipartTextMessageWithId\n")
+                            append("  • sendMultipartTextMessageWithAttribution\n")
+                            append("API 31+ (MMS messageId): ${if (api31) "Available" else "Requires API 31+"}\n")
+                            append("  • sendMultimediaMessageWithId / downloadMultimediaMessageWithId\n")
+                            append("Native Length Probe: ${lenInfo.encodingLabel}, segments=${lenInfo.segmentCount}, remaining=${lenInfo.codeUnitsRemaining}")
+                        }
+                    },
+                    style = LabActionStyle.OUTLINED,
+                )
+                LabCodeBlock(text = smsActionsLabOutput, title = "Lab Output")
             }
         }
     }
